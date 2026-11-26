@@ -191,6 +191,8 @@ export function renderProviderEconomics(read, weeks) {
     + `<section class="company-section company-width" id="not-yet" aria-labelledby="not-yet-title"><h2 id="not-yet-title">No published result yet.</h2><div class="company-prose"><p>These questions are part of the series. Until a result is published here, this site makes no claim about them.</p><ul class="lab-pending">${pending.join('')}</ul></div></section>`;
 }
 
+/** A glossary entry id on the methods page (methods/#glossary-<entry>; mission rnd-site-human PR 2, 2026-11-16). */
+export const GLOSSARY_ENTRY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** Fill a claim's text: {name} placeholders become sourced numbers, model ids, broker names, words or dates. */
 export function fillClaim(read, claim, up = '../') {
   if (statesNumber(claim.text)) throw new Error(`claim ${claim.id}: its text states a number (a digit or a number word); every number must be a sourced value`);
