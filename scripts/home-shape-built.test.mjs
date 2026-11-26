@@ -347,6 +347,9 @@ test('the entrance opens with the film, then the measured result and private stu
   assert.ok(!hero.includes('<form role="search"'), 'site navigation supplies the search path');
   assert.ok(hero.includes('src="assets/home-film/audit-chain.webp"'));
   assert.ok(hero.includes('data-film-src="assets/home-film/inside-odin.mp4"'));
+  const film = readFileSync(join(dist, 'assets/home-film/inside-odin.mp4'));
+  assert.ok(film.length <= 2_400_000, `autoplay film exceeds the mobile budget at ${film.length} bytes`);
+  assert.equal(createHash('sha256').update(film).digest('hex'), '00847f098029f6226b17b996f5db3756f3cf5d7834c005a93ff0a447a107f9c3');
   assert.ok(hero.includes('href="#tool-results"'));
   const order = ['class="film-entrance"', 'id="tool-results"', 'Blueprint Conformance Engine', 'Test Witness', 'class="private-study"'].map(token => hero.indexOf(token));
   assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])));
