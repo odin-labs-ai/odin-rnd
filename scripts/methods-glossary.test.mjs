@@ -84,17 +84,23 @@ test('the page opens in plain words: none of the banned lab words, short sentenc
 test('nothing was deleted: the earlier opening, the dated corrections and every step stay, the dense text folded under "The details"', () => {
   assert.ok(html.includes('<p>A public number should have an inspectable method, date and source boundary.'), 'the earlier opening, folded');
   for (const date of ['2026-11-01', '2026-11-02']) assert.ok(html.includes(`<time datetime="${date}">`), `the ${date} source date`);
-  assert.equal([...html.matchAll(/<time datetime="2026-11-02">/g)].length, 2, 'both 2 November 2026 notes');
   for (const id of ['pre-registration', 'freezing', 'spend', 'refutation', 'review', 'reproduce', 'limits']) {
     const section = html.match(new RegExp(`<section\\b[^>]*\\sid="${id}"[\\s\\S]*?</section>`))?.[0] ?? '';
     assert.match(section, /<p class="method-plain">In short: /, `${id}: a plain first line`);
     assert.match(section, /<details class="method-details"><summary>The details[^<]* <span aria-hidden="true">\+<\/span><\/summary>/, `${id}: its detail folded, not deleted`);
+    if (id === 'review' || id === 'limits') {
+      assert.equal(section.split('<time datetime="2026-11-02">').length - 1, 1, `${id}: its dated 2 November correction`);
+    }
   }
   // A dated correction is named, with its date, in the summary a reader sees closed.
   assert.match(html, /<summary>The details, and a wording correction of 2 November 2026 /);
   // The site-wide standard every page's boundary note links stays open.
   const standard = html.match(/<section\b[^>]*\sid="publication-standard"[\s\S]*?<\/section>/)[0];
-  assert.ok(!standard.includes('<details'), '#publication-standard is not folded');
+  const clarification = standard.match(/<details id="homepage-wording" open>[\s\S]*?<\/details>/)?.[0];
+  assert.ok(clarification, 'the homepage wording clarification stays open in the publication standard');
+  assert.match(clarification, /<summary>Wording clarification · <time datetime="2026-11-01">/);
+  assert.match(clarification, /<time datetime="2026-11-02">2 November 2026<\/time>: the earlier Evidence links/);
+  assert.ok(!standard.replace(clarification, '').includes('<details'), 'the rest of the publication standard stays unfolded');
   assert.ok(standard.includes('A hash identifies bytes; it does not validate the experiment or establish that a claim is true.'));
 });
 
