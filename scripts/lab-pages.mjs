@@ -40,6 +40,7 @@ export function siteReader(root = 'site', repoRoot = join(root, '..')) {
 
 const PLAN_PATH = /^experiments\/[a-z0-9][a-z0-9-]*\/preregistration\.json$/;
 const HEX64 = /^[0-9a-f]{64}$/;
+const RESULT_PATH = /^data\/([a-z0-9][a-z0-9-]*)\/results\.json$/;
 const isFile = full => existsSync(full) && statSync(full).isFile();
 /**
  * Why a result record (site-relative `path`, parsed `record`) does not show that its finding was planned in writing
@@ -48,29 +49,52 @@ const isFile = full => existsSync(full) && statSync(full).isFile();
  * committed pre-registration (experiments/<slug>/preregistration.json, an existing file holding a JSON object), or
  * `preregistrationSha256`, the sha256 of the pre-registration published beside the record (preregistration.json in the
  * record's folder of the site).
+ * Each field that is present must hold: a correct pointer never excuses a wrong hash, and a valid hash never excuses a
+ * wrong or empty pointer. The pointer must name the record's own experiment, and the plan published beside the record
+ * must be that experiment's frozen pre-registration document (the #262 proof guards, f337dac).
  */
 export function planProblem(record, path, root = 'site', repoRoot = join(root, '..')) {
   if (!record || typeof record !== 'object') return `${path} is not a record`;
+  const slug = RESULT_PATH.exec(path)?.[1];
+  if (!slug) return `${path} is not a data/<slug>/results.json record`;
+  const hasPointer = Object.hasOwn(record, 'preregistration'), hasPin = Object.hasOwn(record, 'preregistrationSha256');
+  if (!hasPointer && !hasPin) return `${path} carries no preregistration or preregistrationSha256`;
   const why = [];
-  if (Object.hasOwn(record, 'preregistration')) {
-    const plan = record.preregistration;
+  const beside = posix.join(posix.dirname(path), 'preregistration.json');
+  const published = isFile(join(root, beside)) ? readFileSync(join(root, beside)) : null;
+  if (hasPointer) {
+    const plan = record.preregistration, own = `experiments/${slug}/preregistration.json`;
     if (typeof plan !== 'string' || !PLAN_PATH.test(plan)) why.push(`preregistration is ${JSON.stringify(plan)}, not experiments/<slug>/preregistration.json`);
     else if (!isFile(join(repoRoot, plan))) why.push(`preregistration ${plan} is not a committed file`);
     else {
       let parsed = null;
       try { parsed = JSON.parse(readFileSync(join(repoRoot, plan), 'utf8')); } catch { /* reported below */ }
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) why.push(`preregistration ${plan} does not hold a JSON object`);
-      else return null;
+      else if (plan !== own) why.push(`preregistration ${plan} is not this record's own ${own}`);
     }
   }
-  if (Object.hasOwn(record, 'preregistrationSha256')) {
-    const digest = record.preregistrationSha256, beside = posix.join(posix.dirname(path), 'preregistration.json');
+  if (hasPin) {
+    const digest = record.preregistrationSha256;
     if (typeof digest !== 'string' || !HEX64.test(digest)) why.push(`preregistrationSha256 is ${JSON.stringify(digest)}, not a sha256`);
-    else if (!isFile(join(root, beside))) why.push(`preregistrationSha256 has no published ${beside} to match`);
-    else if (createHash('sha256').update(readFileSync(join(root, beside))).digest('hex') !== digest) why.push(`preregistrationSha256 is not the sha256 of ${beside}`);
-    else return null;
+    else if (published && createHash('sha256').update(published).digest('hex') !== digest) why.push(`preregistrationSha256 is not the sha256 of ${beside}`);
   }
-  return why.length ? `${path}: ${why.join('; ')}` : `${path} carries no preregistration or preregistrationSha256`;
+  if (!published) why.push(`no ${beside} is published beside it`);
+  else {
+    const frozen = quoteProblem(beside, published.toString('utf8'), repoRoot);
+    if (frozen) why.push(frozen);
+    let doc = null;
+    try { doc = JSON.parse(published.toString('utf8')); } catch { /* reported below */ }
+    if (!isPlanDocument(doc, slug)) why.push(`${beside} is not a written pre-registration of ${slug}`);
+  }
+  return why.length ? `${path}: ${why.join('; ')}` : null;
+}
+
+/** Whether `doc` is a pre-registration document of experiment `slug` (not a placeholder or a status value). */
+function isPlanDocument(doc, slug) {
+  const e = doc?.experiment;
+  return doc?.schemaVersion === 1 && doc.kind === 'odin-rnd.preregistration' && e?.slug === slug && /^EXP \d{3}$/.test(e.id ?? '')
+    && e.status === 'pre-registered' && typeof e.title === 'string' && !!e.title.trim()
+    && typeof doc.question === 'string' && !!doc.question.trim();
 }
 
 /** Why `text` (page configuration prose) states a number: a digit of any script, or a number word. */
@@ -262,7 +286,8 @@ export const ASSERTS = {
     for (const [arm, x] of Object.entries(arms)) {
       const brokers = x.perBroker ?? {};
       if (JSON.stringify(Object.keys(brokers).sort()) !== JSON.stringify(want)) return `${arm}: the brokers are ${Object.keys(brokers).join(', ')}, not ${want.join(', ')}`;
-      for (const b of a.atList) { const v = brokers[b]; if (v.billedToListMedian !== 1 || v.billedToListRange?.[0] !== 1 || v.billedToListRange?.[1] !== 1) return `${arm}/${b}: did not bill list price on every priced call`; }
+      // At list on every priced call: exactly the range [1, 1] (f337dac: a third endpoint, [1, 1, 2], must not be ignored).
+      for (const b of a.atList) { const v = brokers[b], r = v?.billedToListRange; if (v?.billedToListMedian !== 1 || !Array.isArray(r) || r.length !== 2 || r[0] !== 1 || r[1] !== 1) return `${arm}/${b}: did not bill list price on every priced call`; }
       // Above list on every priced call: a finite range whose low end is above 1, the median inside it (review be20adea
       // item 49: a median of 2 with the inverted range [2, 0.5] passed when only the low end was read).
       const v = brokers[a.above], range = v.billedToListRange, median = v.billedToListMedian;
