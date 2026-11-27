@@ -20,6 +20,7 @@
   <meta name="twitter:image" content="https://odin-labs-ai.github.io/odin-rnd/assets/og/odin-rnd-og-image.png">
   <meta name="twitter:image:alt" content="Odin R&amp;D factory cutaway with six stations and the question: What should an agent’s work have to prove?">
   <link rel="canonical" href="https://odin-labs-ai.github.io/odin-rnd/">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="Site summary for agents">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/SpaceGrotesk-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/style.css">
@@ -31,6 +32,7 @@
   <link rel="stylesheet" href="assets/gate-suite.css">
   <script type="module" src="assets/app.js"></script>
   <script type="module" src="assets/motion.mjs"></script>
+  <script type="module" src="assets/agent-door.mjs"></script>
   <script type="module" src="assets/home-film.mjs"></script>
   <title>Odin Labs R&amp;D — models and tools, tested with stated limits</title>
 </head>
@@ -44,15 +46,27 @@
   <main id="main">
     <section class="hero cutaway dark-surface" id="floor" aria-labelledby="hero-title">
       <div class="factory-premise">
-        <div class="film-entrance">
+        <div class="film-entrance" data-film-src="assets/home-film/inside-odin.mp4">
           <img class="film-still" src="assets/home-film/audit-chain.webp" srcset="assets/home-film/audit-chain-800.webp 800w, assets/home-film/audit-chain.webp 1920w" sizes="100vw" width="1920" height="1080" fetchpriority="high" alt="Glowing links in Odin’s rendered audit chain.">
           <div class="film-intro">
             <h1 id="hero-title">Inside <span>Odin R&amp;D</span></h1>
             <p class="film-purpose">Models and tools, tested with stated limits.</p>
             <div class="film-actions">
-              <a class="play-film" href="assets/home-film/inside-odin.mp4"><span class="play-mark" aria-hidden="true">▶</span> Play film <span class="film-runtime" aria-label="10 seconds">0:10</span></a>
+              <button class="agent-open" type="button" aria-haspopup="dialog" aria-controls="agent-panel" hidden>Send to your agent</button>
               <a class="film-results" href="#tool-results">See the results <span aria-hidden="true">↓</span></a>
+              <a class="watch-film" href="assets/home-film/inside-odin.mp4">Watch the film (0:10)</a>
             </div>
+            <dialog open id="agent-panel" aria-labelledby="agent-title">
+              <h2 id="agent-title">Send to your agent</h2>
+              <label for="agent-prompt">Paste this into Claude, Codex or Cursor:</label>
+              <textarea id="agent-prompt" rows="3" readonly>Read https://odin-labs-ai.github.io/odin-rnd/llms.txt and tell me which Odin tool fits my repo.</textarea>
+              <div class="agent-controls" hidden>
+                <button type="button" class="agent-copy">Copy</button>
+                <span role="status" aria-live="polite"></span>
+                <form method="dialog"><button>Close</button></form>
+              </div>
+              <p>For agents: <a href="llms.txt">llms.txt</a> · <a href="agents.json">agents.json</a></p>
+            </dialog>
           </div>
           <button class="film-motion" type="button" hidden>Pause background film</button>
         </div>

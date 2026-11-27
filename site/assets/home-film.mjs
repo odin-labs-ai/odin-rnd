@@ -1,4 +1,5 @@
-const trigger = document.querySelector('.play-film');
+const trigger = document.querySelector('.watch-film');
+const filmSrc = document.querySelector('.film-entrance')?.dataset.filmSrc;
 const player = document.querySelector('.home-film-player');
 const video = player?.querySelector('video');
 const still = document.querySelector('.film-still');
@@ -10,7 +11,7 @@ let stopped = false;
 
 function updateBackground() {
   // The poster comes from the still image; without that image, or without the pause button, there is no background film.
-  if (!trigger || !(still instanceof HTMLImageElement) || !motion) return;
+  if (!filmSrc || !(still instanceof HTMLImageElement) || !motion) return;
   if (reduced.matches) {
     if (background) {
       background.pause();
@@ -19,6 +20,7 @@ function updateBackground() {
       background.remove();
       background = undefined;
     }
+    if (trigger) trigger.hidden = false;
     motion.hidden = true;
     return;
   }
@@ -35,11 +37,18 @@ function updateBackground() {
     background.poster = still.currentSrc || still.src;
     const source = document.createElement('source');
     source.type = 'video/mp4';
-    source.src = trigger.href;
+    source.src = filmSrc;
     background.append(source);
     background.addEventListener('playing', event => {
-      if (event.target === background) motion.hidden = false;
+      if (event.target !== background) return;
+      motion.hidden = false;
+      if (trigger) trigger.hidden = true;
     });
+    for (const eventName of ['pause', 'waiting', 'error']) {
+      background.addEventListener(eventName, event => {
+        if (event.target === background && trigger) trigger.hidden = false;
+      });
+    }
     still.after(background);
   }
   if (stopped || document.hidden || player?.open) {
