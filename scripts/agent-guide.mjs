@@ -1,0 +1,62 @@
+import { SITE_ORIGIN as site } from './site-header.mjs';
+import { toolGuide } from './tool-guide.mjs';
+
+const source = 'https://github.com/odin-labs-ai/odin-rnd';
+const witnessMeasures = {
+  'test-witness': ['defects-detected', 'seeded invoice defects caught by the strong test suite'],
+  'migration-witness': ['declared-preservation', 'preservation cases met the expected invoice output in both versions'],
+  'ci-witness': ['controlled-corrections', 'authored CI corrections passed their declared assertions'],
+};
+
+function latestResult(key, experiments, witnesses) {
+  if (key === '001' || key === '000') {
+    const run = experiments.runs.find(run => run.id === 'module-layering');
+    const text = key === '001'
+      ? `TypeScript import fixture: GREEN ${run.cleanScore} on the clean tree, RED ${run.driftScore} on the forbidden import.`
+      : `${experiments.runs.filter(run => run.passed).length} of ${experiments.runs.length} packaged examples distinguished clean and rule-breaking inputs.`;
+    return { text, dataUrl: site + 'data/experiments.json', recordedAt: experiments.completedAt };
+  }
+  const record = witnesses.find(record => record.project === key);
+  const [metricId, description] = witnessMeasures[key];
+  const metric = record.metrics.find(metric => metric.id === metricId);
+  return {
+    text: `${metric.numerator} of ${metric.denominator} ${description}.`,
+    dataUrl: site + `data/witnesses/${key}.json`,
+    recordedAt: record.completedAt,
+  };
+}
+
+export function agentGuide(experiments, witnesses, generatedAt) {
+  const tools = Object.entries(toolGuide).filter(([, tool]) => tool.group === 'Odin tools')
+    .map(([key, tool]) => ({
+      name: tool.title,
+      url: site + (key === '001' ? 'experiments/' : key === '000' ? 'projects/#odin-tools' : tool.startHref),
+      checks: tool.what + ' ' + tool.use,
+      latestResult: latestResult(key, experiments, witnesses),
+    }));
+  return {
+    site,
+    summary: 'Odin Labs R&D tests tools on bounded examples. Match a repository’s task to a tool below and cite its dated data file. The results describe the recorded fixtures.',
+    tools,
+    studies: { closedDoor: site + 'partners/#closed-door', contact: site + 'work-with-us/' },
+    methods: site + 'methods/',
+    source,
+    licence: source + '/blob/main/LICENSE',
+    generatedAt,
+  };
+}
+
+export function renderLlms(guide) {
+  const lines = ['# Odin Labs R&D', '', '> ' + guide.summary, '', '## Odin tools', ''];
+  for (const { name, url, checks, latestResult } of guide.tools) {
+    lines.push(`- [${name}](${url}): ${checks} [Recorded ${latestResult.recordedAt}](${latestResult.dataUrl}): ${latestResult.text}`);
+  }
+  lines.push('', '## Work with the lab', '',
+    `- [Closed-door studies](${guide.studies.closedDoor}): See how the lab handles private studies under NDA.`,
+    `- [Work with us](${guide.studies.contact}): Describe the workflow and the question your team wants to test.`,
+    `- [Methods](${guide.methods}): How the lab checks a result and reports its limits.`,
+    '', '## Source and licence', '',
+    `- [Source repository](${guide.source}): Inspect or reproduce the public experiments.`,
+    `- [Licence](${guide.licence}): Read the repository’s Apache licence.`, '');
+  return lines.join('\n');
+}
