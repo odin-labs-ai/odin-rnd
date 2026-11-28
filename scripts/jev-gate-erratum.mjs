@@ -1,7 +1,7 @@
 // Validates EXP 005 erratum 01, a dated, citation-only note beside the frozen pre-registration: it corrects
 // one source link and changes nothing else. The pre-registration stays byte-identical; this note names it by
-// sha256, states the link as the record has it and the link that resolves, and the build renders one dated
-// line beside that source on the field note.
+// sha256, states the link as the record has it and the link that resolves, and the build points that source's
+// link on the field note at the one that resolves and renders one dated line beside it.
 //   node scripts/jev-gate-erratum.mjs --check   validate; print the erratum's sha256
 //   node scripts/jev-gate-erratum.mjs --pin     after review, pin the erratum's sha256 in erratum-01.sha256
 import assert from 'node:assert/strict';
@@ -77,23 +77,33 @@ export function checkErratum(root = '.') {
   return { record, sha256: sha256(bytes), bytes };
 }
 
+// The source entry's own link on the built note was the record's dead DOI until the live audit of 28 Nov 2026
+// (RND-LIVE-01): a visitor clicking it got doi.org's "DOI not found". Since then the build points that link at the
+// corrected DOI and the dated line says so. The frozen pre-registration and erratum 01 stay byte-identical (both are
+// pinned and published): the record still holds the old link, which the erratum names, and its statement stays true.
+export const LINK_CORRECTED = Object.freeze({ date: '2026-11-28', text: '28 Nov 2026' });
+
 // The dated line the field note shows inside the corrected source's entry. `prefix` reaches the data dir from the page.
 export function renderErratumLine(erratum, correction, prefix = '../') {
   const shown = decodeURIComponent(correction.now.slice('https://'.length));
   const [before, after] = erratum.statement.split(placeholder);
-  return ` <span><strong>${escape(erratum.statusText)}:</strong> ${escape(before)}<a href="${escape(correction.now)}">${escape(shown)}</a>${escape(after)} <a href="${prefix}${erratumDataPath}">The erratum record</a>.</span>`;
+  return ` <span><strong>${escape(erratum.statusText)}:</strong> ${escape(before)}<a href="${escape(correction.now)}">${escape(shown)}</a>${escape(after)} The link on this entry was corrected on ${escape(LINK_CORRECTED.text)}. <a href="${prefix}${erratumDataPath}">The erratum record</a>.</span>`;
 }
 
-// The built note: each corrected source's entry carries the dated line, before its closing </li>. Nothing else moves.
+// The built note: each corrected source's entry links the corrected DOI and carries the dated line, before its closing
+// </li>. Nothing else moves.
 export function amendNoteErratum(note, erratum) {
   let out = note;
   for (const c of erratum.corrections) {
     const marker = `<li><a href="${escape(c.was)}">`;
-    assert.equal(out.split(marker).length, 2, `The note must list ${c.sourceId} exactly once`);
     assert(!out.includes(`<a href="${escape(c.now)}">`), `The note already carries the corrected link for ${c.sourceId}`);
-    const at = out.indexOf('</li>', out.indexOf(marker));
+    assert.equal(out.split(marker).length, 2, `The note must list ${c.sourceId} exactly once`);
+    assert.equal(out.split(`href="${escape(c.was)}"`).length, 2, `The note must link the record's ${c.sourceId} DOI only in its entry`);
+    const start = out.indexOf(marker);
+    const at = out.indexOf('</li>', start);
     assert(at > 0, `No list item end after ${c.sourceId}`);
-    out = out.slice(0, at) + renderErratumLine(erratum, c) + out.slice(at);
+    const entry = `<li><a href="${escape(c.now)}">` + out.slice(start + marker.length, at);
+    out = out.slice(0, start) + entry + renderErratumLine(erratum, c) + out.slice(at);
   }
   return out;
 }
