@@ -2,6 +2,9 @@
 // into the home land on something a visitor can see, the visible page is short, and the proof strip still passes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { agentGuide, renderLlms } from './agent-guide.mjs';
+import { projects } from './witness-records.mjs';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative } from 'node:path';
@@ -366,4 +369,13 @@ test('both agent guides cite the dated measurements in the published data, in di
   }
   assert.match(read('robots.txt'), /User-agent: \*\s+Allow: \/\s/);
   for (const file of ['agents.json', 'llms.txt']) assert.ok(read('sitemap.xml').includes(guide.site + file + '</loc>'));
+});
+
+test('the source edition describes the historical recordings in the checkout', () => {
+  // CI regenerates its working records. The source edition must describe the ones committed with it.
+  const record = path => JSON.parse(execFileSync('git', ['show', 'HEAD:site/data/' + path], { encoding: 'utf8' }));
+  const source = JSON.parse(readFileSync('site/agents.json', 'utf8'));
+  const expected = agentGuide(record('experiments.json'), projects.map(key => record(`witnesses/${key}.json`)), source.generatedAt);
+  assert.deepEqual(source, expected);
+  assert.equal(readFileSync('site/llms.txt', 'utf8'), renderLlms(expected));
 });
