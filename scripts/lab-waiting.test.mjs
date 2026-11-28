@@ -49,6 +49,24 @@ test('laneCites escapes ~ and / in an object key per RFC 6901 (a literal / or ~ 
   assert.equal(laneCites({ 'a/~/b': laneCite() })[0].at, '/a~1~0~1b');
 });
 
+test('a literal "a/b" key and a nested a -> b object get two DIFFERENT pointers, and unescaping each one (RFC 6901) resolves back to its own cite, never the other', () => {
+  const flatCite = laneCite({ commit: '1'.repeat(40) });
+  const nestedCite = laneCite({ commit: '2'.repeat(40) });
+  const record = { 'a/b': flatCite, a: { b: nestedCite } };
+  const found = laneCites(record);
+  assert.equal(found.length, 2);
+  const byCommit = new Map(found.map(f => [f.cite.commit, f.at]));
+  assert.notEqual(byCommit.get(flatCite.commit), byCommit.get(nestedCite.commit), 'the flat key and the nested path must not collide on the same pointer string');
+  // RFC 6901 §4's own decode order: '~1' -> '/' first, then '~0' -> '~' -- the reverse of escapeToken's own order.
+  const resolve = (obj, pointer) => {
+    if (pointer === '') return obj;
+    const segments = pointer.slice(1).split('/').map(s => s.replaceAll('~1', '/').replaceAll('~0', '~'));
+    return segments.reduce((o, seg) => o[seg], obj);
+  };
+  assert.equal(resolve(record, byCommit.get(flatCite.commit)), flatCite, "the flat key's own pointer must resolve back to the flat-key cite");
+  assert.equal(resolve(record, byCommit.get(nestedCite.commit)), nestedCite, "the nested path's own pointer must resolve back to the nested cite");
+});
+
 function withFixture(fn) {
   const root = mkdtempSync(join(tmpdir(), 'lab-waiting-'));
   try {
@@ -123,6 +141,31 @@ test('list() skips a dangling symlink (its target does not exist) instead of thr
     mkdirSync(join(labsDir, 'agent-space'), { recursive: true });
     symlinkSync(join(labsDir, 'agent-space', 'does-not-exist.json'), join(labsDir, 'agent-space', 'dangling.json'));
     assert.deepEqual(list(labsDir).items, []);
+  });
+});
+
+test('list() still follows an in-tree symlink even when the lab root itself is reached through a symlink (the root is realpath\'d once, not compared as literally passed)', () => {
+  withFixture(root => {
+    const realBase = join(root, 'real');
+    mkdirSync(join(realBase, 'site', 'data', 'labs', 'agent-space'), { recursive: true });
+    const linkedBase = join(root, 'link');
+    symlinkSync(realBase, linkedBase, 'junction');
+    const labsDirViaLink = join(linkedBase, 'site', 'data', 'labs');
+    const realFile = join(realBase, 'site', 'data', 'labs', 'agent-space', 'real.json');
+    writeFileSync(realFile, JSON.stringify({ source: laneCite() }));
+    symlinkSync(realFile, join(realBase, 'site', 'data', 'labs', 'agent-space', 'alias.json'));
+    assert.equal(list(labsDirViaLink).items.length, 2, 'both the real file and its in-tree alias must be found, even though the walk reaches them through the root-level symlink too');
+  });
+});
+
+test('list() fails loudly on a symlink loop, never as "nothing to walk" -- only a dangling target (ENOENT) is swallowed', () => {
+  withFixture((root, labsDir) => {
+    mkdirSync(join(labsDir, 'agent-space'), { recursive: true });
+    const a = join(labsDir, 'agent-space', 'loop-a.json');
+    const b = join(labsDir, 'agent-space', 'loop-b.json');
+    symlinkSync(b, a);
+    symlinkSync(a, b);
+    assert.throws(() => list(labsDir), e => e.code === 'ELOOP', 'a symlink loop must propagate (ELOOP), not be swallowed like a dangling target');
   });
 });
 
@@ -204,6 +247,26 @@ test('CLI: flip refuses (not yet built) and leaves every real record byte-for-by
   } finally {
     assert.deepEqual(readFileSync(RECORD), before, 'flip must not touch the real record even on its refused path');
   }
+});
+
+test('CLI: flip, pointed at a disposable fixture via LAB_WAITING_LABS_DIR, refuses and leaves EVERY record in that fixture byte-for-byte unchanged -- not just this repository\'s own one real cite', () => {
+  withFixture((root, labsDir) => {
+    mkdirSync(join(labsDir, 'agent-space'), { recursive: true });
+    mkdirSync(join(labsDir, 'rogue'), { recursive: true });
+    const citeFile = join(labsDir, 'agent-space', 'outage.json');
+    const otherFile = join(labsDir, 'rogue', 'record.json');
+    // The fixture's cite names the exact --commit value flip is asked to flip, so a refusal that touched anything
+    // would be touching precisely the record this call targets, not some unrelated file.
+    writeFileSync(citeFile, JSON.stringify({ source: laneCite({ commit: COMMIT }) }));
+    writeFileSync(otherFile, JSON.stringify({ runs: [{ onMain: true, commit: BASE }] }));
+    const before = { cite: readFileSync(citeFile), other: readFileSync(otherFile) };
+    assert.throws(
+      () => execFileSync('node', ['scripts/lab-waiting.mjs', 'flip', '--commit', COMMIT, '--main', '1'.repeat(40), '--checked', '2026-11-28', '--compare', 'diverged'], { stdio: 'pipe', env: { ...process.env, LAB_WAITING_LABS_DIR: labsDir } }),
+      e => e.status === 1 && /not yet implemented/.test(e.stderr.toString()),
+    );
+    assert.deepEqual(readFileSync(citeFile), before.cite, 'the record holding the exact --commit value must stay untouched');
+    assert.deepEqual(readFileSync(otherFile), before.other, 'every other record in the fixture must stay untouched too');
+  });
 });
 
 test('CLI: flip with a missing argument refuses before trying anything', () => {

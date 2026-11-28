@@ -38,13 +38,20 @@ function withinRoot(root, real) {
 // A symlink under site/data/labs/ is attacker-controlled on this public repo (anyone can open a PR adding one). A
 // dangling symlink is skipped (nothing to walk); one whose real target escapes `root` is never followed or read --
 // this registry must not become a way to read an arbitrary path elsewhere on the checkout or the filesystem. A
-// symlink whose real target stays inside the lab tree is followed like any other entry.
-function* walkJson(dir, root = dir) {
+// symlink whose real target stays inside the lab tree is followed like any other entry. `root` must already be
+// realpath'd by the caller (list() does this once, before the walk starts): comparing a realpath'd link target
+// against a non-realpath'd root would wrongly judge an in-tree link as escaping whenever the root itself sits
+// under a symlink (for example macOS's /tmp, which a fixture test's tmpdir() lands under).
+function* walkJson(dir, root) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isSymbolicLink()) {
       let real;
-      try { real = realpathSync(path); } catch { continue; }
+      // Only a dangling target (ENOENT) is "nothing to walk". Any other failure resolving the link (permissions,
+      // a symlink loop) is a real problem with this registry's own completeness, the same class as an unreadable
+      // file: "could not check" must never silently read as "nothing there".
+      try { real = realpathSync(path); }
+      catch (error) { if (error.code === 'ENOENT') continue; throw error; }
       if (!withinRoot(root, real)) continue;
       const info = statSync(real);
       if (info.isDirectory()) { yield* walkJson(path, root); continue; }
@@ -86,7 +93,7 @@ export function laneCites(value, at = '') {
 export function list(labsDir = process.env.LAB_WAITING_LABS_DIR || LABS_DIR) {
   const siteRoot = dirname(dirname(labsDir));
   const items = [];
-  for (const path of walkJson(labsDir)) {
+  for (const path of walkJson(labsDir, realpathSync(labsDir))) {
     const file = relative(siteRoot, path).split('\\').join('/');
     const lab = file.split('/')[2];
     // A record present in the tree but unreadable (permissions, I/O, vanished mid-walk) is a real problem with this
@@ -113,8 +120,8 @@ export function list(labsDir = process.env.LAB_WAITING_LABS_DIR || LABS_DIR) {
   return { format: 'odin-lab-waiting', version: 1, items };
 }
 
-function flip() {
-  console.error('lab-waiting.mjs flip: not yet implemented (WO-01 follow-on); no record changed');
+function flip(labsDir) {
+  console.error(`lab-waiting.mjs flip: not yet implemented (WO-01 follow-on); no record changed under ${labsDir}`);
   return 1;
 }
 
@@ -135,7 +142,7 @@ export function main(argv) {
     for (const name of ['commit', 'main', 'checked', 'compare']) {
       if (!arg(name)) { console.error(`lab-waiting.mjs flip: --${name} is required`); return 2; }
     }
-    return flip();
+    return flip(process.env.LAB_WAITING_LABS_DIR || LABS_DIR);
   }
   console.error('usage: lab-waiting.mjs list [--json] | flip --commit <sha> --main <sha> --checked <date> --compare <word>');
   return 2;
