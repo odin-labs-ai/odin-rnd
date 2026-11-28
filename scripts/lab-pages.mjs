@@ -7,8 +7,9 @@
 // scripts/number-provenance.mjs as a link to that record; the same module checks the built pages at the end of the
 // build. The page configuration files (site/data/provider-economics.json, site/data/evidence.json) hold words and
 // JSON pointers, never a number that is shown.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, posix } from 'node:path';
 import { format, NUMBER_WORDS, quoteProblem, recordProblem, resolvePointer, SOURCE_FILE } from './number-provenance.mjs';
 import { failoverFigure } from './failover-figure.mjs';
 import { displayNames, PROBE } from './broker-probe.mjs';
@@ -33,7 +34,43 @@ export function siteReader(root = 'site', repoRoot = join(root, '..')) {
   // The same record check the build gate runs: a number comes only from a measured experiment record.
   read.recordProblem = path => { const full = join(root, path); return existsSync(full) ? recordProblem(path, readFileSync(full, 'utf8'), repoRoot) : `${path} does not exist`; };
   read.quoteProblem = path => { const full = join(root, path); return existsSync(full) ? quoteProblem(path, readFileSync(full, 'utf8'), repoRoot) : `${path} does not exist`; };
+  read.planProblem = path => planProblem(read(path), path, root, repoRoot);
   return read;
+}
+
+const PLAN_PATH = /^experiments\/[a-z0-9][a-z0-9-]*\/preregistration\.json$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+const isFile = full => existsSync(full) && statSync(full).isFile();
+/**
+ * Why a result record (site-relative `path`, parsed `record`) does not show that its finding was planned in writing
+ * before the run (null when it does). Only two fields count, each checked against a committed file, never a key's
+ * mere presence (review be20adea NEW-P1: "preregistration": null passed): `preregistration`, the repository path of the
+ * committed pre-registration (experiments/<slug>/preregistration.json, an existing file holding a JSON object), or
+ * `preregistrationSha256`, the sha256 of the pre-registration published beside the record (preregistration.json in the
+ * record's folder of the site).
+ */
+export function planProblem(record, path, root = 'site', repoRoot = join(root, '..')) {
+  if (!record || typeof record !== 'object') return `${path} is not a record`;
+  const why = [];
+  if (Object.hasOwn(record, 'preregistration')) {
+    const plan = record.preregistration;
+    if (typeof plan !== 'string' || !PLAN_PATH.test(plan)) why.push(`preregistration is ${JSON.stringify(plan)}, not experiments/<slug>/preregistration.json`);
+    else if (!isFile(join(repoRoot, plan))) why.push(`preregistration ${plan} is not a committed file`);
+    else {
+      let parsed = null;
+      try { parsed = JSON.parse(readFileSync(join(repoRoot, plan), 'utf8')); } catch { /* reported below */ }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) why.push(`preregistration ${plan} does not hold a JSON object`);
+      else return null;
+    }
+  }
+  if (Object.hasOwn(record, 'preregistrationSha256')) {
+    const digest = record.preregistrationSha256, beside = posix.join(posix.dirname(path), 'preregistration.json');
+    if (typeof digest !== 'string' || !HEX64.test(digest)) why.push(`preregistrationSha256 is ${JSON.stringify(digest)}, not a sha256`);
+    else if (!isFile(join(root, beside))) why.push(`preregistrationSha256 has no published ${beside} to match`);
+    else if (createHash('sha256').update(readFileSync(join(root, beside))).digest('hex') !== digest) why.push(`preregistrationSha256 is not the sha256 of ${beside}`);
+    else return null;
+  }
+  return why.length ? `${path}: ${why.join('; ')}` : `${path} carries no preregistration or preregistrationSha256`;
 }
 
 /** Why `text` (page configuration prose) states a number: a digit of any script, or a number word. */
@@ -224,8 +261,12 @@ export const ASSERTS = {
       const brokers = x.perBroker ?? {};
       if (JSON.stringify(Object.keys(brokers).sort()) !== JSON.stringify(want)) return `${arm}: the brokers are ${Object.keys(brokers).join(', ')}, not ${want.join(', ')}`;
       for (const b of a.atList) { const v = brokers[b]; if (v.billedToListMedian !== 1 || v.billedToListRange?.[0] !== 1 || v.billedToListRange?.[1] !== 1) return `${arm}/${b}: did not bill list price on every priced call`; }
-      const v = brokers[a.above];
-      if (!(v.billedToListMedian > 1) || !(v.billedToListRange?.[0] > 1)) return `${arm}/${a.above}: did not bill above list price on every priced call`;
+      // Above list on every priced call: a finite range whose low end is above 1, the median inside it (review be20adea
+      // item 49: a median of 2 with the inverted range [2, 0.5] passed when only the low end was read).
+      const v = brokers[a.above], range = v.billedToListRange, median = v.billedToListMedian;
+      const ordered = Array.isArray(range) && range.length === 2 && range.every(Number.isFinite) && range[0] <= range[1] && Number.isFinite(median) && range[0] <= median && median <= range[1];
+      if (!ordered) return `${arm}/${a.above}: its billed-to-list median and range are not a measured range holding the median`;
+      if (!(range[0] > 1)) return `${arm}/${a.above}: did not bill above list price on every priced call`;
     }
     return null;
   },
@@ -236,7 +277,10 @@ export const ASSERTS = {
     const list = at && typeof at === 'object' ? Object.values(at) : [];
     if (list.length < 2) return 'fewer than two entries to compare';
     const values = list.map(x => a.path.reduce((v, k) => v?.[k], x));
-    return values.every(v => v !== undefined && v === values[0]) ? null : `${a.path.join('/')} differs: ${values.join(', ')}`;
+    // A measurement is a finite number: two missing (null, undefined) or non-numeric values are not "the same spread"
+    // (review be20adea item 49).
+    if (!values.every(Number.isFinite)) return `${a.path.join('/')} is not a measured number in every entry: ${values.map(v => JSON.stringify(v)).join(', ')}`;
+    return values.every(v => v === values[0]) ? null : `${a.path.join('/')} differs: ${values.join(', ')}`;
   },
   'intervals-overlap': (read, a) => {
     const [path, pointer = ''] = a.source.split('#');
@@ -348,12 +392,11 @@ export function renderLabProof(read, up = '../', { plain = false } = {}) {
   // Every finding on the home and the lab on a page carries its limit (plain-language home, 2026-11-16).
   const bare = config.claims.filter(c => typeof c.limit !== 'string' || !c.limit.trim()).map(c => c.id);
   if (bare.length) throw new Error(`site/${PAGES['one-pager'].config}: claim ${bare.join(', ')} has no limit`);
-  // The home says each finding shown was planned in writing before it ran: every claim's record must carry its pre-registration.
-  const unplanned = config.claims.filter(c => {
-    const [path] = (c.record ?? '').split('#');
-    return !Object.keys(read(path) ?? {}).some(k => /^preregistration/.test(k));
-  }).map(c => c.id);
-  if (unplanned.length) throw new Error(`site/${PAGES['one-pager'].config}: claim ${unplanned.join(', ')} reads a record with no pre-registration`);
+  // The home says each finding shown was planned in writing before it ran: every claim's record must carry its
+  // pre-registration as evidence a committed file confirms (planProblem), not merely a key that starts with the word.
+  if (typeof read.planProblem !== 'function') throw new Error(`site/${PAGES['one-pager'].config}: this reader cannot check pre-registrations (use siteReader)`);
+  const unplanned = config.claims.map(c => [c.id, read.planProblem((c.record ?? '').split('#')[0])]).filter(([, why]) => why);
+  if (unplanned.length) throw new Error(`site/${PAGES['one-pager'].config}: claim ${unplanned.map(([id]) => id).join(', ')} reads a record with no pre-registration (${unplanned.map(([, why]) => why).join('; ')})`);
   return renderClaims(read, config.claims, up, { plain });
 }
 

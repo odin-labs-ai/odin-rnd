@@ -35,7 +35,9 @@ export function failoverFigure(record) {
       const key = config + '/' + fault;
       const cell = record.verdict.scenarios[key];
       if (cell?.labelled_fault !== false || cell.compared_metric !== metric) throw new Error('Unexpected compared scenario: ' + key);
-      if (cell.verdict === 'mongodb-fits' && cell.gates.mongo && cell.gates.pg && Number.isFinite(cell.repro_median_diff)) {
+      // Both feed gates must be exactly true, as the F2b check above requires exact booleans: a string "false" or any
+      // other truthy stand-in is a changed comparison, never a timed cell (review be20adea NEW-P1).
+      if (cell.verdict === 'mongodb-fits' && cell.gates?.mongo === true && cell.gates?.pg === true && Number.isFinite(cell.repro_median_diff)) {
         if (cell.repro_median_diff < 0) return -cell.repro_median_diff;
         // Same comparison, but the result moved: MongoDB was not faster. The build stops so the "MongoDB faster by"
         // caption is never published over it; the figure and its caption are rewritten to say what the rerun found.

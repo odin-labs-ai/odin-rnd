@@ -251,6 +251,56 @@ test('a home claim with a fragment checks the plan on its underlying result reco
   assert.throws(render, /proof-review-cost reads a record with no pre-registration/);
 });
 
+test('a pre-registration key that is present but empty, unknown or unverifiable is not plan evidence (review be20adea NEW-P1)', () => {
+  const claims = siteReader()('data/lab-proof.json').claims;
+  const byPath = id => claims.find(c => c.id === id).record.split('#')[0];
+  // The committed records each carry a recognised field a committed file confirms.
+  for (const c of claims) assert.equal(siteReader().planProblem(c.record.split('#')[0]), null, c.id);
+  const cases = [
+    ['proof-review-cost', r => { r.preregistration = null; }, /preregistration is null, not experiments\/<slug>\/preregistration\.json/],
+    ['proof-review-cost', r => { r.preregistration = ''; }, /preregistration is "", not/],
+    ['proof-review-cost', r => { r.preregistration = 'experiments/nope/preregistration.json'; }, /preregistration experiments\/nope\/preregistration\.json is not a committed file/],
+    ['proof-review-cost', r => { delete r.preregistration; r.preregistrationNote = 'planned'; }, /carries no preregistration or preregistrationSha256/],
+    ['proof-brokers', r => { r.preregistrationSha256 = null; }, /preregistrationSha256 is null, not a sha256/],
+    ['proof-brokers', r => { r.preregistrationSha256 = '0'.repeat(64); }, /preregistrationSha256 is not the sha256 of data\/broker-same-model\/preregistration\.json/],
+  ];
+  for (const [id, edit, pattern] of cases) {
+    const read = siteReader();
+    edit(read(byPath(id)));
+    assert.match(read.planProblem(byPath(id)), pattern, `${id}: ${pattern}`);
+    assert.throws(() => renderLabProof(read, '', { plain: true }), new RegExp(`claim ${id} reads a record with no pre-registration`), `${id}: ${pattern}`);
+  }
+  // A reader that cannot check the files is refused, never trusted.
+  const bare = path => siteReader()(path);
+  assert.throws(() => renderLabProof(bare, '', { plain: true }), /cannot check pre-registrations/);
+});
+
+test('billed-above-list needs a measured range holding the median, and equal-across needs measured numbers (review be20adea item 49)', () => {
+  const arms = perBroker => ({ 'r.json': { perArm: { sonnet: { perBroker } } } });
+  const reader = data => path => data[path] ?? null;
+  const atList = { billedToListMedian: 1, billedToListRange: [1, 1] };
+  const a = { source: 'r.json#/perArm', atList: ['A', 'C'], above: 'B' };
+  const check = B => ASSERTS['billed-above-list'](reader(arms({ A: atList, B, C: atList })), a);
+  assert.equal(check({ billedToListMedian: 1.1, billedToListRange: [1.1, 1.1] }), null);
+  assert.equal(check({ billedToListMedian: 1.5, billedToListRange: [1.2, 2] }), null);
+  for (const B of [
+    { billedToListMedian: 2, billedToListRange: [2, 0.5] }, // inverted range
+    { billedToListMedian: 3, billedToListRange: [1.2, 2] }, // median outside the range
+    { billedToListMedian: 1.5, billedToListRange: [1.2] },
+    { billedToListMedian: 1.5, billedToListRange: [1.2, null] },
+    { billedToListMedian: '1.5', billedToListRange: [1.2, 2] },
+    { billedToListRange: [1.2, 2] },
+  ]) assert.match(check(B) ?? 'accepted', /sonnet\/B: its billed-to-list median and range are not a measured range holding the median/, JSON.stringify(B));
+  assert.match(check({ billedToListMedian: 1, billedToListRange: [1, 1.2] }), /did not bill above list price on every priced call/);
+  const equal = values => ASSERTS['equal-across'](reader({ 'e.json': { perArm: Object.fromEntries(values.map((v, i) => [`arm${i}`, { rate: { spread: v } }])) } }), { source: 'e.json#/perArm', path: ['rate', 'spread'] });
+  assert.equal(equal([0.1, 0.1]), null);
+  for (const values of [[null, null], [undefined, undefined], ['x', 'x'], [NaN, NaN], [0.1, null]])
+    assert.match(equal(values) ?? 'accepted', /rate\/spread is not a measured number in every entry/, JSON.stringify(values));
+  assert.match(equal([0.1, 0.2]), /rate\/spread differs: 0\.1, 0\.2/);
+  // The committed claims still pass with their real records.
+  assert.match(renderLabProof(siteReader(), '../'), /href="\.\.\/data\//);
+});
+
 // The home page's descriptions (name, og, twitter) are what a link preview shows. Each that speaks of publishing results
 // must carry the closed-door exception, so no preview claims blanket publication (refute 2026-10-24, PR #70).
 test('home descriptions never claim blanket publication without the closed-door clause', () => {

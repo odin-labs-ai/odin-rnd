@@ -11,7 +11,7 @@ import { FIND_MARKER, GROUPS } from './find-build.mjs';
 import { FIND_EXEMPT, escapeHtml, pageTitle } from './site-chrome.mjs';
 import { journalRows } from './experiment-ledger.mjs';
 import { builtCopy } from './test-build.mjs';
-import { HEADER_LABELS, labelHtml } from './site-header.mjs';
+import { HEADER_LABELS, SITE_ORIGIN, labelHtml } from './site-header.mjs';
 
 const schema = JSON.parse(readFileSync('scripts/schemas/site-index.schema.json', 'utf8'));
 const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]);
@@ -120,6 +120,23 @@ test('each built page marks its own section current in the header, and only that
   for (const [rel, current] of Object.entries(expected)) assert.deepEqual(currentOf(rel), current, rel);
 });
 
+// The site footer, as scripts/site-header.mjs addFooterLinks finds it: class "site-footer" as a whole class token (not
+// "site-footer-x"), and its Partners link to this site's own partners/ page, relative to the page as the header pass
+// writes it (SITE_ORIGIN on the 404 page), never any URL that merely ends in partners/ (review be20adea item 17).
+const siteFooterOf = html => html.match(/<footer class="site-footer(?:"|\s[^"]*")[\s\S]*?<\/footer>/)?.[0];
+const prefixOf = rel => (rel === '404.html' ? SITE_ORIGIN : '../'.repeat(rel.split('/').length - 1));
+const partnersLinks = (footer, rel) => footer.split(`<a href="${prefixOf(rel)}partners/">Partners</a>`).length - 1;
+
+test('the footer check holds only a real site footer with the site\'s own Partners link', () => {
+  const real = '<footer class="site-footer"><div><a href="../partners/">Partners</a></div></footer>';
+  assert.equal(partnersLinks(siteFooterOf(`<body>${real}</body>`), 'labs/index.html'), 1);
+  assert.ok(siteFooterOf('<footer class="site-footer dark"><div></div></footer>'), 'another class after the token');
+  assert.equal(siteFooterOf('<footer class="site-footer-x"><div><a href="../partners/">Partners</a></div></footer>'), undefined, 'a lookalike footer class');
+  for (const href of ['https://evil.example/partners/', '../other/partners/', 'partners/', '../../partners/'])
+    assert.equal(partnersLinks(`<footer class="site-footer"><div><a href="${href}">Partners</a></div></footer>`, 'labs/index.html'), 0, href);
+  assert.equal(partnersLinks(`<footer class="site-footer"><a href="${SITE_ORIGIN}partners/">Partners</a></footer>`, '404.html'), 1, 'the 404 page links absolutely');
+});
+
 test('the sitemap lists /journal/ and /projects/ directly before /find/, which stays last', () => {
   assert.match(readFileSync('site/sitemap.xml', 'utf8'), /<url><loc>https:\/\/odin-labs-ai\.github\.io\/odin-rnd\/journal\/<\/loc><\/url><url><loc>https:\/\/odin-labs-ai\.github\.io\/odin-rnd\/projects\/<\/loc><\/url><url><loc>https:\/\/odin-labs-ai\.github\.io\/odin-rnd\/find\/<\/loc><\/url><\/urlset>/);
 });
@@ -135,9 +152,9 @@ test('wave 3, as built: one canonical nav on every page, journal/ and projects/ 
     assert.equal(/<a href="[^"]*find\/" aria-current="page">Find<\/a>/.test(nav), rel === 'find/index.html', `${rel}: Find is current on /find/ only`);
     // Partners left the header for the footer: every built page has a site footer, and Partners is in it once. A page
     // with no footer fails here rather than skipping the check, so Partners can never vanish from both places.
-    const footer = html.match(/<footer class="site-footer[\s\S]*?<\/footer>/)?.[0];
+    const footer = siteFooterOf(html);
     assert.ok(footer, `${rel}: a site footer`);
-    assert.equal((footer.match(/href="[^"]*partners\/">Partners<\/a>/g) || []).length, 1, `${rel}: Partners once in the footer`);
+    assert.equal(partnersLinks(footer, rel), 1, `${rel}: Partners once in the footer, linking this site's partners/ page`);
   }
   const rows = page => [...readFileSync(join(dist, page), 'utf8').matchAll(/<li class="update-item" data-reveal><a href="\.\.\/([^"]+)">/g)].map(m => m[1]);
   const hrefsOf = type => index.items.filter(i => i.type === type).map(i => i.href).sort();

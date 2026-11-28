@@ -13,7 +13,7 @@
   "constraints": [
     {
       "id": "forbidden-pattern-bfetch-s-s-new-url-s-x27-data-index-json-x27-s-s",
-      "pattern": "\\bfetch\\s*\\((?!\\s*new URL\\(\\s*[\"\\x27]\\.\\./data/index\\.json[\"\\x27]\\s*,\\s*doc\\.baseURI\\s*\\)\\s*[,\\)])|\\b(?:sendBeacon|XMLHttpRequest|WebSocket|EventSource)\\s*\\(",
+      "pattern": "\\bfetch\\s*\\((?!\\s*new URL\\(\\s*[\"\\x27]\\.\\./data/index\\.json[\"\\x27]\\s*,\\s*doc\\.baseURI\\s*\\)\\s*(?:\\)|,\\s*\\{\\s*credentials:\\s*[\"\\x27]omit[\"\\x27]\\s*,\\s*redirect:\\s*[\"\\x27]error[\"\\x27]\\s*,\\s*referrerPolicy:\\s*[\"\\x27]no-referrer[\"\\x27]\\s*\\}\\s*\\)))|\\b(?:sendBeacon|XMLHttpRequest|WebSocket|EventSource)\\s*\\(",
       "severity": "high",
       "type": "forbiddenPattern"
     }
