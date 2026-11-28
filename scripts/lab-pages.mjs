@@ -284,8 +284,13 @@ export const ASSERTS = {
   },
   'intervals-overlap': (read, a) => {
     const [path, pointer = ''] = a.source.split('#');
-    const ivs = resolvePointer(read(path), pointer).map(x => x[a.field]);
+    const list = resolvePointer(read(path), pointer);
+    const ivs = Array.isArray(list) ? list.map(x => x?.[a.field]) : [];
     if (ivs.length < 2 || ivs.some(iv => !Array.isArray(iv) || iv.length !== 2)) return 'no intervals to compare';
+    // An interval is two finite numbers, low <= high: Math.max/min read [null, null] as [0, 0], so missing intervals
+    // "overlapped" (the same class as review be20adea item 49).
+    const bad = ivs.find(iv => !(iv.every(Number.isFinite) && iv[0] <= iv[1]));
+    if (bad) return `${a.field} ${JSON.stringify(bad)} is not a measured interval [low, high]`;
     return Math.max(...ivs.map(iv => iv[0])) <= Math.min(...ivs.map(iv => iv[1])) ? null : 'some intervals do not overlap';
   },
 };

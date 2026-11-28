@@ -301,6 +301,26 @@ test('billed-above-list needs a measured range holding the median, and equal-acr
   assert.match(renderLabProof(siteReader(), '../'), /href="\.\.\/data\//);
 });
 
+test('intervals-overlap needs measured, ordered intervals: [null, null] does not overlap anything (H4 residual beside item 49)', () => {
+  const overlap = ivs => ASSERTS['intervals-overlap'](path => (path === 'i.json' ? { seats: ivs.map(ci => ({ ci })) } : null), { source: 'i.json#/seats', field: 'ci' });
+  assert.equal(overlap([[0.1, 0.3], [0.2, 0.4]]), null);
+  assert.equal(overlap([[0.2, 0.2], [0.1, 0.3]]), null, 'a point interval inside another overlaps');
+  assert.equal(overlap([[0.1, 0.2], [0.3, 0.4]]), 'some intervals do not overlap');
+  for (const ivs of [
+    [[null, null], [null, null]], // Math.max(null, null) = 0 <= Math.min(null, null) = 0 passed
+    [[null, 0.5], [0.1, 0.4]], // a missing low end read as 0
+    [[0.1, 0.4], [undefined, undefined]],
+    [['0.1', '0.3'], [0.2, 0.4]],
+    [[NaN, NaN], [0.1, 0.2]],
+    [[0.1, Infinity], [0.2, 0.4]],
+    [[0.3, 0.1], [0.0, 0.5]], // inverted
+  ]) assert.match(overlap(ivs) ?? 'accepted', /is not a measured interval \[low, high\]/, JSON.stringify(ivs));
+  for (const ivs of [[[0.1, 0.3]], [[0.1, 0.3], [0.2]], [[0.1, 0.3], 0.2]]) assert.equal(overlap(ivs), 'no intervals to compare', JSON.stringify(ivs));
+  assert.equal(ASSERTS['intervals-overlap'](() => ({ seats: { a: 1 } }), { source: 'i.json#/seats', field: 'ci' }), 'no intervals to compare', 'a pointer that is not a list');
+  // The committed claims that use it (data/review-frontier/results.json caughtCI) still pass.
+  assert.match(renderLabProof(siteReader(), '../'), /href="\.\.\/data\//);
+});
+
 // The home page's descriptions (name, og, twitter) are what a link preview shows. Each that speaks of publishing results
 // must carry the closed-door exception, so no preview claims blanket publication (refute 2026-10-24, PR #70).
 test('home descriptions never claim blanket publication without the closed-door clause', () => {
