@@ -140,6 +140,9 @@ test('the home a visitor sees without opening anything is short: under the word 
   // Each finding's limit is left out by name for the same reason: a limit is shortened, never removed (PLAN B4), so its
   // words are not copy the short home may trim (scripts/lab-pages.mjs renderLabProof requires one per finding).
   visible = without(visible, /<p class="lab-limit">/);
+  // The factory drawing's sr-only description (scripts/floor.mjs) sits beside the svg, not inside it, so a
+  // sighted visitor never sees it; stripBlocks's svg exclusion above does not reach it, so it is excluded here.
+  visible = without(visible, /<p class="sr-only">/);
   const count = html => stripTags(html).split(/\s+/).filter(Boolean).length;
   const words = count(visible);
   const all = count(stripBlocks(main, ['script', 'style', 'svg']));
