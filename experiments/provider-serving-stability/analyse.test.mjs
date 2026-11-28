@@ -68,7 +68,7 @@ test('anonymiseRow: drops every identifying field, letters the broker and keyNam
   const named = {
     broker: 'eurouter', canonicalModel: 'anthropic/claude-haiku-4.5', requestedModel: 'claude-haiku-4.5',
     servedModel: 'aws-bedrock/claude-haiku-4.5', servedProvider: 'aws-bedrock',
-    estimateSource: 'price-book local-agents packages/model-price-book/src/price-book.ts:287 @ 8fbd0190',
+    estimateSource: 'price-book @ 8fbd0190',
     httpStatus: 200, keyName: 'env:RND_PROBE_EUROUTER_API_KEY', latencyMs: 700, ok: true,
     actualCostUsd: 4e-5, estimatedCostUsd: 4e-5, ts: '2026-11-12T00:00:00Z',
   };
