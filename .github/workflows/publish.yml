@@ -166,7 +166,15 @@ jobs:
           node-version: '22'
       - name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)
         run: |
-          mapfile -t files < <(find experiments -name 'analyse.test.mjs' | LC_ALL=C sort)
+          # mapfile reading from <(find ... | sort) reports only whether the READ succeeded, never find's own exit
+          # status: if find fails (experiments/ missing or unreadable), the process substitution produces no
+          # output, mapfile happily reads zero lines, and the "0 files -> nothing to run" branch below would have
+          # exited 0 on a real discovery failure, not an empty-but-successful listing. find now writes to a plain
+          # temp file first, and its own exit status is checked directly before anything reads that file.
+          tmp=$(mktemp)
+          find experiments -name 'analyse.test.mjs' > "$tmp" || { echo "::error::find could not list experiments/ for analyse.test.mjs files"; rm -f "$tmp"; exit 1; }
+          mapfile -t files < <(LC_ALL=C sort "$tmp")
+          rm -f "$tmp"
           echo "found ${#files[@]} experiment test file(s): ${files[*]:-<none>}"
           if [ "${#files[@]}" -eq 0 ]; then echo "::notice::no experiments/<slug>/analyse.test.mjs exists yet; nothing to run"; exit 0; fi
           node --test "${files[@]}"
