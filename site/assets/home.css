@@ -65,7 +65,10 @@
 }
 #floor .agent-open { padding: 0 18px; border: 0; border-radius: 3px; color: #18251f; background: #f3f4e9; cursor: pointer; }
 #floor .agent-open:hover { background: white; }
-#floor .film-results, #floor .watch-film { color: #fafbf4; text-decoration-thickness: 1px; }
+#floor .film-results, #floor .watch-film {
+  padding: 0 10px; border-radius: 3px; color: #fafbf4; background: rgb(12 27 21 / 88%);
+  text-decoration-thickness: 1px;
+}
 #floor .watch-film { font-size: 15px; }
 #floor .film-actions :focus-visible, #agent-panel :focus-visible { outline: 3px solid white; outline-offset: 3px; }
 #floor .film-actions [hidden], #agent-panel [hidden] { display: none; }
