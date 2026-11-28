@@ -8,9 +8,11 @@
 //   node experiments/record-lander-backlog/analyse.mjs           read capture/records-prs.json, write results.json
 //   node experiments/record-lander-backlog/analyse.mjs --check   recompute and exit 1 unless it equals results.json
 //
-// Inputs: capture/records-prs.json only -- the raw `gh pr list` output the preregistration describes, fetched once
-// and never hand-edited. No network, no clock inside this script: "now" (for stillOutstanding ages) is read from
-// the capture file's own fetchedAt field, frozen at capture time, not from the machine running --check later.
+// Inputs: capture/records-prs.json only -- {fetchedAt, pullRequests}, where pullRequests is gh pr list's own rows,
+// copied unchanged, and fetchedAt is the capture timestamp added when wrapping them (erratum-03.json #2: this file
+// is not itself "the raw gh pr list output" -- only its pullRequests array is). No network, no clock inside this
+// script: "now" (for stillOutstanding ages) is read from fetchedAt, frozen at capture time, not from the machine
+// running --check later.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

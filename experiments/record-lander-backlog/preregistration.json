@@ -32,7 +32,7 @@
   "metric": {
     "coverage": "For each lab: the count of distinct in-window calendar days (from window.from up to but excluding window.to) that appear in the day-list of at least one MERGED records/<lab>-* PR, divided by the number of calendar days in the window (30). A day appearing in a CLOSED-without-merging PR does not count as covered (that day was turned down, not published, by record-pr.sh's own 'closed as superseded/published on main' convention -- unless a LATER PR's merged day-list also names it, which does count).",
     "latencyDays": "For each in-window day that is covered (per the definition above): the real-valued number of days between that day's own 00:00:00Z and the mergedAt of the (first, if more than one somehow names it) MERGED PR whose day-list contains it. A day named in more than one merged PR (should not happen under record-pr.sh's own admission rules, but checked for) is flagged as an anomaly, not silently averaged.",
-    "stillOutstanding": "Any in-window day, strictly more than 3 calendar days before this record's own authoredOn date, that does not appear in any MERGED records/<lab>-* PR's day-list as of the capture fetch: listed by lab and date, with its age in days as of the capture fetch (right-censored -- it may still land later; this record reports its age at THIS record's own snapshot, not a final outcome) and whether a currently-OPEN PR already names it. A day an open PR names is still counted here and flagged open: true, not excluded -- an open PR has not yet landed, so the day is still outstanding either way, and hiding it behind an open PR that might itself be abandoned would understate the backlog, not describe it (corrected by erratum-02.json #4: the frozen analyse.mjs and its own test always worked this way; this field's wording did not match it until now)."
+    "stillOutstanding": "Any in-window day, strictly more than 3 calendar days before this record's own authoredOn date, that appears in NEITHER a merged nor a currently-OPEN records/<lab>-* PR's day-list as of the capture fetch: listed by lab and date, with its age in days as of the capture fetch (right-censored -- it may still land later; this record reports its age at THIS record's own snapshot, not a final outcome)."
   },
   "decision": {
     "rule": {
@@ -52,8 +52,8 @@
   "cost": "$0. One read-only GitHub API call against a public repository's own PR list; no private-repo read, no broker call, no new spend, no code changed in odin-labs or odin-rnd beyond this record's own experiment directory.",
   "analysis": {
     "script": "experiments/record-lander-backlog/analyse.mjs",
-    "sha256": "8daaf1d676b0de3ad275295d5c93d14b70e067ce4237ae9395ab38590ebce2c3",
-    "inputs": "capture/records-prs.json (the raw gh pr list output, copied unchanged).",
+    "sha256": "e475dcef76ec267a0df69043cc0cc170411547540329ec2ff83a3511c9310572",
+    "inputs": "capture/records-prs.json -- {fetchedAt, pullRequests}: pullRequests is gh pr list's own JSON rows, copied unchanged; fetchedAt is the capture timestamp added when wrapping those rows, and the analysis uses it (not the clock running --check later) to compute every stillOutstanding day's ageDaysAtCapture.",
     "check": "node experiments/record-lander-backlog/analyse.mjs --check exits 0 only if results.json is exactly what the frozen script computes from the committed input."
   },
   "needsReview": true,
