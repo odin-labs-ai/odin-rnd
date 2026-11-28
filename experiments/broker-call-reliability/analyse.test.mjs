@@ -59,7 +59,7 @@ test('anonymiseRow: letters the broker and keyName, drops every identifying fiel
   const named = {
     broker: 'eurouter', canonicalModel: 'anthropic/claude-haiku-4.5', requestedModel: 'claude-haiku-4.5',
     servedModel: 'aws-bedrock/claude-haiku-4.5', servedProvider: 'aws-bedrock',
-    estimateSource: 'price-book local-agents packages/model-price-book/src/price-book.ts:287',
+    estimateSource: 'price-book @ 8fbd0190',
     httpStatus: 200, keyName: 'env:RND_PROBE_EUROUTER_API_KEY', ok: true, ts: '2026-11-05T00:00:00Z',
   };
   const anon = anonymiseRow(named, letters);
