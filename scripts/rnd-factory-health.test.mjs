@@ -76,6 +76,15 @@ test('a 200 answer whose body is not valid JSON is a real failure, not a silent 
   await assert.rejects(openRecordsPRs('tok'), /./, 'same for the PR listing: a malformed page must not silently end pagination and report a partial count as complete');
 });
 
+test('a 200 answer of VALID JSON but the wrong shape is a real failure too, not an undecodable-body-only error class', async t => {
+  // {} decodes fine but has no workflow_runs array, and isn't an array either -- the recheck's point: the earlier
+  // fix only covered a body that fails to decode at all, not valid JSON shaped unexpectedly (a GitHub API change,
+  // a proxy error page served as 200, etc.).
+  withFetch(t, () => new Response(JSON.stringify({}), { status: 200 }));
+  await assert.rejects(workflowRuns({ repo: 'r', file: 'f.yml' }, 'tok'), /workflow_runs/, 'valid JSON with no workflow_runs array must reject, not resolve to []');
+  await assert.rejects(openRecordsPRs('tok'), /not an array/, 'valid JSON that is not an array must reject, not silently end pagination as if the page were empty');
+});
+
 const sameRepoHead = ref => ({ ref, repo: { full_name: 'odin-labs-ai/odin-rnd' } });
 
 test('openRecordsPRs keeps only records/* and data/broker-probe-* heads, drops everything else, sorted oldest first', async t => {

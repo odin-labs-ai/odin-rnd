@@ -56,9 +56,17 @@ const CRON_EVENTS = ['schedule', 'workflow_run'];
 /** The last `n` cron-relevant runs of one workflow file (event schedule or workflow_run only), oldest to newest:
  * [{conclusion, status, htmlUrl, createdAt}]. */
 export async function workflowRuns({ repo, file }, token, n = 7) {
-  const perEvent = await Promise.all(CRON_EVENTS.map(event =>
-    get(`/repos/${repo}/actions/workflows/${encodeURIComponent(file)}/runs?event=${event}&per_page=${n}`, token)
-      .then(json => json.workflow_runs ?? [])));
+  const perEvent = await Promise.all(CRON_EVENTS.map(event => {
+    const path = `/repos/${repo}/actions/workflows/${encodeURIComponent(file)}/runs?event=${event}&per_page=${n}`;
+    return get(path, token).then(json => {
+      // A 200 of valid JSON but the wrong shape (no workflow_runs array at all) is a real read failure too, same
+      // class as the undecodable-body case get() already lets propagate -- `json.workflow_runs ?? []` would have
+      // silently read it as "zero runs this period", indistinguishable from an actually-healthy cron with nothing
+      // scheduled yet.
+      if (!Array.isArray(json.workflow_runs)) throw new Error(`${path}: response has no workflow_runs array`);
+      return json.workflow_runs;
+    });
+  }));
   return perEvent.flat()
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
     .slice(-n)
@@ -73,8 +81,13 @@ export async function workflowRuns({ repo, file }, token, n = 7) {
 export async function openRecordsPRs(token) {
   const out = [];
   for (let page = 1; ; page++) {
-    const json = await get(`/repos/odin-labs-ai/odin-rnd/pulls?state=open&per_page=100&page=${page}`, token);
-    if (!Array.isArray(json) || !json.length) break;
+    const path = `/repos/odin-labs-ai/odin-rnd/pulls?state=open&per_page=100&page=${page}`;
+    const json = await get(path, token);
+    // A 200 of valid JSON but the wrong shape (not an array at all) is a real read failure, never the same as
+    // "this page came back empty" -- the two were conflated before, so a shape anomaly silently ended pagination
+    // early instead of raising, reporting a partial PR count exactly like a complete one.
+    if (!Array.isArray(json)) throw new Error(`${path}: response is not an array`);
+    if (!json.length) break;
     for (const pr of json) {
       const ref = pr.head?.ref ?? '';
       // A fork PR's head branch lives in the fork, not this repo, but GitHub's API still reports whatever ref name

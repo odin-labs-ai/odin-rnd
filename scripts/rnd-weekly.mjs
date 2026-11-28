@@ -87,7 +87,10 @@ async function main(argv) {
   let text = formatWeek(weekOf(feed, end));
   // Read-only, additive: a token to read Actions runs on odin-labs' private repo too is minted by the workflow
   // (rnd-weekly.yml); a run with none (a local dry run, say) says so instead of silently leaving the section out.
-  const healthToken = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  // GH_TOKEN only, deliberately: whether the step's env also carries GITHUB_TOKEN (the runner's own same-repo
+  // default) depends on runner behavior this script has no control over, and GITHUB_TOKEN cannot read a private
+  // repo's Actions runs anyway -- falling through to it would let health() run on a token known to be insufficient.
+  const healthToken = process.env.GH_TOKEN;
   text += `\n\n${healthToken ? formatFactoryHealth(await health(healthToken)) : '#### R&D factory health\nnot available this run (no token to read Actions runs with)'}`;
   if (dryRun) { console.log(text); return; }
   let response;
