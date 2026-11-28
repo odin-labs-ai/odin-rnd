@@ -36,9 +36,15 @@ export const WORKFLOWS = [
 
 async function get(path, token) {
   const response = await fetch(`${API}${path}`, { headers: { authorization: `bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'odin-rnd-factory-health' } });
-  const json = await response.json().catch(() => ({}));
-  if (response.status !== 200) throw new Error(`${path}: GitHub answered ${response.status}${json.message ? ` (${json.message})` : ''}`);
-  return json;
+  if (response.status !== 200) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(`${path}: GitHub answered ${response.status}${body.message ? ` (${body.message})` : ''}`);
+  }
+  // A 200 whose body is not valid JSON is a real read failure, not an empty result: let the parse error propagate
+  // so the caller's own error-reporting path (health()'s try/catch) reports it. Swallowing it into {} here would
+  // turn a broken page into json.workflow_runs ?? [] (zero runs) or a non-array that silently ends pagination
+  // early -- a partial PR count shown exactly like a complete one, with no error anywhere.
+  return response.json();
 }
 
 // A cron health grid should count the cron's own runs: "schedule" (the cron firing) and "workflow_run" (a chained
@@ -71,7 +77,11 @@ export async function openRecordsPRs(token) {
     if (!Array.isArray(json) || !json.length) break;
     for (const pr of json) {
       const ref = pr.head?.ref ?? '';
-      if (/^records\//.test(ref) || /^data\/broker-probe-/.test(ref)) {
+      // A fork PR's head branch lives in the fork, not this repo, but GitHub's API still reports whatever ref name
+      // the fork author chose -- a fork can name its branch records/anything or data/broker-probe-anything on
+      // purpose or by coincidence. Only a head whose own repo is this one is this factory's own automation.
+      const sameRepo = pr.head?.repo?.full_name === 'odin-labs-ai/odin-rnd';
+      if (sameRepo && (/^records\//.test(ref) || /^data\/broker-probe-/.test(ref))) {
         out.push({ number: pr.number, title: pr.title, headRefName: ref, createdAt: pr.created_at, htmlUrl: pr.html_url });
       }
     }
@@ -94,11 +104,33 @@ export async function health(token, { runs = 7 } = {}) {
   return report;
 }
 
-// A skip (a leg that by design does nothing this run, e.g. lab-runner-legs.yml's own pull_request-fetch skip) or a
-// cancellation is not a failure: drawing it red would make a healthy, by-design skip look exactly like a real
-// outage. 'neutral' (a GitHub Actions conclusion for some composite/manual outcomes) gets the same treatment.
-const BENIGN_NON_SUCCESS = new Set(['skipped', 'cancelled', 'neutral']);
-const emoji = r => (r.status !== 'completed' ? '⏳' : r.conclusion === 'success' ? '🟢' : BENIGN_NON_SUCCESS.has(r.conclusion) ? '⚪' : '🔴');
+// A skip (a leg that by design does nothing this run, e.g. lab-runner-legs.yml's own pull_request-fetch skip) is
+// unambiguously benign: drawing it red would make a healthy, by-design skip look exactly like a real outage.
+// 'neutral' (a GitHub Actions conclusion for some composite/manual outcomes) gets the same treatment. 'cancelled'
+// does NOT: GitHub Actions reports the same conclusion, 'cancelled', both for a run someone deliberately stopped
+// (benign) and for a run GitHub killed for exceeding its own timeout-minutes (a real hang worth a human's
+// attention) -- the REST API gives no field that tells the two apart. Drawing it the same white as an
+// unambiguous skip would hide a real class of failure; it gets its own, more cautious glyph instead.
+const BENIGN_NON_SUCCESS = new Set(['skipped', 'neutral']);
+const CAUTION_NON_SUCCESS = new Set(['cancelled']);
+const emoji = r => (r.status !== 'completed' ? '⏳'
+  : r.conclusion === 'success' ? '🟢'
+  : BENIGN_NON_SUCCESS.has(r.conclusion) ? '⚪'
+  : CAUTION_NON_SUCCESS.has(r.conclusion) ? '🟡'
+  : '🔴');
+
+// A cron that silently stopped firing still shows its last 7 (all-green) runs forever, with nothing to say they
+// are old: the newest run's own age is shown per row (ageLabel, used by renderLines below) so a stopped cron
+// reads as stale, not healthy.
+/** How long ago `createdAt` was, measured from `asOf` (both ISO timestamps already on the report -- this never
+ * reads the wall clock itself, so renderLines stays a pure function of its input). null if either is unreadable. */
+export function ageLabel(asOf, createdAt) {
+  const hours = (Date.parse(asOf) - Date.parse(createdAt)) / 3600000;
+  if (!Number.isFinite(hours)) return null;
+  return hours < 24 ? `${Math.round(hours * 10) / 10}h ago` : `${Math.round((hours / 24) * 10) / 10}d ago`;
+}
+
+const MAX_PRS_SHOWN = 10;
 
 // `headRefName` comes from an open PR's branch name, and on this PUBLIC repo that is attacker-controlled (anyone can
 // open a PR, including from a fork, with a head ref matching records/* or data/broker-probe-*). A git ref may legally
@@ -115,12 +147,22 @@ const LINE_LIKE_CODE_POINTS = new Set([0x2424, 0x2028, 0x2029, 0x0085]);
 const isLineLike = ch => LINE_LIKE_CODE_POINTS.has(ch.codePointAt(0)) || /\s|\p{Cc}|\p{Cf}/u.test(ch);
 const plain = text => Array.from(String(text), ch => (isLineLike(ch) ? ' ' : ch)).join('').replaceAll('`', "'").trim();
 
-/** A human-readable line per workflow (the grid) plus the open-PR count, for the CLI and the weekly post alike. */
+/** A human-readable line per workflow (the grid, with the newest run's own age) plus the open-PR count (capped,
+ * never silently truncated), for the CLI and the weekly post alike. */
 export function renderLines(report) {
-  const lines = report.workflows.map(w => `${w.repo}/${w.file}: ${w.runs.length ? w.runs.map(emoji).join('') : '(no runs)'}${w.error ? ` ERROR: ${plain(w.error)}` : ''}`);
-  lines.push(report.openRecordsPRsError
-    ? `open records/data PRs: ERROR: ${plain(report.openRecordsPRsError)}`
-    : `${report.openRecordsPRs.length} open records/data PR(s)${report.openRecordsPRs.length ? ': ' + report.openRecordsPRs.map(pr => `#${pr.number} (${plain(pr.headRefName)})`).join(', ') : ''}`);
+  const lines = report.workflows.map(w => {
+    const newest = w.runs.length ? w.runs[w.runs.length - 1] : null;
+    const age = newest ? ageLabel(report.asOf, newest.createdAt) : null;
+    return `${w.repo}/${w.file}: ${w.runs.length ? w.runs.map(emoji).join('') : '(no runs)'}${age ? ` (newest ${age})` : ''}${w.error ? ` ERROR: ${plain(w.error)}` : ''}`;
+  });
+  if (report.openRecordsPRsError) {
+    lines.push(`open records/data PRs: ERROR: ${plain(report.openRecordsPRsError)}`);
+  } else {
+    const prs = report.openRecordsPRs;
+    const shown = prs.slice(0, MAX_PRS_SHOWN).map(pr => `#${pr.number} (${plain(pr.headRefName)})`).join(', ');
+    const left = prs.length - Math.min(prs.length, MAX_PRS_SHOWN);
+    lines.push(`${prs.length} open records/data PR(s)${prs.length ? ': ' + shown : ''}${left ? `, +${left} more` : ''}`);
+  }
   return lines;
 }
 

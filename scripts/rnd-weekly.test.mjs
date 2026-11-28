@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { KINDS, absolute, formatFactoryHealth, formatWeek, inert, isCalendarDay, weekOf, yesterday } from './rnd-weekly.mjs';
 import { KIND_ORDER } from './updates.mjs';
 
@@ -108,6 +109,22 @@ test('without GH_TOKEN the weekly post still runs, and says the factory-health s
   delete env.GH_TOKEN; delete env.GITHUB_TOKEN;
   const out = execFileSync(process.execPath, ['scripts/rnd-weekly.mjs', '--dry-run'], { env, encoding: 'utf8' });
   assert.match(out, /#### R&D factory health\nnot available this run \(no token to read Actions runs with\)/);
+});
+
+test('an EMPTY GH_TOKEN (steps.health-token.outputs.token after a failed, continue-on-error mint) triggers the same fallback as no token at all, not a crash', () => {
+  const env = { ...process.env, ODIN_MM_RND_WEBHOOK_URL: 'https://example.invalid/hooks/unused', GH_TOKEN: '' };
+  delete env.GITHUB_TOKEN;
+  const out = execFileSync(process.execPath, ['scripts/rnd-weekly.mjs', '--dry-run'], { env, encoding: 'utf8' });
+  assert.match(out, /#### R&D factory health\nnot available this run \(no token to read Actions runs with\)/);
+});
+
+test('rnd-weekly.yml: the mint step cannot stop the whole job -- a failed mint must still reach the post step, which has its own fallback for a missing token', () => {
+  const yml = readFileSync('.github/workflows/rnd-weekly.yml', 'utf8');
+  const mintAt = yml.indexOf('Mint a read-only App token');
+  assert.ok(mintAt >= 0, 'the mint step exists under its documented name');
+  const nextStepAt = yml.indexOf('\n      - name:', yml.indexOf('\n      - name:', mintAt) + 1);
+  const mintStep = yml.slice(mintAt, nextStepAt < 0 ? undefined : nextStepAt);
+  assert.match(mintStep, /\n\s*continue-on-error:\s*true\n/, 'a failed mint (rotated key, App uninstalled, GitHub hiccup) must not stop the job before "Post the weekly summary" runs');
 });
 
 test('no newline look-alike can break the code span: U+2424 and Unicode separators become spaces (refute pr39 final-8 #1)', () => {

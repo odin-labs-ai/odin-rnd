@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WORKFLOWS, health, main, openRecordsPRs, renderLines, workflowRuns } from './rnd-factory-health.mjs';
+import { WORKFLOWS, ageLabel, health, main, openRecordsPRs, renderLines, workflowRuns } from './rnd-factory-health.mjs';
 
 function withFetch(t, handler) {
   const real = globalThis.fetch;
@@ -19,8 +19,15 @@ function withConsole(t) {
   return { out, err };
 }
 
+// The RAW shape GitHub's API returns (snake_case), for mocking fetch responses.
 const run = (overrides = {}) => ({
   conclusion: 'success', status: 'completed', html_url: 'https://example.invalid/run', created_at: '2026-11-01T00:00:00Z', ...overrides,
+});
+// The shape workflowRuns() actually returns and health() stores in report.workflows[].runs (camelCase) -- what
+// renderLines() itself reads. Using `run()`'s raw shape here would silently leave createdAt undefined, since
+// renderLines never sees created_at at all in production.
+const processedRun = (overrides = {}) => ({
+  conclusion: 'success', status: 'completed', htmlUrl: 'https://example.invalid/run', createdAt: '2026-11-01T00:00:00Z', ...overrides,
 });
 
 // A mock split by event query param, so the fixture can tell a 'schedule' fetch from a 'workflow_run' fetch (and,
@@ -63,26 +70,52 @@ test('workflowRuns throws a readable error on a non-200 answer, naming the path'
   await assert.rejects(workflowRuns({ repo: 'odin-labs-ai/x', file: 'y.yml' }, 'tok'), /y\.yml.*404.*Not Found/s);
 });
 
+test('a 200 answer whose body is not valid JSON is a real failure, not a silent {} that reads as zero runs or an empty PR list', async t => {
+  withFetch(t, () => new Response('not valid json{{{', { status: 200 }));
+  await assert.rejects(workflowRuns({ repo: 'r', file: 'f.yml' }, 'tok'), /./, 'a malformed 200 body must reject, not resolve to []');
+  await assert.rejects(openRecordsPRs('tok'), /./, 'same for the PR listing: a malformed page must not silently end pagination and report a partial count as complete');
+});
+
+const sameRepoHead = ref => ({ ref, repo: { full_name: 'odin-labs-ai/odin-rnd' } });
+
 test('openRecordsPRs keeps only records/* and data/broker-probe-* heads, drops everything else, sorted oldest first', async t => {
   withFetch(t, () => new Response(JSON.stringify([
-    { number: 1, title: 'a', head: { ref: 'records/rogue-20261101-010000' }, created_at: '2026-11-02T00:00:00Z', html_url: 'u1' },
-    { number: 2, title: 'b', head: { ref: 'feature/unrelated' }, created_at: '2026-11-01T00:00:00Z', html_url: 'u2' },
-    { number: 3, title: 'c', head: { ref: 'data/broker-probe-2026-W47-43824588528' }, created_at: '2026-11-01T00:00:00Z', html_url: 'u3' },
+    { number: 1, title: 'a', head: sameRepoHead('records/rogue-20261101-010000'), created_at: '2026-11-02T00:00:00Z', html_url: 'u1' },
+    { number: 2, title: 'b', head: sameRepoHead('feature/unrelated'), created_at: '2026-11-01T00:00:00Z', html_url: 'u2' },
+    { number: 3, title: 'c', head: sameRepoHead('data/broker-probe-2026-W47-43824588528'), created_at: '2026-11-01T00:00:00Z', html_url: 'u3' },
   ]), { status: 200 }));
   const prs = await openRecordsPRs('tok');
   assert.deepEqual(prs.map(p => p.number), [3, 1]);
   assert.equal(prs[0].headRefName, 'data/broker-probe-2026-W47-43824588528');
 });
 
-test('openRecordsPRs pages until a short page, then stops', async t => {
-  const calls = withFetch(t, (url, n) => {
-    const page = n === 1
-      ? Array.from({ length: 100 }, (_, i) => ({ number: i, title: 't', head: { ref: 'records/x' }, created_at: '2026-11-01T00:00:00Z', html_url: 'u' }))
-      : [{ number: 999, title: 't', head: { ref: 'records/y' }, created_at: '2026-11-02T00:00:00Z', html_url: 'u' }];
-    return new Response(JSON.stringify(page), { status: 200 });
+test('openRecordsPRs drops a fork PR even when its head ref matches records/* or data/broker-probe-* exactly', async t => {
+  withFetch(t, () => new Response(JSON.stringify([
+    { number: 1, title: 'genuine', head: sameRepoHead('records/rogue-20261101-010000'), created_at: '2026-11-02T00:00:00Z', html_url: 'u1' },
+    { number: 2, title: 'fork, same-looking ref', head: { ref: 'records/rogue-20261101-010000', repo: { full_name: 'someone-else/odin-rnd' } }, created_at: '2026-11-01T00:00:00Z', html_url: 'u2' },
+    { number: 3, title: 'fork, source repo deleted', head: { ref: 'data/broker-probe-2026-W47-x', repo: null }, created_at: '2026-11-01T00:00:00Z', html_url: 'u3' },
+  ]), { status: 200 }));
+  const prs = await openRecordsPRs('tok');
+  assert.deepEqual(prs.map(p => p.number), [1], 'only the same-repo PR counts; the fork and the deleted-source PR do not, despite matching head refs');
+});
+
+test('openRecordsPRs pages until a short page, then stops, requesting consecutive page numbers (not merely as many times as a full page happened to be returned)', async t => {
+  let seen = 0;
+  const calls = withFetch(t, url => {
+    seen += 1;
+    const page = Number(new URL(url).searchParams.get('page'));
+    // A safety valve: if a regression ever re-requests page=1 forever, this stops the fixture (not the real code)
+    // from looping past a few calls, so the bug shows up as a wrong-page-sequence assertion, not a hung test.
+    if (seen > 5) return new Response(JSON.stringify([]), { status: 200 });
+    const body = page === 1
+      ? Array.from({ length: 100 }, (_, i) => ({ number: i, title: 't', head: sameRepoHead('records/x'), created_at: '2026-11-01T00:00:00Z', html_url: 'u' }))
+      : page === 2
+        ? [{ number: 999, title: 't', head: sameRepoHead('records/y'), created_at: '2026-11-02T00:00:00Z', html_url: 'u' }]
+        : [];
+    return new Response(JSON.stringify(body), { status: 200 });
   });
   const prs = await openRecordsPRs('tok');
-  assert.equal(calls.length, 2); // page=1 (100, full -> continue), page=2 (1, short -> stop)
+  assert.deepEqual(calls.map(c => Number(new URL(c.url).searchParams.get('page'))), [1, 2], 'the actual page= requested each call, not just the call count');
   assert.equal(prs.length, 101);
 });
 
@@ -114,26 +147,59 @@ test('health() records an openRecordsPRs error separately and still reports ever
   assert.equal(report.workflows.length, WORKFLOWS.length);
 });
 
-test('renderLines draws a green/red/pending grid and the open-PR line', () => {
+test('renderLines draws a green/red/pending grid, the newest run\'s age, and the open-PR line', () => {
   const report = {
+    asOf: '2026-11-03T00:00:00Z', // 2 days after every run below's createdAt (2026-11-01T00:00:00Z)
     workflows: [
-      { repo: 'r', file: 'a.yml', runs: [run(), run({ conclusion: 'failure' }), run({ status: 'in_progress', conclusion: null })] },
+      { repo: 'r', file: 'a.yml', runs: [processedRun(), processedRun({ conclusion: 'failure' }), processedRun({ status: 'in_progress', conclusion: null })] },
       { repo: 'r', file: 'b.yml', runs: [], error: 'unreachable' },
     ],
     openRecordsPRs: [{ number: 261, headRefName: 'data/broker-probe-2026-W47-x' }],
   };
   const lines = renderLines(report);
-  assert.equal(lines[0], 'r/a.yml: 🟢🔴⏳');
-  assert.equal(lines[1], 'r/b.yml: (no runs) ERROR: unreachable');
+  assert.equal(lines[0], 'r/a.yml: 🟢🔴⏳ (newest 2d ago)');
+  assert.equal(lines[1], 'r/b.yml: (no runs) ERROR: unreachable', 'no runs means no age to show');
   assert.equal(lines[2], '1 open records/data PR(s): #261 (data/broker-probe-2026-W47-x)');
 });
 
-test('renderLines gives a by-design skip, a cancellation and a neutral conclusion their own glyph, never red: a healthy skip must not read as an outage', () => {
+test('renderLines gives a by-design skip and a neutral conclusion the same benign glyph, but cancelled its own caution glyph (distinct from both) and failure its own red: a healthy skip must not read as an outage, and cancelled must not read as unambiguously fine either', () => {
   const report = {
     workflows: [{ repo: 'r', file: 'a.yml', runs: [run({ conclusion: 'skipped' }), run({ conclusion: 'cancelled' }), run({ conclusion: 'neutral' }), run({ conclusion: 'failure' })] }],
     openRecordsPRs: [],
   };
-  assert.equal(renderLines(report)[0], 'r/a.yml: ⚪⚪⚪🔴');
+  assert.equal(renderLines(report)[0], 'r/a.yml: ⚪🟡⚪🔴');
+});
+
+test('ageLabel: hours under a day, days at and above a day, and null (never a crash) on an unparseable timestamp', () => {
+  assert.equal(ageLabel('2026-11-01T12:00:00Z', '2026-11-01T00:00:00Z'), '12h ago');
+  assert.equal(ageLabel('2026-11-01T23:54:00Z', '2026-11-01T00:00:00Z'), '23.9h ago', 'just under the 24h boundary still reads in hours');
+  assert.equal(ageLabel('2026-11-02T00:00:00Z', '2026-11-01T00:00:00Z'), '1d ago', 'exactly 24h is the day branch, not "24h ago"');
+  assert.equal(ageLabel('2026-11-03T00:00:00Z', '2026-11-01T00:00:00Z'), '2d ago');
+  assert.equal(ageLabel(undefined, '2026-11-01T00:00:00Z'), null);
+  assert.equal(ageLabel('2026-11-01T00:00:00Z', 'not-a-date'), null);
+});
+
+test('renderLines shows a stopped cron\'s stale all-green history as stale: the newest run\'s own age never reads as freshly healthy just because every glyph is green', () => {
+  const report = {
+    asOf: '2026-12-15T00:00:00Z', // 17 days after the lone run below
+    workflows: [{ repo: 'r', file: 'a.yml', runs: [processedRun({ createdAt: '2026-11-28T00:00:00Z' })] }],
+    openRecordsPRs: [],
+  };
+  assert.equal(renderLines(report)[0], 'r/a.yml: 🟢 (newest 17d ago)');
+});
+
+test('renderLines caps the open-PR list, keeps the real total, and says how many were left out', () => {
+  const many = Array.from({ length: 13 }, (_, i) => ({ number: 100 + i, headRefName: `records/rogue-2026110${i % 9}-010000` }));
+  const report = { workflows: [], openRecordsPRs: many };
+  const line = renderLines(report)[0];
+  assert.match(line, /^13 open records\/data PR\(s\): /);
+  assert.equal((line.match(/#\d+/g) ?? []).length, 10, 'at most 10 PRs are named');
+  assert.match(line, /, \+3 more$/);
+});
+
+test('renderLines does not say "more" when the open-PR count is at or under the cap', () => {
+  const ten = Array.from({ length: 10 }, (_, i) => ({ number: 100 + i, headRefName: `records/rogue-2026110${i}-010000` }));
+  assert.doesNotMatch(renderLines({ workflows: [], openRecordsPRs: ten })[0], /more/);
 });
 
 // Built from numeric code points only (never a literal escape or glyph in source) to avoid any ambiguity about which
