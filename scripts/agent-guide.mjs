@@ -1,3 +1,7 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { projects } from './witness-records.mjs';
 import { SITE_ORIGIN as site } from './site-header.mjs';
 import { toolGuide } from './tool-guide.mjs';
 
@@ -59,4 +63,19 @@ export function renderLlms(guide) {
     `- [Source repository](${guide.source}): Inspect or reproduce the public experiments.`,
     `- [Licence](${guide.licence}): Read the repository’s Apache licence.`, '');
   return lines.join('\n');
+}
+
+export function writeAgentGuide(directory, guide) {
+  writeFileSync(join(directory, 'llms.txt'), renderLlms(guide));
+  writeFileSync(join(directory, 'agents.json'), JSON.stringify(guide, null, 2) + '\n');
+}
+
+// Refresh the tracked edition when updating the repository's historical recordings.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv.length !== 3 || process.argv[2] !== '--write-source') {
+    throw new Error('Usage: node scripts/agent-guide.mjs --write-source');
+  }
+  const read = path => JSON.parse(readFileSync(join('site/data', path), 'utf8'));
+  const witnesses = projects.map(key => read(`witnesses/${key}.json`));
+  writeAgentGuide('site', agentGuide(read('experiments.json'), witnesses, new Date().toISOString()));
 }

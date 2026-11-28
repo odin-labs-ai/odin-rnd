@@ -11,7 +11,7 @@ import { relative, dirname, resolve, sep } from 'node:path';
 // A URL or key built from a native path uses '/' on every OS (relative() gives '\' on Windows).
 const urlPath = path => path.split(sep).join('/');
 import { apiOrigin } from '../site/assets/activity.mjs';
-import { agentGuide, renderLlms } from './agent-guide.mjs';
+import { agentGuide, writeAgentGuide } from './agent-guide.mjs';
 import { factoryFloor } from './floor.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -77,10 +77,9 @@ if (exp007Census) copyFileSync(exp007ResultsPath, exp007PublishedResultsPath);
 // EXP 011's pre-registration: validated and rebuilt from the files; its committed page, data copy, home row and sitemap entry must be exactly its render.
 const exp011 = assertExp011SiteCurrent();
 rmSync('dist', { recursive: true, force: true });
-const guide = agentGuide(report, witnesses.reports, new Date().toISOString());
-writeFileSync('site/llms.txt', renderLlms(guide));
-writeFileSync('site/agents.json', JSON.stringify(guide, null, 2) + '\n');
 cpSync('site', 'dist', { recursive: true });
+// Publish this build's observations while preserving the source edition of the guide.
+writeAgentGuide('dist', agentGuide(report, witnesses.reports, new Date().toISOString()));
 if (sha256(readFileSync('dist/data/jev-gate/preregistration.json')) !== preregistration.sha256) throw new Error('Published pre-registration differs from '+recordPath);
 if (sha256(readFileSync('dist/data/jev-gate/amendment-01.json')) !== amendment.sha256) throw new Error('Published amendment differs from '+amendmentPath);
 if (sha256(readFileSync('dist/data/jev-gate/amendment-02.json')) !== amendment02.sha256) throw new Error('Published amendment 02 differs from '+amendment02Path);
