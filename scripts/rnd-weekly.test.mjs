@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { KINDS, absolute, formatWeek, inert, isCalendarDay, weekOf, yesterday } from './rnd-weekly.mjs';
+import { readFileSync } from 'node:fs';
+import { KINDS, absolute, formatFactoryHealth, formatWeek, inert, isCalendarDay, weekOf, yesterday } from './rnd-weekly.mjs';
 import { KIND_ORDER } from './updates.mjs';
 
 const feed = { updates: [
@@ -95,6 +96,38 @@ test('unconfigured, even a bad manual date skips instead of failing (refute pr39
   const env = { ...process.env, RND_WEEK_END: '2026-02-30' };
   delete env.ODIN_MM_RND_WEBHOOK_URL;
   assert.match(execFileSync(process.execPath, ['scripts/rnd-weekly.mjs'], { env, encoding: 'utf8' }), /not configured .* skipping/);
+});
+
+test('the factory-health section is a fenced block so emoji and a PR head ref are never parsed as Mattermost markup', () => {
+  const report = { workflows: [{ repo: 'odin-labs-ai/odin-labs', file: 'lab-waiting.yml', runs: [{ status: 'completed', conclusion: 'failure' }] }], openRecordsPRs: [{ number: 261, headRefName: 'data/broker-probe-2026-W47-x' }] };
+  const text = formatFactoryHealth(report);
+  assert.match(text, /^#### R&D factory health\n```\nodin-labs-ai\/odin-labs\/lab-waiting\.yml: 🔴\n1 open records\/data PR\(s\): #261 \(data\/broker-probe-2026-W47-x\)\n```$/);
+});
+
+test('without GH_TOKEN the weekly post still runs, and says the factory-health section is not available (not silently dropped)', () => {
+  const env = { ...process.env, ODIN_MM_RND_WEBHOOK_URL: 'https://example.invalid/hooks/unused' };
+  delete env.GH_TOKEN;
+  const out = execFileSync(process.execPath, ['scripts/rnd-weekly.mjs', '--dry-run'], { env, encoding: 'utf8' });
+  assert.match(out, /#### R&D factory health\nnot available this run \(no token to read Actions runs with\)/);
+});
+
+test('an EMPTY GH_TOKEN (steps.health-token.outputs.token after a failed, continue-on-error mint) triggers the same fallback as no token at all, not a crash', () => {
+  const env = { ...process.env, ODIN_MM_RND_WEBHOOK_URL: 'https://example.invalid/hooks/unused', GH_TOKEN: '' };
+  const out = execFileSync(process.execPath, ['scripts/rnd-weekly.mjs', '--dry-run'], { env, encoding: 'utf8' });
+  assert.match(out, /#### R&D factory health\nnot available this run \(no token to read Actions runs with\)/);
+});
+
+test('rnd-weekly.yml: the mint step cannot stop the whole job -- a failed mint must still reach the post step, which has its own fallback for a missing token', () => {
+  const yml = readFileSync('.github/workflows/rnd-weekly.yml', 'utf8');
+  const mintAt = yml.indexOf('Mint a read-only App token');
+  assert.ok(mintAt >= 0, 'the mint step exists under its documented name');
+  // The one and only next step boundary after mintAt (mintAt itself sits mid-line, past the mint step's own
+  // "- name:" marker, so the first match here is already the step AFTER mint, e.g. "Post the weekly summary").
+  // Searching twice (as a prior version of this test did) skips past that boundary too and slices to end of
+  // file, which would also pass if continue-on-error sat on the post step instead of the mint step.
+  const nextStepAt = yml.indexOf('\n      - name:', mintAt);
+  const mintStep = yml.slice(mintAt, nextStepAt < 0 ? undefined : nextStepAt);
+  assert.match(mintStep, /\n\s*continue-on-error:\s*true\n/, 'a failed mint (rotated key, App uninstalled, GitHub hiccup) must not stop the job before "Post the weekly summary" runs');
 });
 
 test('no newline look-alike can break the code span: U+2424 and Unicode separators become spaces (refute pr39 final-8 #1)', () => {
