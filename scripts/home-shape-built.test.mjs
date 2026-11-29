@@ -140,9 +140,14 @@ test('the home a visitor sees without opening anything is short: under the word 
   // Each finding's limit is left out by name for the same reason: a limit is shortened, never removed (PLAN B4), so its
   // words are not copy the short home may trim (scripts/lab-pages.mjs renderLabProof requires one per finding).
   visible = without(visible, /<p class="lab-limit">/);
+  // The factory drawing's sr-only description (scripts/floor.mjs) sits beside the svg, not inside it, so a
+  // sighted visitor never sees it; stripBlocks's svg exclusion above does not reach it, so it is excluded here.
+  visible = without(visible, /<p class="sr-only">/);
   const count = html => stripTags(html).split(/\s+/).filter(Boolean).length;
   const words = count(visible);
-  const all = count(stripBlocks(main, ['script', 'style', 'svg']));
+  // Same sr-only exclusion as `visible` above (a sighted visitor never sees it either way); everything else that
+  // opens on request (details, the unselected stations) still counts here, unlike in `visible`.
+  const all = count(without(stripBlocks(main, ['script', 'style', 'svg']), /<p class="sr-only">/));
   const directory = /<section class="projects content-section"[^>]*>[\s\S]*?<\/section>/.exec(visible)[0];
   const rest = count(visible.replace(directory, ' '));
   assert.ok(rest < NON_DIRECTORY_WORDS, `${rest} visible words outside Tools (bound ${NON_DIRECTORY_WORDS})`);
@@ -155,6 +160,48 @@ test('the home a visitor sees without opening anything is short: under the word 
   assert.equal(checked.length, 9, `the per-tool bound checked nine rows (${checked.join(', ')})`);
   assert.deepEqual(checked, Object.keys(toolGuide));
   assert.ok(all > words * 4, `under a quarter of the home's words show unopened (${words} of ${all})`);
+});
+
+test('the factory drawing cannot regain an image-role ancestor, and Private studies cannot lose its name or regain a nested landmark', () => {
+  // role="img" requires an element to have no focusable descendants (axe nested-interactive); the drawing holds
+  // 14 real <a href> station links. A check of only the svg's own opening tag would miss role="img" coming back
+  // one level in instead - e.g. on <g id="factory-geometry">, which alone still holds 7 of the 14 anchors. The
+  // attribute string role="img" has never had a legitimate use anywhere else on this page (the hero's <img> is a
+  // different tag, not this attribute), so its reappearance ANYWHERE on the built home page - not only on the
+  // svg's own tag - is exactly the regression this guards against.
+  assert.doesNotMatch(home, /role="img"/, 'role="img" never reappears anywhere on the built home page');
+  const svgMatch = /<svg class="factory-svg"[^>]*>/.exec(home);
+  const svgOpen = svgMatch[0];
+  assert.match(svgOpen, /role="presentation"/, 'the drawing itself is role="presentation"');
+  const svgBlock = home.slice(svgMatch.index, elementEnd(home, svgMatch.index));
+  assert.ok((svgBlock.match(/<a data-floor-station=/g) ?? []).length >= 7, 'the 7 station-geometry links are still inside the drawing');
+  assert.ok((svgBlock.match(/<a data-floor-pick=/g) ?? []).length >= 7, 'the 7 station-pick links are still inside the drawing');
+  // Prove the guard actually discriminates: role="img" reintroduced on the svg's own tag, or one level in on the
+  // geometry group alone, both fail the same assertion the real page is held to above.
+  for (const regressed of [
+    svgOpen.replace('role="presentation"', 'role="img" aria-labelledby="floor-title floor-description"'),
+    '<g id="factory-geometry" role="img">',
+  ]) assert.throws(() => assert.doesNotMatch(regressed, /role="img"/), `${regressed} would fail this guard`);
+  // The drawing's description survives as real, accessible page text - not only inside the now-presentational svg.
+  assert.match(home, /<p class="sr-only">Odin software factory, conceptual assembly drawing\./, 'the drawing keeps a real text description');
+
+  // landmark-complementary-is-top-level: an <aside> nested inside the hero <section> is the regression this
+  // guards. A role alone is not a name: aria-labelledby must still point to a heading that actually exists with
+  // that id and text, or the group has no accessible name even with the role present.
+  const cardOpen = /<(?:aside|div) class="private-study"[^>]*>/.exec(home)[0];
+  assert.match(cardOpen, /^<div\b/, 'Private studies is a <div>, not an <aside>');
+  assert.match(cardOpen, /role="group"/, 'Private studies keeps a named-group role');
+  assert.match(cardOpen, /aria-labelledby="private-study-title"/, 'Private studies points to its heading as its accessible name');
+  assert.match(home, /<h2 id="private-study-title">Private studies<\/h2>/, 'that heading still exists, with that id and that text');
+  for (const regressed of [
+    cardOpen.replace('<div class="private-study" role="group"', '<aside class="private-study"'),
+    cardOpen.replace(' aria-labelledby="private-study-title"', ''),
+  ]) {
+    assert.throws(() => {
+      assert.match(regressed, /^<div\b/);
+      assert.match(regressed, /aria-labelledby="private-study-title"/);
+    }, `${regressed} would fail this guard`);
+  }
 });
 
 test('the proof strip still passes the number-provenance check, and the new words are plain', () => {
