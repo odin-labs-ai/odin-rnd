@@ -15,14 +15,18 @@ jobs:
   # The test suite is CPU-bound: on every run, main and pull request alike, the sum of test time over wall time
   # is 2.05-2.17, so wall time is total work / ~2.1, and total work swings 960-1520 s with the hosted VM's speed
   # (measured on 9 runs, 2026-10-28). Sharding scripts/*.test.mjs by plain sorted-order modulo put four of its
-  # slowest files in the same shard by alphabetical chance (measured 2026-11-28, run 46204050033: the committed-
-  # and built-tree restricted-term scans in latent-handoff-private-terms.test.mjs, 159 s + 65 s; the census
-  # rehearsal in blueprint-floor-census-rehearsal.test.mjs, 110 s; the disposable build in factory-surface.test.mjs,
-  # 70 s; the jev-gate/laya tempdir check in jev-gate-tempdirs.test.mjs, 66 s — 470 s of 577 s in one shard), and
-  # that shard crossed the 12-minute ceiling and was cancelled on run 46208047097 (00:47-00:59Z, 2026-11-29; the
-  # other two shards finished in 363 s and 440 s the same run). A cancelled shard on main skips gate and publish.
-  # A 4th shard now carries exactly those four named files (470 s, well inside the ceiling on their own); shards
-  # 1-3 split everything else the same way as before. The ceiling itself stays as it is.
+  # slowest files in the same shard by alphabetical chance (measured 2026-11-28, run 46204050033, job 141162518667:
+  # the committed- and built-tree restricted-term scans in latent-handoff-private-terms.test.mjs, 159 s + 65 s; the
+  # census rehearsal in blueprint-floor-census-rehearsal.test.mjs, 110 s; the disposable build in
+  # factory-surface.test.mjs, 70 s; the jev-gate/laya tempdir check in jev-gate-tempdirs.test.mjs, 66 s — 469 s of
+  # that shard's 1249 s of test time, the rest spread thin over the other ~62 files; wall time was 577 s, lower
+  # than the test-time sum because files in a shard run side by side). That shard crossed the 12-minute ceiling 3
+  # times this way: runs 46175054309 and 46201840162 (pull request, attempt 1 cancelled at 737 s and 734 s) and
+  # 46208047097 (main, cancelled at 721 s, 00:47-00:59Z 2026-11-29; its sibling shards finished the same run at
+  # 243 s and 320 s job time). A cancelled shard on main skips gate and publish.
+  # A 4th shard now carries exactly those four named files (245 s of test time, 268 s job time on run 46209752905,
+  # well inside the ceiling on their own); shards 1-3 split everything else the same way as before. The ceiling
+  # itself stays as it is.
   test:
     name: test (shard ${{ matrix.shard }} of 4)
     runs-on: ubuntu-latest
