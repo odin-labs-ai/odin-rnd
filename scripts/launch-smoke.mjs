@@ -16,16 +16,22 @@ export function originPrefix(base) {
 }
 
 /** Every internal-eligible link href and img src in `html`, resolved against `pageUrl`. Pure: no I/O. */
+// Allowlist, not a denylist of schemes to skip: this only ever fetch()es what it resolves, so the one thing that
+// matters is that the resolved URL is actually http(s) - a denylist of "dangerous" schemes (mailto:, javascript:,
+// data:, ...) is exactly the incomplete-by-construction check CodeQL flags, and there is no reason to accept
+// anything this check doesn't recognize as fetchable in the first place.
+const isHttpUrl = (href, base) => { try { return /^https?:$/.test(new URL(href, base).protocol); } catch { return false; } };
+
 export function extractLinks(html, pageUrl) {
   const links = [];
   for (const m of html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)) {
     const href = m[1];
-    if (!href || href.startsWith('mailto:') || href.startsWith('javascript:') || href.startsWith('#')) continue;
-    try { links.push(new URL(href, pageUrl).href); } catch {}
+    if (href && !href.startsWith('#') && isHttpUrl(href, pageUrl)) links.push(new URL(href, pageUrl).href);
   }
   const images = [];
   for (const m of html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)) {
-    try { images.push(new URL(m[1], pageUrl).href); } catch {}
+    const src = m[1];
+    if (src && isHttpUrl(src, pageUrl)) images.push(new URL(src, pageUrl).href);
   }
   return { links, images };
 }

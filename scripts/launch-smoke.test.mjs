@@ -16,6 +16,13 @@ test('extractLinks resolves relative hrefs/srcs against the page URL (including 
   assert.deepEqual(images, ['https://odin-labs-ai.github.io/odin-rnd/experiments/assets/og.png']);
 });
 
+test('extractLinks allowlists http(s) only - every other scheme is skipped, not individually denylisted', () => {
+  const html = ['https://example.com/ok', 'data:text/html,<p>x</p>', 'vbscript:msgbox', 'ftp://example.com/f', 'file:///etc/passwd']
+    .map(href => `<a href="${href}">x</a>`).join('');
+  const { links } = extractLinks(html, 'https://odin-labs-ai.github.io/odin-rnd/');
+  assert.deepEqual(links, ['https://example.com/ok']);
+});
+
 test('extractLinks drops an href it cannot resolve to a URL, without throwing', () => {
   const html = `<a href="https://[not-a-valid-host">bad</a><a href="labs/">Labs</a>`;
   const { links } = extractLinks(html, 'https://odin-labs-ai.github.io/odin-rnd/');
