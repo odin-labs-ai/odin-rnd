@@ -48,8 +48,10 @@ export function factoryFloor() {
   // the svg entirely, as plain accessible page text (sr-only, same words), and the svg itself is
   // role="presentation": that strips its own node from the accessibility tree without touching its children, so
   // each link is exposed as an ordinary link, not nested under anything image-like. (Same CDP check on the fix:
-  // 0 image-role ancestors over any of the 93 links on the page, scripts/home-shape-built.test.mjs guards both
-  // this and the Private studies landmark fix against regressing.)
+  // 0 image-role ancestors over any link on the page - an exact count is not cited here because the page's own
+  // link count drifts day to day with new content, so any number written here would already be stale by the
+  // time it is read; scripts/home-shape-built.test.mjs's regression guard asserts link ancestry and the Private
+  // studies card's accessible name directly against the built page, not just the svg's own opening tag.)
   const floorDescription = 'Odin software factory, conceptual assembly drawing. An isometric factory connects a blueprint drafting table, robotic workcell, conformance gate, evidence records, a decision console, a triage bench and a floor inspection bench. Select a machine or use the '+stationCountWord+' station links below to inspect its record.';
   let svg = `<p class="sr-only">${floorDescription}</p><svg class="factory-svg" xmlns="http://www.w3.org/2000/svg" viewBox="-20 -20 865 540" role="presentation">`;
   svg += '<g id="factory-geometry"><g data-factory-layer="floor">';
@@ -146,7 +148,7 @@ export function factoryFloor() {
   for(let x=290;x<340;x+=10)svg+=line([x,338,28],[x,362,28],'ghost');
   svg+=box(284,340,28,18,20,10,'orange')+box(316,340,28,18,20,4,'machine');
   svg+='</g></a>';
-  svg+='<g data-factory-layer="annotation"><text class="floor-word" transform="matrix(.92 .43 -.92 .43 108 342)">ODIN / RESEARCH &amp; DEVELOPMENT</text>';
+  svg+='<g data-factory-layer="annotation"><text class="floor-word" transform="matrix(.92 .43 -.92 .43 108 342)" aria-hidden="true">ODIN / RESEARCH &amp; DEVELOPMENT</text>';
   svg+='</g></g><path class="station-trace" d="M298 65L555 65L795 150" pathLength="1" aria-hidden="true"/>';
   svg+=screenText(45,550,'ORTHOGRAPHIC ASSEMBLY / CONCEPT DRAWING')+screenText(662,550,'DWG. OD-000 / A');
   svg+='<path class="dimension" d="M40 565H860M40 559v12M860 559v12"/>';

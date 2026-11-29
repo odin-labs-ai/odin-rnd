@@ -47,7 +47,9 @@ def draw_arrows(match):
         if part.strip(): runs.append(f'<text class="" x="{x + (start + lead) * cell:.2f}" y="{y}">{part.strip()}</text>')
         start += len(part) + 1
     return ''.join(runs) + paths
-geometry = re.sub(r'<text class="" x="([\d.]+)" y="([\d.]+)">([^<]*→[^<]*)</text>', draw_arrows, geometry)
+# factoryFloor()'s decorative labels (scripts/floor.mjs's screenText()) carry aria-hidden="true" between the y
+# attribute and the closing '>', so it is matched here too, not just class/x/y.
+geometry = re.sub(r'<text class="" x="([\d.]+)" y="([\d.]+)" aria-hidden="true">([^<]*→[^<]*)</text>', draw_arrows, geometry)
 assert '→' not in geometry, 'An arrow the card cannot draw is left in the drawing'
 logo = (root / 'site/assets/odin-logo.svg').read_text().replace('<svg ', '<svg x="48" y="36" width="40" height="44" ',1)
 svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
