@@ -11,9 +11,11 @@
 // opens, comments on, labels, closes or merges anything.
 //
 //   node scripts/rnd-factory-health.mjs [--json] [--runs N]
-//       GH_TOKEN (or GITHUB_TOKEN) must be able to read Actions runs on odin-labs-ai/odin-labs (private) and
-//       odin-labs-ai/odin-rnd, and list odin-rnd's pull requests. .github/workflows/rnd-weekly.yml mints the
-//       read-only App token this needs; a same-repo GITHUB_TOKEN alone cannot read the private repo's runs.
+//       GH_TOKEN must be able to read Actions runs on odin-labs-ai/odin-labs (private) and odin-labs-ai/odin-rnd,
+//       and list odin-rnd's pull requests. .github/workflows/rnd-weekly.yml mints the read-only App token this
+//       needs. GITHUB_TOKEN is deliberately not accepted as a fallback here: a same-repo GITHUB_TOKEN cannot read
+//       the private repo's runs regardless, so accepting it would only trade a clear "no token" refusal now for a
+//       confusing API error later, once a read against odin-labs actually fails.
 //
 // Runs wherever it is given a token with that read access; the only place that exists today is the hosted
 // rnd-weekly.yml run (never an operator laptop, rule 02 §16).
@@ -180,8 +182,8 @@ export function renderLines(report) {
 }
 
 export async function main(argv) {
-  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
-  if (!token) { console.error('rnd-factory-health: GH_TOKEN (or GITHUB_TOKEN) is not set'); return 1; }
+  const token = process.env.GH_TOKEN;
+  if (!token) { console.error('rnd-factory-health: GH_TOKEN is not set'); return 1; }
   const runsArg = argv.indexOf('--runs');
   const runs = runsArg !== -1 ? Number(argv[runsArg + 1]) : 7;
   if (!Number.isInteger(runs) || runs < 1) { console.error('rnd-factory-health: --runs wants a positive integer'); return 2; }

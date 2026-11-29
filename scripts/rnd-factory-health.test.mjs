@@ -244,8 +244,18 @@ test('renderLines says so when nothing is open', () => {
 
 test('main() refuses cleanly with no token, before any network call', async t => {
   const { err } = withConsole(t);
-  delete process.env.GH_TOKEN; delete process.env.GITHUB_TOKEN;
+  delete process.env.GH_TOKEN;
   const code = await main([]);
+  assert.equal(code, 1);
+  assert.match(err.join('\n'), /GH_TOKEN/);
+});
+
+test('main() refuses even with GITHUB_TOKEN set, since it cannot read the private repo this script needs', async t => {
+  const { err } = withConsole(t);
+  delete process.env.GH_TOKEN;
+  process.env.GITHUB_TOKEN = 'x';
+  const code = await main([]);
+  delete process.env.GITHUB_TOKEN;
   assert.equal(code, 1);
   assert.match(err.join('\n'), /GH_TOKEN/);
 });
