@@ -1,0 +1,100 @@
+{
+  "experiment": "EXP 025",
+  "window": {
+    "from": "2026-10-30T17:00:00Z",
+    "to": "2026-11-29T17:00:00Z"
+  },
+  "preregistrationSha256": "6e52be8049e619c241a053fec881e83cd9f3c286e11fe551a389f7b899b12f79",
+  "merges": {
+    "total": 124,
+    "matched": 124,
+    "unmatched": 0,
+    "unmatchedPrNumbers": []
+  },
+  "stages": {
+    "mergeToRunStart": {
+      "n": 124,
+      "medianSec": 3,
+      "meanSec": 2.9,
+      "minSec": 2,
+      "maxSec": 4,
+      "p90Sec": 3
+    },
+    "runDuration": {
+      "n": 124,
+      "medianSec": 878.5,
+      "meanSec": 934.8,
+      "minSec": 50,
+      "maxSec": 2108,
+      "p90Sec": 1185
+    },
+    "runEndToLive": {
+      "n": 118,
+      "medianSec": 0,
+      "meanSec": 0.2,
+      "minSec": -1,
+      "maxSec": 1,
+      "p90Sec": 1
+    },
+    "total": {
+      "n": 118,
+      "medianSec": 884,
+      "meanSec": 952.4,
+      "minSec": 564,
+      "maxSec": 2111,
+      "p90Sec": 1252
+    }
+  },
+  "didNotGoLiveWithinWindow": {
+    "count": 6,
+    "prNumbers": [
+      303,
+      299,
+      250,
+      223,
+      179,
+      173
+    ]
+  },
+  "namedOutlier": {
+    "prNumber": 321,
+    "runEndToLiveSec": 1
+  },
+  "latency": {
+    "medianTotalSec": 884,
+    "band": {
+      "fasterBelowSec": 510,
+      "slowerAboveSec": 1530
+    },
+    "verdict": "matches the stated ~17 minutes"
+  },
+  "cancelRate": {
+    "totalRuns": 506,
+    "shard1Cancels": 4,
+    "shard1CancelRows": [
+      {
+        "runId": 46260388895,
+        "headSha": "de6fdd9d542f",
+        "attempts": 2
+      },
+      {
+        "runId": 46208047097,
+        "headSha": "9be2d908104e",
+        "attempts": 1
+      },
+      {
+        "runId": 46201840162,
+        "headSha": "6b35b6ae673d",
+        "attempts": 2
+      },
+      {
+        "runId": 46175054309,
+        "headSha": "ece654ad0ac3",
+        "attempts": 2
+      }
+    ],
+    "otherCancelled": 5,
+    "shard1Share": 0.0079,
+    "verdict": "a minor, recurring tail cost"
+  }
+}
