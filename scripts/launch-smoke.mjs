@@ -1,7 +1,8 @@
 // A fast, read-only smoke check of the LIVE public site (not the build output scripts/check.mjs already covers).
 // Fetches the pages a launch visitor is most likely to land on or follow to, checks each one loads, checks every
-// internal link and image on those pages resolves, and checks the OG/Twitter card LinkedIn will preview. No
-// browser, no write access, no secrets: plain fetch() against the public URL, runs on a GitHub-hosted runner.
+// same-site link and image on those pages resolves, and checks each page's own OG/Twitter card (what a
+// link-sharing preview would show). No browser, no write access, no secrets: plain fetch() against the public
+// URL, runs on a GitHub-hosted runner.
 //
 //   node scripts/launch-smoke.mjs [base-url]   default base-url: https://odin-labs-ai.github.io/odin-rnd/
 import { fileURLToPath } from 'node:url';
@@ -9,57 +10,94 @@ import { fileURLToPath } from 'node:url';
 export const DEFAULT_BASE = 'https://odin-labs-ai.github.io/odin-rnd/';
 // The pages a first-time, launch-day visitor is most likely to open directly or follow one link to.
 export const ENTRY_PAGES = ['', 'labs/', 'experiments/', 'journal/', 'one-pager/', 'probe/', 'work-with-us/', 'partners/'];
+// A floor, not a target: if a run finds fewer same-site links+images than this across all 8 pages, the
+// extraction itself is almost certainly broken (a changed markup shape, an empty response, ...) and the run
+// must not report PASS just because nothing it looked at happened to be broken - it looked at nothing.
+export const MIN_EXPECTED_CHECKS = 20;
 
-export function originPrefix(base) {
-  const u = new URL(base);
-  return u.origin + u.pathname.replace(/\/$/, '');
-}
-
-/** Every internal-eligible link href and img src in `html`, resolved against `pageUrl`. Pure: no I/O. */
 // Allowlist, not a denylist of schemes to skip: this only ever fetch()es what it resolves, so the one thing that
 // matters is that the resolved URL is actually http(s) - a denylist of "dangerous" schemes (mailto:, javascript:,
 // data:, ...) is exactly the incomplete-by-construction check CodeQL flags, and there is no reason to accept
 // anything this check doesn't recognize as fetchable in the first place.
 const isHttpUrl = (href, base) => { try { return /^https?:$/.test(new URL(href, base).protocol); } catch { return false; } };
 
+// Same origin AND the same path prefix as `base` (not a raw string prefix of the URL, which a sibling path like
+// ".../odin-rnd-other/" would also match): a GitHub Pages *organization* origin can host more than one project
+// under different top-level path segments, so origin equality alone is not "the same site" either.
+export function isSameSite(url, base) {
+  try {
+    const u = new URL(url), b = new URL(base);
+    if (u.origin !== b.origin) return false;
+    const prefix = b.pathname.replace(/\/$/, '');
+    return u.pathname === prefix || u.pathname.startsWith(prefix + '/');
+  } catch { return false; }
+}
+
+/** The value of attribute `name` on tag text `tag`, in any of the three HTML quoting forms, in any attribute
+ * order. Returns null if the attribute is absent. Pure: no I/O. */
+export function attr(tag, name) {
+  const m = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\`]+))`, 'i').exec(tag);
+  return m ? (m[1] ?? m[2] ?? m[3] ?? null) : null;
+}
+
+/** Every http(s) link href and img src in `html`, resolved against `pageUrl`, in any HTML quoting form. Pure. */
 export function extractLinks(html, pageUrl) {
   const links = [];
-  for (const m of html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)) {
-    const href = m[1];
+  for (const m of html.matchAll(/<a\b[^>]*>/g)) {
+    const href = attr(m[0], 'href');
     if (href && !href.startsWith('#') && isHttpUrl(href, pageUrl)) links.push(new URL(href, pageUrl).href);
   }
   const images = [];
-  for (const m of html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)) {
-    const src = m[1];
+  for (const m of html.matchAll(/<img\b[^>]*>/g)) {
+    const src = attr(m[0], 'src');
     if (src && isHttpUrl(src, pageUrl)) images.push(new URL(src, pageUrl).href);
   }
   return { links, images };
 }
 
-/** The page's title/description/OG/Twitter tags, or null for each one not present. Pure: no I/O. */
+/** The page's title/description/OG/Twitter tags, or null for each one not present. Reads each <meta> tag's own
+ * name/property and content attributes independently, so neither their order nor their quoting matters. Pure. */
 export function metaTags(html) {
-  const get = (re) => re.exec(html)?.[1] ?? null;
+  const titleMatch = /<title>([^<]*)<\/title>/.exec(html);
+  const byNameOrProperty = new Map();
+  for (const m of html.matchAll(/<meta\b[^>]*>/g)) {
+    const key = attr(m[0], 'name') ?? attr(m[0], 'property');
+    const content = attr(m[0], 'content');
+    if (key && content !== null && !byNameOrProperty.has(key)) byNameOrProperty.set(key, content);
+  }
   return {
-    title: get(/<title>([^<]*)<\/title>/),
-    description: get(/<meta name="description" content="([^"]*)"/),
-    ogTitle: get(/<meta property="og:title" content="([^"]*)"/),
-    ogImage: get(/<meta property="og:image" content="([^"]*)"/),
-    twitterCard: get(/<meta name="twitter:card" content="([^"]*)"/),
+    title: titleMatch ? titleMatch[1] : null,
+    description: byNameOrProperty.get('description') ?? null,
+    ogTitle: byNameOrProperty.get('og:title') ?? null,
+    ogImage: byNameOrProperty.get('og:image') ?? null,
+    twitterCard: byNameOrProperty.get('twitter:card') ?? null,
   };
 }
 
 async function fetchStatus(url) {
   try {
     const resp = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
-    return { status: resp.status, ok: resp.ok, resp };
+    return { status: resp.status, ok: resp.ok, finalUrl: resp.url, resp };
   } catch (e) {
-    return { status: null, ok: false, error: String(e) };
+    return { status: null, ok: false, finalUrl: null, error: String(e) };
   }
+}
+
+/** Checks one already-fetched OK response's OG/Twitter card, resolving and allowlisting og:image before
+ * fetching it. Pushes onto `problems`; never throws. */
+async function checkCard(pageUrl, html, problems) {
+  const meta = metaTags(html);
+  if (!meta.ogTitle) problems.push(`${pageUrl}: missing og:title`);
+  if (!meta.twitterCard) problems.push(`${pageUrl}: missing twitter:card`);
+  if (!meta.ogImage) { problems.push(`${pageUrl}: missing og:image`); return; }
+  if (!isHttpUrl(meta.ogImage, pageUrl)) { problems.push(`${pageUrl}: og:image "${meta.ogImage}" is not an http(s) URL`); return; }
+  const imgUrl = new URL(meta.ogImage, pageUrl).href;
+  const img = await fetchStatus(imgUrl);
+  if (!img.ok) problems.push(`${pageUrl}: og:image ${imgUrl} -> ${img.error ?? img.status}`);
 }
 
 /** Runs the live check against `base`, logging progress with `log`. Returns the list of problems found (empty = pass). */
 export async function runSmoke(base = DEFAULT_BASE, log = console.log) {
-  const origin = originPrefix(base);
   const problems = [];
   const checked = new Set();
   log(`Launch smoke check against ${base}\n`);
@@ -74,28 +112,25 @@ export async function runSmoke(base = DEFAULT_BASE, log = console.log) {
     const meta = metaTags(html);
     if (!meta.title) problems.push(`${pageUrl}: missing <title>`);
     if (!meta.description) problems.push(`${pageUrl}: missing meta description`);
+    await checkCard(pageUrl, html, problems);
 
     const { links, images } = extractLinks(html, pageUrl);
-    const internal = links.filter(u => u.startsWith(origin) && !checked.has(u));
-    const toCheck = [...new Set([...internal, ...images.filter(u => !checked.has(u))])];
+    const sameSite = links.filter(u => isSameSite(u, base));
+    const toCheck = [...new Set([...sameSite, ...images])].filter(u => !checked.has(u));
+    for (const u of toCheck) checked.add(u);
     await Promise.all(toCheck.map(async (u) => {
-      checked.add(u);
       const r = await fetchStatus(u);
-      if (!r.ok) problems.push(`${pageUrl}: linked/embedded ${u} -> ${r.error ?? r.status}`);
+      if (!r.ok) { problems.push(`${pageUrl}: linked/embedded ${u} -> ${r.error ?? r.status}`); return; }
+      // A same-site link that redirects off-site, to a page that then answers 200, would otherwise pass as
+      // fine; a visitor following it would not land where the page told them they would.
+      if (isSameSite(u, base) && r.finalUrl && !isSameSite(r.finalUrl, base)) {
+        problems.push(`${pageUrl}: linked ${u} redirects off-site to ${r.finalUrl}`);
+      }
     }));
   }
 
-  // The OG/Twitter card: what LinkedIn will preview on launch day.
-  const home = await fetchStatus(base);
-  if (home.ok) {
-    const meta = metaTags(await home.resp.text());
-    if (!meta.ogImage) problems.push('home: missing og:image');
-    else {
-      const img = await fetchStatus(meta.ogImage);
-      if (!img.ok) problems.push(`home: og:image ${meta.ogImage} -> ${img.error ?? img.status}`);
-    }
-    if (!meta.ogTitle) problems.push('home: missing og:title');
-    if (!meta.twitterCard) problems.push('home: missing twitter:card');
+  if (checked.size < MIN_EXPECTED_CHECKS) {
+    problems.push(`only ${checked.size} same-site links/images were found across ${ENTRY_PAGES.length} pages (expected at least ${MIN_EXPECTED_CHECKS}) - the extraction itself may be broken, so a clean result here cannot be trusted`);
   }
 
   log(`\nChecked ${ENTRY_PAGES.length} entry pages and ${checked.size} linked/embedded URLs.`);
@@ -103,7 +138,7 @@ export async function runSmoke(base = DEFAULT_BASE, log = console.log) {
     log(`\n${problems.length} PROBLEM(S):`);
     for (const p of problems) log(' -', p);
   } else {
-    log('\nPASS: no broken entry page, internal link, image or OG card found.');
+    log('\nPASS: no broken entry page, same-site link, image or OG card found.');
   }
   return problems;
 }

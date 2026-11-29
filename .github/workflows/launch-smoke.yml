@@ -1,6 +1,7 @@
 # A manual, read-only smoke check of the LIVE public site: the entry pages a launch visitor is most likely to
-# land on or follow one link to, every internal link and image on them, and the OG/Twitter card LinkedIn will
-# preview. GitHub-hosted, like publish.yml: this repo is public. See scripts/launch-smoke.mjs.
+# land on or follow one link to, every same-site link and image on them, and each page's own OG/Twitter card (what
+# a link-sharing preview would show). GitHub-hosted, like publish.yml: this repo is public. See
+# scripts/launch-smoke.mjs.
 name: Launch smoke check
 
 on:
@@ -33,4 +34,6 @@ jobs:
         with:
           node-version: '22'
       - name: Check the live site
-        run: node scripts/launch-smoke.mjs "${{ inputs.base_url }}"
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+        run: node scripts/launch-smoke.mjs "$BASE_URL"
