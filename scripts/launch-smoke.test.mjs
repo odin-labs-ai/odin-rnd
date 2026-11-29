@@ -1,9 +1,9 @@
 // Pure-function tests plus stub-fetch end-to-end tests of runSmoke() itself: the live network path is exercised
-// by hand (node scripts/launch-smoke.mjs), but runSmoke()'s own control flow - including the two false-pass
-// paths a review found - is deterministic and must be covered by the regular suite, not left to a live run.
+// by hand (node scripts/launch-smoke.mjs), but runSmoke()'s own control flow is deterministic and must be
+// covered by the regular suite, not left to a live run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ENTRY_PAGES, MIN_EXPECTED_CHECKS, DEFAULT_BASE, isSameSite, attr, extractLinks, metaTags, runSmoke } from './launch-smoke.mjs';
+import { ENTRY_PAGES, MIN_EXPECTED_CHECKS, DEFAULT_BASE, isSameSite, attr, extractLinks, metaTags, invalidBaseUrlReason, runSmoke } from './launch-smoke.mjs';
 
 test('isSameSite requires the same origin AND a real path-segment boundary, not a raw string prefix', () => {
   const base = 'https://odin-labs-ai.github.io/odin-rnd/';
@@ -60,6 +60,17 @@ test('the entry page list has no duplicates and every path is root-relative', ()
   for (const p of ENTRY_PAGES) assert.ok(p === '' || (p.endsWith('/') && !p.startsWith('/')), p);
 });
 
+test('invalidBaseUrlReason refuses loopback, private and link-local hosts, including cloud metadata addresses', () => {
+  assert.equal(invalidBaseUrlReason(DEFAULT_BASE), null);
+  assert.equal(invalidBaseUrlReason('https://example.com/'), null);
+  for (const bad of [
+    'http://169.254.169.254/', // the cloud-provider instance-metadata address
+    'http://127.0.0.1/', 'http://localhost/', 'http://10.1.2.3/', 'http://192.168.1.1/', 'http://172.20.0.5/',
+    'http://[::1]/', 'http://[fe80::1]/', 'http://[fc00::1]/',
+    'not a url', 'ftp://example.com/', 'javascript:alert(1)',
+  ]) assert.ok(invalidBaseUrlReason(bad), `${bad} should be refused`);
+});
+
 // --- runSmoke() itself, against a stub fetch (no live network; same technique as the review's own verification) ---
 
 const FULL_PAGE = (title = 'T', extraLinks = '') => `<!doctype html><html><head><title>${title}</title>
@@ -67,29 +78,50 @@ const FULL_PAGE = (title = 'T', extraLinks = '') => `<!doctype html><html><head>
 </head><body>${extraLinks}</body></html>`;
 
 /** Runs `runSmoke` against an in-memory stub instead of the network. `handler(url)` returns
- * `{status, body}` or throws/returns null for a network error. Restores the real fetch afterward even on throw. */
+ * `{status, body, finalUrl?}` or null for a network error. Restores the real fetch afterward even on throw, and
+ * records every URL requested (including repeats) in `calls`, in order. */
 async function withStubFetch(handler, run) {
   const real = globalThis.fetch;
+  const calls = [];
   globalThis.fetch = async (url) => {
+    calls.push(String(url));
     const r = handler(String(url));
     if (!r) throw new Error('stub: network error');
     return { status: r.status, ok: r.status >= 200 && r.status < 300, url: r.finalUrl ?? String(url), text: async () => r.body ?? '' };
   };
-  try { return await run(); } finally { globalThis.fetch = real; }
+  try { return { result: await run(), calls }; } finally { globalThis.fetch = real; }
 }
 
 test('runSmoke: a clean site with enough same-site links/images passes with no problems', async () => {
   const linksHtml = ENTRY_PAGES.slice(1).map(p => `<a href="${p}">x</a>`).join('') + Array.from({ length: 20 }, (_, i) => `<img src="a${i}.png">`).join('');
-  const problems = await withStubFetch(
+  const { result: problems } = await withStubFetch(
     (url) => ({ status: 200, body: FULL_PAGE('T', url.endsWith(DEFAULT_BASE) ? linksHtml : '') }),
     () => runSmoke(DEFAULT_BASE, () => {}),
   );
   assert.deepEqual(problems, []);
 });
 
-test('runSmoke: false-pass A (closed) - a broken OG card on an otherwise-200 page is reported, not silently skipped', async () => {
+test('runSmoke: refuses a private/link-local base before making any request', async () => {
+  const { result: problems, calls } = await withStubFetch(
+    () => ({ status: 200, body: FULL_PAGE() }),
+    () => runSmoke('http://169.254.169.254/', () => {}),
+  );
+  assert.equal(calls.length, 0, 'no request is made for a refused base');
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /loopback, private or link-local/);
+});
+
+test('runSmoke: each entry page is fetched at most once in total, even though its own card check reads the same HTML (no redundant re-fetch of the page it already has)', async () => {
+  const { calls } = await withStubFetch(() => ({ status: 200, body: FULL_PAGE() }), () => runSmoke(DEFAULT_BASE, () => {}));
+  for (const entry of ENTRY_PAGES) {
+    const url = DEFAULT_BASE + entry;
+    assert.equal(calls.filter(u => u === url).length, 1, `${url} fetched ${calls.filter(u => u === url).length} times, want 1`);
+  }
+});
+
+test('runSmoke: a broken OG card on an otherwise-200 page is reported', async () => {
   const noCard = `<!doctype html><title>T</title><meta name="description" content="d">`; // no og:title/og:image/twitter:card
-  const problems = await withStubFetch(
+  const { result: problems } = await withStubFetch(
     () => ({ status: 200, body: noCard }),
     () => runSmoke(DEFAULT_BASE, () => {}),
   );
@@ -98,37 +130,52 @@ test('runSmoke: false-pass A (closed) - a broken OG card on an otherwise-200 pag
   assert.ok(problems.some(p => p.includes('missing twitter:card')), 'missing twitter:card is reported');
 });
 
-test('runSmoke: false-pass B (closed) - zero same-site links/images found is itself reported, not a silent PASS', async () => {
-  const problems = await withStubFetch(
-    () => ({ status: 200, body: FULL_PAGE() }), // every page loads fine, carries a full card, but links to nothing
+test('runSmoke: zero same-site links/images found is itself reported, even with 20+ off-site images present', async () => {
+  const offSiteOnly = Array.from({ length: 25 }, (_, i) => `<img src="https://cdn.other.example/a${i}.png">`).join('');
+  const { result: problems } = await withStubFetch(
+    () => ({ status: 200, body: FULL_PAGE('T', offSiteOnly) }),
     () => runSmoke(DEFAULT_BASE, () => {}),
   );
-  assert.ok(problems.some(p => p.includes('may be broken')), 'a suspiciously-low same-site link/image count is flagged');
+  assert.ok(problems.some(p => p.includes('may be broken')), 'a suspiciously-low same-site count is flagged even though off-site images were found');
   assert.ok(problems.some(p => p.includes(String(MIN_EXPECTED_CHECKS))), 'the floor itself is named in the message');
 });
 
 test('runSmoke: a same-site link that redirects off-site is reported even though the final page answers 200', async () => {
   const html = `<a href="redirecting">x</a>` + Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
-  const problems = await withStubFetch((url) => {
+  const { result: problems } = await withStubFetch((url) => {
     if (url.endsWith('redirecting')) return { status: 200, body: 'ok', finalUrl: 'https://evil.example/landed' };
     return { status: 200, body: FULL_PAGE('T', url === DEFAULT_BASE ? html : '') };
   }, () => runSmoke(DEFAULT_BASE, () => {}));
   assert.ok(problems.some(p => p.includes('redirects off-site')), problems.join('\n'));
 });
 
+test('runSmoke: an entry page itself redirected off-site is reported, not treated as a clean 200', async () => {
+  const { result: problems } = await withStubFetch((url) => {
+    if (url === DEFAULT_BASE + 'labs/') return { status: 200, body: FULL_PAGE(), finalUrl: 'https://evil.example/landed' };
+    return { status: 200, body: FULL_PAGE() };
+  }, () => runSmoke(DEFAULT_BASE, () => {}));
+  assert.ok(problems.some(p => p.includes(DEFAULT_BASE + 'labs/') && p.includes('redirects off-site')), problems.join('\n'));
+});
+
+test('runSmoke: an og:image redirected off-site is reported, not treated as a clean 200', async () => {
+  const { result: problems } = await withStubFetch((url) => {
+    if (url === `${DEFAULT_BASE}assets/og.png`) return { status: 200, body: 'bytes', finalUrl: 'https://evil.example/card.png' };
+    return { status: 200, body: FULL_PAGE() };
+  }, () => runSmoke(DEFAULT_BASE, () => {}));
+  assert.ok(problems.some(p => p.includes('og:image') && p.includes('redirects off-site')), problems.join('\n'));
+});
+
 test('runSmoke: a dead entry page is reported by its own URL and does not stop the rest of the run', async () => {
   const enough = Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
-  const problems = await withStubFetch((url) => (url === DEFAULT_BASE + 'labs/' ? { status: 404 } : { status: 200, body: FULL_PAGE('T', enough) }), () => runSmoke(DEFAULT_BASE, () => {}));
+  const { result: problems } = await withStubFetch((url) => (url === DEFAULT_BASE + 'labs/' ? { status: 404 } : { status: 200, body: FULL_PAGE('T', enough) }), () => runSmoke(DEFAULT_BASE, () => {}));
   assert.ok(problems.some(p => p.startsWith(DEFAULT_BASE + 'labs/')), problems.join('\n'));
 });
 
-test('runSmoke: the same URL linked from two different entry pages is only fetched once', async () => {
-  const calls = [];
+test('runSmoke: a URL linked from two different entry pages is fetched once, not once per linking page', async () => {
   const shared = `<a href="${DEFAULT_BASE}shared">x</a>` + Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
-  await withStubFetch((url) => {
-    calls.push(url);
+  const { calls } = await withStubFetch((url) => {
     if (url.endsWith('/shared')) return { status: 200, body: 'ok' };
     return { status: 200, body: FULL_PAGE('T', shared) };
   }, () => runSmoke(DEFAULT_BASE, () => {}));
-  assert.equal(calls.filter(u => u.endsWith('/shared')).length, 1, `shared URL fetched once, not once per linking page (${calls.filter(u => u.endsWith('/shared')).length} times)`);
+  assert.equal(calls.filter(u => u.endsWith('/shared')).length, 1, `shared URL fetched ${calls.filter(u => u.endsWith('/shared')).length} times`);
 });
