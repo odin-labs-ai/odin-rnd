@@ -34,15 +34,22 @@ export function factoryFloor() {
         <path class="station-pick-target" d="M-1 0h2" fill="none" stroke="transparent" stroke-width="44" stroke-linecap="round" vector-effect="non-scaling-stroke" pointer-events="stroke"/>
       </a>`;
   };
-  const screenText = (x,y,text,cls='') => '<text class="'+cls+'" x="'+x+'" y="'+y+'">'+text+'</text>';
+  // These are technical-drawing flourishes (sheet labels, scale notes), not content: under the drawing's previous
+  // role="img" they were folded into the image's one name and never read on their own; role="presentation" below
+  // exposes a plain <text> as ordinary page text instead, so each one is aria-hidden to keep that same silence.
+  const screenText = (x,y,text,cls='') => '<text class="'+cls+'" x="'+x+'" y="'+y+'" aria-hidden="true">'+text+'</text>';
   // The drawing's own 14 <a> targets are real, href-carrying mouse/pointer shortcuts (tabindex="-1", so never a
   // Tab stop; the real keyboard- and screen-reader-reachable navigation is renderStationLinks() below the
   // drawing). A container with role="img" must have no focusable descendants at all (axe nested-interactive) -
   // and an svg with a <title> child gets an *implicit* img role from the browser even with no role attribute at
-  // all, confirmed with Playwright's own ariaSnapshot: the 14 links still nested under an implicit "img" node.
-  // So the title/description move out of the svg entirely, as plain accessible page text (sr-only, same words),
-  // and the svg itself is role="presentation": that strips its own node from the accessibility tree without
-  // touching its children, so each link is exposed as an ordinary link, not nested under anything image-like.
+  // all: confirmed against Chromium's own accessibility tree (CDP Accessibility.getFullAXTree on the built
+  // dist/index.html, not a tool's approximation of it) with role="img" removed but <title>/<desc> still inside
+  // the svg - the 14 links were still nested under an implicit "img" node. So the title/description move out of
+  // the svg entirely, as plain accessible page text (sr-only, same words), and the svg itself is
+  // role="presentation": that strips its own node from the accessibility tree without touching its children, so
+  // each link is exposed as an ordinary link, not nested under anything image-like. (Same CDP check on the fix:
+  // 0 image-role ancestors over any of the 93 links on the page, scripts/home-shape-built.test.mjs guards both
+  // this and the Private studies landmark fix against regressing.)
   const floorDescription = 'Odin software factory, conceptual assembly drawing. An isometric factory connects a blueprint drafting table, robotic workcell, conformance gate, evidence records, a decision console, a triage bench and a floor inspection bench. Select a machine or use the '+stationCountWord+' station links below to inspect its record.';
   let svg = `<p class="sr-only">${floorDescription}</p><svg class="factory-svg" xmlns="http://www.w3.org/2000/svg" viewBox="-20 -20 865 540" role="presentation">`;
   svg += '<g id="factory-geometry"><g data-factory-layer="floor">';

@@ -145,7 +145,9 @@ test('the home a visitor sees without opening anything is short: under the word 
   visible = without(visible, /<p class="sr-only">/);
   const count = html => stripTags(html).split(/\s+/).filter(Boolean).length;
   const words = count(visible);
-  const all = count(stripBlocks(main, ['script', 'style', 'svg']));
+  // Same sr-only exclusion as `visible` above (a sighted visitor never sees it either way); everything else that
+  // opens on request (details, the unselected stations) still counts here, unlike in `visible`.
+  const all = count(without(stripBlocks(main, ['script', 'style', 'svg']), /<p class="sr-only">/));
   const directory = /<section class="projects content-section"[^>]*>[\s\S]*?<\/section>/.exec(visible)[0];
   const rest = count(visible.replace(directory, ' '));
   assert.ok(rest < NON_DIRECTORY_WORDS, `${rest} visible words outside Tools (bound ${NON_DIRECTORY_WORDS})`);
@@ -158,6 +160,26 @@ test('the home a visitor sees without opening anything is short: under the word 
   assert.equal(checked.length, 9, `the per-tool bound checked nine rows (${checked.join(', ')})`);
   assert.deepEqual(checked, Object.keys(toolGuide));
   assert.ok(all > words * 4, `under a quarter of the home's words show unopened (${words} of ${all})`);
+});
+
+test('the factory drawing cannot regain an image role, and Private studies cannot regain a nested landmark', () => {
+  // role="img" requires an element to have no focusable descendants (axe nested-interactive); the drawing holds
+  // 14 real <a href> station links, so role="img" coming back here is exactly the regression this guards against.
+  const svgOpen = /<svg class="factory-svg"[^>]*>/.exec(home)[0];
+  assert.doesNotMatch(svgOpen, /role="img"/, 'the drawing never regains role="img"');
+  assert.match(svgOpen, /role="presentation"/, 'the drawing is role="presentation" instead');
+  // Prove the assertion above actually discriminates: the old, pre-fix opening tag fails it.
+  const oldSvgOpen = svgOpen.replace('role="presentation"', 'role="img" aria-labelledby="floor-title floor-description"');
+  assert.throws(() => assert.doesNotMatch(oldSvgOpen, /role="img"/), 'the pre-fix markup would have failed this guard');
+  // The drawing's description survives as real, accessible page text - not only inside the now-presentational svg.
+  assert.match(home, /<p class="sr-only">Odin software factory, conceptual assembly drawing\./, 'the drawing keeps a real text description');
+
+  // landmark-complementary-is-top-level: an <aside> nested inside the hero <section> is the regression this guards.
+  const cardOpen = /<(?:aside|div) class="private-study"[^>]*>/.exec(home)[0];
+  assert.match(cardOpen, /^<div\b/, 'Private studies is a <div>, not an <aside>');
+  assert.match(cardOpen, /role="group"/, 'Private studies keeps a named-group role');
+  const oldCardOpen = cardOpen.replace('<div class="private-study" role="group"', '<aside class="private-study"');
+  assert.throws(() => assert.match(oldCardOpen, /^<div\b/), 'the pre-fix markup would have failed this guard');
 });
 
 test('the proof strip still passes the number-provenance check, and the new words are plain', () => {

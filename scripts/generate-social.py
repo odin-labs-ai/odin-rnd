@@ -25,6 +25,9 @@ for selector, declarations in re.findall(r'([^{}]+)\{([^{}]+)\}', css):
         declarations = re.sub(r'var\((--[\w-]+)\)', lambda match:variables[match[1]], declarations)
         styles.append(f'{selector}{{{declarations}}}')
 geometry = subprocess.check_output(['node','--input-type=module','-e',"import {factoryFloor} from './scripts/floor.mjs'; process.stdout.write(factoryFloor());"], cwd=root, text=True)
+# factoryFloor() leads with an sr-only <p> description for the page (not valid content inside this svg document);
+# this card only wants the drawing itself, so drop everything up to the svg tag it starts.
+geometry = geometry[geometry.index('<svg '):]
 geometry = geometry.replace('<svg ', '<svg x="470" y="150" width="735" height="459" ', 1)
 geometry = re.sub(r'<path class="station-trace"[^>]+/>','',geometry)
 # The bundled font subsets have no U+2192, and system fonts are skipped for reproducibility, so each
