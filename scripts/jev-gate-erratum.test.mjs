@@ -8,7 +8,7 @@ import { builtCopy } from './test-build.mjs';
 import { sha256, recordPath as preregPath } from './jev-gate-prereg.mjs';
 import { articlePath } from './jev-gate-journal.mjs';
 import { stripTags } from './test-html-text.mjs';
-import { LINK_CORRECTED, amendNoteErratum, checkErratum, differsOnlyInIssue, erratumPath, erratumPinPath, publishedErratumPath, renderErratumLine, validateErratum } from './jev-gate-erratum.mjs';
+import { LINK_NOTE, amendNoteErratum, checkErratum, differsOnlyInIssue, erratumPath, erratumPinPath, publishedErratumPath, renderErratumLine, validateErratum } from './jev-gate-erratum.mjs';
 
 const prereg = JSON.parse(readFileSync(preregPath, 'utf8'));
 const preregFileSha256 = sha256(readFileSync(preregPath));
@@ -83,9 +83,9 @@ test('the built field note links the corrected DOI in the Newcombe entry, with t
   assert(item.includes(line), 'The line sits inside the Newcombe list item');
   assert(item.includes(prereg.sources.find(s => s.id === 'newcombe-1998').label), 'The entry keeps the record\'s label');
   const text = stripTags(line, '').replace(/\s+/g, ' ').trim();
-  assert.equal(text, 'Erratum 11 Oct 2026: the DOI link in the frozen record does not resolve; the correct link is doi.org/10.1002/(SICI)1097-0258(19981130)17:22&lt;2635::AID-SIM954&gt;3.0.CO;2-C. The record is unchanged. The link on this entry was corrected on 28 Nov 2026. The erratum record.');
-  assert.deepEqual(LINK_CORRECTED, { date: '2026-11-28', text: '28 Nov 2026' });
-  assert.equal(new Date(`${LINK_CORRECTED.date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }), LINK_CORRECTED.text, 'The shown date is the constant\'s date');
+  assert.equal(text, 'Erratum 11 Oct 2026: the DOI link in the frozen record does not resolve; the correct link is doi.org/10.1002/(SICI)1097-0258(19981130)17:22&lt;2635::AID-SIM954&gt;3.0.CO;2-C. The record is unchanged. The link on this entry now goes to the correct DOI. The erratum record.');
+  // No date on the link note: a date typed at authoring time is not the day the change reaches the live page.
+  assert.doesNotMatch(LINK_NOTE, /\b(?:19|20)\d\d\b|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b/, 'The link note carries no date');
   // The only differences the erratum makes to the committed note: the entry's href and that line.
   const note = readFileSync(articlePath, 'utf8');
   assert.equal(note.split(`<li><a href="${wrongUrl}">`).length, 2, 'The committed render still links the record as the record has it');

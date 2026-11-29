@@ -78,16 +78,18 @@ export function checkErratum(root = '.') {
 }
 
 // The source entry's own link on the built note was the record's dead DOI until the live audit of 28 Nov 2026
-// (RND-LIVE-01): a visitor clicking it got doi.org's "DOI not found". Since then the build points that link at the
-// corrected DOI and the dated line says so. The frozen pre-registration and erratum 01 stay byte-identical (both are
-// pinned and published): the record still holds the old link, which the erratum names, and its statement stays true.
-export const LINK_CORRECTED = Object.freeze({ date: '2026-11-28', text: '28 Nov 2026' });
+// (RND-LIVE-01): a visitor clicking it got doi.org's "DOI not found". The build now points that link at the corrected
+// DOI and the erratum line says so, without a date: the change reaches the live page only when it is published, and a
+// date written here would be the authoring day, not that day. The frozen pre-registration and erratum 01 stay
+// byte-identical (both are pinned and published): the record still holds the old link, which the erratum names, and
+// its statement stays true.
+export const LINK_NOTE = 'The link on this entry now goes to the correct DOI.';
 
 // The dated line the field note shows inside the corrected source's entry. `prefix` reaches the data dir from the page.
 export function renderErratumLine(erratum, correction, prefix = '../') {
   const shown = decodeURIComponent(correction.now.slice('https://'.length));
   const [before, after] = erratum.statement.split(placeholder);
-  return ` <span><strong>${escape(erratum.statusText)}:</strong> ${escape(before)}<a href="${escape(correction.now)}">${escape(shown)}</a>${escape(after)} The link on this entry was corrected on ${escape(LINK_CORRECTED.text)}. <a href="${prefix}${erratumDataPath}">The erratum record</a>.</span>`;
+  return ` <span><strong>${escape(erratum.statusText)}:</strong> ${escape(before)}<a href="${escape(correction.now)}">${escape(shown)}</a>${escape(after)} ${escape(LINK_NOTE)} <a href="${prefix}${erratumDataPath}">The erratum record</a>.</span>`;
 }
 
 // The built note: each corrected source's entry links the corrected DOI and carries the dated line, before its closing
