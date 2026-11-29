@@ -89,11 +89,30 @@ export function laneCites(value, at = '') {
  * `labsDir` defaults to this repository's own site/data/labs, overridable for a test by LAB_WAITING_LABS_DIR (the
  * CLI's own env, so a subprocess test can run the real binary against a fixture instead of the live records) or by
  * calling list() directly with a path (the "site" root is then two levels up, so `file` still comes out as
- * "data/labs/<lab>/..."). */
+ * "data/labs/<lab>/..."). For a caller-supplied path, the three folders immediately above the lab root are taken
+ * to be "the checkout" -- none of them, nor the lab root itself, may be a symlink; a root given from somewhere
+ * else entirely (no real checkout above it) is accepted as long as that holds. */
 export function list(labsDir = process.env.LAB_WAITING_LABS_DIR || LABS_DIR) {
+  // Every component from the checkout root down to the lab root (site, site/data, or site/data/labs itself --
+  // absolute or relative, a committed git tree can carry either) is attacker-controlled on a public repo: a PR can
+  // replace any one of them with a symlink to anywhere, and a check on the lab root's own last component alone
+  // would miss a symlink one or two levels higher, which still redirects the whole walk and reports the outside
+  // content as genuine "data/labs/..." records. Anchored instead at real-path equality against the checkout:
+  // resolve labsDir for real, and separately reconstruct where it SHOULD be by joining the checkout's own real
+  // path with labsDir's literal, unresolved relative offset from the checkout. If a symlink anywhere in between
+  // redirected the walk, the two will differ. The checkout folder itself being reached through a symlink (macOS's
+  // /tmp, say -- tested in lab-waiting.test.mjs) is unaffected: both sides resolve through the SAME real checkout,
+  // so they move together and still match.
+  labsDir = resolve(labsDir);
   const siteRoot = dirname(dirname(labsDir));
+  const checkout = dirname(siteRoot);
+  const realLabs = realpathSync(labsDir);
+  const expected = join(realpathSync(checkout), relative(checkout, labsDir));
+  if (realLabs !== expected) {
+    throw new Error(`lab-waiting: ${labsDir} is reached through a symlink between the checkout (${checkout}) and the lab root (it resolves to ${realLabs}, expected ${expected}) -- refusing to treat it as the lab tree root`);
+  }
   const items = [];
-  for (const path of walkJson(labsDir, realpathSync(labsDir))) {
+  for (const path of walkJson(labsDir, realLabs)) {
     const file = relative(siteRoot, path).split('\\').join('/');
     const lab = file.split('/')[2];
     // A record present in the tree but unreadable (permissions, I/O, vanished mid-walk) is a real problem with this

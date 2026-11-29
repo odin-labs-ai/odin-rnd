@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { laneCites, list } from './lab-waiting.mjs';
@@ -73,6 +73,39 @@ function withFixture(fn) {
     return fn(root, join(root, 'site', 'data', 'labs'));
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// bytes + mtime + ctime + inode. mtime alone is not enough: it can be put back deliberately (utimesSync, or a
+// `touch -r` of a saved reference) after a write-then-restore, which is exactly the "write, then make it look
+// untouched" shape a reviewer asked this to catch. ctime (the inode's own change time) moves on a metadata or
+// content change and -- unlike mtime -- userland code cannot set it back to an earlier value, so it survives a
+// deliberate mtime restore. This still does not prove NO write occurred (a write under coarse-grained filesystem
+// timestamps, or a write that touches a file never read back here, can still slip through); the flip CLI is also
+// run under Node's --permission flag below, which stops an ordinary node:fs write or a spawned child process (not
+// a proof either -- see the comment there), with this fingerprint as a second, independent signal.
+function fingerprint(path) {
+  const s = statSync(path, { bigint: true });
+  return { bytes: readFileSync(path), mtimeNs: s.mtimeNs, ctimeNs: s.ctimeNs, ino: s.ino };
+}
+
+function assertUntouched(path, before, label) {
+  const after = fingerprint(path);
+  assert.deepEqual(after.bytes, before.bytes, `${label}: bytes changed`);
+  assert.equal(after.mtimeNs, before.mtimeNs, `${label}: mtime changed -- a write happened even though the bytes ended up the same (a write-then-restore is exactly what a bytes-only comparison cannot catch)`);
+  assert.equal(after.ctimeNs, before.ctimeNs, `${label}: ctime changed -- the file's content or metadata was touched, even though mtime was restored too (ctime cannot be set back by userland code)`);
+  assert.equal(after.ino, before.ino, `${label}: inode changed -- the file was replaced (e.g. write-to-temp-then-rename), not left alone`);
+}
+
+function snapshotDir(dir) {
+  return { entries: readdirSync(dir).sort(), ctimeNs: statSync(dir, { bigint: true }).ctimeNs };
+}
+
+function assertDirsUntouched(dirs, before, label) {
+  for (const dir of dirs) {
+    const after = snapshotDir(dir);
+    assert.deepEqual(after.entries, before[dir].entries, `${label}: ${dir}'s own entries changed`);
+    assert.equal(after.ctimeNs, before[dir].ctimeNs, `${label}: ${dir}'s own ctime changed -- something was added, removed or renamed in it even if no existing file's bytes moved`);
   }
 }
 
@@ -158,6 +191,69 @@ test('list() still follows an in-tree symlink even when the lab root itself is r
   });
 });
 
+// A forged lab tree outside site/ but still inside the fixture checkout itself (`root`), found at
+// <elsewhere>/<innerPath>/attacker-lab/forged.json -- `innerPath` lets the same forged content sit at the right
+// depth whichever component becomes the symlink below (labs itself needs the content directly under the target;
+// site/data needs it under <target>/labs; site needs it under <target>/data/labs).
+function withForgedTarget(root, innerPath = '') {
+  const elsewhere = join(root, 'elsewhere');
+  const forgedDir = join(elsewhere, innerPath, 'attacker-lab');
+  mkdirSync(forgedDir, { recursive: true });
+  writeFileSync(join(forgedDir, 'forged.json'), JSON.stringify({ source: laneCite() }));
+  return elsewhere;
+}
+
+const ESCAPES_CHECKOUT = /is reached through a symlink between the checkout/;
+
+test('list() refuses when the lab root itself (not an ancestor) is a symlink, instead of silently adopting its target as the trusted boundary', () => {
+  withFixture((root, labsDir) => {
+    const elsewhere = withForgedTarget(root);
+    mkdirSync(dirname(labsDir), { recursive: true }); // site/data/, so site/data/labs can be the symlink itself
+    symlinkSync(elsewhere, labsDir, 'junction');
+    assert.throws(() => list(labsDir), ESCAPES_CHECKOUT, 'the lab root entry itself being a symlink must refuse, never walk and report its target as "data/labs/..." content');
+  });
+});
+
+test('list() refuses when site/data (between the checkout and the lab root, not the lab root itself) is a symlink', () => {
+  withFixture((root, labsDir) => {
+    const elsewhere = withForgedTarget(root, 'labs');
+    const site = dirname(dirname(labsDir)); // root/site
+    mkdirSync(site, { recursive: true });
+    symlinkSync(elsewhere, join(site, 'data'), 'junction');
+    assert.throws(() => list(labsDir), ESCAPES_CHECKOUT, 'a symlink one level above the lab root must refuse too, not just the lab root\'s own entry');
+  });
+});
+
+test('list() refuses when site itself (the first folder below the checkout) is a symlink', () => {
+  withFixture((root, labsDir) => {
+    const elsewhere = withForgedTarget(root, join('data', 'labs'));
+    symlinkSync(elsewhere, dirname(dirname(labsDir)), 'junction'); // root/site
+    assert.throws(() => list(labsDir), ESCAPES_CHECKOUT, 'a symlink two levels above the lab root must refuse too');
+  });
+});
+
+test('list() refuses a relative symlink the same way as an absolute one (the form a link committed to this repo would usually have)', () => {
+  withFixture((root, labsDir) => {
+    withForgedTarget(root, 'labs');
+    const site = dirname(dirname(labsDir));
+    mkdirSync(site, { recursive: true });
+    symlinkSync(join('..', 'elsewhere'), join(site, 'data'), 'junction');
+    assert.throws(() => list(labsDir), ESCAPES_CHECKOUT, 'a relative symlink must be caught the same as an absolute one');
+  });
+});
+
+test('list() refuses even when the caller-supplied root carries a trailing separator or a "/." segment (pins the resolve() call itself, not just the symlink check)', () => {
+  withFixture((root, labsDir) => {
+    const elsewhere = withForgedTarget(root, join('data', 'labs'));
+    const site = dirname(dirname(labsDir)); // root/site
+    symlinkSync(elsewhere, site, 'junction');
+    assert.throws(() => list(labsDir + '/'), ESCAPES_CHECKOUT, 'a trailing separator must not let the symlink through unresolved');
+    // String concatenation, not path.join(labsDir, '.') -- join() normalises a trailing "/." segment straight back
+    // to labsDir itself, which would make this assertion a silent no-op duplicate of the plain labsDir case.
+    assert.throws(() => list(labsDir + '/.'), ESCAPES_CHECKOUT, 'a trailing "/." segment must not let the symlink through unresolved either');
+  });
+});
+
 test('list() fails loudly on a symlink loop, never as "nothing to walk" -- only a dangling target (ENOENT) is swallowed', () => {
   withFixture((root, labsDir) => {
     mkdirSync(join(labsDir, 'agent-space'), { recursive: true });
@@ -206,8 +302,11 @@ test('list() against this repository\'s own committed records: every item meets 
 });
 
 // The CLI tests below run the real binary as a subprocess (exercising argv parsing, stdout formatting and exit
-// codes exactly as a real invocation would), but against LAB_WAITING_LABS_DIR, a fixture -- not this repository's
-// own live, mutable records. A test tied to "today's" live cite would break the day the lane actually flips.
+// codes exactly as a real invocation would). The three `list` tests and the second `flip` test (against a
+// disposable fixture) set LAB_WAITING_LABS_DIR so they never touch this repository's own live, mutable records --
+// a test tied to "today's" live cite would break the day the lane actually flips. The first `flip` test is the
+// deliberate exception: it runs against the live record with the default root, exactly to prove the default path
+// is safe too. The missing-argument and unknown-command tests read no record at all, fixture or live.
 test('CLI: list --json prints the odin-lab-waiting registry, against a fixture', () => {
   withFixture((root, labsDir) => {
     mkdirSync(join(labsDir, 'agent-space'), { recursive: true });
@@ -236,36 +335,78 @@ test('CLI: list says nothing is waiting when the fixture has no cite', () => {
   });
 });
 
-test('CLI: flip refuses (not yet built) and leaves every real record byte-for-byte unchanged, with every argument present', () => {
+// Both flip tests below run flip() TWICE: once plain (a real write, if the code ever made one, would land and the
+// fingerprint below would see it) and once under Node's own permission model with only --allow-fs-read granted.
+// Under the flag, an ordinary node:fs write or a spawned child process fails outright with ERR_ACCESS_DENIED --
+// a seat belt for those two paths, not a proof: Node's own docs name node:sqlite and an already-open file
+// descriptor as ways around it (nothing here exercises either), and a write the code itself swallows (its own
+// try/catch, or one made before it prints the refusal) would still exit however the code says to, flag or no
+// flag. assertUntouched() (bytes/mtime/ctime/inode) is the independent, code-behavior-agnostic signal underneath
+// both runs; the fixture test also snapshots each record-holding folder's own entries + ctime, so a write that
+// lands as a new or removed file (not just a changed one) is caught too. The flag's own spelling differs by Node
+// minor -- stable `--permission` from 22.13, experimental `--experimental-permission` for 22.0-22.12, both
+// admitted by this repo's own engines field ('>=22 <23') -- so it is picked at runtime, not hardcoded.
+const PERMISSION_FLAG = process.allowedNodeEnvironmentFlags.has('--permission') ? '--permission' : '--experimental-permission';
+
+// Status 1 plus the stub's own refusal text, and -- since a real permission denial would instead surface
+// ERR_ACCESS_DENIED from inside node:fs -- that string's absence too. Not an exact-stderr match: the older,
+// experimental flag spelling (22.0-22.12) prints its own ExperimentalWarning lines ahead of the refusal.
+const refusedCleanly = e => e.status === 1
+  && /not yet implemented/.test(e.stderr.toString())
+  && !/ERR_ACCESS_DENIED/.test(e.stderr.toString());
+
+function runFlip(flagged, args, env) {
+  const nodeArgs = flagged ? [PERMISSION_FLAG, '--allow-fs-read=*'] : [];
+  return execFileSync('node', [...nodeArgs, 'scripts/lab-waiting.mjs', 'flip', ...args], { stdio: 'pipe', env });
+}
+
+test('CLI: flip refuses (not yet built) and leaves site/data/labs/agent-space/outage.json, the record holding today\'s one live cite, untouched -- bytes, mtime, ctime AND inode, not bytes alone -- with every argument present, run both plain and under the permission flag', () => {
   const RECORD = 'site/data/labs/agent-space/outage.json';
-  const before = readFileSync(RECORD);
+  const ARGS = ['--commit', COMMIT, '--main', '1'.repeat(40), '--checked', '2026-11-28', '--compare', 'diverged'];
+
+  let before = fingerprint(RECORD);
   try {
-    assert.throws(
-      () => execFileSync('node', ['scripts/lab-waiting.mjs', 'flip', '--commit', COMMIT, '--main', '1'.repeat(40), '--checked', '2026-11-28', '--compare', 'diverged'], { stdio: 'pipe' }),
-      e => e.status === 1 && /not yet implemented/.test(e.stderr.toString()),
-    );
+    assert.throws(() => runFlip(false, ARGS), refusedCleanly);
   } finally {
-    assert.deepEqual(readFileSync(RECORD), before, 'flip must not touch the real record even on its refused path');
+    assertUntouched(RECORD, before, 'the live record, plain run');
+  }
+
+  before = fingerprint(RECORD);
+  try {
+    assert.throws(() => runFlip(true, ARGS), refusedCleanly);
+  } finally {
+    assertUntouched(RECORD, before, 'the live record, under the permission flag');
   }
 });
 
-test('CLI: flip, pointed at a disposable fixture via LAB_WAITING_LABS_DIR, refuses and leaves EVERY record in that fixture byte-for-byte unchanged -- not just this repository\'s own one real cite', () => {
+test('CLI: flip, pointed at a disposable fixture via LAB_WAITING_LABS_DIR, refuses and leaves EVERY record in that fixture untouched -- bytes, mtime, ctime AND inode, not just this repository\'s own one real cite -- run both plain and under the permission flag', () => {
   withFixture((root, labsDir) => {
-    mkdirSync(join(labsDir, 'agent-space'), { recursive: true });
-    mkdirSync(join(labsDir, 'rogue'), { recursive: true });
-    const citeFile = join(labsDir, 'agent-space', 'outage.json');
-    const otherFile = join(labsDir, 'rogue', 'record.json');
+    const agentSpace = join(labsDir, 'agent-space');
+    const rogue = join(labsDir, 'rogue');
+    mkdirSync(agentSpace, { recursive: true });
+    mkdirSync(rogue, { recursive: true });
+    const citeFile = join(agentSpace, 'outage.json');
+    const otherFile = join(rogue, 'record.json');
     // The fixture's cite names the exact --commit value flip is asked to flip, so a refusal that touched anything
     // would be touching precisely the record this call targets, not some unrelated file.
     writeFileSync(citeFile, JSON.stringify({ source: laneCite({ commit: COMMIT }) }));
     writeFileSync(otherFile, JSON.stringify({ runs: [{ onMain: true, commit: BASE }] }));
-    const before = { cite: readFileSync(citeFile), other: readFileSync(otherFile) };
-    assert.throws(
-      () => execFileSync('node', ['scripts/lab-waiting.mjs', 'flip', '--commit', COMMIT, '--main', '1'.repeat(40), '--checked', '2026-11-28', '--compare', 'diverged'], { stdio: 'pipe', env: { ...process.env, LAB_WAITING_LABS_DIR: labsDir } }),
-      e => e.status === 1 && /not yet implemented/.test(e.stderr.toString()),
-    );
-    assert.deepEqual(readFileSync(citeFile), before.cite, 'the record holding the exact --commit value must stay untouched');
-    assert.deepEqual(readFileSync(otherFile), before.other, 'every other record in the fixture must stay untouched too');
+    const env = { ...process.env, LAB_WAITING_LABS_DIR: labsDir };
+    const ARGS = ['--commit', COMMIT, '--main', '1'.repeat(40), '--checked', '2026-11-28', '--compare', 'diverged'];
+    const dirs = [labsDir, agentSpace, rogue];
+    const snapshotDirs = () => Object.fromEntries(dirs.map(d => [d, snapshotDir(d)]));
+
+    let before = { cite: fingerprint(citeFile), other: fingerprint(otherFile), dirs: snapshotDirs() };
+    assert.throws(() => runFlip(false, ARGS, env), refusedCleanly);
+    assertUntouched(citeFile, before.cite, 'the record holding the exact --commit value, plain run');
+    assertUntouched(otherFile, before.other, 'every other record in the fixture, plain run');
+    assertDirsUntouched(dirs, before.dirs, 'plain run');
+
+    before = { cite: fingerprint(citeFile), other: fingerprint(otherFile), dirs: snapshotDirs() };
+    assert.throws(() => runFlip(true, ARGS, env), refusedCleanly);
+    assertUntouched(citeFile, before.cite, 'the record holding the exact --commit value, under the permission flag');
+    assertUntouched(otherFile, before.other, 'every other record in the fixture, under the permission flag');
+    assertDirsUntouched(dirs, before.dirs, 'under the permission flag');
   });
 });
 
