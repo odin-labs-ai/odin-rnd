@@ -10,7 +10,7 @@ import { allTestFiles, coverageProblems } from './check-shard-coverage.mjs';
 const all = allTestFiles();
 // A generic three-way partition for this function's own tests (the sorted list, file i to shard i mod 3) — not
 // the real workflow's current shape, which pins 4 named slow files to a 4th shard before splitting the rest this
-// way; no test here models that pinned split, only the live `verify` step checks it.
+// way; no test here models that pinned split.
 const thirds = [0, 1, 2].map(s => all.filter((_, i) => i % 3 === s));
 
 test('the unsharded set is what scripts/*.test.mjs expands to, and this file is in it', () => {
