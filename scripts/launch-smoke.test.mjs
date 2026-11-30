@@ -66,9 +66,10 @@ test('invalidBaseUrlReason allows only DEFAULT_BASE\'s own origin, refusing ever
     'https://example.com/',
     // The spellings a denylist of "special-use" hosts would have to name one by one, and can always miss one of:
     'http://169.254.169.254/', 'http://127.0.0.1/', 'http://localhost/', 'http://10.1.2.3/',
-    'http://[::ffff:127.0.0.1]/', 'http://[::ffff:169.254.169.254]/', 'http://[::ffff:10.0.0.1]/', // IPv4-mapped IPv6, hex form
+    'http://[::ffff:127.0.0.1]/', 'http://[::ffff:169.254.169.254]/', 'http://[::ffff:10.0.0.1]/', // IPv4-mapped IPv6
     'http://localhost./', 'http://x.localhost/', // trailing-dot root label, *.localhost subdomain
     'not a url', 'ftp://example.com/', 'javascript:alert(1)',
+    'blob:https://odin-labs-ai.github.io/x', // origin-equal (it wraps an https URL on the right host) but not itself https:
   ]) assert.ok(invalidBaseUrlReason(bad), `${bad} should be refused`);
 });
 
@@ -78,9 +79,14 @@ const FULL_PAGE = (title = 'T', extraLinks = '') => `<!doctype html><html><head>
 <meta name="description" content="d"><meta property="og:title" content="og"><meta property="og:image" content="${DEFAULT_BASE}assets/og.png"><meta name="twitter:card" content="summary_large_image">
 </head><body>${extraLinks}</body></html>`;
 
-/** Runs `runSmoke` against an in-memory stub instead of the network. `handler(url)` returns
- * `{status, body, finalUrl?}` or null for a network error. Restores the real fetch afterward even on throw, and
- * records every URL requested (including repeats) in `calls`, in order. */
+/** Runs `runSmoke` against an in-memory stub instead of the network. `handler(url)` returns `{status, body,
+ * location?}` for one hop, matching the real `redirect: 'manual'` shape fetchStatus actually asks for: a 3xx
+ * status with `location` set makes fetchStatus call the stub again for that next hop (exactly like a real
+ * server's redirect, not an auto-followed one), and any other status is the final answer. `location` is handed
+ * through exactly as given - raw, unresolved - the same way a real header value would be, so a value that is
+ * not itself a parseable URL reaches fetchStatus's own handling rather than being resolved away here. Returns
+ * null for a network error. Restores the real fetch afterward even on throw, and records every URL actually
+ * requested (including repeats, and never an off-site one fetchStatus refused to connect to) in `calls`, in order. */
 async function withStubFetch(handler, run) {
   const real = globalThis.fetch;
   const calls = [];
@@ -88,7 +94,11 @@ async function withStubFetch(handler, run) {
     calls.push(String(url));
     const r = handler(String(url));
     if (!r) throw new Error('stub: network error');
-    return { status: r.status, ok: r.status >= 200 && r.status < 300, url: r.finalUrl ?? String(url), text: async () => r.body ?? '' };
+    return {
+      status: r.status,
+      headers: { get: (name) => (name.toLowerCase() === 'location' ? (r.location ?? null) : null) },
+      text: async () => r.body ?? '',
+    };
   };
   try { return { result: await run(), calls }; } finally { globalThis.fetch = real; }
 }
@@ -103,13 +113,15 @@ test('runSmoke: a clean site with enough same-site links/images passes with no p
 });
 
 test('runSmoke: refuses a base whose origin is not DEFAULT_BASE\'s before making any request', async () => {
-  const { result: problems, calls } = await withStubFetch(
-    () => ({ status: 200, body: FULL_PAGE() }),
-    () => runSmoke('http://169.254.169.254/', () => {}),
-  );
-  assert.equal(calls.length, 0, 'no request is made for a refused base');
-  assert.equal(problems.length, 1);
-  assert.match(problems[0], /is not .* - refused/);
+  for (const bad of ['http://169.254.169.254/', 'blob:https://odin-labs-ai.github.io/x']) {
+    const { result: problems, calls } = await withStubFetch(
+      () => ({ status: 200, body: FULL_PAGE() }),
+      () => runSmoke(bad, () => {}),
+    );
+    assert.equal(calls.length, 0, `no request is made for a refused base (${bad})`);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /is not .* - refused/);
+  }
 });
 
 test('runSmoke: each entry page is fetched at most once in total, even though its own card check reads the same HTML (no redundant re-fetch of the page it already has)', async () => {
@@ -131,15 +143,16 @@ test('runSmoke: each entry page is fetched at most once in total, even though it
   }
 });
 
-test('runSmoke: a broken OG card on an otherwise-200 page is reported', async () => {
+test('runSmoke: a broken OG card on an otherwise-200 page is reported by that page\'s own URL, not any page\'s', async () => {
   const noCard = `<!doctype html><title>T</title><meta name="description" content="d">`; // no og:title/og:image/twitter:card
+  const labsUrl = DEFAULT_BASE + 'labs/';
   const { result: problems } = await withStubFetch(
-    () => ({ status: 200, body: noCard }),
+    (url) => ({ status: 200, body: url === labsUrl ? noCard : FULL_PAGE() }),
     () => runSmoke(DEFAULT_BASE, () => {}),
   );
-  assert.ok(problems.some(p => p.includes('missing og:title')), 'missing og:title is reported');
-  assert.ok(problems.some(p => p.includes('missing og:image')), 'missing og:image is reported');
-  assert.ok(problems.some(p => p.includes('missing twitter:card')), 'missing twitter:card is reported');
+  assert.ok(problems.some(p => p.startsWith(labsUrl) && p.includes('missing og:title')), 'missing og:title is reported, naming labs/');
+  assert.ok(problems.some(p => p.startsWith(labsUrl) && p.includes('missing og:image')), 'missing og:image is reported, naming labs/');
+  assert.ok(problems.some(p => p.startsWith(labsUrl) && p.includes('missing twitter:card')), 'missing twitter:card is reported, naming labs/');
 });
 
 test('runSmoke: zero same-site links/images found is itself reported, even with 20+ off-site images present', async () => {
@@ -152,40 +165,102 @@ test('runSmoke: zero same-site links/images found is itself reported, even with 
   assert.ok(problems.some(p => p.includes(String(MIN_EXPECTED_CHECKS))), 'the floor itself is named in the message');
 });
 
-test('runSmoke: a same-site link that redirects off-site is reported even though the final page answers 200', async () => {
+test('runSmoke: 20 fragment variants of one URL do not satisfy the same-site floor on their own', async () => {
+  const html = Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<a href="x#frag${i}">x</a>`).join('');
+  const { result: problems } = await withStubFetch(
+    (url) => ({ status: 200, body: url === DEFAULT_BASE ? html : '' }),
+    () => runSmoke(DEFAULT_BASE, () => {}),
+  );
+  assert.ok(problems.some(p => p.includes('may be broken')), 'fragment variants of one URL do not inflate the same-site floor\n' + problems.join('\n'));
+});
+
+test('runSmoke: a same-site link that redirects off-site is reported, and the off-site target is never requested', async () => {
   const html = `<a href="redirecting">x</a>` + Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
-  const { result: problems } = await withStubFetch((url) => {
-    if (url.endsWith('redirecting')) return { status: 200, body: 'ok', finalUrl: 'https://evil.example/landed' };
+  const { result: problems, calls } = await withStubFetch((url) => {
+    if (url.endsWith('redirecting')) return { status: 302, location: 'https://evil.example/landed' };
     return { status: 200, body: FULL_PAGE('T', url === DEFAULT_BASE ? html : '') };
   }, () => runSmoke(DEFAULT_BASE, () => {}));
   assert.ok(problems.some(p => p.includes('redirects off-site')), problems.join('\n'));
+  assert.ok(!calls.includes('https://evil.example/landed'), 'the off-site redirect target is never requested\n' + calls.join('\n'));
 });
 
 test('runSmoke: a same-site link redirected to a different same-site page is reported, but a trailing-slash-only redirect is not', async () => {
   const html = `<a href="moved">x</a><a href="onlyslash">x</a>` + Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
   const { result: problems } = await withStubFetch((url) => {
-    if (url.endsWith('moved')) return { status: 200, body: 'ok', finalUrl: DEFAULT_BASE + 'elsewhere' };
-    if (url.endsWith('onlyslash')) return { status: 200, body: 'ok', finalUrl: DEFAULT_BASE + 'onlyslash/' };
+    if (url.endsWith('moved')) return { status: 302, location: DEFAULT_BASE + 'elsewhere' };
+    if (url.endsWith('onlyslash')) return { status: 302, location: DEFAULT_BASE + 'onlyslash/' };
     return { status: 200, body: FULL_PAGE('T', url === DEFAULT_BASE ? html : '') };
   }, () => runSmoke(DEFAULT_BASE, () => {}));
   assert.ok(problems.some(p => p.includes('moved') && p.includes('different page on the same site')), problems.join('\n'));
   assert.ok(!problems.some(p => p.includes('onlyslash')), 'a trailing-slash-only redirect is not reported\n' + problems.join('\n'));
 });
 
-test('runSmoke: an entry page itself redirected off-site is reported, not treated as a clean 200', async () => {
+test('runSmoke: a same-site redirect to the same path with a different query string is reported, not treated as the same page', async () => {
+  const html = `<a href="moved">x</a>` + Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
   const { result: problems } = await withStubFetch((url) => {
-    if (url === DEFAULT_BASE + 'labs/') return { status: 200, body: FULL_PAGE(), finalUrl: 'https://evil.example/landed' };
+    if (url.endsWith('moved')) return { status: 302, location: DEFAULT_BASE + 'moved?error=1' };
+    return { status: 200, body: FULL_PAGE('T', url === DEFAULT_BASE ? html : '') };
+  }, () => runSmoke(DEFAULT_BASE, () => {}));
+  assert.ok(problems.some(p => p.includes('moved') && p.includes('different page on the same site')), problems.join('\n'));
+});
+
+test('runSmoke: a same-site link redirecting to an unparseable Location is reported, not left to throw', async () => {
+  const html = `<a href="weird">x</a>` + Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
+  const { result: problems } = await withStubFetch((url) => {
+    if (url.endsWith('weird')) return { status: 302, location: 'http://[' };
+    return { status: 200, body: FULL_PAGE('T', url === DEFAULT_BASE ? html : '') };
+  }, () => runSmoke(DEFAULT_BASE, () => {}));
+  assert.ok(problems.some(p => p.includes(DEFAULT_BASE + 'weird') && p.includes('bad redirect target')), problems.join('\n'));
+});
+
+test('runSmoke: a base with no trailing slash sends some entries outside its own site, reported as such rather than as a redirect', async () => {
+  const base = 'https://odin-labs-ai.github.io/odin-rnd'; // no trailing slash
+  const wrongLabsUrl = 'https://odin-labs-ai.github.io/labs/';
+  const { result: problems, calls } = await withStubFetch(
+    () => ({ status: 200, body: FULL_PAGE() }),
+    () => runSmoke(base, () => {}),
+  );
+  assert.ok(problems.some(p => p.includes(wrongLabsUrl) && p.includes('outside the base\'s site')), problems.join('\n'));
+  assert.ok(!problems.some(p => p.includes(wrongLabsUrl) && p.includes('redirects off-site')), 'not mislabeled as a redirect\n' + problems.join('\n'));
+  assert.ok(!calls.includes(wrongLabsUrl), 'the outside-site URL is never requested\n' + calls.join('\n'));
+});
+
+test('runSmoke: an entry page itself redirected off-site is reported, not treated as a clean 200', async () => {
+  const { result: problems, calls } = await withStubFetch((url) => {
+    if (url === DEFAULT_BASE + 'labs/') return { status: 302, location: 'https://evil.example/landed' };
     return { status: 200, body: FULL_PAGE() };
   }, () => runSmoke(DEFAULT_BASE, () => {}));
   assert.ok(problems.some(p => p.includes(DEFAULT_BASE + 'labs/') && p.includes('redirects off-site')), problems.join('\n'));
+  assert.ok(!calls.includes('https://evil.example/landed'), 'the off-site redirect target is never requested\n' + calls.join('\n'));
 });
 
 test('runSmoke: an og:image redirected off-site is reported, not treated as a clean 200', async () => {
   const { result: problems } = await withStubFetch((url) => {
-    if (url === `${DEFAULT_BASE}assets/og.png`) return { status: 200, body: 'bytes', finalUrl: 'https://evil.example/card.png' };
+    if (url === `${DEFAULT_BASE}assets/og.png`) return { status: 302, location: 'https://evil.example/card.png' };
     return { status: 200, body: FULL_PAGE() };
   }, () => runSmoke(DEFAULT_BASE, () => {}));
   assert.ok(problems.some(p => p.includes('og:image') && p.includes('redirects off-site')), problems.join('\n'));
+});
+
+test('runSmoke: an off-site image is never requested, including one at a private/link-local-looking address', async () => {
+  const privateImg = 'http://169.254.169.254/evil.png';
+  const otherImg = 'https://cdn.other.example/a.png';
+  const html = `<img src="${privateImg}"><img src="${otherImg}">` + Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
+  const { calls } = await withStubFetch(
+    (url) => ({ status: 200, body: url === DEFAULT_BASE ? html : FULL_PAGE() }),
+    () => runSmoke(DEFAULT_BASE, () => {}),
+  );
+  assert.ok(!calls.includes(privateImg), 'a private/link-local-looking image src is never requested\n' + calls.join('\n'));
+  assert.ok(!calls.includes(otherImg), 'an off-site image src is never requested\n' + calls.join('\n'));
+});
+
+test('runSmoke: an off-site og:image is never requested', async () => {
+  const offSiteCardPage = `<!doctype html><title>T</title><meta name="description" content="d"><meta property="og:title" content="og"><meta property="og:image" content="http://169.254.169.254/card.png"><meta name="twitter:card" content="summary_large_image">`;
+  const { calls } = await withStubFetch(
+    (url) => ({ status: 200, body: url === DEFAULT_BASE ? offSiteCardPage : FULL_PAGE() }),
+    () => runSmoke(DEFAULT_BASE, () => {}),
+  );
+  assert.ok(!calls.includes('http://169.254.169.254/card.png'), 'an off-site og:image is never requested\n' + calls.join('\n'));
 });
 
 test('runSmoke: a dead entry page is reported by its own URL and does not stop the rest of the run', async () => {
