@@ -6,7 +6,7 @@
 //
 // Inputs (committed alongside this record): capture/merge-publish-rows.json, capture/all-publish-runs.json,
 // capture/shard1-cancels.json, capture/other-cancelled-runs.json, all written once by capture.mjs.
-// Nothing else is read. No network, no clock.
+// Besides protocol.json, nothing else is read. No network, no clock.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -54,7 +54,7 @@
   },
   "analysis": {
     "script": "experiments/publish-latency/analyse.mjs",
-    "sha256": "5e8dcb8682b2e01b5965d7b784ac4cd90ec92efb096713a3bf6d8be781aea838",
+    "sha256": "f6d43120a9e35adcb42cced0d0e2f1f8f27ee5b51915d84f1a60dc9b51d368dd",
     "inputs": "capture/merge-publish-rows.json, capture/all-publish-runs.json, capture/shard1-cancels.json, capture/other-cancelled-runs.json - the committed files capture.mjs writes. No network, no clock: the window comes from this record.",
     "check": "node experiments/publish-latency/analyse.mjs --check exits 0 only if results.json is exactly what the frozen script computes from the committed capture files."
   },

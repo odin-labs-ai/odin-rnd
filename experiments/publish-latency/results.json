@@ -4,7 +4,7 @@
     "from": "2026-10-30T17:00:00Z",
     "to": "2026-11-29T17:00:00Z"
   },
-  "protocolSha256": "dd7e826863aaf17c373098c20a7cab714d02a12309c1ec7f8cdbf4120bb7e201",
+  "protocolSha256": "88c723b72dacfaa89b9103a23c585b4dc6eac93cdef09106296d54e60bd60128",
   "merges": {
     "total": 124,
     "matched": 124,
