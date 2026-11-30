@@ -89,9 +89,7 @@ export function laneCites(value, at = '') {
  * `labsDir` defaults to this repository's own site/data/labs, overridable for a test by LAB_WAITING_LABS_DIR (the
  * CLI's own env, so a subprocess test can run the real binary against a fixture instead of the live records) or by
  * calling list() directly with a path (the "site" root is then two levels up, so `file` still comes out as
- * "data/labs/<lab>/..."). For a caller-supplied path, the three folders immediately above the lab root are taken
- * to be "the checkout" -- none of them, nor the lab root itself, may be a symlink; a root given from somewhere
- * else entirely (no real checkout above it) is accepted as long as that holds. */
+ * "data/labs/<lab>/..."). */
 export function list(labsDir = process.env.LAB_WAITING_LABS_DIR || LABS_DIR) {
   // Every component from the checkout root down to the lab root (site, site/data, or site/data/labs itself --
   // absolute or relative, a committed git tree can carry either) is attacker-controlled on a public repo: a PR can

@@ -77,8 +77,7 @@ function withFixture(fn) {
 }
 
 // bytes + mtime + ctime + inode. mtime alone is not enough: it can be put back deliberately (utimesSync, or a
-// `touch -r` of a saved reference) after a write-then-restore, which is exactly the "write, then make it look
-// untouched" shape a reviewer asked this to catch. ctime (the inode's own change time) moves on a metadata or
+// `touch -r` of a saved reference) after a write-then-restore. ctime (the inode's own change time) moves on a metadata or
 // content change and -- unlike mtime -- userland code cannot set it back to an earlier value, so it survives a
 // deliberate mtime restore. This still does not prove NO write occurred (a write under coarse-grained filesystem
 // timestamps, or a write that touches a file never read back here, can still slip through); the flip CLI is also
@@ -287,8 +286,6 @@ test('list() against this repository\'s own committed records: every item meets 
   const registry = list();
   assert.equal(registry.format, 'odin-lab-waiting');
   assert.equal(registry.version, 1);
-  // The same contract odin-labs' lane_watch.py enforces (ITEM_KEYS, HEX40, DAY), mirrored here so this registry can
-  // never commit an item the daily check would refuse.
   const HEX40 = /^[0-9a-f]{40}$/, DAY = /^\d{4}-\d{2}-\d{2}$/, FILE = /^data\/labs\/[a-z0-9][a-z0-9._/-]*\.json$/;
   for (const item of registry.items) {
     for (const k of ['lab', 'file', 'at', 'commit', 'lane', 'baseMain', 'checkedAt']) assert.ok(k in item, `${item.file}${item.at}: no ${k}`);
@@ -360,7 +357,7 @@ function runFlip(flagged, args, env) {
   return execFileSync('node', [...nodeArgs, 'scripts/lab-waiting.mjs', 'flip', ...args], { stdio: 'pipe', env });
 }
 
-test('CLI: flip refuses (not yet built) and leaves site/data/labs/agent-space/outage.json, the record holding today\'s one live cite, untouched -- bytes, mtime, ctime AND inode, not bytes alone -- with every argument present, run both plain and under the permission flag', () => {
+test('CLI: flip refuses (not yet built) and leaves site/data/labs/agent-space/outage.json untouched -- bytes, mtime, ctime AND inode, not bytes alone -- with every argument present, run both plain and under the permission flag', () => {
   const RECORD = 'site/data/labs/agent-space/outage.json';
   const ARGS = ['--commit', COMMIT, '--main', '1'.repeat(40), '--checked', '2026-11-28', '--compare', 'diverged'];
 
@@ -379,7 +376,7 @@ test('CLI: flip refuses (not yet built) and leaves site/data/labs/agent-space/ou
   }
 });
 
-test('CLI: flip, pointed at a disposable fixture via LAB_WAITING_LABS_DIR, refuses and leaves EVERY record in that fixture untouched -- bytes, mtime, ctime AND inode, not just this repository\'s own one real cite -- run both plain and under the permission flag', () => {
+test('CLI: flip, pointed at a disposable fixture via LAB_WAITING_LABS_DIR, refuses and leaves EVERY record in that fixture untouched -- bytes, mtime, ctime AND inode -- run both plain and under the permission flag', () => {
   withFixture((root, labsDir) => {
     const agentSpace = join(labsDir, 'agent-space');
     const rogue = join(labsDir, 'rogue');
