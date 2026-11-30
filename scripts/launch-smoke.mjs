@@ -17,28 +17,18 @@ export const ENTRY_PAGES = ['', 'labs/', 'experiments/', 'journal/', 'one-pager/
 // site's own links still work, so it must not be able to satisfy this floor on its own.
 export const MIN_EXPECTED_CHECKS = 20;
 
-function isPrivateOrLinkLocalHost(hostname) {
-  // URL#hostname keeps the brackets around an IPv6 literal ("[::1]"); strip them before matching.
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (h === 'localhost' || h === '0.0.0.0' || h === '::' || h === '::1') return true;
-  const v4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(h);
-  if (v4) {
-    const a = Number(v4[1]), b = Number(v4[2]);
-    // loopback, "this" network, RFC1918 private ranges, and link-local (169.254.0.0/16, which includes every
-    // cloud provider's instance-metadata endpoint, e.g. 169.254.169.254).
-    return a === 127 || a === 0 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
-  }
-  if (h.startsWith('::ffff:')) return isPrivateOrLinkLocalHost(h.slice('::ffff:'.length));
-  return /^fe80:/.test(h) || /^f[cd][0-9a-f]{2}:/.test(h); // IPv6 link-local and unique-local (fc00::/7)
-}
-
-/** null if `base` is a usable http(s) URL that is not a loopback/private/link-local address (the classic SSRF
- * targets, including cloud metadata endpoints); otherwise the reason it was refused. Pure: no I/O, no DNS. */
+/** null if `base`'s origin is exactly DEFAULT_BASE's; otherwise the reason it was refused. An allowlist of the
+ * one known-good origin, not a denylist of hosts to refuse: a denylist of "special-use" addresses (loopback,
+ * private ranges, link-local/cloud-metadata, ...) has to name every spelling a host can take - including an
+ * IPv4-mapped IPv6 literal in hex (Node's own URL#hostname for "::ffff:127.0.0.1" is "::ffff:7f00:1", not the
+ * dotted form), a trailing-dot DNS root label ("localhost."), and any *.localhost subdomain - and is wrong by
+ * construction for everything it does not think to name. This script only ever has one real target, so there is
+ * nothing to allowlist beyond it. Pure: no I/O, no DNS. */
 export function invalidBaseUrlReason(base) {
   let u;
   try { u = new URL(base); } catch { return `"${base}" is not a valid URL`; }
-  if (!/^https?:$/.test(u.protocol)) return `"${base}" is not an http(s) URL`;
-  if (isPrivateOrLinkLocalHost(u.hostname)) return `"${base}" resolves to a loopback, private or link-local host - refused`;
+  const want = new URL(DEFAULT_BASE).origin;
+  if (u.origin !== want) return `"${base}" is not ${want} - refused`;
   return null;
 }
 
@@ -113,13 +103,19 @@ async function fetchStatus(url) {
   }
 }
 
-/** If `requestedUrl` is same-site but a redirect carried it off-site, that is reported under `label`: a visitor
- * following (or a card preview loading) that URL would not land where the page told them they would, even
- * though the final answer is 200. Pushes onto `problems`; returns nothing. */
-function checkOffSiteRedirect(label, requestedUrl, finalUrl, base, problems) {
-  if (finalUrl && isSameSite(requestedUrl, base) && !isSameSite(finalUrl, base)) {
-    problems.push(`${label} redirects off-site to ${finalUrl}`);
-  }
+const withoutTrailingSlash = (path) => path.endsWith('/') ? path.slice(0, -1) : path;
+
+/** If `requestedUrl` is same-site but a redirect carried it somewhere else - off-site, or to a different
+ * same-site path - that is reported under `label`: a visitor following (or a card preview loading) that URL
+ * would not land where the page told them they would, even though the final answer is 200. A same-site redirect
+ * that only adds or removes a trailing slash is not reported (e.g. "/labs" -> "/labs/" is the normal, expected
+ * shape). Pushes onto `problems`; returns nothing. */
+function checkRedirectTarget(label, requestedUrl, finalUrl, base, problems) {
+  if (!finalUrl || !isSameSite(requestedUrl, base)) return;
+  if (!isSameSite(finalUrl, base)) { problems.push(`${label} redirects off-site to ${finalUrl}`); return; }
+  const requestedPath = withoutTrailingSlash(new URL(requestedUrl).pathname);
+  const finalPath = withoutTrailingSlash(new URL(finalUrl).pathname);
+  if (requestedPath !== finalPath) problems.push(`${label} redirects to a different page on the same site (${finalUrl}), not just a trailing slash`);
 }
 
 /** Checks one already-fetched OK response's OG/Twitter card, resolving and allowlisting og:image before
@@ -133,7 +129,7 @@ async function checkCard(pageUrl, html, base, problems) {
   const imgUrl = new URL(meta.ogImage, pageUrl).href;
   const img = await fetchStatus(imgUrl);
   if (!img.ok) { problems.push(`${pageUrl}: og:image ${imgUrl} -> ${img.error ?? img.status}`); return; }
-  checkOffSiteRedirect(`${pageUrl}: og:image ${imgUrl}`, imgUrl, img.finalUrl, base, problems);
+  checkRedirectTarget(`${pageUrl}: og:image ${imgUrl}`, imgUrl, img.finalUrl, base, problems);
 }
 
 /** Runs the live check against `base`, logging progress with `log`. Returns the list of problems found (empty = pass). */
@@ -150,7 +146,7 @@ export async function runSmoke(base = DEFAULT_BASE, log = console.log) {
     const pageUrl = base + entry;
     const { status, ok, resp, error, finalUrl } = await fetchStatus(pageUrl);
     if (!ok) { problems.push(`${pageUrl}: ${error ?? `HTTP ${status}`}`); log(`FAIL ${pageUrl} -> ${error ?? status}`); continue; }
-    checkOffSiteRedirect(pageUrl, pageUrl, finalUrl, base, problems);
+    checkRedirectTarget(pageUrl, pageUrl, finalUrl, base, problems);
     const html = await resp.text();
     log(`ok   ${pageUrl} (${status})`);
 
@@ -166,7 +162,7 @@ export async function runSmoke(base = DEFAULT_BASE, log = console.log) {
     await Promise.all(toCheck.map(async (u) => {
       const r = await fetchStatus(u);
       if (!r.ok) { problems.push(`${pageUrl}: linked/embedded ${u} -> ${r.error ?? r.status}`); return; }
-      checkOffSiteRedirect(`${pageUrl}: linked ${u}`, u, r.finalUrl, base, problems);
+      checkRedirectTarget(`${pageUrl}: linked ${u}`, u, r.finalUrl, base, problems);
     }));
   }
 

@@ -60,18 +60,20 @@ test('the entry page list has no duplicates and every path is root-relative', ()
   for (const p of ENTRY_PAGES) assert.ok(p === '' || (p.endsWith('/') && !p.startsWith('/')), p);
 });
 
-test('invalidBaseUrlReason refuses loopback, private and link-local hosts, including cloud metadata addresses', () => {
+test('invalidBaseUrlReason allows only DEFAULT_BASE\'s own origin, refusing every other host by construction - not by naming each one', () => {
   assert.equal(invalidBaseUrlReason(DEFAULT_BASE), null);
-  assert.equal(invalidBaseUrlReason('https://example.com/'), null);
+  assert.equal(invalidBaseUrlReason('https://odin-labs-ai.github.io/odin-rnd/labs/'), null, 'a different path, same origin, is fine - the site check itself walks the whole site from here');
   for (const bad of [
-    'http://169.254.169.254/', // the cloud-provider instance-metadata address
-    'http://127.0.0.1/', 'http://localhost/', 'http://10.1.2.3/', 'http://192.168.1.1/', 'http://172.20.0.5/',
-    'http://[::1]/', 'http://[fe80::1]/', 'http://[fc00::1]/',
+    'https://example.com/',
+    // The spellings a denylist of "special-use" hosts would have to name one by one, and can always miss one of:
+    'http://169.254.169.254/', 'http://127.0.0.1/', 'http://localhost/', 'http://10.1.2.3/',
+    'http://[::ffff:127.0.0.1]/', 'http://[::ffff:169.254.169.254]/', 'http://[::ffff:10.0.0.1]/', // IPv4-mapped IPv6, hex form
+    'http://localhost./', 'http://x.localhost/', // trailing-dot root label, *.localhost subdomain
     'not a url', 'ftp://example.com/', 'javascript:alert(1)',
   ]) assert.ok(invalidBaseUrlReason(bad), `${bad} should be refused`);
 });
 
-// --- runSmoke() itself, against a stub fetch (no live network; same technique as the review's own verification) ---
+// --- runSmoke() itself, against a stub fetch (no live network) ---
 
 const FULL_PAGE = (title = 'T', extraLinks = '') => `<!doctype html><html><head><title>${title}</title>
 <meta name="description" content="d"><meta property="og:title" content="og"><meta property="og:image" content="${DEFAULT_BASE}assets/og.png"><meta name="twitter:card" content="summary_large_image">
@@ -101,14 +103,14 @@ test('runSmoke: a clean site with enough same-site links/images passes with no p
   assert.deepEqual(problems, []);
 });
 
-test('runSmoke: refuses a private/link-local base before making any request', async () => {
+test('runSmoke: refuses a base whose origin is not DEFAULT_BASE\'s before making any request', async () => {
   const { result: problems, calls } = await withStubFetch(
     () => ({ status: 200, body: FULL_PAGE() }),
     () => runSmoke('http://169.254.169.254/', () => {}),
   );
   assert.equal(calls.length, 0, 'no request is made for a refused base');
   assert.equal(problems.length, 1);
-  assert.match(problems[0], /loopback, private or link-local/);
+  assert.match(problems[0], /is not .* - refused/);
 });
 
 test('runSmoke: each entry page is fetched at most once in total, even though its own card check reads the same HTML (no redundant re-fetch of the page it already has)', async () => {
@@ -147,6 +149,17 @@ test('runSmoke: a same-site link that redirects off-site is reported even though
     return { status: 200, body: FULL_PAGE('T', url === DEFAULT_BASE ? html : '') };
   }, () => runSmoke(DEFAULT_BASE, () => {}));
   assert.ok(problems.some(p => p.includes('redirects off-site')), problems.join('\n'));
+});
+
+test('runSmoke: a same-site link redirected to a different same-site page is reported, but a trailing-slash-only redirect is not', async () => {
+  const html = `<a href="moved">x</a><a href="onlyslash">x</a>` + Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
+  const { result: problems } = await withStubFetch((url) => {
+    if (url.endsWith('moved')) return { status: 200, body: 'ok', finalUrl: DEFAULT_BASE + 'elsewhere' };
+    if (url.endsWith('onlyslash')) return { status: 200, body: 'ok', finalUrl: DEFAULT_BASE + 'onlyslash/' };
+    return { status: 200, body: FULL_PAGE('T', url === DEFAULT_BASE ? html : '') };
+  }, () => runSmoke(DEFAULT_BASE, () => {}));
+  assert.ok(problems.some(p => p.includes('moved') && p.includes('different page on the same site')), problems.join('\n'));
+  assert.ok(!problems.some(p => p.includes('onlyslash')), 'a trailing-slash-only redirect is not reported\n' + problems.join('\n'));
 });
 
 test('runSmoke: an entry page itself redirected off-site is reported, not treated as a clean 200', async () => {
