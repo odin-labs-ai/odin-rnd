@@ -181,7 +181,7 @@ test('runSmoke: a same-site link that redirects off-site is reported, and the of
     return { status: 200, body: FULL_PAGE('T', url === DEFAULT_BASE ? html : '') };
   }, () => runSmoke(DEFAULT_BASE, () => {}));
   assert.ok(problems.some(p => p.includes('redirects off-site')), problems.join('\n'));
-  assert.ok(!calls.includes('https://evil.example/landed'), 'the off-site redirect target is never requested\n' + calls.join('\n'));
+  assert.ok(!calls.some(u => u === 'https://evil.example/landed'), 'the off-site redirect target is never requested\n' + calls.join('\n'));
 });
 
 test('runSmoke: a same-site link redirected to a different same-site page is reported, but a trailing-slash-only redirect is not', async () => {
@@ -220,9 +220,9 @@ test('runSmoke: a base with no trailing slash sends some entries outside its own
     () => ({ status: 200, body: FULL_PAGE() }),
     () => runSmoke(base, () => {}),
   );
-  assert.ok(problems.some(p => p.includes(wrongLabsUrl) && p.includes('outside the base\'s site')), problems.join('\n'));
-  assert.ok(!problems.some(p => p.includes(wrongLabsUrl) && p.includes('redirects off-site')), 'not mislabeled as a redirect\n' + problems.join('\n'));
-  assert.ok(!calls.includes(wrongLabsUrl), 'the outside-site URL is never requested\n' + calls.join('\n'));
+  assert.ok(problems.some(p => p.startsWith(wrongLabsUrl) && p.includes('outside the base\'s site')), problems.join('\n'));
+  assert.ok(!problems.some(p => p.startsWith(wrongLabsUrl) && p.includes('redirects off-site')), 'not mislabeled as a redirect\n' + problems.join('\n'));
+  assert.ok(!calls.some(u => u === wrongLabsUrl), 'the outside-site URL is never requested\n' + calls.join('\n'));
 });
 
 test('runSmoke: an entry page itself redirected off-site is reported, not treated as a clean 200', async () => {
@@ -231,7 +231,7 @@ test('runSmoke: an entry page itself redirected off-site is reported, not treate
     return { status: 200, body: FULL_PAGE() };
   }, () => runSmoke(DEFAULT_BASE, () => {}));
   assert.ok(problems.some(p => p.includes(DEFAULT_BASE + 'labs/') && p.includes('redirects off-site')), problems.join('\n'));
-  assert.ok(!calls.includes('https://evil.example/landed'), 'the off-site redirect target is never requested\n' + calls.join('\n'));
+  assert.ok(!calls.some(u => u === 'https://evil.example/landed'), 'the off-site redirect target is never requested\n' + calls.join('\n'));
 });
 
 test('runSmoke: an og:image redirected off-site is reported, not treated as a clean 200', async () => {
