@@ -283,7 +283,14 @@ test('list() reports one row per cite and sorts by file then pointer', () => {
 // the lane actually flips, and this test must not break the day it does. It only checks the shared contract every
 // item must meet, over whatever the real tree holds right now.
 test('list() against this repository\'s own committed records: every item meets the shared contract, whatever it holds today', () => {
-  const registry = list();
+  const savedLabsDirEnv = process.env.LAB_WAITING_LABS_DIR;
+  delete process.env.LAB_WAITING_LABS_DIR;
+  let registry;
+  try {
+    registry = list();
+  } finally {
+    if (savedLabsDirEnv !== undefined) process.env.LAB_WAITING_LABS_DIR = savedLabsDirEnv;
+  }
   assert.equal(registry.format, 'odin-lab-waiting');
   assert.equal(registry.version, 1);
   const HEX40 = /^[0-9a-f]{40}$/, DAY = /^\d{4}-\d{2}-\d{2}$/, FILE = /^data\/labs\/[a-z0-9][a-z0-9._/-]*\.json$/;
@@ -360,17 +367,19 @@ function runFlip(flagged, args, env) {
 test('CLI: flip refuses (not yet built) and leaves site/data/labs/agent-space/outage.json untouched -- bytes, mtime, ctime AND inode, not bytes alone -- with every argument present, run both plain and under the permission flag', () => {
   const RECORD = 'site/data/labs/agent-space/outage.json';
   const ARGS = ['--commit', COMMIT, '--main', '1'.repeat(40), '--checked', '2026-11-28', '--compare', 'diverged'];
+  const liveEnv = { ...process.env };
+  delete liveEnv.LAB_WAITING_LABS_DIR;
 
   let before = fingerprint(RECORD);
   try {
-    assert.throws(() => runFlip(false, ARGS), refusedCleanly);
+    assert.throws(() => runFlip(false, ARGS, liveEnv), refusedCleanly);
   } finally {
     assertUntouched(RECORD, before, 'the live record, plain run');
   }
 
   before = fingerprint(RECORD);
   try {
-    assert.throws(() => runFlip(true, ARGS), refusedCleanly);
+    assert.throws(() => runFlip(true, ARGS, liveEnv), refusedCleanly);
   } finally {
     assertUntouched(RECORD, before, 'the live record, under the permission flag');
   }
