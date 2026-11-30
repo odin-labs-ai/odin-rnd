@@ -143,7 +143,7 @@ export async function runSmoke(base = DEFAULT_BASE, log = console.log) {
   log(`Launch smoke check against ${base}\n`);
 
   for (const entry of ENTRY_PAGES) {
-    const pageUrl = base + entry;
+    const pageUrl = new URL(entry, base).href;
     const { status, ok, resp, error, finalUrl } = await fetchStatus(pageUrl);
     if (!ok) { problems.push(`${pageUrl}: ${error ?? `HTTP ${status}`}`); log(`FAIL ${pageUrl} -> ${error ?? status}`); continue; }
     checkRedirectTarget(pageUrl, pageUrl, finalUrl, base, problems);

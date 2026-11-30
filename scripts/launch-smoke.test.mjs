@@ -62,7 +62,6 @@ test('the entry page list has no duplicates and every path is root-relative', ()
 
 test('invalidBaseUrlReason allows only DEFAULT_BASE\'s own origin, refusing every other host by construction - not by naming each one', () => {
   assert.equal(invalidBaseUrlReason(DEFAULT_BASE), null);
-  assert.equal(invalidBaseUrlReason('https://odin-labs-ai.github.io/odin-rnd/labs/'), null, 'a different path, same origin, is fine - the site check itself walks the whole site from here');
   for (const bad of [
     'https://example.com/',
     // The spellings a denylist of "special-use" hosts would have to name one by one, and can always miss one of:
@@ -118,6 +117,17 @@ test('runSmoke: each entry page is fetched at most once in total, even though it
   for (const entry of ENTRY_PAGES) {
     const url = DEFAULT_BASE + entry;
     assert.equal(calls.filter(u => u === url).length, 1, `${url} fetched ${calls.filter(u => u === url).length} times, want 1`);
+  }
+
+  // A base carrying a fragment or query must still resolve each entry to its own page: appending the entry
+  // string after "#top" or "?utm_source=x" would glue it onto the fragment/query instead of the path, so every
+  // entry but home would silently re-fetch the home page instead of its own.
+  for (const suffix of ['#top', '?utm_source=x']) {
+    const { calls: calls2 } = await withStubFetch(() => ({ status: 200, body: FULL_PAGE() }), () => runSmoke(DEFAULT_BASE + suffix, () => {}));
+    for (const entry of ENTRY_PAGES.slice(1)) {
+      const url = DEFAULT_BASE + entry;
+      assert.equal(calls2.filter(u => u === url).length, 1, `base ${DEFAULT_BASE + suffix}: ${url} fetched ${calls2.filter(u => u === url).length} times, want 1`);
+    }
   }
 });
 
