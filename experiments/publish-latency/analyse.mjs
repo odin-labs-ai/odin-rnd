@@ -1,5 +1,5 @@
-// EXP 025 analysis — frozen by sha256 in experiments/publish-latency/preregistration.json before the
-// counted capture ran.
+// EXP 025 analysis — the scoring logic for experiments/publish-latency/protocol.json (not
+// pre-registered; see protocol.json's experiment.note).
 //
 //   node experiments/publish-latency/analyse.mjs           read capture/*.json, write results.json
 //   node experiments/publish-latency/analyse.mjs --check   recompute and exit 1 unless it equals results.json
@@ -10,6 +10,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const round = (x, d = 1) => (x === null || x === undefined || !Number.isFinite(x) ? null : Math.round(x * 10 ** d) / 10 ** d);
@@ -79,7 +80,7 @@ export function analyse(rows, allRuns, shard1Cancels, otherCancelled, prereg) {
   return {
     experiment: prereg.experiment.id,
     window: { from: prereg.window.from, to: prereg.window.to },
-    preregistrationSha256: prereg.sha256 ?? null,
+    protocolSha256: prereg.sha256 ?? null,
     merges: { total: rows.length, matched: matched.length, unmatched: unmatched.length, unmatchedPrNumbers: unmatched.map(r => r.prNumber) },
     stages: {
       mergeToRunStart: stats(mergeToRunStart),
@@ -104,8 +105,11 @@ export function analyse(rows, allRuns, shard1Cancels, otherCancelled, prereg) {
 function readJson(path) { return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : []; }
 
 function main() {
-  const prereg = JSON.parse(readFileSync(join(HERE, 'preregistration.json'), 'utf8'));
-  prereg.sha256 = readFileSync(join(HERE, 'preregistration.sha256'), 'utf8').trim().split(/\s+/)[0];
+  const protocolBytes = readFileSync(join(HERE, 'protocol.json'));
+  const prereg = JSON.parse(protocolBytes.toString('utf8'));
+  // Not pre-registered, so there is no separate .sha256 pin file (nothing to prove was frozen
+  // before the fact); this is just the committed record's own content hash, for provenance.
+  prereg.sha256 = createHash('sha256').update(protocolBytes).digest('hex');
   const dir = join(HERE, 'capture');
   const rows = readJson(join(dir, 'merge-publish-rows.json'));
   const allRuns = readJson(join(dir, 'all-publish-runs.json'));

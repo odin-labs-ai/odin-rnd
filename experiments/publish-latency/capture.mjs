@@ -1,7 +1,9 @@
-// EXP 025 capture — the one counted pull over the frozen window, from the PUBLIC GitHub API only.
+// EXP 025 capture — the one counted pull over the window in protocol.json, from the PUBLIC GitHub
+// API only. Not pre-registered (see protocol.json's experiment.note): this script, its window and
+// the results were written and committed together, after this ran once.
 // Writes raw rows to capture/*.json. analyse.mjs reads only those committed files; this script makes
 // no claim about reproducing identical numbers on a later re-run (GitHub's own data can be pruned or
-// the window can simply be in the past), but it is the single real pass this experiment counts.
+// the window can simply be in the past), but it is the single real pass this record reports.
 //
 //   node experiments/publish-latency/capture.mjs            run the real pull, write capture/*.json
 //
@@ -13,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = 'odin-labs-ai/odin-rnd';
-const prereg = JSON.parse(readFileSync(join(HERE, 'preregistration.json'), 'utf8'));
+const prereg = JSON.parse(readFileSync(join(HERE, 'protocol.json'), 'utf8'));
 const FROM = Date.parse(prereg.window.from);
 const TO = Date.parse(prereg.window.to);
 
