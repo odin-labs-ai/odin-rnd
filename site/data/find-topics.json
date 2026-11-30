@@ -54,6 +54,7 @@
   "Lab 14": ["evaluation", "models"]
  },
  "notes": {
+  "publish-latency-results": ["infrastructure"],
   "a-passing-pipeline": ["infrastructure", "evaluation"],
   "broker-same-model-results": ["cost", "models"],
   "composable-harness-pre-registration": ["agents", "infrastructure"],
