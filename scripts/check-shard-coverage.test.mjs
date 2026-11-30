@@ -8,7 +8,9 @@ import { allTestFiles, coverageProblems } from './check-shard-coverage.mjs';
 
 // The CI shards of `pnpm test` (scripts/check-shard-coverage.mjs): a dropped or doubled test file fails the build.
 const all = allTestFiles();
-// The partition the workflow makes: the sorted list, file i to shard (i mod 3).
+// A generic three-way partition for this function's own tests (the sorted list, file i to shard i mod 3) — not
+// the real workflow's current shape, which pins 4 named slow files to a 4th shard before splitting the rest this
+// way; no test here models that pinned split.
 const thirds = [0, 1, 2].map(s => all.filter((_, i) => i % 3 === s));
 
 test('the unsharded set is what scripts/*.test.mjs expands to, and this file is in it', () => {
@@ -18,7 +20,7 @@ test('the unsharded set is what scripts/*.test.mjs expands to, and this file is 
   assert.deepEqual(all, [...shell].sort());
 });
 
-test("the workflow's three-way split is one exact partition", () => {
+test('a plain three-way split is one exact partition', () => {
   assert.deepEqual(coverageProblems(thirds, all, 3), []);
 });
 

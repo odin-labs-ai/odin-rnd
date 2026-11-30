@@ -14,16 +14,27 @@ concurrency:
 jobs:
   # The test suite is CPU-bound: on every run, main and pull request alike, the sum of test time over wall time
   # is 2.05-2.17, so wall time is total work / ~2.1, and total work swings 960-1520 s with the hosted VM's speed
-  # (measured on 9 runs, 2026-10-28). One job crossed the 12-minute ceiling on slow VMs; three shards of the
-  # test files (node --test-shard) each carry a third of it, and the ceiling stays as it is.
+  # (measured on 9 runs, 2026-10-28). Sharding scripts/*.test.mjs by plain sorted-order modulo put four of its
+  # slowest files in the same shard by alphabetical chance (measured 2026-11-28, run 46204050033, job 141162518667:
+  # the committed- and built-tree restricted-term scans in latent-handoff-private-terms.test.mjs, 159 s + 65 s; the
+  # census rehearsal in blueprint-floor-census-rehearsal.test.mjs, 110 s; the disposable build in
+  # factory-surface.test.mjs, 70 s; the jev-gate/laya tempdir check in jev-gate-tempdirs.test.mjs, 66 s — 469 s of
+  # that shard's 1249 s of test time; wall time was 577 s, lower than the test-time sum because files in a shard run
+  # side by side). That shard's job was cancelled at the 12-minute ceiling on runs 46175054309, 46201840162 and
+  # 46260388895 (pull request, attempt 1, at 737 s and 734 s on 2026-11-28 and at 724 s on 2026-11-29) and on
+  # 46208047097 (main, at 721 s, 00:47-00:59Z 2026-11-29; its sibling shards finished the same run at 243 s and 320 s
+  # job time). A cancelled shard on main skips gate and publish.
+  # A 4th shard now carries exactly those four named files (268 s job time on run 46209752905,
+  # well inside the ceiling on their own); shards 1-3 split everything else the same way as before. The ceiling
+  # itself stays as it is.
   test:
-    name: test (shard ${{ matrix.shard }} of 3)
+    name: test (shard ${{ matrix.shard }} of 4)
     runs-on: ubuntu-latest
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -51,14 +62,27 @@ jobs:
         run: pnpm experiment
       - name: Check recorded evidence and interaction failure handling (this shard)
         # package.json is pinned by experiment pre-registrations, so it stays as it is; this step refuses unless its
-        # `test` script is exactly the command sharded here, so the three shards always run the file set it runs.
+        # `test` script is exactly the command sharded here, so the four shards always run the file set it runs.
         run: |
           want='node --test scripts/*.test.mjs'
           got=$(node -p "require('./package.json').scripts.test")
           [ "$got" = "$want" ] || { echo "::error::package.json's test script is now '$got'; shard that command instead"; exit 1; }
-          # This shard's third of that glob, in sorted order (file i to shard i mod 3); the list it runs is the
-          # list it reports, and verify checks the three lists are exactly the glob, each file once.
-          printf '%s\n' scripts/*.test.mjs | LC_ALL=C sort | awk -v s=${{ matrix.shard }} '(NR - 1) % 3 == s - 1' > shard-files.txt
+          # Shard 4 is exactly the four named slow files (see the job-level comment above); shards 1-3 split
+          # everything else, in sorted order (file i to shard i mod 3), same as before the split. The list each
+          # shard runs is the list it reports, and verify checks the four lists are exactly the glob, each file once.
+          heavy=(
+            scripts/blueprint-floor-census-rehearsal.test.mjs
+            scripts/factory-surface.test.mjs
+            scripts/jev-gate-tempdirs.test.mjs
+            scripts/latent-handoff-private-terms.test.mjs
+          )
+          if [ "${{ matrix.shard }}" = 4 ]; then
+            printf '%s\n' "${heavy[@]}" | LC_ALL=C sort > shard-files.txt
+          else
+            printf '%s\n' scripts/*.test.mjs | LC_ALL=C sort \
+              | grep -vxF -e "${heavy[0]}" -e "${heavy[1]}" -e "${heavy[2]}" -e "${heavy[3]}" \
+              | awk -v s=${{ matrix.shard }} '(NR - 1) % 3 == s - 1' > shard-files.txt
+          fi
           echo "shard ${{ matrix.shard }}: $(wc -l < shard-files.txt) test files"
           mapfile -t files < shard-files.txt
           node --test "${files[@]}"
@@ -197,7 +221,7 @@ jobs:
           pattern: shard-files-*
           path: shards
       - name: The shards ran every test file, each exactly once
-        run: node scripts/check-shard-coverage.mjs --shards 3 shards/*/shard-files.txt
+        run: node scripts/check-shard-coverage.mjs --shards 4 shards/*/shard-files.txt
       - name: Build and validate public site
         run: |
           pnpm build
