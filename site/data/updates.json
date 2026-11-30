@@ -10,6 +10,7 @@
       "kind": "Field note",
       "text": "Over 118 of the 124 PRs merged to main in the trailing 30 days, a median of 14.7 minutes from merge to a live page, matching a prior ~17-minute estimate. 4 of 506 publish runs (0.8%) were cancelled by the test suite's shard-1 cap. Not pre-registered.",
       "href": "journal/publish-latency-results.html",
+      "source": "journal/publish-latency-results.html",
       "date": "2026-11-29"
     },
     {
