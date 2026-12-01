@@ -148,7 +148,9 @@ test('the step script: the sorted list becoming unreadable between sort and the 
         'a sorted list that becomes unreadable between sort and the read must fail loudly, not read as zero files, even without -e',
       );
     } finally {
-      chmodSync(join(mktempDir, 'mktemp-2'), 0o600); // restore before withTempCwd's own rmSync cleans up
+      // The step's own guard removes the sorted file as part of its correct, expected failure path (it already
+      // has, by the time we get here, on a real POSIX chmod); only restore it if it's still there.
+      try { chmodSync(join(mktempDir, 'mktemp-2'), 0o600); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
   });
 });
