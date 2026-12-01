@@ -214,6 +214,12 @@ function publishGateProblems(text) {
   if (!verify.some(l => l.includes('[ "${{ needs.film-copies.result }}" = success ] ||') && /exit 1; }$/.test(l))) problems.push('verify does not fail unless film-copies succeeded');
   if (!needsOf(verify).includes('experiment-tests')) problems.push('verify does not need experiment-tests');
   if (!verify.some(l => l.includes('[ "${{ needs.experiment-tests.result }}" = success ] ||') && /exit 1; }$/.test(l))) problems.push('verify does not fail unless experiment-tests succeeded');
+  const expTests = jobs['experiment-tests'] ?? [];
+  if (expTests.some(l => /^\s+if:/.test(l))) problems.push('the experiment-tests job or its step has a condition, so it can be skipped');
+  if (expTests.some(l => /continue-on-error:/.test(l))) problems.push('the experiment-tests job or its step tolerates its own failure');
+  // No `shell:` key on the step: the default shell already runs the script with `-e` (errexit), which several of
+  // its own exit-status guards partly rely on; an explicit `shell: bash {0}` would drop that.
+  if (expTests.some(l => /^\s+shell:/.test(l))) problems.push('the experiment-tests step sets its own shell, dropping the default -e');
   if (!needsOf(jobs.gate ?? []).includes('verify')) problems.push('gate does not need verify');
   if (!needsOf(jobs.publish ?? []).includes('gate')) problems.push('publish does not need gate');
   return problems;
@@ -248,15 +254,17 @@ const PUBLISH_GATE_TEXT = [
   "  verify:",
   "    needs: [test, windows-paths, film-copies, experiment-tests]",
 ].join('\n'),
+  // One contiguous block, not two separate ones: pinning each result check on its own only proves each line exists
+  // SOMEWHERE in the file, not that nothing -- an `if:`, another step -- can be inserted between them or between
+  // the second check and the checkout step that follows, which would make part of this run conditionally skippable.
   [
   "      - name: The film copies decoded",
   "        run: |",
   "          [ \"${{ needs.film-copies.result }}\" = success ] || { echo \"::error::the film copies job concluded '${{ needs.film-copies.result }}', not success\"; exit 1; }",
-].join('\n'),
-  [
   "      - name: The experiment tests succeeded",
   "        run: |",
   "          [ \"${{ needs.experiment-tests.result }}\" = success ] || { echo \"::error::the experiment tests job concluded '${{ needs.experiment-tests.result }}', not success\"; exit 1; }",
+  "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4",
 ].join('\n'),
   ["  gate:", "    # The leak gate for a push to main (the deploy): main's code is trusted, so it runs inline here with the term set,", "    # which only the leak-screen environment holds and only main may use.", "    if: github.event_name != 'pull_request'", "    needs: verify"].join('\n'),
   ["  publish:", "    if: github.event_name != 'pull_request'", "    needs: gate"].join('\n'),
@@ -275,6 +283,20 @@ test('the publish workflow runs the decoder tests and the experiment tests on ev
     [text.replace('    name: Film copies, decoded\n', "    name: Film copies, decoded\n    if: github.event_name == 'push'\n"), /has a condition/],
     [text.replace(/(  gate:[\s\S]*?\n    needs: )verify/, '$1test'), /gate does not need verify/],
     [text.replace(/(  publish:[\s\S]*?\n    needs: )gate/, '$1verify'), /publish does not need gate/],
+    [text.replace('    name: experiment tests\n', "    name: experiment tests\n    if: github.event_name == 'push'\n"), /experiment-tests job or its step has a condition/],
+    [text.replace('    name: experiment tests\n', '    name: experiment tests\n    continue-on-error: true\n'), /experiment-tests job or its step tolerates its own failure/],
+    [text.replace(
+      "- name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)\n        run: |\n",
+      "- name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)\n        if: always()\n        run: |\n",
+    ), /experiment-tests job or its step has a condition/],
+    [text.replace(
+      "- name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)\n        run: |\n",
+      "- name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)\n        continue-on-error: true\n        run: |\n",
+    ), /experiment-tests job or its step tolerates its own failure/],
+    [text.replace(
+      "- name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)\n        run: |\n",
+      "- name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)\n        shell: bash {0}\n        run: |\n",
+    ), /experiment-tests step sets its own shell/],
   ];
   for (const [changed, pattern] of broken) {
     assert.notEqual(changed, text, String(pattern));

@@ -149,11 +149,10 @@ jobs:
         run: node --test scripts/og-instagram.test.mjs
   experiment-tests:
     # pnpm test (node --test scripts/*.test.mjs) never reaches a test file placed under experiments/<slug>/: that
-    # glob cannot and does not expand into experiments/ at all. Open PRs #308 and #309 each add one such file
-    # expecting it to run on every push and pull request, and it never has; #307 reuses analyse() via recheck.mjs
-    # with no test file of its own. This job closes the gap on its own, rather than widening scripts/*.test.mjs's
-    # own glob: the package.json test script is bound by experiments/blueprint-floor/preregistration.json#files
-    # and checked live by scripts/harness-frozen.test.mjs, so it is not this job's file to edit.
+    # glob cannot and does not expand into experiments/ at all. This job closes the gap on its own, rather than
+    # widening scripts/*.test.mjs's own glob: the package.json test script is bound by
+    # experiments/blueprint-floor/preregistration.json#files and checked live by scripts/harness-frozen.test.mjs,
+    # so it is not this job's file to edit.
     name: experiment tests
     runs-on: ubuntu-latest
     timeout-minutes: 7
@@ -166,24 +165,19 @@ jobs:
           node-version: '22'
       - name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)
         run: |
-          # mapfile reading from <(find ... | sort) reports only whether the READ succeeded, never find's own exit
-          # status: if find fails (experiments/ missing or unreadable), the process substitution produces no
-          # output, mapfile happily reads zero lines, and the "0 files -> nothing to run" branch below would have
-          # exited 0 on a real discovery failure, not an empty-but-successful listing. find now writes to a plain
-          # temp file first, and its own exit status is checked directly before anything reads that file. Same
-          # class, one step later: mapfile reading from <(sort "$tmp") also only reports whether ITS read
-          # succeeded, never sort's own exit status -- a failed sort (a full temp disk, out of memory) could have
-          # produced no output, read as zero lines, and exited 0 the same way a failed find did. sort now
-          # writes to its own temp file first too, checked the same way.
+          # find and sort each write to their own plain temp file and are checked for their own exit status
+          # directly, not through a process substitution mapfile would only see the READ status of.
+          # A failure in either (experiments/ missing or unreadable, a full temp disk, out of memory) is never
+          # read as zero files found.
           tmp=$(mktemp)
           find experiments -name 'analyse.test.mjs' > "$tmp" || { echo "::error::find could not list experiments/ for analyse.test.mjs files"; rm -f "$tmp"; exit 1; }
           sorted=$(mktemp)
           LC_ALL=C sort "$tmp" > "$sorted" || { echo "::error::sort failed while ordering the discovered analyse.test.mjs files"; rm -f "$tmp" "$sorted"; exit 1; }
           rm -f "$tmp"
-          mapfile -t files < "$sorted"
+          mapfile -t files < "$sorted" || { echo "::error::could not read the sorted list of analyse.test.mjs files"; rm -f "$sorted"; exit 1; }
           rm -f "$sorted"
           echo "found ${#files[@]} experiment test file(s): ${files[*]:-<none>}"
-          if [ "${#files[@]}" -eq 0 ]; then echo "::notice::no experiments/<slug>/analyse.test.mjs exists yet; nothing to run"; exit 0; fi
+          if [ "${#files[@]}" -eq 0 ]; then echo "::notice::no experiments/<slug>/analyse.test.mjs found; nothing to run"; exit 0; fi
           node --test "${files[@]}"
   verify:
     needs: [test, windows-paths, film-copies, experiment-tests]
