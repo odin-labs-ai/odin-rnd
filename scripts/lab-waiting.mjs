@@ -208,6 +208,9 @@ export function main(argv) {
 // process.exitCode, not process.exit(): the latter can terminate the process before a large stdout write (the
 // `list --json` registry, piped to a consumer) has fully drained, truncating output while still reporting success.
 // Setting the exit code and letting the event loop finish naturally waits for the write to complete first.
-// Compare REAL paths (Node loads the main module by its real path), and never throw when argv[1] is not a file.
-const isMain = () => { try { return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url); } catch { return false; } };
+// Compare REAL paths on both sides, explicitly -- import.meta.url is not guaranteed to already be the real path
+// (under `--preserve-symlinks-main`, for one, it keeps the symlinked spelling), so comparing it as-is against a
+// resolved argv[1] can wrongly disagree when the script is reached through a symlinked checkout: main() would
+// then never run, and the CLI would exit 0 silently instead of refusing. Never throw when argv[1] is not a file.
+const isMain = () => { try { return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
 if (isMain()) process.exitCode = main(process.argv.slice(2));

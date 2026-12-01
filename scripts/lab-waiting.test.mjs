@@ -435,9 +435,10 @@ test('CLI: flip refuses (not yet built) and leaves site/data/labs/agent-space/ou
   }
 });
 
-// Each compare word gets the full assertion body, so a writer that acts on only one of them is caught. For
+// Each compare word gets the full assertion body, so a writer that acts on only one of them is caught. Every
+// word a compare can return is covered here, not only the ones a specific caller is known to pass. For
 // "identical", --main equals --commit: that is what identical means for a commit that is the main head.
-for (const compare of ['diverged', 'identical', 'ahead']) {
+for (const compare of ['diverged', 'identical', 'ahead', 'behind']) {
   test(`CLI: flip --compare ${compare}, pointed at a disposable fixture via LAB_WAITING_LABS_DIR, refuses and leaves EVERY record and folder in that fixture untouched, plain and under the permission flag`, () => {
     withFixture((root, labsDir) => {
       const agentSpace = join(labsDir, 'agent-space');
@@ -503,6 +504,22 @@ test('CLI: run through a symlinked path to the checkout, the script still runs (
     assert.throws(() => execFileSync(process.execPath, [join(link, 'scripts', 'lab-waiting.mjs'), 'nonsense'], { stdio: 'pipe' }), usageRefusal);
     const out = execFileSync(process.execPath, [join(link, 'scripts', 'lab-waiting.mjs'), 'list', '--json'], { encoding: 'utf8', env: { ...process.env, LAB_WAITING_LABS_DIR: labsDir } });
     assert.equal(JSON.parse(out).items.length, 1);
+  });
+});
+
+// Under `--preserve-symlinks-main`, Node keeps import.meta.url at the symlinked spelling instead of resolving it
+// to the real file -- comparing it as-is against a resolved argv[1] would then wrongly disagree, skip main(),
+// and exit 0 silently instead of refusing.
+test('CLI: run through a symlinked checkout with --preserve-symlinks-main, the script still runs (never a silent exit 0)', { skip: process.platform === 'win32' }, () => {
+  withFixture(root => {
+    const link = join(root, 'checkout-link-preserve');
+    symlinkSync(process.cwd(), link);
+    const args = ['--preserve-symlinks-main', join(link, 'scripts', 'lab-waiting.mjs'), 'flip', '--commit', COMMIT, '--main', BASE, '--checked', '2026-11-28', '--compare', 'diverged'];
+    assert.throws(
+      () => execFileSync(process.execPath, args, { stdio: 'pipe', encoding: 'utf8' }),
+      e => e.status === 1 && /not yet implemented/.test(e.stderr.toString()),
+      'main() must still run under --preserve-symlinks-main, not be silently skipped',
+    );
   });
 });
 
