@@ -219,7 +219,7 @@ function publishGateProblems(text) {
   if (expTests.some(l => /continue-on-error:/.test(l))) problems.push('the experiment-tests job or its step tolerates its own failure');
   // No `shell:` key on the step: the default shell already runs the script with `-e` (errexit), which several of
   // its own exit-status guards partly rely on; an explicit `shell: bash {0}` would drop that.
-  if (expTests.some(l => /^\s+shell:/.test(l))) problems.push('the experiment-tests step sets its own shell, dropping the default -e');
+  if (expTests.some(l => /^\s+shell:/.test(l))) problems.push("the experiment-tests step sets its own shell (shell: bash {0} would drop the default -e)");
   if (!needsOf(jobs.gate ?? []).includes('verify')) problems.push('gate does not need verify');
   if (!needsOf(jobs.publish ?? []).includes('gate')) problems.push('publish does not need gate');
   return problems;
@@ -254,9 +254,8 @@ const PUBLISH_GATE_TEXT = [
   "  verify:",
   "    needs: [test, windows-paths, film-copies, experiment-tests]",
 ].join('\n'),
-  // One contiguous block, not two separate ones: pinning each result check on its own only proves each line exists
-  // SOMEWHERE in the file, not that nothing -- an `if:`, another step -- can be inserted between them or between
-  // the second check and the checkout step that follows, which would make part of this run conditionally skippable.
+  // Pinned as one contiguous block through the checkout step that follows: nothing can land between the two
+  // result checks, or between the second check and the checkout, without breaking this pin.
   [
   "      - name: The film copies decoded",
   "        run: |",
@@ -270,7 +269,7 @@ const PUBLISH_GATE_TEXT = [
   ["  publish:", "    if: github.event_name != 'pull_request'", "    needs: gate"].join('\n'),
   ["on:", "  push:", "    branches: [main]", "  pull_request:"].join('\n'),
 ];
-test('the publish workflow runs the decoder tests and the experiment tests on every pull request and push, and nothing deploys unless they all pass', () => {
+test('the publish workflow runs the decoder tests and the experiment tests on every pull request and every push to main, and nothing deploys unless they all pass', () => {
   const text = readFileSync('.github/workflows/publish.yml', 'utf8');
   assert.deepEqual(publishGateProblems(text), []);
   for (const part of PUBLISH_GATE_TEXT) assert.ok(text.includes(part), `.github/workflows/publish.yml no longer contains, byte for byte:\n${part}`);
