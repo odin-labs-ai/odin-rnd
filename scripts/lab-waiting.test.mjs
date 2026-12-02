@@ -333,10 +333,11 @@ test('list() against this repository\'s own committed records: every item meets 
 });
 
 // The CLI tests below run the real binary as a subprocess (exercising argv parsing, stdout formatting and exit
-// codes exactly as a real invocation would). Every `list` test and every `flip` test but the first set
-// LAB_WAITING_LABS_DIR so they never touch this repository's own live, mutable records. The first `flip` test runs
-// against the live record with the default root, to prove the default path is safe too. The argument tests check
-// that the live record is left untouched.
+// codes exactly as a real invocation would). Every `list` test, and every `flip` test that reaches flip() except
+// the first, sets LAB_WAITING_LABS_DIR to a disposable fixture so it never touches this repository's own live,
+// mutable records. The first `flip` test runs at the live default root, to check that the default path leaves the
+// live record untouched too. The `flip` argument tests that run at the live default root are refused before flip() runs, and
+// check that the live record is left untouched.
 // process.exit() can terminate the process before a large stdout write -- piped to the parent, exactly this
 // subprocess's own setup -- has fully drained, truncating the JSON mid-item while the process still reports
 // success. A registry well past any common pipe buffer size (commonly 64 KiB) makes that race observable.
@@ -389,14 +390,14 @@ test('CLI: list says nothing is waiting when the fixture has no cite', () => {
   });
 });
 
-// The flip tests below run flip() TWICE: once plain (a real write, if the code ever made one, would land and the
+// The flip tests below that reach flip() run it TWICE: once plain (a real write, if the code ever made one, would land and the
 // fingerprint below would see it) and once under Node's own permission model with only --allow-fs-read granted.
 // Under the flag, an ordinary node:fs write or a spawned child process fails outright with ERR_ACCESS_DENIED --
 // a seat belt for those two paths, not a proof: Node's own docs name node:sqlite and an already-open file
 // descriptor as ways around it (nothing here exercises either), and a write the code itself swallows (its own
 // try/catch, or one made before it prints the refusal) would still exit however the code says to, flag or no
 // flag. assertUntouched() (bytes/mtime/ctime/inode) is the independent, code-behavior-agnostic signal underneath
-// both runs; the fixture test also snapshots each record-holding folder's own entries + ctime, so a write that
+// both runs; the fixture tests also snapshot each folder of the fixture (entries + ctime), so a write that
 // lands as a new or removed file (not just a changed one) is caught too. The flag's own spelling differs by Node
 // minor -- stable `--permission` from 22.13, experimental `--experimental-permission` for 22.0-22.12, both
 // admitted by this repo's own engines field ('>=22 <23') -- so it is picked at runtime, not hardcoded.
@@ -451,7 +452,7 @@ for (const compare of ['diverged', 'identical', 'ahead', 'behind']) {
       writeFileSync(otherFile, JSON.stringify({ runs: [{ onMain: true, commit: BASE }] }));
       const env = { ...process.env, LAB_WAITING_LABS_DIR: labsDir };
       const ARGS = ['--commit', COMMIT, '--main', compare === 'identical' ? COMMIT : '1'.repeat(40), '--checked', '2026-11-28', '--compare', compare];
-      const dirs = [labsDir, agentSpace, rogue];
+      const dirs = [root, join(root, 'site'), dirname(labsDir), labsDir, agentSpace, rogue];
       const snapshotDirs = () => Object.fromEntries(dirs.map(d => [d, snapshotDir(d)]));
       const named = e => refusedCleanly(e) && e.stderr.toString().includes(`no record changed under ${labsDir}`);
       for (const flagged of [false, true]) {
@@ -509,17 +510,30 @@ test('CLI: run through a symlinked path to the checkout, the script still runs (
 
 // Under `--preserve-symlinks-main`, Node keeps import.meta.url at the symlinked spelling instead of resolving it
 // to the real file -- comparing it as-is against a resolved argv[1] would then wrongly disagree, skip main(),
-// and exit 0 silently instead of refusing.
-test('CLI: run through a symlinked checkout with --preserve-symlinks-main, the script still runs (never a silent exit 0)', { skip: process.platform === 'win32' }, () => {
-  withFixture(root => {
+// and exit 0 silently instead of refusing. It runs against a disposable fixture (LAB_WAITING_LABS_DIR), plain and
+// under the permission flag, and checks the fixture's record and every folder of the fixture after each run.
+test('CLI: run through a symlinked checkout with --preserve-symlinks-main, the script still runs (never a silent exit 0) and leaves the fixture untouched', { skip: process.platform === 'win32' }, () => {
+  withFixture((root, labsDir) => {
+    const agentSpace = join(labsDir, 'agent-space');
+    mkdirSync(agentSpace, { recursive: true });
+    const citeFile = join(agentSpace, 'outage.json');
+    writeFileSync(citeFile, JSON.stringify({ source: laneCite({ commit: COMMIT }) }));
     const link = join(root, 'checkout-link-preserve');
     symlinkSync(process.cwd(), link);
+    const env = { ...process.env, LAB_WAITING_LABS_DIR: labsDir };
     const args = ['--preserve-symlinks-main', join(link, 'scripts', 'lab-waiting.mjs'), 'flip', '--commit', COMMIT, '--main', BASE, '--checked', '2026-11-28', '--compare', 'diverged'];
-    assert.throws(
-      () => execFileSync(process.execPath, args, { stdio: 'pipe', encoding: 'utf8' }),
-      e => e.status === 1 && /not yet implemented/.test(e.stderr.toString()),
-      'main() must still run under --preserve-symlinks-main, not be silently skipped',
-    );
+    const dirs = [root, join(root, 'site'), dirname(labsDir), labsDir, agentSpace];
+    for (const flagged of [false, true]) {
+      const label = `run through a symlinked checkout with --preserve-symlinks-main, ${flagged ? 'under the permission flag' : 'plain run'}`;
+      const before = { cite: fingerprint(citeFile), dirs: Object.fromEntries(dirs.map(d => [d, snapshotDir(d)])) };
+      assert.throws(
+        () => execFileSync(process.execPath, [...(flagged ? [PERMISSION_FLAG, '--allow-fs-read=*'] : []), ...args], { stdio: 'pipe', encoding: 'utf8', env }),
+        e => refusedCleanly(e) && e.stderr.toString().includes(`no record changed under ${labsDir}`),
+        'main() must still run under --preserve-symlinks-main, not be silently skipped',
+      );
+      assertUntouched(citeFile, before.cite, `the record, ${label}`);
+      assertDirsUntouched(dirs, before.dirs, label);
+    }
   });
 });
 
