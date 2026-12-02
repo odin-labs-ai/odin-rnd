@@ -175,7 +175,7 @@ jobs:
           rm -f "$tmp"
           mapfile -d '' -t files < "$sorted" || { echo "::error::could not read the sorted list of analyse.test.mjs files"; rm -f "$sorted"; exit 1; }
           rm -f "$sorted"
-          for f in "${files[@]}"; do case "$f" in *[!A-Za-z0-9._/\ -]*) echo "::error::$f has a character outside A-Za-z0-9 . _ / space -"; exit 1;; esac; done
+          for f in "${files[@]}"; do case "$f" in *[!A-Za-z0-9._/\ -]*) echo "::error::a discovered path has a character outside A-Za-z0-9 . _ / space -"; exit 1;; esac; done
           echo "found ${#files[@]} experiment test file(s): ${files[*]:-<none>}"
           if [ "${#files[@]}" -eq 0 ]; then echo "::notice::no experiments/<slug>/analyse.test.mjs found; nothing to run"; exit 0; fi
           node --test "${files[@]}"

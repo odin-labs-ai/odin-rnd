@@ -467,14 +467,18 @@ test('the step script: a slug directory name with a space in it still runs as on
 });
 
 // A newline in a slug name splits one path into pieces that do not exist; node --test drops a pattern that
-// matches nothing as long as another one matches, so the failing file would never run.
+// matches nothing as long as another one matches, so the failing file would never run. The name also carries a
+// workflow command after the newline: the step's refusal must not print it.
 test('the step script and the README recipe both refuse a failing slug with a newline in its name beside a passing one', { skip: process.platform === 'win32' }, () => {
   withTempCwd(dir => {
-    writeSlug(dir, 'x\nrecord', false);
+    writeSlug(dir, 'x\n::warning::forged', false);
     writeSlug(dir, 'record', true);
     assert.throws(
       () => execFileSync('bash', ['-e', '-c', STEP], { cwd: dir, env: CLEAN_ENV, stdio: 'pipe', encoding: 'utf8' }),
-      e => e.status !== 0 && /::error::/.test(e.stdout.toString()),
+      e => e.status !== 0
+        && /::error::a discovered path has a character outside A-Za-z0-9 \. _ \/ space -/.test(e.stdout.toString())
+        && !/^::warning::/m.test(e.stdout.toString())
+        && !e.stdout.toString().includes('forged'),
     );
     assert.throws(
       () => execFileSync('bash', ['-c', README_RECIPE], { cwd: dir, env: CLEAN_ENV, stdio: 'pipe', encoding: 'utf8' }),
