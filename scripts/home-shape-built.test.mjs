@@ -132,12 +132,27 @@ test('every in-site link into the home targets an id that exists and is not hidd
   }
 });
 
-test('the home a visitor sees without opening anything is short: under the word bound and under a quarter of its words', () => {
-  const main = home.slice(home.indexOf('<main'), home.indexOf('</main>') + '</main>'.length);
-  let visible = stripBlocks(main, ['script', 'style', 'svg']);
+const homeMain = home.slice(home.indexOf('<main'), home.indexOf('</main>') + '</main>'.length);
+const countWords = html => stripTags(html).split(/\s+/).filter(Boolean).length;
+
+/**
+ * The home's <main> as a visitor sees it without opening anything. `panel` names the agent panel's state:
+ * 'closed' on the enhanced home (agent-door.mjs closes the panel and shows its trigger), 'inline' on the pages that
+ * keep the panel open in the page (no JavaScript, a failed agent-door.mjs, or a browser without :modal).
+ */
+function unopened(panel) {
+  let visible = stripBlocks(homeMain, ['script', 'style', 'svg']);
   for (let at = visible.search(/<details\b/); at >= 0; at = visible.search(/<details\b/)) visible = visible.slice(0, at) + ' ' + visible.slice(elementEnd(visible, at));
-  // On the enhanced home both dialogs are closed until requested. The static handoff is checked below.
-  visible = stripBlocks(visible, ['dialog']);
+  if (panel === 'closed') {
+    // On the enhanced home both dialogs are closed until requested.
+    visible = stripBlocks(visible, ['dialog']);
+  } else {
+    // The film player is closed for every visitor. The agent panel stays open without its Copy/Close row, and the
+    // trigger stays hidden: nothing un-hides either on these pages.
+    visible = without(visible, /<dialog class="home-film-player"/);
+    visible = without(visible, /<div class="agent-controls" hidden>/);
+    visible = without(visible, /<button class="agent-open"[^>]*\shidden>/);
+  }
   // Only the initially selected station is visible.
   visible = without(visible, /<article\b[^>]*\shidden>/);
   // The homepage's dated wording correction stands open on the methods page (methods/#homepage-wording); the hero keeps
@@ -148,11 +163,16 @@ test('the home a visitor sees without opening anything is short: under the word 
   // The factory drawing's sr-only description (scripts/floor.mjs) sits beside the svg, not inside it, so a
   // sighted visitor never sees it; stripBlocks's svg exclusion above does not reach it, so it is excluded here.
   visible = without(visible, /<p class="sr-only">/);
-  const count = html => stripTags(html).split(/\s+/).filter(Boolean).length;
+  return visible;
+}
+
+test('the enhanced home a visitor sees without opening anything is short: under the word bound and under a quarter of its words', () => {
+  const visible = unopened('closed');
+  const count = countWords;
   const words = count(visible);
   // Same sr-only exclusion as `visible` above (a sighted visitor never sees it either way); everything else that
   // opens on request (details, the unselected stations) still counts here, unlike in `visible`.
-  const all = count(without(stripBlocks(main, ['script', 'style', 'svg']), /<p class="sr-only">/));
+  const all = count(without(stripBlocks(homeMain, ['script', 'style', 'svg']), /<p class="sr-only">/));
   const directory = /<section class="projects content-section"[^>]*>[\s\S]*?<\/section>/.exec(visible)[0];
   const rest = count(visible.replace(directory, ' '));
   assert.ok(rest < NON_DIRECTORY_WORDS, `${rest} visible words outside Tools (bound ${NON_DIRECTORY_WORDS})`);
@@ -165,6 +185,22 @@ test('the home a visitor sees without opening anything is short: under the word 
   assert.equal(checked.length, 9, `the per-tool bound checked nine rows (${checked.join(', ')})`);
   assert.deepEqual(checked, Object.keys(toolGuide));
   assert.ok(all > words * 4, `under a quarter of the home's words show unopened (${words} of ${all})`);
+});
+
+test('with the agent panel inline (no JavaScript, a failed agent-door.mjs, no :modal) the home stays short: the panel has its own bound and the rest keeps the word bound', () => {
+  // These pages show the handoff that the enhanced home keeps behind its trigger. The panel is one actionable block, so
+  // it gets the bound each of the nine tool rows has (WORDS_PER_TOOL); everything else is held to the same
+  // NON_DIRECTORY_WORDS as the enhanced home, so the panel never makes room for more copy elsewhere. Elements that
+  // app.js may show (the drawing's two buttons, the station-unavailable note) count here as on the enhanced home; a
+  // visitor without JavaScript never sees them, so that view has fewer words than this one.
+  const visible = unopened('inline');
+  const panel = /<dialog open id="agent-panel"[^>]*>[\s\S]*?<\/dialog>/.exec(visible)?.[0];
+  assert.ok(panel, 'the inline view counts the open agent panel');
+  const panelWords = countWords(panel);
+  assert.ok(panelWords <= WORDS_PER_TOOL, `the inline agent panel shows ${panelWords} words (bound ${WORDS_PER_TOOL})`);
+  const directory = /<section class="projects content-section"[^>]*>[\s\S]*?<\/section>/.exec(visible)[0];
+  const rest = countWords(visible.replace(directory, ' ').replace(panel, ' '));
+  assert.ok(rest < NON_DIRECTORY_WORDS, `${rest} visible words outside Tools and the inline panel (bound ${NON_DIRECTORY_WORDS})`);
 });
 
 test('the factory drawing cannot regain an image-role ancestor, and Private studies cannot lose its name or regain a nested landmark', () => {
@@ -334,6 +370,22 @@ test('the agent handoff is readable before JavaScript and discoverable without r
   assert.match(panel, /<span role="status" aria-live="polite">/);
   assert.match(panel, /For agents: <a href="llms\.txt">llms\.txt<\/a> · <a href="agents\.json">agents\.json<\/a>/);
   assert.match(home, /<link rel="alternate" type="text\/plain" href="llms.txt" title="Site summary for agents">/);
+  // No flash: pages that can enhance hide the inline panel before first paint; a failed module reveals it again.
+  const head = home.slice(0, home.indexOf('</head>'));
+  const gate = head.indexOf("document.documentElement.classList.add('agent-door-js')");
+  assert.ok(gate > 0 && gate < head.indexOf('<link rel="stylesheet"'), 'the classic head script runs before any stylesheet, so it never waits for CSS');
+  assert.ok(gate < head.indexOf('assets/agent-door.mjs'), 'the classic head script runs before the module tag');
+  assert.match(head, /<script>if \(typeof HTMLDialogElement === 'function' && 'showModal' in HTMLDialogElement\.prototype && 'noModule' in HTMLScriptElement\.prototype && CSS\.supports\('selector\(:modal\)'\)\) document\.documentElement\.classList\.add\('agent-door-js'\);<\/script>/);
+  assert.match(head, /<script type="module" src="assets\/agent-door\.mjs" onerror="document\.documentElement\.classList\.remove\('agent-door-js'\)"><\/script>/);
+  const css = readFileSync(join(dist, 'assets/home.css'), 'utf8');
+  assert.match(css, /\.agent-door-js #agent-panel:not\(:modal\) \{ display: none; \}/);
+  // Inline, the panel follows the film entrance instead of sitting in it, so it never makes the hero taller (which
+  // pushed the heading under the pause button), and the film link stays visible above it instead of an empty row.
+  const entrance = home.indexOf('<div class="film-entrance"');
+  const panelAt = home.indexOf('<dialog open id="agent-panel"');
+  assert.ok(entrance > 0 && panelAt > elementEnd(home, entrance), 'the agent panel follows the film entrance, outside it');
+  assert.ok(panelAt < home.indexOf('<dialog class="home-film-player"'), 'the agent panel comes before the film player');
+  assert.match(css, /html:not\(\.agent-door-js\) #floor \.watch-film \{ visibility: visible !important; \}/);
 });
 
 test('both agent guides cite the dated measurements in the published data, in directory order', () => {

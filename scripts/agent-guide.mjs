@@ -12,17 +12,22 @@ const witnessMeasures = {
   'ci-witness': ['controlled-corrections', 'authored CI corrections passed their declared assertions'],
 };
 
+function required(value, what) {
+  if (value === undefined || value === null) throw new Error(`agent guide: ${what} is missing from the recorded data`);
+  return value;
+}
+
 function latestResult(key, experiments, witnesses) {
   if (key === '001' || key === '000') {
-    const run = experiments.runs.find(run => run.id === 'module-layering');
+    const run = required(experiments.runs.find(run => run.id === 'module-layering'), "experiments run 'module-layering'");
     const text = key === '001'
       ? `TypeScript import fixture: GREEN ${run.cleanScore} on the clean tree, RED ${run.driftScore} on the forbidden import.`
       : `${experiments.runs.filter(run => run.passed).length} of ${experiments.runs.length} packaged examples distinguished clean and rule-breaking inputs.`;
     return { text, dataUrl: site + 'data/experiments.json', recordedAt: experiments.completedAt };
   }
-  const record = witnesses.find(record => record.project === key);
-  const [metricId, description] = witnessMeasures[key];
-  const metric = record.metrics.find(metric => metric.id === metricId);
+  const [metricId, description] = required(witnessMeasures[key], `the witness measure for tool '${key}'`);
+  const record = required(witnesses.find(record => record.project === key), `witness record '${key}'`);
+  const metric = required(record.metrics.find(metric => metric.id === metricId), `metric '${metricId}' in witness record '${key}'`);
   return {
     text: `${metric.numerator} of ${metric.denominator} ${description}.`,
     dataUrl: site + `data/witnesses/${key}.json`,

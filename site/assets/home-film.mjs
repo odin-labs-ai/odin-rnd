@@ -9,6 +9,30 @@ const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 let background;
 let stopped = false;
 
+// While the background film plays, the "Watch the film" link turns invisible but keeps its place, so nothing in the
+// hero moves (the hidden attribute would take it out of the layout). On pages that show the agent panel inline
+// (html without .agent-door-js), home.css keeps the link visible above the panel instead.
+function showTrigger(shown) {
+  if (trigger) trigger.style.visibility = shown ? '' : 'hidden';
+}
+
+// Never hide the link while it has keyboard focus: hide it once focus leaves, if the film still plays. A blur that
+// leaves it the focused element (the window lost focus) keeps waiting for focus to really leave.
+function hideTriggerWhenUnfocused() {
+  if (!trigger) return;
+  if (document.activeElement !== trigger) {
+    showTrigger(false);
+    return;
+  }
+  trigger.addEventListener('blur', () => {
+    if (document.activeElement === trigger) {
+      hideTriggerWhenUnfocused();
+      return;
+    }
+    if (background && !background.paused) showTrigger(false);
+  }, { once: true });
+}
+
 function updateBackground() {
   // The poster comes from the still image; without that image, or without the pause button, there is no background film.
   if (!filmSrc || !(still instanceof HTMLImageElement) || !motion) return;
@@ -20,7 +44,7 @@ function updateBackground() {
       background.remove();
       background = undefined;
     }
-    if (trigger) trigger.hidden = false;
+    showTrigger(true);
     motion.hidden = true;
     return;
   }
@@ -42,11 +66,12 @@ function updateBackground() {
     background.addEventListener('playing', event => {
       if (event.target !== background) return;
       motion.hidden = false;
-      if (trigger) trigger.hidden = true;
+      hideTriggerWhenUnfocused();
     });
-    for (const eventName of ['pause', 'waiting', 'error']) {
+    // Buffering ('waiting') keeps the row as it is; only a real pause or an error brings the link back.
+    for (const eventName of ['pause', 'error']) {
       background.addEventListener(eventName, event => {
-        if (event.target === background && trigger) trigger.hidden = false;
+        if (event.target === background) showTrigger(true);
       });
     }
     still.after(background);

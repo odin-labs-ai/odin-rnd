@@ -72,12 +72,18 @@
 #floor .watch-film { font-size: 15px; }
 #floor .film-actions :focus-visible, #agent-panel :focus-visible { outline: 3px solid white; outline-offset: 3px; }
 #floor .film-actions [hidden], #agent-panel [hidden] { display: none; }
+/* Pages that show the panel inline (no JavaScript, a failed module, a browser without :modal) keep the link visible
+   while the background film plays: the row is never an empty gap above the panel, and it never changes size. */
+html:not(.agent-door-js) #floor .watch-film { visibility: visible !important; }
+/* Inline, the panel sits under the film, outside it, so it never makes the hero taller and never meets the pause button. */
 #agent-panel {
   box-sizing: border-box; width: min(28rem, 86vw); max-height: 90dvh; overflow: auto;
-  position: static; margin: 12px 0 0; padding: clamp(18px, 3vw, 28px);
+  position: static; margin: 12px var(--home-gutter) 0; padding: clamp(18px, 3vw, 28px);
   color: #eef6ed; background: #142f27; border: 1px solid #648070; border-radius: 8px;
 }
 #agent-panel:modal { position: fixed; inset: 0; margin: auto; }
+/* Pages the head script marks as enhanceable (modal dialog + :modal) keep the inline panel off screen until the trigger opens it as a modal. */
+.agent-door-js #agent-panel:not(:modal) { display: none; }
 #agent-panel::backdrop { background: rgb(3 9 7 / 78%); }
 #agent-panel h2 { margin: 0 0 18px; font: 600 28px/1.15 var(--display); color: inherit; }
 #agent-panel label, #agent-panel p { font: 500 16px/1.5 Manrope, sans-serif; }
