@@ -215,10 +215,9 @@ function publishGateProblems(text) {
   if (!needsOf(verify).includes('experiment-tests')) problems.push('verify does not need experiment-tests');
   if (!verify.some(l => l.includes('[ "${{ needs.experiment-tests.result }}" = success ] ||') && /exit 1; }$/.test(l))) problems.push('verify does not fail unless experiment-tests succeeded');
   const expTests = jobs['experiment-tests'] ?? [];
-  if (expTests.some(l => /^\s+if:/.test(l))) problems.push('the experiment-tests job or its step has a condition, so it can be skipped');
-  if (expTests.some(l => /continue-on-error:/.test(l))) problems.push('the experiment-tests job or its step tolerates its own failure');
-  // No `shell:` key on the step: the default shell already runs the script with `-e` (errexit), which several of
-  // its own exit-status guards partly rely on; an explicit `shell: bash {0}` would drop that.
+  if (expTests.some(l => /^\s+['"]?if['"]?\s*:/.test(l))) problems.push('the experiment-tests job or its step has a condition, so it can be skipped');
+  if (expTests.some(l => /continue-on-error/.test(l))) problems.push('the experiment-tests job or its step tolerates its own failure');
+  // No `shell:` key: the step is pinned to GitHub's default `bash -e {0}`.
   if (expTests.some(l => /^\s+shell:/.test(l))) problems.push("the experiment-tests step sets its own shell (shell: bash {0} would drop the default -e)");
   if (!needsOf(jobs.gate ?? []).includes('verify')) problems.push('gate does not need verify');
   if (!needsOf(jobs.publish ?? []).includes('gate')) problems.push('publish does not need gate');
@@ -296,6 +295,9 @@ test('the publish workflow runs the decoder tests and the experiment tests on ev
       "- name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)\n        run: |\n",
       "- name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)\n        shell: bash {0}\n        run: |\n",
     ), /experiment-tests step sets its own shell/],
+    [text.replace('          node --test "${files[@]}"\n  verify:', '          node --test "${files[@]}"\n        "continue-on-error": true\n  verify:'), /experiment-tests job or its step tolerates its own failure/],
+    [text.replace('          node --test "${files[@]}"\n  verify:', "          node --test \"${files[@]}\"\n        'if': false\n  verify:"), /experiment-tests job or its step has a condition/],
+    [text.replace('          node --test "${files[@]}"\n  verify:', '          node --test "${files[@]}"\n        if : false\n  verify:'), /experiment-tests job or its step has a condition/],
   ];
   for (const [changed, pattern] of broken) {
     assert.notEqual(changed, text, String(pattern));

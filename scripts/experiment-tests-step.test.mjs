@@ -33,8 +33,8 @@ function extractStep(stepName) {
 const STEP = extractStep('Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs\'s job never reaches here)');
 
 // find, sort and the list read each have their own `||` guard; a failed `mktemp` leaves an empty path that the
-// next guard catches. Every STEP exec below runs with `-e` too, matching the hosted runner's own flags (the
-// step has no `shell:` key, so GitHub actually runs it as `bash -e {0}`).
+// next guard catches. Every STEP exec below except the unreadable-list case runs with `-e` too, matching the hosted
+// runner's own flags (the step has no `shell:` key, so GitHub actually runs it as `bash -e {0}`).
 function withTempCwd(fn) {
   const dir = mkdtempSync(join(tmpdir(), 'experiment-tests-step-'));
   try { return fn(dir); } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -63,7 +63,7 @@ test('the step script: a missing experiments/ directory fails (nonzero), not "0 
   });
 });
 
-test('the step script: an unreadable experiments/ directory fails (nonzero), the same as a missing one', () => {
+test('the step script: an unreadable experiments/ directory fails (nonzero), the same as a missing one', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
   withTempCwd(dir => {
     const experiments = join(dir, 'experiments');
     mkdirSync(experiments);
@@ -100,11 +100,10 @@ test('the step script: a failed sort (not find) also fails loudly, never masked 
   });
 });
 
-// The mapfile read's own `||` guard was otherwise untested: deleting it leaves the file green. A fake `mktemp`
-// writes to known, numbered paths so a fake `sort` (which runs the real one, then chmods ITS OWN output file --
-// the second mktemp path -- unreadable) can target exactly the sorted list the next line reads, without either
-// fake knowing the real temp paths in advance. Run with plain `bash -c` (no `-e`): the guard must catch this on
-// its own, the same way the existing fixed-find and fixed-sort tests above already are.
+// A fake `mktemp` writes to known, numbered paths so a fake `sort` (which runs the real one, then chmods ITS OWN
+// output file -- the second mktemp path -- unreadable) can target exactly the sorted list the next line reads,
+// without either fake knowing the real temp paths in advance. Run with plain `bash -c` (no `-e`): the guard must
+// catch this on its own.
 test('the step script: the sorted list becoming unreadable between sort and the read fails loudly, even without -e', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
   withTempCwd(dir => {
     mkdirSync(join(dir, 'experiments', 'foo'), { recursive: true });
@@ -332,8 +331,8 @@ test('the README recipe: a slug directory name with a space in it still runs as 
 
 // `node --test` treats each of its file arguments as a glob pattern, not a literal path: a slug name containing
 // a glob metacharacter can make it match a different set of files than the one found, silently running the
-// wrong thing (or, with a same-named sibling, the wrong ONE of two) while still exiting 0. Refused outright,
-// rather than risk that.
+// wrong thing (or, beside a differently-named sibling it matches, the wrong ONE of two) while still exiting 0.
+// Refused outright, rather than risk that.
 test('the README recipe: a slug directory name with a shell glob character in it is refused, not silently misread', { skip: process.platform === 'win32' ? '`*` is not a legal character in a Windows path -- nothing to test with there' : false }, () => {
   withTempCwd(dir => {
     mkdirSync(join(dir, 'experiments', 'a*b'), { recursive: true });
@@ -345,7 +344,7 @@ test('the README recipe: a slug directory name with a shell glob character in it
     ].join('\n'));
     assert.throws(
       () => execFileSync('bash', ['-c', README_RECIPE], { cwd: dir, env: CLEAN_ENV, stdio: 'pipe', encoding: 'utf8' }),
-      e => e.status !== 0 && /glob character/.test(e.stderr.toString()),
+      e => e.status !== 0 && /a path has a character outside A-Za-z0-9 \. _ \/ space -/.test(e.stderr.toString()),
       'a path containing a glob character must be refused, never passed to node --test as a pattern',
     );
   });
@@ -373,7 +372,7 @@ test('the step script: a glob-colliding pair (failing exp[1], passing exp1) is r
     ].join('\n'));
     assert.throws(
       () => execFileSync('bash', ['-e', '-c', STEP], { cwd: dir, env: CLEAN_ENV, stdio: 'pipe', encoding: 'utf8' }),
-      e => e.status !== 0 && /has a glob character/.test(e.stdout.toString()),
+      e => e.status !== 0 && /has a character outside A-Za-z0-9 \. _ \/ space -/.test(e.stdout.toString()),
       'the glob-shaped path must be refused before node --test ever treats it as a pattern',
     );
   });
@@ -397,7 +396,7 @@ test('the README recipe: a glob-colliding pair (failing exp[1], passing exp1) is
     ].join('\n'));
     assert.throws(
       () => execFileSync('bash', ['-c', README_RECIPE], { cwd: dir, env: CLEAN_ENV, stdio: 'pipe', encoding: 'utf8' }),
-      e => e.status !== 0 && /glob character/.test(e.stderr.toString()),
+      e => e.status !== 0 && /a path has a character outside A-Za-z0-9 \. _ \/ space -/.test(e.stderr.toString()),
       'the glob-shaped path must be refused before node --test ever treats it as a pattern',
     );
   });
@@ -425,6 +424,61 @@ test('the README recipe: two discovered files both run, whichever order find lis
       () => execFileSync('bash', ['-c', README_RECIPE], { cwd: dir, env: CLEAN_ENV, stdio: 'pipe', encoding: 'utf8' }),
       e => e.status !== 0 && /aaa passes/.test(e.stdout.toString()) && /bbb deeper fails/.test(e.stdout.toString()),
       'both discovered files must run, whichever order find lists them in',
+    );
+  });
+});
+
+// Glob forms node --test expands, each a failing glob-named slug beside a passing sibling it could resolve to:
+// brackets, braces, the extglob forms @( ) and +( ), and a backslash escape. Each must be refused by its message,
+// not only by a nonzero exit.
+const GLOB_PAIRS = [['exp[1]', 'exp1'], ['e{1,2}', 'e1'], ['@(x)', 'x'], ['+(y)', 'y'], ['a\\b', 'ab']];
+const writeSlug = (dir, slug, ok) => {
+  mkdirSync(join(dir, 'experiments', slug), { recursive: true });
+  writeFileSync(join(dir, 'experiments', slug, 'analyse.test.mjs'), [
+    "import test from 'node:test';",
+    "import assert from 'node:assert/strict';",
+    `test(${JSON.stringify(slug)}, () => assert.ok(${ok}));`,
+    '',
+  ].join('\n'));
+};
+for (const [globSlug, sibling] of GLOB_PAIRS) {
+  test(`the step script and the README recipe both refuse a failing ${globSlug} beside a passing ${sibling}`, { skip: process.platform === 'win32' }, () => {
+    withTempCwd(dir => {
+      writeSlug(dir, globSlug, false);
+      writeSlug(dir, sibling, true);
+      assert.throws(
+        () => execFileSync('bash', ['-e', '-c', STEP], { cwd: dir, env: CLEAN_ENV, stdio: 'pipe', encoding: 'utf8' }),
+        e => e.status !== 0 && /has a character outside A-Za-z0-9 \. _ \/ space -/.test(e.stdout.toString()),
+      );
+      assert.throws(
+        () => execFileSync('bash', ['-c', README_RECIPE], { cwd: dir, env: CLEAN_ENV, stdio: 'pipe', encoding: 'utf8' }),
+        e => e.status !== 0 && /a path has a character outside A-Za-z0-9 \. _ \/ space -/.test(e.stderr.toString()),
+      );
+    });
+  });
+}
+
+test('the step script: a slug directory name with a space in it still runs as one file', () => {
+  withTempCwd(dir => {
+    writeSlug(dir, 'my slug', true);
+    const out = execFileSync('bash', ['-e', '-c', STEP], { cwd: dir, env: CLEAN_ENV, encoding: 'utf8' });
+    assert.match(out, /found 1 experiment test file\(s\): experiments\/my slug\/analyse\.test\.mjs/);
+  });
+});
+
+// A newline in a slug name splits one path into pieces that do not exist; node --test drops a pattern that
+// matches nothing as long as another one matches, so the failing file would never run.
+test('the step script and the README recipe both refuse a failing slug with a newline in its name beside a passing one', { skip: process.platform === 'win32' }, () => {
+  withTempCwd(dir => {
+    writeSlug(dir, 'x\nrecord', false);
+    writeSlug(dir, 'record', true);
+    assert.throws(
+      () => execFileSync('bash', ['-e', '-c', STEP], { cwd: dir, env: CLEAN_ENV, stdio: 'pipe', encoding: 'utf8' }),
+      e => e.status !== 0 && /::error::/.test(e.stdout.toString()),
+    );
+    assert.throws(
+      () => execFileSync('bash', ['-c', README_RECIPE], { cwd: dir, env: CLEAN_ENV, stdio: 'pipe', encoding: 'utf8' }),
+      e => e.status !== 0 && /newline/.test(e.stderr.toString()),
     );
   });
 });
