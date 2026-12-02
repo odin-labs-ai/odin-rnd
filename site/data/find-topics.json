@@ -36,7 +36,8 @@
   "EXP 018": ["routing", "models", "cost"],
   "EXP 019": ["routing", "models", "cost"],
   "EXP 020": ["databases"],
-  "EXP 021": ["databases", "infrastructure"]
+  "EXP 021": ["databases", "infrastructure"],
+  "EXP 025": ["infrastructure"]
  },
  "labs": {
   "Lab 01": ["agents"],
@@ -53,6 +54,7 @@
   "Lab 14": ["evaluation", "models"]
  },
  "notes": {
+  "publish-latency-results": ["infrastructure"],
   "a-passing-pipeline": ["infrastructure", "evaluation"],
   "broker-same-model-results": ["cost", "models"],
   "composable-harness-pre-registration": ["agents", "infrastructure"],

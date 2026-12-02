@@ -1,0 +1,52 @@
+[
+  {
+    "databaseId": 45949562062,
+    "headSha": "8a09e01f872578f7a68412d54fdd6792223931ac",
+    "createdAt": "2026-11-27T06:04:43Z",
+    "updatedAt": "2026-11-27T06:22:26Z",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "event": "push",
+    "runAttempt": 1
+  },
+  {
+    "databaseId": 44281013117,
+    "headSha": "23b4a4bd5a234a71eca4d0ee2e648ca1549d4f2a",
+    "createdAt": "2026-11-18T09:59:10Z",
+    "updatedAt": "2026-11-18T10:01:21Z",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "event": "pull_request",
+    "runAttempt": 1
+  },
+  {
+    "databaseId": 44182944953,
+    "headSha": "3584976bea06dd2111f2c48ec11641eda9b70754",
+    "createdAt": "2026-11-17T21:44:27Z",
+    "updatedAt": "2026-11-17T22:01:30Z",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "event": "push",
+    "runAttempt": 1
+  },
+  {
+    "databaseId": 43557946875,
+    "headSha": "d6ea10dcf9285f58cf090290692c9c4c73848515",
+    "createdAt": "2026-11-14T04:42:07Z",
+    "updatedAt": "2026-11-14T04:46:11Z",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "event": "pull_request",
+    "runAttempt": 1
+  },
+  {
+    "databaseId": 41648614477,
+    "headSha": "cf71301e78f7da9770e71f3a986724b507dd4338",
+    "createdAt": "2026-11-03T13:54:50Z",
+    "updatedAt": "2026-11-03T13:55:40Z",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "event": "push",
+    "runAttempt": 1
+  }
+]

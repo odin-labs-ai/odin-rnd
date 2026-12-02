@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "experiment": { "id": "EXP 025", "title": "How fast does a reviewed fix reach the public R&D site?" },
+  "preregistered": false,
+  "numberedOn": "2026-11-30",
+  "source": "https://github.com/odin-labs-ai/odin-rnd/pull/327",
+  "note": "journal/publish-latency-results.html",
+  "why": "Method, capture script and results were written and committed together, after the capture ran, against a 30-day window that was already entirely in the past at authoring time. The method is documented and the capture script pinned by hash in experiments/publish-latency/protocol.json, but no record was merged to main or otherwise made public before the counted capture ran, so the usual pre-registration guarantee does not apply. Numbered so it can be cited."
+}
