@@ -3130,6 +3130,86 @@
    },
    "runner": "github-hosted",
    "version": 1
+  },
+  {
+   "command": "the demo's own check command",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "37927c8b89409c639e40e4fdc2b0dbfae7dcec8c",
+    "onMain": true,
+    "sha": "37927c8b89409c639e40e4fdc2b0dbfae7dcec8c"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "python:3.12-bookworm@sha256:cb23ba7f04101d51ce157de82b98b34f9bbd3fa24f9aea5ac8a237a22512382c",
+   "inputs": [
+    {
+     "role": "runner",
+     "sha256": "8d730b5334870c9e0c62f5b9503d0f9d4d33faba66600297d8cdd7b104996d57"
+    },
+    {
+     "role": "runs",
+     "sha256": "eb706fef8187d87a31b7aed5168d53b879b930d175da4813bf42b6243467ab48"
+    }
+   ],
+   "lab": "rogue",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-02T05:34:19Z",
+   "recordHash": "be406ff59255c499163572f1d757d1b24f6c752133186c925045d0a0ecf0603f",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "be406ff59255c499163572f1d757d1b24f6c752133186c925045d0a0ecf0603f"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "4049942da5bd7b36",
+    "now": "4049942da5bd7b36",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the demo's own check command",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "37927c8b89409c639e40e4fdc2b0dbfae7dcec8c",
+    "onMain": true,
+    "sha": "37927c8b89409c639e40e4fdc2b0dbfae7dcec8c"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "python:3.12-bookworm@sha256:cb23ba7f04101d51ce157de82b98b34f9bbd3fa24f9aea5ac8a237a22512382c",
+   "inputs": [
+    {
+     "role": "runner",
+     "sha256": "8d730b5334870c9e0c62f5b9503d0f9d4d33faba66600297d8cdd7b104996d57"
+    },
+    {
+     "role": "runs",
+     "sha256": "eb706fef8187d87a31b7aed5168d53b879b930d175da4813bf42b6243467ab48"
+    }
+   ],
+   "lab": "rogue",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-02T05:33:54Z",
+   "recordHash": "be406ff59255c499163572f1d757d1b24f6c752133186c925045d0a0ecf0603f",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "be406ff59255c499163572f1d757d1b24f6c752133186c925045d0a0ecf0603f"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "4049942da5bd7b36",
+    "now": "4049942da5bd7b36",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
   }
  ]
 }
