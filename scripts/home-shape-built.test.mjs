@@ -2,6 +2,9 @@
 // into the home land on something a visitor can see, the visible page is short, and the proof strip still passes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { agentGuide, renderLlms } from './agent-guide.mjs';
+import { projects } from './witness-records.mjs';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative } from 'node:path';
@@ -133,6 +136,8 @@ test('the home a visitor sees without opening anything is short: under the word 
   const main = home.slice(home.indexOf('<main'), home.indexOf('</main>') + '</main>'.length);
   let visible = stripBlocks(main, ['script', 'style', 'svg']);
   for (let at = visible.search(/<details\b/); at >= 0; at = visible.search(/<details\b/)) visible = visible.slice(0, at) + ' ' + visible.slice(elementEnd(visible, at));
+  // On the enhanced home both dialogs are closed until requested. The static handoff is checked below.
+  visible = stripBlocks(visible, ['dialog']);
   // Only the initially selected station is visible.
   visible = without(visible, /<article\b[^>]*\shidden>/);
   // The homepage's dated wording correction stands open on the methods page (methods/#homepage-wording); the hero keeps
@@ -304,7 +309,7 @@ test('the entrance opens with the film, then the measured result and private stu
   const hero = home.slice(home.indexOf('id="floor"'), home.indexOf('id="projects"'));
   assert.ok(!hero.includes('<form role="search"'), 'site navigation supplies the search path');
   assert.ok(hero.includes('src="assets/home-film/audit-chain.webp"'));
-  assert.ok(hero.includes('class="play-film" href="assets/home-film/inside-odin.mp4"'));
+  assert.ok(hero.includes('data-film-src="assets/home-film/inside-odin.mp4"'));
   assert.ok(hero.includes('href="#tool-results"'));
   const order = ['class="film-entrance"', 'id="tool-results"', 'Blueprint Conformance Engine', 'Test Witness', 'class="private-study"'].map(token => hero.indexOf(token));
   assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])));
@@ -318,4 +323,59 @@ test('the entrance opens with the film, then the measured result and private stu
   assert.ok(hero.includes(`${count.numerator} of ${count.denominator} defects caught`));
   assert.match(hero, /<button class="film-motion" type="button" hidden>/);
   assert.doesNotMatch(hero, /<video[^>]*autoplay/, 'without JavaScript only the poster loads');
+});
+
+test('the agent handoff is readable before JavaScript and discoverable without rendering', () => {
+  const panel = /<dialog open id="agent-panel"[^>]*>([\s\S]*?)<\/dialog>/.exec(home)[1];
+  assert.match(home, /<button class="agent-open"[^>]*aria-controls="agent-panel" hidden>Send to your agent<\/button>/);
+  assert.match(panel, /<label for="agent-prompt">Paste this into Claude, Codex or Cursor:<\/label>/);
+  assert.match(panel, /<textarea id="agent-prompt"[^>]* readonly>Read https:\/\/odin-labs-ai\.github\.io\/odin-rnd\/llms\.txt and tell me which Odin tool fits my repo\.<\/textarea>/);
+  assert.match(panel, /<div class="agent-controls" hidden>/);
+  assert.match(panel, /<span role="status" aria-live="polite">/);
+  assert.match(panel, /For agents: <a href="llms\.txt">llms\.txt<\/a> · <a href="agents\.json">agents\.json<\/a>/);
+  assert.match(home, /<link rel="alternate" type="text\/plain" href="llms.txt" title="Site summary for agents">/);
+});
+
+test('both agent guides cite the dated measurements in the published data, in directory order', () => {
+  const read = file => readFileSync(join(dist, file), 'utf8');
+  const guide = JSON.parse(read('agents.json'));
+  const markdown = read('llms.txt');
+  const lines = markdown.split('\n').filter(line => line.startsWith('- '));
+  const tools = Object.values(toolGuide).filter(tool => tool.group === 'Odin tools');
+  assert.deepEqual(guide.tools.map(tool => tool.name), tools.map(tool => tool.title));
+  assert.ok(markdown.startsWith('# Odin Labs R&D\n\n> ' + guide.summary));
+  assert.ok(Number.isFinite(Date.parse(guide.generatedAt)));
+  const metricIds = { 'Test Witness': 'defects-detected', 'Migration Witness': 'declared-preservation', 'CI Witness': 'controlled-corrections' };
+  for (const [i, tool] of guide.tools.entries()) {
+    const { text, dataUrl, recordedAt } = tool.latestResult;
+    assert.ok(dataUrl.startsWith(guide.site + 'data/'));
+    const record = JSON.parse(read(dataUrl.slice(guide.site.length)));
+    assert.equal(recordedAt, record.completedAt);
+    let numbers;
+    if (tool.name === 'Blueprint Conformance Engine') {
+      const run = record.runs.find(run => run.id === 'module-layering');
+      numbers = [run.cleanScore, run.driftScore];
+    } else if (tool.name === 'Odin R&D experiment runner') {
+      numbers = [record.runs.filter(run => run.passed).length, record.runs.length];
+    } else {
+      const metric = record.metrics.find(metric => metric.id === metricIds[tool.name]);
+      numbers = [metric.numerator, metric.denominator];
+    }
+    assert.deepEqual(text.match(/\d+/g).map(Number), numbers, tool.name);
+    assert.equal(lines[i], `- [${tool.name}](${tool.url}): ${tool.checks} [Recorded ${recordedAt}](${dataUrl}): ${text}`);
+  }
+  for (const url of [guide.studies.closedDoor, guide.studies.contact, guide.methods, guide.source, guide.licence]) {
+    assert.ok(markdown.includes(`](${url}):`));
+  }
+  assert.match(read('robots.txt'), /User-agent: \*\s+Allow: \/\s/);
+  for (const file of ['agents.json', 'llms.txt']) assert.ok(read('sitemap.xml').includes(guide.site + file + '</loc>'));
+});
+
+test('the source edition describes the historical recordings in the checkout', () => {
+  // CI regenerates its working records. The source edition must describe the ones committed with it.
+  const record = path => JSON.parse(execFileSync('git', ['show', 'HEAD:site/data/' + path], { encoding: 'utf8' }));
+  const source = JSON.parse(readFileSync('site/agents.json', 'utf8'));
+  const expected = agentGuide(record('experiments.json'), projects.map(key => record(`witnesses/${key}.json`)), source.generatedAt);
+  assert.deepEqual(source, expected);
+  assert.equal(readFileSync('site/llms.txt', 'utf8'), renderLlms(expected));
 });
