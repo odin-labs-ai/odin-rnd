@@ -681,20 +681,33 @@ test('a pull request\'s title, body and every commit message are screened: a pla
   assert.equal(screen({ pull_request: { title: '', commits: 0 } }, []).code, 2, 'no title fails closed');
 });
 
-test('the pull request text screen runs on every PR event, on GitHub-hosted runners, with the secret, unconditionally', () => {
+test('the pull request text screen runs on every PR event, from main, on GitHub-hosted runners, with the secret, unconditionally', () => {
+  // The request: a pull request's own run on every PR event, which holds nothing (no checkout, no secret, no permission).
+  const rq = readFileSync('.github/workflows/pr-text-request.yml', 'utf8');
+  assert.match(rq, /\nname: Pull request text request\n|^name: Pull request text request\n/);
+  assert.match(rq, /\non:\n  pull_request:\n    types: \[opened, edited, synchronize, reopened\]\n/);
+  assert.match(rq, /\npermissions: \{\}\n/);
+  assert.doesNotMatch(rq, /secrets\.|actions\/checkout@|environment:|GH_TOKEN|github\.token|\$\{\{/, 'the request reads nothing and holds nothing');
+  // The screen: workflow_run, so GitHub runs main's copy only; never pull_request_target (blocked on public repositories
+  // by default from 2026-12-02) and never pull_request (a pull request's own code).
   const wf = readFileSync('.github/workflows/pr-text.yml', 'utf8');
-  assert.match(wf, /types: \[opened, edited, synchronize, reopened\]/);
-  // Quoted: unquoted, YAML reads " #" as a comment and the name would stop at "for".
-  assert.match(wf, /\nrun-name: 'PR text screen for #\$\{\{ github\.event\.pull_request\.number \}\} at \$\{\{ github\.event\.pull_request\.head\.sha \}\}'\n/);
-  // The screen and its gate come from the base branch: a pull request can neither replace them nor run code with the secret.
-  assert.match(wf, /\non:\n(?:#[^\n]*\n)*  pull_request_target:\n/);
-  assert.doesNotMatch(wf, /\n  pull_request:\n/);
-  assert.match(wf, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}\n\s+persist-credentials: false/);
-  assert.doesNotMatch(wf, /\n\s+(ref|repository):[^\n]*(head\.(sha|ref|repo)|refs\/pull\/)/, 'no file of the pull request is checked out');
-  assert.equal((wf.match(/actions\/checkout@/g) ?? []).length, 1, 'one checkout: the base sha');
+  assert.match(wf, /\non:\n  workflow_run:\n    workflows: \['Pull request text request'\]\n    types: \[completed\]\n/);
+  assert.doesNotMatch(wf, /\n  pull_request(_target)?:\n/);
+  // Quoted: unquoted, YAML reads " #" as a comment and the name would stop at "for". Both values are GitHub's event data.
+  assert.match(wf, /\nrun-name: 'PR text screen for #\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \}\} at \$\{\{ github\.event\.workflow_run\.head_sha \}\}'\n/);
+  assert.match(wf, /ref: \$\{\{ github\.sha \}\}\n\s+persist-credentials: false/);
+  assert.doesNotMatch(wf, /\n\s+(ref|repository):[^\n]*(head_sha|head_branch|head_repository|head\.(sha|ref|repo)|refs\/pull\/)/, 'no file of the pull request is checked out');
+  assert.equal((wf.match(/actions\/checkout@/g) ?? []).length, 1, 'one checkout: main at the run');
   assert.match(wf, /runs-on: ubuntu-latest/);
+  assert.match(wf, /\n    environment: leak-screen\n/);
   assert.doesNotMatch(wf, /self-hosted|continue-on-error|\|\| true|\n\s+if:/);
+  // The run is bound before any text is read, and every node it runs is main's own script.
+  assert.match(wf, /set -euo pipefail\n\s+pr="\$\(node scripts\/pr-text-bind\.mjs number "\$\{GITHUB_EVENT_PATH\}"\)"\n/);
+  assert.match(wf, /node scripts\/pr-text-bind\.mjs event "\$\{GITHUB_EVENT_PATH\}" "\$\{RUNNER_TEMP\}\/pull\.json" "\$\{RUNNER_TEMP\}\/commits\.json" "\$\{GITHUB_REPOSITORY\}" > "\$\{RUNNER_TEMP\}\/event\.json"\n/);
+  assert.ok(wf.indexOf('pr-text-bind.mjs event') < wf.indexOf('pr-text-screen.mjs --event "${RUNNER_TEMP}/event.json"'));
+  for (const line of wf.split('\n').filter(l => /(?:^|[\s"(])node /.test(l))) assert.match(line, /node (scripts\/|"\$\{GITHUB_WORKSPACE\}\/scripts\/)/, line);
+  assert.doesNotMatch(wf, /pnpm|npm (install|ci)/);
   assert.match(wf, /LEAK_SCREEN_SECRET: \$\{\{ secrets\.LEAK_SCREEN_SECRET \}\}/);
   assert.match(wf, /--terms-only pr-text\n/);
-  assert.doesNotMatch(wf, /\$\{\{ github\.event\.pull_request\.(title|body)/, 'PR text never interpolated into a command');
+  assert.doesNotMatch(wf, /\$\{\{ github\.event\.(pull_request|workflow_run)\.(title|body|display_title|head_branch|head_commit)/, 'no PR-chosen text interpolated into a command');
 });
