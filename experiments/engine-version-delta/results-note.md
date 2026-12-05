@@ -18,6 +18,10 @@ The counted run is GitHub Actions run [47471987986](https://github.com/odin-labs
 
 `experiments/engine-version-delta/results.json` is the committed record; `node experiments/engine-version-delta/analyse.mjs --check` recomputes it exactly from the committed `runs/*.json` (the 6 per-job records this run produced, raw transcripts included).
 
+## Uncounted replication
+
+Pushing the results commit (which touches none of `bench-version-delta.yml`'s `paths` entries) still re-triggered the matrix: GitHub evaluates a `pull_request` workflow's `paths` filter against the PR's cumulative base...head diff, not the single push's own diff, and this PR's diff against main still contains the harness commit's changes to the filtered paths. That second run, [47472295864](https://github.com/odin-labs-ai/odin-rnd/actions/runs/47472295864), head `9ef8f95`, also concluded `success` with verdict **SAME** -- consistent with, but not a replacement for, the counted run above. Per the preregistration's stopping rule, it is disclosed here as an uncounted replication and never overwrites `results.json`, which stays pinned to run 47471987986. Any further push to this PR (for example, addressing review feedback) will likely re-run the matrix the same way; that is a cost in CI minutes only ($0 on a public repository's GitHub-hosted runners), not a threat to which run is counted.
+
 ## What this does and does not say
 
 Per `preregistration.json#/limits`: this covers only the 3 packaged, author-controlled bench recipes already published as EXP 001-003, only the two pinned engine releases (0.3.1 and 0.6.4), and says nothing about agent effectiveness or production reliability. **A SAME result does not mean the published 0.3.1 card is the version a reader should install** -- card 001 already points readers at the current release; SAME only means the three published verdicts would not have changed had the bench been recorded under 0.6.4.
