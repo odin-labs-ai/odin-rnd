@@ -295,7 +295,12 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    # Both screens read every file they are given and run one after the other. Measured gate job, 14 pushes to main,
+    # 2026-11-29 to 2026-12-02: 295-433 s (site screen 135-208 s, source screen 142-212 s); 4 of the 14 hit a 7-minute
+    # ceiling inside the source screen (runs 46367898303, 46593555872, 46821643252, 46850943668), which skips publish
+    # and leaves the live site on the last deployed commit. The ceiling is at least twice the p95 (433 s, itself a
+    # lower bound: that run was cancelled), rounded up; scripts/publish-gate-ceiling.test.mjs holds the measurements.
+    timeout-minutes: 15
     environment: leak-screen
     env:
       ODIN_SITE_BUILD: '1'
