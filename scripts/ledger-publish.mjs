@@ -43,6 +43,12 @@ export const copies = [
   { id: 'EXP 021', record: 'experiments/failover/amendment-02/amendment.json', pin: 'experiments/failover/amendment-02/amendment.sha256', site: 'site/data/failover/amendment-02.json' },
   { id: 'EXP 021', record: 'experiments/failover/amendment-03/amendment.json', pin: 'experiments/failover/amendment-03/amendment.sha256', site: 'site/data/failover/amendment-03.json' },
   { id: 'EXP 021', record: 'experiments/failover/results.json', pin: 'experiments/failover/results.sha256', site: 'site/data/failover/results.json' },
+  { id: 'EXP 023', record: 'experiments/record-lander-backlog/preregistration.json', pin: 'experiments/record-lander-backlog/preregistration.sha256', site: 'site/data/record-lander-backlog/preregistration.json' },
+  { id: 'EXP 023', record: 'experiments/record-lander-backlog/amendment-01.json', pin: 'experiments/record-lander-backlog/amendment-01.sha256', site: 'site/data/record-lander-backlog/amendment-01.json' },
+  { id: 'EXP 023', record: 'experiments/record-lander-backlog/erratum-01.json', pin: 'experiments/record-lander-backlog/erratum-01.sha256', site: 'site/data/record-lander-backlog/erratum-01.json' },
+  { id: 'EXP 023', record: 'experiments/record-lander-backlog/erratum-02.json', pin: 'experiments/record-lander-backlog/erratum-02.sha256', site: 'site/data/record-lander-backlog/erratum-02.json' },
+  { id: 'EXP 023', record: 'experiments/record-lander-backlog/erratum-03.json', pin: 'experiments/record-lander-backlog/erratum-03.sha256', site: 'site/data/record-lander-backlog/erratum-03.json' },
+  { id: 'EXP 023', record: 'experiments/record-lander-backlog/results.json', pin: null, site: 'site/data/record-lander-backlog/results.json' },
 ];
 
 /** The first token of a `sha256sum`-style pin file. */
