@@ -16,12 +16,14 @@
  * or list in the note's body that cites a hash, a commit, a run id or the "matching hash is not independent validation"
  * text goes into a closed native <details> titled "How we checked" (a list keeps its items in view when only some cite
  * one: those items' text is folded inside them). A block that states a verdict, a status, a failure, a limit or a
- * correction stays in view, identifiers and all, unless it is the record's own provenance line. Headings stay in view, and nothing is reworded or removed: taking the
- * fold tags and the opening out gives back the note byte for byte (withoutNoteOpening). Built pages only: site/journal/
- * stays exactly its generators' output, so every byte pin of a frozen note still holds.
+ * correction stays in view, identifiers and all, unless it is the record's own provenance line. Headings stay in view,
+ * and nothing is reworded or removed: taking the fold tags and the opening out gives back the note byte for byte
+ * (withoutNoteOpening). Built pages only: site/journal/ stays exactly its generators' output, so every byte pin of a
+ * frozen note still holds.
  *
- * scripts/site-sections.mjs renderSectionPages runs openNotePages() over dist/ (scripts/build.mjs is pinned by the
- * witness records, so it is not changed); it is required on the published site and a no-op on a test dist without notes.
+ * scripts/site-sections.mjs renderSectionPages runs openNotePages() over dist/ (kept out of scripts/build.mjs, a
+ * generator input whose hash the witness records carry); it is required on the published site and a no-op on a test
+ * dist without notes.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
