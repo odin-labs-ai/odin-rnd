@@ -1,0 +1,17 @@
+name: Pull request text request
+# Asks for the PR text screen (pr-text.yml). It reads nothing and runs nothing: no checkout, no secret, no token
+# permission. A pull request runs its own copy of this file, so it can change or remove it; then its text screen never
+# runs, and a pull request without a green screen named for its head is never landed.
+# The screen itself runs on workflow_run, from main only. pull_request_target is not used because GitHub blocks it by
+# default on public repositories from 2026-12-02.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+permissions: {}
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ask for the text screen
+        run: echo "PR text screen requested"
