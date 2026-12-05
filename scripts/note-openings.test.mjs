@@ -3,7 +3,7 @@
 // header, with In short (two plain sentences), What we found (for a plan not run yet: what would count as a yes), Why it
 // matters and a one-line Limit, then the note as its generator wrote it; the record's identifiers sit, verbatim, in closed
 // "How we checked" folds (scripts/note-openings.mjs, run by scripts/site-sections.mjs, from site/data/note-openings.json).
-// The same shape as scripts/lab-openings.test.mjs, for the notes.
+// The renderer's own refusals are also tested on their own in scripts/plain-opening.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

@@ -105,9 +105,10 @@
 .glossary-example{font-size:15px;line-height:1.7;color:var(--steel)}
 .glossary-list>div:target dt{color:var(--brand)}
 @media(max-width:760px){.method-opening h3{font-size:20px}.glossary-list dt{font-size:19px}.glossary-index ul{gap:0 16px}}
-/* Lab page openings (mission rnd-site-human PR 3, 2026-11-16): every lab page opens with In short, What we found, Why it
-   matters and a Limit (scripts/lab-pages.mjs), and folds the record's identifiers under "How we checked" (native
-   <details>, readable without JavaScript, the 44px summary of the How we test page's folds). */
+/* Plain openings (mission rnd-site-human PR 3, 2026-11-16): In short, What we found, Why it matters and a Limit
+   (scripts/lab-pages.mjs renderOpening; the field notes below are its only built use), and the record's identifiers
+   folded under "How we checked" (native <details>, readable without JavaScript, the 44px summary of the How we test
+   page's folds). */
 .lab-opening .company-prose>p.lab-opening-short{font-size:20px;line-height:1.5;font-weight:600}
 .lab-opening .lab-opening-head{font:600 20px/1.3 var(--display);letter-spacing:-.01em;margin-top:28px}
 .lab-opening .lab-opening-found{margin:10px 0 0;padding-left:1.2em}
@@ -119,7 +120,7 @@
 .lab-opening .lab-opening-pairs a{display:inline-flex;align-items:center;min-height:44px}
 .lab-opening .lab-opening-more{margin-top:18px;font-size:15px;line-height:1.6;color:var(--steel)}
 .lab-checked{margin-top:14px}
-/* Field note openings (mission rnd-site-human PR 4, 2026-11-17): the lab opening's parts in the note's 740px reading
+/* Field note openings (mission rnd-site-human PR 4, 2026-11-17): the opening's parts in the note's 740px reading
    column, under its own header and before the note (scripts/note-openings.mjs); its "How we checked" folds as above. */
 .note-opening{max-width:740px;margin:45px auto 0;padding-bottom:30px;border-bottom:1px solid var(--rule);font-size:18px;line-height:1.7}
 .note-opening>h2{font-size:30px;line-height:1.1;margin:0 0 16px}

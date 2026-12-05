@@ -1,7 +1,7 @@
 /*
  * Field note openings, and each plan paired with its result (mission rnd-site-human PR 4, 2026-11-17; the founder found
  * the site "too technical / jargon" and "hard to navigate"; PLAN A4). Every field note the Notes & updates page lists
- * (dist/journal/*.html) opens, right after its own header, the way every lab page does since PR 3: "In short" (two plain
+ * (dist/journal/*.html) opens, right after its own header, with the plain opening of PR 3: "In short" (two plain
  * sentences), "What we found" (or, for a plan not run yet, "Not run yet: what would count as a yes"), "Why it matters"
  * and a one-line "Limit", then the note exactly as its generator wrote it. The words come from site/data/note-openings.json
  * and are rendered by renderOpening() in scripts/lab-pages.mjs, so they fail closed on the same rules: plain words carry
@@ -39,7 +39,7 @@ export const NOTE_OPENING_SECTION = /<section class="note-opening lab-opening" i
 export const withoutNoteOpening = html => unfoldChecks(html).replace(NOTE_OPENING_SECTION, '');
 
 const CHECKED_CLOSE = '</details>';
-// What a note folds: a hash or digest, a commit, a run id, or the hash disclaimer (as lab pages fold them, plus run ids).
+// What a note folds: a hash or digest, a commit, a run id, or the hash disclaimer.
 const IDENTIFIER = /\b[0-9a-f]{12,64}\b|\bsha-?256\b|\bcommit [0-9a-f]{7,}\b|independent(?:ly)? validat|matching (?:record )?hash|\b(?:workflow )?run (?:id )?#?\d{8,}\b|\battempt \d+ of run\b/i;
 const RUN_LINK = /\/actions\/runs\/\d+/;
 // A block that states a verdict, a status, a failure, a limit or a correction stays in view even when it cites an

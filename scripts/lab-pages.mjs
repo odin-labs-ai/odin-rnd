@@ -496,11 +496,12 @@ export function renderLabPages({ root = 'site', read = siteReader(root), weeks =
 }
 
 /*
- * Lab page openings (mission rnd-site-human PR 3, 2026-11-16; the founder found the site "too technical / jargon" and
- * "hard to navigate"; PLAN A4). scripts/labs.mjs runs openLabPages() over the lab pages it renders (scripts/build.mjs is
- * pinned by the witness records, so it is not changed), so every lab page opens the same way, right after its hero:
- * "In short" (two plain sentences), "What we found", "Why it matters" and a one-line "Limit", then the existing detail,
- * unchanged. The words come from site/data/lab-openings.json; nothing rendered is committed.
+ * Plain openings (mission rnd-site-human PR 3 and 4, 2026-11-16/17; the founder found the site "too technical / jargon"
+ * and "hard to navigate"; PLAN A4). renderOpening() renders one opening: "In short" (two plain sentences), "What we
+ * found", "Why it matters" and a one-line "Limit". Today only the field notes open with it (scripts/note-openings.mjs,
+ * from site/data/note-openings.json); the lab-page openings of PR 3 were not shipped, because on the built lab pages
+ * they repeated the hero and the "What it is." section that follows. The 'lab' shell below is that section's shape,
+ * kept as the renderer's default for its own tests (scripts/plain-opening.test.mjs); no built page uses it.
  *
  * Where each word and number comes from (fail closed, every reason a build stop):
  *   - a plain string: words only, with no digit and no number word (statesNumber), and none of the plan's banned lab
@@ -512,15 +513,12 @@ export function renderLabPages({ root = 'site', read = siteReader(root), weeks =
  *   - { "window": { "from", "to" } }: dates read from a record, as the proof strip shows them.
  * A `glossary` map links the first use of a phrase in the plain words to its entry on How we test (methods/#glossary-
  * <entry>, the map of PR 2); a phrase that is not used, or an entry the glossary does not hold, stops the build.
- * A `pairs` list links a lab's written plan to its result; the build checks that both are built, that a plan which is a
- * page links its result, and that the result links back to its plan.
+ * A `pairs` list links a written plan to its result (the caller checks that both are built and link each other).
  *
- * The same pass folds the record's identifiers out of the reading line, verbatim: each "Check it yourself" section's
- * text, every source line that cites a commit, a sha256 or the hash disclaimer, the latest-run provenance blocks, the
- * bench's source lines and the re-run commands go into a closed native <details> titled "How we checked". Nothing is
- * reworded or removed: taking the folds' own tags out gives back the page byte for byte (unfoldChecks).
+ * CHECKED_OPEN is the closed native <details> titled "How we checked" that a page's record identifiers fold into
+ * (scripts/note-openings.mjs foldNoteChecks); taking the folds' own tags out gives back the page byte for byte
+ * (unfoldChecks).
  */
-export const OPENINGS_CONFIG = 'data/lab-openings.json';
 export const CHECKED_SUMMARY = 'How we checked';
 export const CHECKED_OPEN = `<details class="method-details lab-checked"><summary>${CHECKED_SUMMARY} <span aria-hidden="true">+</span></summary>`;
 const CHECKED_CLOSE = '</details>';
@@ -585,11 +583,12 @@ function renderSegments(read, part, ctx, where) {
   }).join('').replace(/\u0000(\d+)\u0000/g, (_, n) => ctx.links[n]);
 }
 
-/** The opening section for one lab page. `pageText` is the page's own text, before the opening, for the quotes. */
-/** With `shell: 'note'` (a field note, scripts/note-openings.mjs) the same parts sit in the note's reading column, under an
+/** The opening section for one page. `pageText` is the page's own text, before the opening, for the quotes; `config`
+ *  names the opening's source in error messages. With `shell: 'note'` (a field note, scripts/note-openings.mjs, the only
+ *  built use) the parts sit in the note's reading column, under an
  *  <h2> the note's own "On this page" list can name; `plan: true` in the opening (a plan whose page holds no result yet)
  *  heads its findings "Not run yet: what would count as a yes"; `more` replaces the closing line. */
-export function renderOpening(read, lab, opening, { pageText, up = '../../', glossaryIds = null, shell = 'lab', config = OPENINGS_CONFIG, more = null } = {}) {
+export function renderOpening(read, lab, opening, { pageText, up = '../../', glossaryIds = null, shell = 'lab', config = 'opening', more = null } = {}) {
   const where = `${config} ${lab}`;
   for (const key of Object.keys(opening)) if (!['short', 'found', 'why', 'limit', 'glossary', 'pairs', 'plan'].includes(key)) throw new Error(`${where}: unknown field '${key}'`);
   if (opening.plan !== undefined && opening.plan !== true) throw new Error(`${where}: 'plan' is true or absent`);
@@ -631,7 +630,7 @@ export function renderOpening(read, lab, opening, { pageText, up = '../../', glo
     + '</div></section>';
 }
 
-/** foldChecks undone: the fold tags taken out, nothing else. Used to show that a fold keeps its text byte for byte. */
+/** A page's "How we checked" folds undone: the fold tags taken out, nothing else. Shows that a fold keeps its text byte for byte. */
 export function unfoldChecks(html) {
   let out = html, at;
   while ((at = out.indexOf(CHECKED_OPEN)) >= 0) {
