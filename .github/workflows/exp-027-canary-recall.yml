@@ -1,0 +1,43 @@
+# EXP 027's canary-recall check (experiments/canary-recall/preregistration.json). Runs the frozen analyse.mjs,
+# which imports scripts/leak-gate.mjs's own exported scanner directly (never a re-implementation) and calls it
+# read-only, twice: over a disposable temporary copy holding only this record's planted, fictional canaries
+# (recall, per class), and over the real tracked tree in place, WITH patterns:true -- a research check, not a
+# duplicate of leak-screen-pr.yml's real "Source screen", which runs --tree with patterns:false on purpose (its
+# own comment: "the source tree, where synthetic paths and addresses are test fixtures"). No secret is loaded and
+# none is needed: the in-memory secret this record builds carries no term or canary, so only the leak gate's seven
+# machine-shaped PATTERNS classes can ever produce a hit. No model call, no install step.
+name: EXP 027 canary recall
+on:
+  pull_request:
+    paths:
+      - experiments/canary-recall/**
+      - scripts/leak-gate.mjs
+      - scripts/leak-gate-known.json
+      - .github/workflows/exp-027-canary-recall.yml
+  schedule:
+    - cron: '5 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: exp-027-canary-recall-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  canary-recall:
+    name: Recall and false positives, per class
+    runs-on: ubuntu-latest
+    # Scanning this repository's full tracked tree (two large raw-evidence tarballs included) is slow -- the same
+    # cost leak-screen-pr.yml's "Source screen" job already pays on every pull request, just not shared with other
+    # experiments' tests here. Generous on purpose; this job runs only when its own path filter matches.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Recall and false positives (--check; writes the SOUND/GAPPED table to the job summary)
+        run: |
+          node experiments/canary-recall/analyse.mjs --check | tee check.txt
+          { echo '### EXP 027 canary recall'; cat check.txt; } >> "$GITHUB_STEP_SUMMARY"
