@@ -139,7 +139,7 @@ export function openNote(read, rel, source, opening, { pairs = [], ids = null } 
   const more = folded === source
     ? 'The full note follows, unchanged. Lab words link to <a href="../methods/#glossary">what they mean</a>.'
     : `The full note follows, unchanged. Lab words link to <a href="../methods/#glossary">what they mean</a>, and the record’s identifiers sit under “${CHECKED_SUMMARY}”.`;
-  const section = renderOpening(read, rel, { ...opening, ...(pairsFor(rel, pairs).length ? { pairs: pairsFor(rel, pairs) } : {}) }, { pageText: blockText(main), up: '../', glossaryIds: ids, shell: 'note', config: NOTE_OPENINGS_CONFIG, more });
+  const section = renderOpening(read, rel, { ...opening, ...(pairsFor(rel, pairs).length ? { pairs: pairsFor(rel, pairs) } : {}) }, { pageText: blockText(main), up: '../', glossaryIds: ids, config: NOTE_OPENINGS_CONFIG, more });
   const at = headerEnd(folded, rel);
   return folded.slice(0, at) + section + folded.slice(at);
 }

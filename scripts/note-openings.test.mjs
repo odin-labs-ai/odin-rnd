@@ -33,7 +33,7 @@ test('every field note has an opening in the config, and the config names no oth
 
 test('the opening fails closed on a note as on a lab page: a number in plain words, a quote the note does not hold, a banned word, a third sentence, a plan flag that is not true', () => {
   const pageText = 'The model caught 26 of 60 tries.';
-  const render = change => renderOpening(read, 'journal/x.html', { ...sample, ...change }, { pageText, up: '../', glossaryIds: ids, shell: 'note' });
+  const render = change => renderOpening(read, 'journal/x.html', { ...sample, ...change }, { pageText, up: '../', glossaryIds: ids });
   assert.ok(render({}));
   assert.throws(() => render({ why: 'It helps you choose from 4 models.' }), /plain words state a number/);
   assert.throws(() => render({ why: 'It helps both of you choose.' }), /plain words state a number/);

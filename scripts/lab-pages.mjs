@@ -500,8 +500,8 @@ export function renderLabPages({ root = 'site', read = siteReader(root), weeks =
  * and "hard to navigate"; PLAN A4). renderOpening() renders one opening: "In short" (two plain sentences), "What we
  * found", "Why it matters" and a one-line "Limit". Today only the field notes open with it (scripts/note-openings.mjs,
  * from site/data/note-openings.json); the lab-page openings of PR 3 were not shipped, because on the built lab pages
- * they repeated the hero and the "What it is." section that follows. The 'lab' shell below is that section's shape,
- * kept as the renderer's default for its own tests (scripts/plain-opening.test.mjs); no built page uses it.
+ * they repeated the hero and the "What it is." section that follows. Their lab-page section shape went with them: the
+ * opening renders in a field note's shape only (its own tests: scripts/plain-opening.test.mjs).
  *
  * Where each word and number comes from (fail closed, every reason a build stop):
  *   - a plain string: words only, with no digit and no number word (statesNumber), and none of the plan's banned lab
@@ -584,15 +584,14 @@ function renderSegments(read, part, ctx, where) {
 }
 
 /** The opening section for one page. `pageText` is the page's own text, before the opening, for the quotes; `config`
- *  names the opening's source in error messages. With `shell: 'note'` (a field note, scripts/note-openings.mjs, the only
- *  built use) the parts sit in the note's reading column, under an
- *  <h2> the note's own "On this page" list can name; `plan: true` in the opening (a plan whose page holds no result yet)
- *  heads its findings "Not run yet: what would count as a yes"; `more` replaces the closing line. */
-export function renderOpening(read, lab, opening, { pageText, up = '../../', glossaryIds = null, shell = 'lab', config = 'opening', more = null } = {}) {
+ *  names the opening's source in error messages. The parts sit in a field note's reading column (scripts/note-openings.mjs,
+ *  the only built use), under an <h2> the note's own "On this page" list can name; `plan: true` in the opening (a plan
+ *  whose page holds no result yet) heads its findings "Not run yet: what would count as a yes"; `more` replaces the
+ *  closing line. */
+export function renderOpening(read, lab, opening, { pageText, up = '../../', glossaryIds = null, config = 'opening', more = null } = {}) {
   const where = `${config} ${lab}`;
   for (const key of Object.keys(opening)) if (!['short', 'found', 'why', 'limit', 'glossary', 'pairs', 'plan'].includes(key)) throw new Error(`${where}: unknown field '${key}'`);
   if (opening.plan !== undefined && opening.plan !== true) throw new Error(`${where}: 'plan' is true or absent`);
-  if (!['lab', 'note'].includes(shell)) throw new Error(`${where}: unknown shell '${shell}'`);
   for (const key of ['short', 'found', 'why', 'limit']) if (opening[key] === undefined) throw new Error(`${where}: no '${key}'`);
   if (!Array.isArray(opening.found) || !opening.found.length || opening.found.length > 3) throw new Error(`${where}: 'found' holds one to three findings`);
   const glossary = new Map(Object.entries(opening.glossary ?? {}));
@@ -616,9 +615,7 @@ export function renderOpening(read, lab, opening, { pageText, up = '../../', glo
   });
   const banned = bannedIn(blockText(`${short} ${found} ${why} ${limit}`), [...jargon, ...plainBanned]);
   if (banned.length) throw new Error(`${where}: the opening uses a banned lab word:\n  ${banned.join('\n  ')}`);
-  const head = shell === 'note'
-    ? '<section class="note-opening lab-opening" id="in-short" aria-labelledby="in-short-title"><h2 id="in-short-title">In short</h2><div class="note-opening-prose">'
-    : '<section class="company-section company-width lab-opening" id="in-short" aria-labelledby="in-short-title"><div class="company-section-heading"><h2 id="in-short-title">In short.</h2></div><div class="company-prose">';
+  const head = '<section class="note-opening lab-opening" id="in-short" aria-labelledby="in-short-title"><h2 id="in-short-title">In short</h2><div class="note-opening-prose">';
   const foundHead = opening.plan ? 'Not run yet: what would count as a yes' : 'What we found';
   return head
     + `<p class="lab-opening-short">${short}</p>`
