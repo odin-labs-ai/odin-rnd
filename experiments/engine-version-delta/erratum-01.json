@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "erratum",
+  "id": "erratum-01",
+  "experiment": "EXP 030",
+  "title": "Erratum 01: analysis.sha256 filled in after the harness was written, same disclosed pattern EXP 023 used",
+  "date": "2026-12-05",
+  "statusText": "Erratum 05 Dec 2026",
+  "parent": {
+    "file": "preregistration.json",
+    "sha256": "7d332d3d9de1a72375df5280e42ecf41a07eab070d5e23fdb070c4e7e640ff56",
+    "published": "This is the sha256 of preregistration.json as it was committed alone, before this erratum, in commit 2e8490f7ea9f4d4386eeed96da989d8ad0cc00a4 (committer date 2026-12-05T02:49:38Z)."
+  },
+  "scope": "This erratum discloses a process fact, the same one EXP 023's erratum-01 discloses for its own analysis.sha256 field: it changes no question, baseline, arm, control, decision rule or limit. No counted run has happened yet; the edit below landed before the harness+workflow commit's push, so it is still before any counted run, but after the preregistration's own first commit, which is why it is disclosed here rather than silently folded into that first commit's diff.",
+  "corrections": [
+    {
+      "where": "preregistration.json#/analysis/sha256 and preregistration.sha256",
+      "field": "process disclosure (the freeze rule says 'nothing in this record may change afterwards')",
+      "was": "PENDING-FILLED-IN-WHEN-FROZEN (preregistration.sha256: 7d332d3d9de1a72375df5280e42ecf41a07eab070d5e23fdb070c4e7e640ff56), committed alone in 2e8490f7ea9f4d4386eeed96da989d8ad0cc00a4 at 2026-12-05T02:49:38Z, before analyse.mjs existed, per the mission's own stopping rule (the draft PR must be open before the harness+workflow commit, so the preregistration necessarily landed first and could not yet name a script that did not exist)",
+      "now": "7cad28150b300d3d94c9b8baa72aa9ad84d48b2bd870732f4bfc21b7f79c32ec (preregistration.sha256: e6a47b4bca362c51fcf4fbb63499707063e931e7a71f0432106774066ac7a48f), changed in the harness+workflow commit that adds this erratum, written after analyse.mjs was finished and tested but before any counted CI run of bench-version-delta.yml.",
+      "evidence": "The edited field is a deterministic sha256 of analyse.mjs's own committed bytes in this same commit (recomputable: sha256sum experiments/engine-version-delta/analyse.mjs). There is no result-dependent degree of freedom in this field -- it cannot be chosen to favour any verdict, only to match or not match the script actually committed beside it. checkPins() in analyse.mjs itself refuses to run unless this pin is correct, so a future edit to analyse.mjs without updating it here fails closed rather than silently recomputing."
+    }
+  ],
+  "statement": "preregistration.json#/analysis/sha256 could not be filled in at the first (preregistration-only) commit because analyse.mjs did not exist yet; it names a placeholder there instead, exactly as EXP 023's own freeze commit did for the same reason. This erratum discloses the fill-in, with both hashes and the exact commits, before any counted run has happened. The question, baseline, arms, reps, controls, decision rule, stopping rule and limits are all unchanged from the first commit."
+}

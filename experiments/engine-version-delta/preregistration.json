@@ -73,7 +73,7 @@
   "cost": "$0. No model call, no secret, permissions: contents: read, GitHub-hosted ubuntu-latest runners only, public npm registry reads only.",
   "analysis": {
     "script": "experiments/engine-version-delta/analyse.mjs",
-    "sha256": "PENDING-FILLED-IN-WHEN-FROZEN",
+    "sha256": "7cad28150b300d3d94c9b8baa72aa9ad84d48b2bd870732f4bfc21b7f79c32ec",
     "inputs": "experiments/engine-version-delta/runs/<version>-rep<N>.json (6 files, one per arm x rep, each the harness's own per-job record including every recipe's parsed result and raw transcript) plus this preregistration's own baseline/arms/decision fields. No other input.",
     "check": "node experiments/engine-version-delta/analyse.mjs --check exits 0 only if results.json is exactly what the frozen script computes from the committed experiments/engine-version-delta/runs/*.json."
   },
