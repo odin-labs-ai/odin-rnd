@@ -36,7 +36,8 @@
   "EXP 018": ["routing", "models", "cost"],
   "EXP 019": ["routing", "models", "cost"],
   "EXP 020": ["databases"],
-  "EXP 021": ["databases", "infrastructure"]
+  "EXP 021": ["databases", "infrastructure"],
+  "EXP 023": ["infrastructure"]
  },
  "labs": {
   "Lab 01": ["agents"],
