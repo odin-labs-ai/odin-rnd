@@ -124,7 +124,9 @@ const ageWords = hours => hours < 48 ? `${hours.toFixed(1)}h ago` : `${(hours / 
 
 /** One row of the health table, from one `labHealth` entry. */
 function row(entry) {
-  const name = `<a href="../${escape(entry.page)}">${escape(entry.label)}: ${escape(entry.title)}</a>`;
+  // labs/health/index.html is as deep as labs/runs/index.html (two segments below the site root), so a link to a
+  // site-root-relative page (e.g. labs/rogue/index.html) needs the same ../../ renderRuns itself uses, not ../.
+  const name = `<a href="../../${escape(entry.page)}">${escape(entry.label)}: ${escape(entry.title)}</a>`;
   if (entry.cadence !== 'daily') {
     return `<tr><td>${name}</td><td>${escape(entry.cadence)}</td><td>${when(entry.recorded)}</td><td><p class="lab-badge" data-state="one-shot"><strong>One-shot</strong> recorded ${when(entry.recorded)}.</p></td></tr>`;
   }

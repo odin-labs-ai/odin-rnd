@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { pageLeaks } from './lab-kit.mjs';
 import { recordHash } from './lab-record.mjs';
@@ -92,6 +92,22 @@ test('the health page is linked from the Labs index, lists every lab once, and t
   const rows = [...pages[HEALTH_PAGE].matchAll(/<tr><td>/g)];
   assert.equal(rows.length, tiles.length + 1, 'one body row per published tile, plus agent-space (the header <tr> is not counted)');
   assert.match(readFileSync('site/sitemap.xml', 'utf8'), /<loc>https:\/\/odin-labs-ai\.github\.io\/odin-rnd\/labs\/runs\/<\/loc><\/url><url><loc>https:\/\/odin-labs-ai\.github\.io\/odin-rnd\/labs\/health\/<\/loc><\/url>/);
+});
+
+test('every link on the health page resolves to a real file, the same way scripts/check.mjs resolves one (discriminating: catches the ../ vs ../../ depth bug check.mjs found on main)', () => {
+  const pages = renderLabs('site');
+  // scripts/check.mjs resolves href/src against dist/<file>'s own directory; site/ carries the same templates
+  // pre-build (same relative shape under the site root), so prefixing 'site/' here and not again below matches it.
+  const file = join('site', HEALTH_PAGE);
+  const html = pages[HEALTH_PAGE];
+  const hrefs = [...html.matchAll(/(?:href|src)="([^"]+)"/g)].map(m => m[1]).filter(link => !/^(https?:|mailto:|data:)/.test(link));
+  assert.ok(hrefs.length > 10, 'the page links every lab');
+  for (const link of hrefs) {
+    const [path] = link.split('#');
+    const target = resolve(dirname(file), path || '.');
+    const actual = !path ? file : path.endsWith('/') ? join(target, 'index.html') : target;
+    assert.ok(existsSync(actual), `${link} (on ${HEALTH_PAGE}) resolves to ${actual}`);
+  }
 });
 
 test('the build refuses a health page whose template lost its marker', () => {
