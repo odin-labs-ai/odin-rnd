@@ -10,7 +10,10 @@ const note = readFileSync('site/journal/record-lander-backlog-results.html', 'ut
 
 test('the note states each lab\'s own coverage, exactly as results.json computed it', () => {
   for (const lab of ['rogue', 'review', 'red-build', 'measured-blind']) {
-    const coverage = String(results.perLab[lab].coverage);
+    // results.json writes a whole coverage as the plain integer 1 (lab-record.mjs's own "plain integer" number
+    // rule); the note renders it to one decimal place (1.0) so the column reads consistently against 0.333/0.267.
+    const value = results.perLab[lab].coverage;
+    const coverage = Number.isInteger(value) ? value.toFixed(1) : String(value);
     const row = note.slice(note.indexOf(`<th scope="row">${lab === 'red-build' ? 'Red-build' : lab === 'measured-blind' ? 'Measured-blind' : lab[0].toUpperCase() + lab.slice(1)}</th>`));
     const cell = row.slice(0, row.indexOf('</tr>'));
     assert.ok(cell.includes(`<td>${coverage}</td>`), `${lab}: coverage ${coverage} is stated verbatim`);
@@ -55,8 +58,12 @@ test('the "Observation after the window" paragraph is separate and carries no nu
   const marker = '<h2>Observation after the window</h2>';
   assert.ok(note.includes(marker));
   const section = note.slice(note.indexOf(marker), note.indexOf('<h2>Evidence'));
+  // Only the distinctive multi-digit decimals (coverage/latency figures with more than one significant digit):
+  // a bare "1" (rogue/review's coverage) would false-positive on incidental digits elsewhere in the paragraph
+  // (dates, commit shas, PR numbers) and is not the risk this test guards against.
   for (const lab of ['rogue', 'review', 'red-build', 'measured-blind']) {
     const n = results.perLab[lab];
-    for (const figure of [n.coverage, n.medianLatencyDays, n.maxLatencyDays]) assert.doesNotMatch(section, new RegExp(String(figure).replace('.', '\\.')));
+    for (const figure of [n.medianLatencyDays, n.maxLatencyDays]) assert.doesNotMatch(section, new RegExp(String(figure).replace('.', '\\.')));
+    if (n.coverage < 1) assert.doesNotMatch(section, new RegExp(String(n.coverage).replace('.', '\\.')));
   }
 });
