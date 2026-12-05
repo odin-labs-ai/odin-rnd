@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "experiment": "EXP 030",
+  "engine": "0.3.1",
+  "rep": 2,
+  "startedAt": "2026-12-05T03:13:11.408Z",
+  "completedAt": "2026-12-05T03:13:19.615Z",
+  "node": "v22.23.5",
+  "platform": "linux",
+  "package": {
+    "name": "bce-engine",
+    "version": "0.3.1",
+    "registryIntegrity": "sha512-hRWp4UvxWS7XnifOfrjRSxhIhUh8KB8n0I79Kyw6ffgSuH1s3aAwCVNapnsRIOH1rPXzxo/gTMMuyQewzgsrCg==",
+    "expectedIntegrity": "sha512-hRWp4UvxWS7XnifOfrjRSxhIhUh8KB8n0I79Kyw6ffgSuH1s3aAwCVNapnsRIOH1rPXzxo/gTMMuyQewzgsrCg=="
+  },
+  "recipes": [
+    {
+      "id": "module-layering",
+      "passed": true,
+      "cleanScore": 100,
+      "driftScore": 60,
+      "violation": "domain-cannot-import-app",
+      "processExitCode": 0,
+      "durationMs": 454,
+      "transcript": "recipe module-layering [TypeScript/JavaScript · direct module graph] — Keep domain code below application code\nGREEN conformant: score 100, exit 0\nRED drift: score 60, would exit 1, violation domain-cannot-import-app\n  observed forbidden direct import module:packages/domain/order.ts -> module:packages/app/checkout.ts is present\n  evidence packages/domain/order.ts#L1\nbce demo: module-layering discriminates GREEN from RED\n",
+      "transcriptSha256": "5d5cd8ba274711b3a2cde3ad9350a1becad5d5b115a73dc5ba0131f7e271f8c8"
+    },
+    {
+      "id": "python-module-layering",
+      "passed": true,
+      "cleanScore": 100,
+      "driftScore": 60,
+      "violation": "domain-cannot-import-api",
+      "processExitCode": 0,
+      "durationMs": 433,
+      "transcript": "recipe python-module-layering [Python · structured direct graph] — Keep Python domain code below the API layer\nGREEN conformant: score 100, exit 0\nRED drift: score 60, would exit 1, violation domain-cannot-import-api\n  observed forbidden direct import module:src/service/domain/orders.py -> module:src/service/api.py is present\n  evidence src/service/domain/orders.py#L3\nbce demo: python-module-layering discriminates GREEN from RED\n",
+      "transcriptSha256": "af57281267a7d3781cb47855d8e1141a1879a03efdb0ec00d5b224e2519fdb4f"
+    },
+    {
+      "id": "configuration-allowlist",
+      "passed": true,
+      "cleanScore": 100,
+      "driftScore": 60,
+      "violation": "no-feature-beyond-the-day-one-trio",
+      "processExitCode": 0,
+      "durationMs": 467,
+      "transcript": "recipe configuration-allowlist [JSON/Markdown · real-source pattern pair] — Stop a governed manifest from silently widening\nGREEN conformant: score 100, exit 0\nRED drift: score 60, would exit 1, violation no-feature-beyond-the-day-one-trio\n  observed forbidden content pattern /^\\s*\"(?!(?:core|reports|search)[\"/])[^\"]+\"\\s*,?\\s*$/ matched at config/feature-manifest.json#L10\n  evidence config/feature-manifest.json#L10\nbce demo: configuration-allowlist discriminates GREEN from RED\n",
+      "transcriptSha256": "f634fd9c7919d5df287840d27ae38ffccbf25a6c8ff877ef19ec5bfebd24bf9d"
+    }
+  ]
+}

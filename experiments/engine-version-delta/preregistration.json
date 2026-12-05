@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.preregistration",
+  "experiment": {
+    "id": "EXP 030",
+    "slug": "engine-version-delta",
+    "title": "Does moving the bench from bce-engine 0.3.1 to the current release change the verdicts this site publishes for EXP 001-003?",
+    "status": "pre-registered",
+    "statusText": "Pre-registered, not yet run",
+    "authoredOn": "2026-12-05",
+    "note": "Written, hashed and committed before the counted CI run this record names. Nothing in this record may change afterwards; a later change is a new, dated amendment, published first. This is a new experiment, not an amendment of EXP 001-003: those three bench recipes have no preregistration.json of their own (they are recorded bench runs under scripts/run-experiments.mjs, cited here by path and sha256), so there is no frozen parent to amend."
+  },
+  "question": "odin-rnd's published bench (EXP 001-003, the module-layering / python-module-layering / configuration-allowlist recipes run by scripts/run-experiments.mjs) is recorded under a pinned engine, bce-engine 0.3.1 (package.json, pnpm-lock.yaml, scripts/transcript.mjs#engineRelease). npm's bce-engine has moved to 0.6.4 since. If the same three recipes were run through 0.6.4's own dist/cli.js instead, using the same parseDemo logic, would the published verdict (passed, cleanScore, driftScore, processExitCode) for any of the three change, or only secondary fields, or nothing at all?",
+  "calibration": {
+    "disclosed": "Read directly, before any counted run, no model call, $0: (1) site/data/experiments.json at origin/main 0621d03e (sha256 d64c1aad19bda58b6191630ee57c53a46fbb70bec6b38f0ec218393f330ad214, 11498 bytes) is the published baseline, embedded verbatim below. (2) npm registry metadata for bce-engine, re-checked 2026-12-05: dist-tags.latest is 0.6.4 (no newer release since the brief's own check), time['0.6.4']=2026-11-11T10:45:26.460Z, time['0.3.1']=2026-09-08T03:29:56.894Z, dist.integrity for 0.6.4 is sha512-r2CUTrN7CyUkTaz+93giOVOlnzV5FkJ5WzMbEzgV+zwk/Ziu9w2Q+HhkbFerv1O67DzFkqm75FmFsDFjPAP6Jg==, for 0.3.1 is sha512-hRWp4UvxWS7XnifOfrjRSxhIhUh8KB8n0I79Kyw6ffgSuH1s3aAwCVNapnsRIOH1rPXzxo/gTMMuyQewzgsrCg==. (3) A static check of the 0.6.4 tarball (npm pack, unpacked read-only in a scratch directory, not this repository): dist/cli.js still prints the same three line shapes run-experiments.mjs's parseDemo matches (`GREEN conformant: score N, exit 0`, `RED drift: score N, would exit 1, violation X`, `bce demo: <id> discriminates GREEN from RED`), and still carries all three recipe ids. The violation line prints `recipe.expectedConstraintId` literally in the 0.6.4 source, i.e. the recipe's expected id, not necessarily whatever the engine actually detected -- so a matching violation string is weak evidence on its own (pre-registered as secondary, not decisive, in metric.violationIsSecondary below). (4) A real `npm install --ignore-scripts bce-engine@<version>` (not a bare tarball unpack, which fails on bce-engine's own real dependencies such as zod) followed by `node node_modules/bce-engine/dist/cli.js demo --recipe <id>` for all three recipes, on both 0.3.1 and 0.6.4, in a scratch directory outside this repository and outside the pre-registered harness: on that one ad hoc machine (not ubuntu-latest, not the counted matrix), every one of the six transcripts came back byte-identical to the corresponding published baseline transcript below.",
+    "prediction": "Written down before the counted CI run: given (3) and (4) above, SAME is predicted as the most likely outcome for all three recipes (both the primary field, passed, and the secondary fields, cleanScore/driftScore/processExitCode). The competing hypothesis this record takes seriously is VERDICT-CHANGED (FORMAT): six releases between 0.3.1 and 0.6.4 could easily have changed dist/cli.js's exact line shapes in some code path parseDemo does not match, which this ad hoc local check (three fixed recipes, one run each) would not reliably catch. A SAME result on the counted run would confirm the ad hoc check generalizes to the pre-registered harness and all three reps; a VERDICT-CHANGED or SCORE-CHANGED result would contradict this prediction and is reportable as such, exactly as written here.",
+    "excludedFromCounting": "Every fact in 'disclosed' above (the registry metadata, the static tarball check, and the one-shot ad hoc install-and-run) is background and feasibility-scoping only. None of it is a rep of this experiment: the counted result comes solely from the frozen harness (run.mjs + vendor/parse-demo.mjs) executed by .github/workflows/bench-version-delta.yml's matrix, on the PR head that carries this preregistration, never from this calibration section's own numbers."
+  },
+  "baseline": {
+    "source": "site/data/experiments.json",
+    "atRevision": "0621d03ecc8c4d89ce7c499a572f08c1b13b2064",
+    "sha256": "d64c1aad19bda58b6191630ee57c53a46fbb70bec6b38f0ec218393f330ad214",
+    "engine": { "name": "bce-engine", "version": "0.3.1", "integrity": "sha512-hRWp4UvxWS7XnifOfrjRSxhIhUh8KB8n0I79Kyw6ffgSuH1s3aAwCVNapnsRIOH1rPXzxo/gTMMuyQewzgsrCg==" },
+    "note": "The published verdict per recipe, copied verbatim from site/data/experiments.json at the revision above. This is what the counted run's baseline arm (0.3.1) must reproduce exactly (the validity control) and what the candidate arm (0.6.4, or the newer dist-tags.latest on freeze day, unchanged here: still 0.6.4 as of 2026-12-05) is compared against (the primary/secondary fields below).",
+    "recipes": [
+      { "id": "module-layering", "passed": true, "cleanScore": 100, "driftScore": 60, "violation": "domain-cannot-import-app", "processExitCode": 0 },
+      { "id": "python-module-layering", "passed": true, "cleanScore": 100, "driftScore": 60, "violation": "domain-cannot-import-api", "processExitCode": 0 },
+      { "id": "configuration-allowlist", "passed": true, "cleanScore": 100, "driftScore": 60, "violation": "no-feature-beyond-the-day-one-trio", "processExitCode": 0 }
+    ]
+  },
+  "window": {
+    "from": { "label": "baseline", "engine": "bce-engine@0.3.1", "publishedAt": "2026-09-08T03:29:56.894Z" },
+    "to": { "label": "candidate", "engine": "bce-engine@0.6.4", "publishedAt": "2026-11-11T10:45:26.460Z" },
+    "unit": "Two pinned engine releases (one 'arm' each), not a calendar window. 'from' is the engine already recorded in site/data/experiments.json; 'to' is npm's dist-tags.latest re-checked on freeze day (2026-12-05); if latest had moved past 0.6.4 by freeze day this record would name the newer version here instead -- it had not.",
+    "rationale": "The published bench has sat on 0.3.1 since it was first recorded while npm has moved six releases ahead; this is the direct, smallest-scope way to ask whether that gap already matters to the three verdicts the site shows a reader, without touching the pinned recorder itself (package.json, pnpm-lock.yaml, scripts/run-experiments.mjs, scripts/transcript.mjs all stay exactly as they are)."
+  },
+  "arms": [
+    { "label": "baseline", "engine": "bce-engine", "version": "0.3.1", "integrity": "sha512-hRWp4UvxWS7XnifOfrjRSxhIhUh8KB8n0I79Kyw6ffgSuH1s3aAwCVNapnsRIOH1rPXzxo/gTMMuyQewzgsrCg==" },
+    { "label": "candidate", "engine": "bce-engine", "version": "0.6.4", "integrity": "sha512-r2CUTrN7CyUkTaz+93giOVOlnzV5FkJ5WzMbEzgV+zwk/Ziu9w2Q+HhkbFerv1O67DzFkqm75FmFsDFjPAP6Jg==" }
+  ],
+  "reps": {
+    "count": 3,
+    "note": "3 independent jobs per arm (matrix rep: [1,2,3]), so 6 jobs and 18 recipe runs in one counted workflow run. Each job installs its arm's engine fresh (npm install --ignore-scripts into its own $RUNNER_TEMP prefix) and runs all 3 recipes through that arm's own dist/cli.js."
+  },
+  "harness": {
+    "runner": "ubuntu-latest, Node 22, GitHub-hosted only",
+    "install": "npm install --prefix $RUNNER_TEMP/bce-<version> --ignore-scripts bce-engine@<version>, against the public npm registry (no .npmrc in this repository). dist.integrity for the installed version is checked (npm view bce-engine@<version> dist.integrity) against this record's own arms[].integrity before bce demo is run; a mismatch is a harness fault, not a verdict.",
+    "invocation": "node $RUNNER_TEMP/bce-<version>/node_modules/bce-engine/dist/cli.js demo --recipe <id>, for each of the 3 recipe ids, exactly as scripts/transcript.mjs's run-experiments.mjs invokes the pinned engine.",
+    "parser": "experiments/engine-version-delta/vendor/parse-demo.mjs, a read-only vendored copy of scripts/transcript.mjs's parseDemo function (same regular expressions, same passed/cleanScore/driftScore/violation/processExitCode shape). scripts/transcript.mjs itself is never imported for edit and never changed; vendor/parse-demo.mjs's own test cross-checks it against a live, read-only import of scripts/transcript.mjs's parseDemo to catch silent drift between the two copies.",
+    "doesNotTouch": ["package.json", "pnpm-lock.yaml", "scripts/run-experiments.mjs", "scripts/transcript.mjs", "scripts/recording-provenance.mjs", "site/data/experiments.json"]
+  },
+  "metric": {
+    "primary": "passed (boolean), per recipe. This is the field EXP 001-003's own published card shows a reader as the headline discrimination result.",
+    "secondary": ["cleanScore", "driftScore", "processExitCode"],
+    "violationIsSecondary": "violation is recorded and reported for every run, but is never decisive on its own: 0.6.4's dist/cli.js prints the recipe's expectedConstraintId, not necessarily whatever the engine actually detected (calibration.disclosed #3 above), so a matching or differing violation string is weak evidence either way.",
+    "formatFailure": "If parseDemo cannot extract a clean score, drift score or violation from a candidate-arm transcript at all (cleanScore or driftScore comes back null), that transcript's shape itself has changed between releases; reported as VERDICT-CHANGED (FORMAT), not silently scored as a plain fail. The raw transcript and its sha256 are always kept, so a reader can tell a format change from a substantive one."
+  },
+  "controls": {
+    "validity": "The baseline arm (0.3.1) must reproduce every field of baseline.recipes exactly, in all 3 reps, for all 3 recipes. If it does not, the harness itself is unable to reproduce the published record under the engine the record was made with, and the run's verdict is INVALID-HARNESS -- never reported as a delta.",
+    "selfConsistency": "Within one arm, all 3 reps must agree with each other on every field, for all 3 recipes. If they do not, the verdict is UNSTABLE and no delta is claimed, even if the reps happen to agree with the baseline on average."
+  },
+  "decision": {
+    "precedence": ["INVALID-HARNESS", "UNSTABLE", "VERDICT-CHANGED", "SCORE-CHANGED", "SAME"],
+    "rules": {
+      "INVALID-HARNESS": "controls.validity fails: the baseline (0.3.1) arm does not reproduce the published record exactly.",
+      "UNSTABLE": "controls.selfConsistency fails in either arm (the 3 reps of that arm disagree with each other on any field, any recipe).",
+      "VERDICT-CHANGED": "Neither of the above, and the candidate (0.6.4, or freeze day's newer latest) arm's passed differs from baseline.recipes[].passed for at least one recipe. Suffixed '(FORMAT)' when metric.formatFailure applies to that recipe.",
+      "SCORE-CHANGED": "Neither of the above, every recipe's passed matches baseline, but at least one secondary field (cleanScore, driftScore or processExitCode) differs for at least one recipe.",
+      "SAME": "None of the above: every primary and secondary field matches baseline, for every recipe, in every rep."
+    }
+  },
+  "stoppingRule": "The counted run is the first completed run of .github/workflows/bench-version-delta.yml, triggered by the pull_request event, on the head commit of this record's own pull request that carries both this preregistration and the full harness (run.mjs, vendor/parse-demo.mjs, the workflow file itself). schedule only fires on the default branch and workflow_dispatch can only be dispatched once the workflow file exists there, so neither can produce the counted run before this PR lands; the draft PR is therefore opened before the harness+workflow commit is pushed, so the pull_request trigger is live when that commit lands. The workflow's own paths filter lists exactly the workflow file, run.mjs, vendor/parse-demo.mjs and preregistration.json -- never results.json, the results note or analyse.*  -- so that committing the results afterwards does not silently produce a second, uncounted run under the same name. An infrastructure failure (an npm install error, a runner cancellation, a job timeout) is re-run up to 2 more times; beyond that the verdict is INCONCLUSIVE. A run is never re-run once it has already produced a verdict. Any run on this PR before the frozen preregistration-plus-harness commit landed is practice, labelled as such, and never counted.",
+  "cost": "$0. No model call, no secret, permissions: contents: read, GitHub-hosted ubuntu-latest runners only, public npm registry reads only.",
+  "analysis": {
+    "script": "experiments/engine-version-delta/analyse.mjs",
+    "sha256": "7cad28150b300d3d94c9b8baa72aa9ad84d48b2bd870732f4bfc21b7f79c32ec",
+    "inputs": "experiments/engine-version-delta/runs/<version>-rep<N>.json (6 files, one per arm x rep, each the harness's own per-job record including every recipe's parsed result and raw transcript) plus this preregistration's own baseline/arms/decision fields. No other input.",
+    "check": "node experiments/engine-version-delta/analyse.mjs --check exits 0 only if results.json is exactly what the frozen script computes from the committed experiments/engine-version-delta/runs/*.json."
+  },
+  "needsReview": true,
+  "reviewNote": "WIN-BL-RVW pre-reads this record and its harness as the non-author verdict row at the current head (bigleap-1205 mission doctrine: a SHIP row from a non-author, verify green, the leak screen run by hand, the PR text screen green). mitchells-mbp then gives the SHIP row and lands it; windows-pc lanes never merge or arm on odin-rnd.",
+  "limits": [
+    "Packaged, author-controlled fixtures only -- the same scope sentence site/data/experiments.json itself states: these runs do not measure agent effectiveness or production reliability.",
+    "Two engine versions only, 0.3.1 and 0.6.4 (or freeze day's newer dist-tags.latest): the 0.4.0-0.6.3 path between them is not sampled, so this record cannot say when in that range any observed difference first appeared.",
+    "This says nothing about agent effectiveness: it is purely whether a newer bce-engine release reproduces the same discrimination verdict on the same three packaged fixtures.",
+    "A SAME result does not mean the published 0.3.1 card is the version a reader should install -- card 001 already points readers at the current release; SAME only means the three published verdicts would not have changed had the bench been recorded under it."
+  ]
+}
