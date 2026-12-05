@@ -207,9 +207,10 @@ test('main() refuses cleanly with no token and no fixture, before any network ca
 
 test('main() --out writes staleness.json and staleness.md', async t => {
   withConsole(t);
-  const { mkdtempSync, readFileSync: read } = await import('node:fs');
+  const { mkdtempSync, readFileSync: read, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const dir = mkdtempSync(join(tmpdir(), 'factory-staleness-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const code = await main(['--fixture', join(FIXTURES, 'synthetic-green'), '--now', '2026-01-02T00:00:00Z', '--out', dir]);
   assert.equal(code, 0);
   const report = JSON.parse(read(join(dir, 'staleness.json'), 'utf8'));
