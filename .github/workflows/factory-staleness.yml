@@ -1,8 +1,8 @@
 # A $0, no-model-call staleness probe for the R&D factory (see scripts/factory-staleness.mjs): deploy
 # drift (HEAD vs the newest successful github-pages deployment), open records/* PR age, and lab-kits.yml
 # re-run age. Three REST signals, same-repo GITHUB_TOKEN only, no secret. A RED run (the job itself goes
-# red) is the visible signal -- this sensor must not depend on the box it watches, and gantry Actions are
-# off, so it lives here, on the public site's own runners.
+# red) is the visible signal -- this sensor must not depend on the system it watches, and that system's
+# own CI is off right now, so it lives here instead, on this public site's own runners.
 #
 # On a pull_request this runs only the tests and a deterministic fixture replay (continue-on-error: the
 # captured fixture is real, already-RED drift, and a demo step failing must never fail the pull request's
