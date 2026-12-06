@@ -4,23 +4,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-// Gate job wall time (started_at to completed_at, from the run's jobs API), every push to main 2026-11-29 to
-// 2026-12-02 (14 runs). A cancelled row is a lower bound: the job was stopped at the ceiling, not finished.
+// Gate job wall time (started_at to completed_at, from the jobs API of each attempt): every attempt of every
+// publish.yml run on main created 2026-11-29 to 2026-12-02 UTC that reached gate, 17 jobs (15 pushes, 1 scheduled run,
+// and attempt 2 of 46514321221). A cancelled row is a lower bound: the job was stopped at the ceiling, not finished.
 const MEASURED = [
-  { run: 46234137878, seconds: 295, cancelled: false },
-  { run: 46259133894, seconds: 373, cancelled: false },
-  { run: 46264492931, seconds: 417, cancelled: false },
-  { run: 46271776787, seconds: 332, cancelled: false },
-  { run: 46363543077, seconds: 369, cancelled: false },
-  { run: 46367898303, seconds: 424, cancelled: true },
-  { run: 46369131091, seconds: 342, cancelled: false },
-  { run: 46514321221, seconds: 353, cancelled: false },
-  { run: 46522942891, seconds: 343, cancelled: false },
-  { run: 46587600740, seconds: 295, cancelled: false },
-  { run: 46593555872, seconds: 433, cancelled: true },
-  { run: 46821643252, seconds: 421, cancelled: true },
-  { run: 46827547155, seconds: 361, cancelled: false },
-  { run: 46850943668, seconds: 424, cancelled: true },
+  { run: 46208575986, attempt: 1, event: 'push', seconds: 411, cancelled: false },
+  { run: 46231696064, attempt: 1, event: 'push', seconds: 336, cancelled: false },
+  { run: 46234137878, attempt: 1, event: 'push', seconds: 295, cancelled: false },
+  { run: 46259133894, attempt: 1, event: 'push', seconds: 373, cancelled: false },
+  { run: 46264492931, attempt: 1, event: 'push', seconds: 417, cancelled: false },
+  { run: 46271776787, attempt: 1, event: 'push', seconds: 332, cancelled: false },
+  { run: 46363543077, attempt: 1, event: 'push', seconds: 369, cancelled: false },
+  { run: 46367898303, attempt: 1, event: 'schedule', seconds: 424, cancelled: true },
+  { run: 46369131091, attempt: 1, event: 'push', seconds: 342, cancelled: false },
+  { run: 46514321221, attempt: 2, event: 'push', seconds: 434, cancelled: true },
+  { run: 46514321221, attempt: 3, event: 'push', seconds: 353, cancelled: false },
+  { run: 46522942891, attempt: 1, event: 'push', seconds: 343, cancelled: false },
+  { run: 46587600740, attempt: 1, event: 'push', seconds: 295, cancelled: false },
+  { run: 46593555872, attempt: 1, event: 'push', seconds: 433, cancelled: true },
+  { run: 46821643252, attempt: 1, event: 'push', seconds: 421, cancelled: true },
+  { run: 46827547155, attempt: 1, event: 'push', seconds: 361, cancelled: false },
+  { run: 46850943668, attempt: 1, event: 'push', seconds: 424, cancelled: true },
 ];
 
 /** Nearest-rank percentile. */
@@ -38,15 +42,16 @@ function ceilingOf(wf, job) {
 
 test('the gate ceiling is at least twice the p95 of its measured wall time', () => {
   const p95 = percentile(MEASURED.map(r => r.seconds), 95);
-  assert.equal(p95, 433);
+  assert.equal(MEASURED.length, 17);
+  assert.equal(p95, 434);
   const minutes = ceilingOf(readFileSync('.github/workflows/publish.yml', 'utf8'), 'gate');
   assert.ok(minutes * 60 >= 2 * p95, `gate timeout-minutes ${minutes} (${minutes * 60} s) is under 2 x p95 ${p95} s`);
 });
 
-test('the rule refuses the 7-minute ceiling that cancelled 4 of the 14 measured runs', () => {
+test('the rule refuses the 7-minute ceiling that cancelled 5 of the 17 measured gate jobs', () => {
   const p95 = percentile(MEASURED.map(r => r.seconds), 95);
   assert.ok(7 * 60 < 2 * p95);
-  assert.equal(MEASURED.filter(r => r.cancelled).length, 4);
+  assert.equal(MEASURED.filter(r => r.cancelled).length, 5);
   assert.ok(MEASURED.filter(r => r.cancelled).every(r => r.seconds >= 7 * 60), 'each cancelled row stopped at the 7-minute ceiling');
 });
 
