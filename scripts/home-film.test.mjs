@@ -23,7 +23,7 @@ test('the background follows its own source, visibility, motion preference and p
   const still = new Image();
   const elements = { '.film-entrance': { dataset: { filmSrc: 'background.mp4' } }, '.film-still': still, '.film-motion': motion };
   document.querySelector = selector => elements[selector] ?? null;
-  document.createElement = tag => tag === 'video' ? new Video() : {};
+  document.createElement = tag => tag === 'video' ? new Video() : new EventTarget();
   runInNewContext(readFileSync('site/assets/home-film.mjs', 'utf8'), {
     document, window: { matchMedia: () => reduced }, HTMLImageElement: Image,
   });
@@ -71,7 +71,7 @@ test('the "Watch the film" link keeps its place, is never hidden while it has fo
   const still = new Image();
   const elements = { '.watch-film': trigger, '.film-entrance': { dataset: { filmSrc: 'background.mp4' } }, '.film-still': still, '.film-motion': motion };
   document.querySelector = selector => elements[selector] ?? null;
-  document.createElement = tag => tag === 'video' ? new Video() : {};
+  document.createElement = tag => tag === 'video' ? new Video() : new EventTarget();
   document.activeElement = trigger;
   runInNewContext(readFileSync('site/assets/home-film.mjs', 'utf8'), {
     document, window: { matchMedia: () => reduced }, HTMLImageElement: Image,
@@ -129,7 +129,7 @@ function background({ narrow = false, saveData = false, reducedData = false } = 
   const still = new Image();
   const elements = { '.film-entrance': { dataset: { filmSrc: 'film-1080.mp4', filmPhoneSrc: 'film-720.mp4' } }, '.film-still': still, '.film-motion': motion };
   document.querySelector = selector => elements[selector] ?? null;
-  document.createElement = tag => tag === 'video' ? new Video() : {};
+  document.createElement = tag => tag === 'video' ? new Video() : new EventTarget();
   const queries = { '(max-width: 800px)': narrow, '(prefers-reduced-motion: reduce)': false, '(prefers-reduced-data: reduce)': reducedData };
   const matchMedia = query => { assert.ok(query in queries, `unexpected media query ${query}`); return Object.assign(new EventTarget(), { matches: queries[query] }); };
   runInNewContext(readFileSync('site/assets/home-film.mjs', 'utf8'), {
@@ -164,9 +164,21 @@ test('a visitor who asks to save data gets the still and loads no film until Pla
   }
 });
 
+test('a background film that cannot be fetched drops the pause button and leaves the still', () => {
+  for (const ask of [{ saveData: true }, {}]) {
+    const { video, motion } = background({ narrow: true, ...ask });
+    if (ask.saveData) motion.dispatchEvent(new Event('click'));
+    else video.dispatchEvent(new Event('playing'));
+    assert.equal(motion.hidden, false, JSON.stringify(ask));
+    video.source.dispatchEvent(new Event('error'));
+    assert.equal(motion.hidden, true, 'no button offers to pause a film that is not there');
+    assert.equal(video.removed, undefined, 'the still and its place stay as they are');
+  }
+});
+
 // The hero title sits on the film in white. On a phone the film is cropped to its bright middle and the bottom gradient
 // has faded out above the title, so without a scrim the title fell to under 1:1 against the bright chain link
-// (measured 2026-12-06 in a browser, per pixel behind each word, 50 frames: the L15 defects-1206 receipts). The soft
+// (measured 2026-12-06 in a browser, per pixel behind each word, 50 frames). The soft
 // scrim behind the h1 is what keeps every frame at 3:1 or more; its measured strengths are pinned here.
 test('a soft scrim sits behind the hero title, darker on phones, and nothing else in the hero changes for it', () => {
   const css = readFileSync('site/assets/home.css', 'utf8');

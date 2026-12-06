@@ -75,6 +75,15 @@ function updateBackground() {
     source.type = 'video/mp4';
     source.src = phoneSrc && narrow.matches === true ? phoneSrc : filmSrc;
     background.append(source);
+    // A film that cannot be fetched fires 'error' on its <source>, not on the video. Then there is no film to pause:
+    // drop the button and bring the link back, leaving the still. (On save-data the button shows before any film has
+    // played, so without this it would offer to pause a film that never started.)
+    const film = background;
+    source.addEventListener('error', () => {
+      if (film !== background) return;
+      motion.hidden = true;
+      showTrigger(true);
+    });
     background.addEventListener('playing', event => {
       if (event.target !== background) return;
       motion.hidden = false;
