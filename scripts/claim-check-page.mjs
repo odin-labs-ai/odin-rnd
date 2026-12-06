@@ -3,7 +3,8 @@
 //
 //   - the record must be an honest run of the pre-registration (scripts/claim-check.mjs recordProblems);
 //   - a real tool is named next to its numbers only when its licence reading in site/data/claim-checks/tool-terms.json
-//     allows it, by the provider-terms rule (scripts/provider-terms.mjs refusal(); an agent read alone never does);
+//     allows it, by the provider-terms rule (scripts/provider-terms.mjs refusal(); nothing passes while the reading's
+//     lab-owner review is open; the code does not check who read the licence);
 //   - the page goes through the lab kit's page screen (pageLeaks: restricted names, places, money, emails, paths,
 //     links, credentials, and any hash the record does not hold), the leak gate's own machine patterns
 //     (scripts/leak-gate.mjs scanText, with no term set: the protected-term half needs the repository secret and runs
