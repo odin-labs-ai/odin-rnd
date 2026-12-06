@@ -1,0 +1,50 @@
+name: Check your tool's claim
+description: Propose one public claim about an AI tool, agent or workflow for a pre-registered claim check.
+title: 'Claim check: '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Do not paste private code, private samples, keys or anything under NDA.
+        For a check behind closed doors, email contact@odin-labs.ai instead.
+        A claim check covers only the claim and the test set agreed before it runs. It says nothing about anything else the tool does.
+  - type: textarea
+    id: claim
+    attributes:
+      label: Which claim should we check?
+      description: One sentence, word for word, as the tool's maker states it.
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Where is the claim published?
+      description: A public link to the page or file that states it.
+    validations:
+      required: true
+  - type: textarea
+    id: tool
+    attributes:
+      label: Which tool, at which version?
+      description: Name, exact version, where to get it, and its licence or terms.
+    validations:
+      required: true
+  - type: textarea
+    id: test-set
+    attributes:
+      label: What could the test set be?
+      description: Public inputs that fall inside the claim, or leave it to us to write the test set with you.
+  - type: textarea
+    id: refutes
+    attributes:
+      label: Which result would refute the claim?
+      description: What the tool would have to get wrong, and how often, for the claim not to hold.
+    validations:
+      required: true
+  - type: checkboxes
+    id: public
+    attributes:
+      label: Public issue
+      options:
+        - label: I understand this issue and everything in it is public.
+          required: true
