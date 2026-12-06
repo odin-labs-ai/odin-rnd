@@ -32,7 +32,7 @@
   },
   "corpus": {
     "file": "experiments/jsonrepair-fixes/corpus.json",
-    "sha256": "0142b00b428893df228ca4ace50028d8eb11a75b760f283eab724d9f1a5812e7",
+    "sha256": "28ea27a92321eac441196fb3cc7b105184f63d4288da48a9d36685e418fd20a4",
     "cases": 54,
     "classes": 18,
     "authoredBy": "Written by Odin on 2026-12-06 from the readme's list alone, three inputs per listed issue, before any run: the tool was not run on any of them.",
