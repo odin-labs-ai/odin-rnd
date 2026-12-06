@@ -12,7 +12,7 @@ import {
   COMMAND, RECORD_FORMAT, ROLES, decide, loadProof, preregProblems, recordHash, recordProblems, treeSha256,
 } from './claim-check.mjs';
 import { runCheck, writeRecord } from './claim-check-run.mjs';
-import { buildPage, pageProblems } from './claim-check-page.mjs';
+import { buildPage, pageProblems, termsProblems } from './claim-check-page.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const FIXTURE = 'scripts/fixtures/claim-check';
@@ -185,4 +185,24 @@ test('the claim-check workflow runs on ubuntu-latest, in the pinned image, with 
   assert.ok(wf.includes(proof.runner.image), 'the workflow runs the image the pre-registration pins');
   assert.ok(!/\\[uUx/]/.test(wf), 'no YAML escape');
   assert.match(wf, /refs\/heads\/main/, 'a counted run only from main');
+});
+
+test('a real tool is not named next to its numbers on an agent read of its licence: claim check 001 is refused today', () => {
+  const real = loadProof(REAL).proof;
+  const problems = termsProblems(real, TERMS);
+  assert.equal(problems.length, 1, JSON.stringify(problems));
+  assert.match(problems[0], /does not allow naming jsonrepair next to a number: the terms are waiting on the lab owner's review/);
+  assert.deepEqual(termsProblems(loadProof(FIXTURE_PROOF).proof, TERMS), [], 'the fixture is ours and needs no reading');
+  const terms = JSON.parse(readFileSync(TERMS, 'utf8'));
+  const humanRead = { ...terms, tools: { ...terms.tools, jsonrepair: { ...terms.tools.jsonrepair, readBy: 'human', founderReview: { required: false } } } };
+  const dir = mkdtempSync(join(tmpdir(), 'claim-check-terms-'));
+  try {
+    writeFileSync(join(dir, 'terms.json'), JSON.stringify(humanRead));
+    assert.deepEqual(termsProblems(real, join(dir, 'terms.json')), [], 'a human read with the review closed lets the page name it');
+    const agentOnly = { ...humanRead, tools: { ...humanRead.tools, jsonrepair: { ...humanRead.tools.jsonrepair, readBy: 'agent-file-verbatim' } } };
+    writeFileSync(join(dir, 'terms.json'), JSON.stringify(agentOnly));
+    assert.match(termsProblems(real, join(dir, 'terms.json'))[0], /not an accepted read/, 'an agent read alone never does, even with the review closed');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
