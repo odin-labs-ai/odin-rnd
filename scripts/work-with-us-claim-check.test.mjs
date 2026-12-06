@@ -22,7 +22,7 @@ test('Work with us offers a claim check under its public label', () => {
 test('the claim check states its stop rules before anything runs', () => {
   const words = text(section);
   assert.ok(words.includes('Stop rules'), 'a named stop-rules block');
-  for (const rule of ['licence', 'can come out refuted', 'secret', 'model call', 'frozen', 'inconclusive'])
+  for (const rule of ['licence', 'can come out refuted', 'model calls', 'spend limit', 'frozen', 'at most five working days'])
     assert.ok(words.includes(rule), `stop rules mention: ${rule}`);
 });
 
