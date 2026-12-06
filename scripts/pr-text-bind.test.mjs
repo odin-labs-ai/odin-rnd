@@ -29,7 +29,9 @@ test('every way the run is not bound to that one pull request and head fails clo
     ['no matched pull request (a fork)', () => boundNumber(runEvent({ pull_requests: [] })), /matches 0 pull requests/],
     ['two matched pull requests', () => boundNumber(runEvent({ pull_requests: [{ number: 1, head: { sha: HEAD } }, { number: 2, head: { sha: HEAD } }] })), /matches 2 pull requests/],
     ['a missing list', () => boundNumber(runEvent({ pull_requests: null })), /matches no pull requests/],
-    ['a number that is not a positive integer', () => boundNumber(runEvent({ pull_requests: [{ number: '341', head: { sha: HEAD } }] })), /no number/],
+    ['a number that is a string', () => boundNumber(runEvent({ pull_requests: [{ number: '341', head: { sha: HEAD } }] })), /no number/],
+    ['number 0', () => boundNumber(runEvent({ pull_requests: [{ number: 0, head: { sha: HEAD } }] })), /no number/],
+    ['a negative number', () => boundNumber(runEvent({ pull_requests: [{ number: -1, head: { sha: HEAD } }] })), /no number/],
     ['a matched pull request at another head', () => boundNumber(runEvent({ pull_requests: [{ number: 341, head: { sha: OTHER } }] })), /not at the run's head/],
     ['the pulls API answering for another number', () => boundEvent(runEvent(), pull({ number: 340 }), commits(), REPO), /another pull request/],
     ['a closed pull request', () => boundEvent(runEvent(), pull({ state: 'closed' }), commits(), REPO), /not open/],
@@ -60,13 +62,14 @@ test('the CLI binds, writes the event pr-text-screen.mjs lays out, and fails clo
     assert.equal(readFileSync(join(root, `pr-text/commits/${HEAD}.txt`), 'utf8'), 'two');
     // Refusals: exit 1, nothing on stdout (the workflow writes stdout to event.json), and the text never in a message.
     put('moved.json', pull({ head: { sha: OTHER } }));
-    put('broken.json', `{"title": "${SECRET_TEXT}"`);
+    // Unquoted at the start, so JSON.parse's own message quotes it ('Unexpected token ..., "Zq-unique-"... is not valid JSON').
+    put('broken.json', SECRET_TEXT);
     put('fork.json', runEvent({ pull_requests: [] }));
     for (const args of [['event', 'run.json', 'moved.json', 'commits.json', REPO], ['event', 'run.json', 'broken.json', 'commits.json', REPO], ['number', 'fork.json'], ['number', 'missing.json'], ['event', 'run.json'], ['nonsense']]) {
       const r = bind(...args);
       assert.equal(r.status, 1, args.join(' '));
       assert.equal(r.stdout, '', args.join(' '));
-      assert.doesNotMatch(r.stderr, new RegExp(SECRET_TEXT), args.join(' '));
+      assert.doesNotMatch(r.stderr, /Zq-unique/, args.join(' '));
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
