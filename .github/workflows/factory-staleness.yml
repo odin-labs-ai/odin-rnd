@@ -2,7 +2,7 @@
 # drift (HEAD vs the newest successful github-pages deployment), open records/* PR age, and lab-kits.yml
 # re-run age. Three REST signals, same-repo GITHUB_TOKEN only, no secret. A RED run (the job itself goes
 # red) is the visible signal -- this sensor must not depend on the system it watches, and that system's
-# own CI is off right now, so it lives here instead, on this public site's own runners.
+# own CI is off, so it lives here instead, on this public site's own runners.
 #
 # On a pull_request this runs only the tests and a deterministic fixture replay (continue-on-error: the
 # captured fixture is real, already-RED drift, and a demo step failing must never fail the pull request's
@@ -44,7 +44,7 @@ jobs:
           node-version: '22'
       - name: The probe's own tests (every signal's boundary, shown failing without its rule)
         run: node --test scripts/factory-staleness.test.mjs
-      - name: Fixture replay (deterministic, no network; today's captured real drift is RED by design)
+      - name: Fixture replay (deterministic, no network; the 2026-12-05 captured drift is RED by design)
         if: github.event_name == 'pull_request'
         continue-on-error: true
         run: node scripts/factory-staleness.mjs --fixture scripts/fixtures/2026-12-05-drift --now 2026-12-05T02:28:08Z --out staleness/

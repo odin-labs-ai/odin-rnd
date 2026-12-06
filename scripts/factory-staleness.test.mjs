@@ -61,6 +61,37 @@ test('deployDriftSignal: no deployment with a success status is RED/unreadable, 
   assert.equal(signal.evidence.cause, 'unreadable');
 });
 
+test('deployDriftSignal: 30m20s of drift with a mismatched sha is RED (a mutant that rounds the gap before comparing reads this as 30m, GREEN)', () => {
+  const signal = deployDriftSignal(driftRaw(), '2026-01-01T00:30:20Z');
+  assert.equal(signal.status, 'RED');
+});
+
+test('deployDriftSignal: a non-finite gap (an unreadable head date) is RED/unreadable, never NaN-compared into GREEN', () => {
+  const raw = driftRaw({ commit: { sha: 'headsha0000000000000000000000000000000', commit: { committer: { date: undefined } } } });
+  const signal = deployDriftSignal(raw, '2026-01-01T01:00:00Z');
+  assert.equal(signal.status, 'RED');
+  assert.equal(signal.evidence.cause, 'unreadable');
+});
+
+test('deployDriftSignal: the newest deployment failed and an older one succeeded -- deployedSha is the older sha, not the newest', () => {
+  const raw = driftRaw({
+    deployments: [
+      { id: 1, sha: 'headsha0000000000000000000000000000000', created_at: '2026-01-01T02:00:00Z' }, // newest, failed
+      { id: 2, sha: 'oldersha0000000000000000000000000000000', created_at: '2026-01-01T00:00:00Z' }, // older, succeeded
+    ],
+    statusesById: {
+      1: [{ state: 'failure', created_at: '2026-01-01T02:00:30Z' }],
+      2: [{ state: 'success', created_at: '2026-01-01T00:00:30Z' }],
+    },
+  });
+  // now = HEAD + 2h: a mutant that just takes deployments[0] whenever ANY deployment in the window
+  // succeeded would read deployedSha as HEAD's own (failed) sha and report GREEN -- exactly the stale
+  // case this probe exists to catch.
+  const signal = deployDriftSignal(raw, '2026-01-01T04:00:00Z');
+  assert.equal(signal.status, 'RED');
+  assert.equal(signal.evidence.deployedSha, 'oldersha0000000000000000000000000000000');
+});
+
 // ---- normalizeRecordPRs: same-repo guard and prefix, never widened to any other prefix ----
 
 const sameRepoHead = ref => ({ ref, repo: { full_name: 'odin-labs-ai/odin-rnd' } });
@@ -104,6 +135,13 @@ test('recordPrAgeSignal: no open records/* PRs is GREEN', () => {
   assert.equal(recordPrAgeSignal([], '2026-01-01T00:00:00Z').status, 'GREEN');
 });
 
+test('recordPrAgeSignal: a PR with no createdAt (a non-finite age) is RED/unreadable, never NaN-compared into GREEN', () => {
+  const signal = recordPrAgeSignal([{ number: 1, ref: 'records/x' }], '2026-01-01T00:00:00Z');
+  assert.equal(signal.status, 'RED');
+  assert.equal(signal.evidence.cause, 'unreadable');
+  assert.equal(signal.evidence.prs[0].over, true);
+});
+
 // ---- labRunAgeSignal: boundary and the never-ran shape ----
 
 test('labRunAgeSignal: 25h59m is GREEN, 26h01m is RED', () => {
@@ -114,6 +152,12 @@ test('labRunAgeSignal: 25h59m is GREEN, 26h01m is RED', () => {
 
 test('labRunAgeSignal: no run found at all is RED/unreadable, never read as healthy', () => {
   const signal = labRunAgeSignal(null, '2026-01-01T00:00:00Z');
+  assert.equal(signal.status, 'RED');
+  assert.equal(signal.evidence.cause, 'unreadable');
+});
+
+test('labRunAgeSignal: a run with no created_at (a non-finite age) is RED/unreadable, never NaN-compared into GREEN', () => {
+  const signal = labRunAgeSignal({ id: 1 }, '2026-01-01T00:00:00Z');
   assert.equal(signal.status, 'RED');
   assert.equal(signal.evidence.cause, 'unreadable');
 });
@@ -136,6 +180,20 @@ test('buildReport: a 500 on the deployments call is this signal\'s own RED/unrea
   assert.match(drift.evidence.error, /500/);
   assert.equal(report.signals.find(s => s.id === 'record-pr-age').status, 'GREEN');
   assert.equal(report.signals.find(s => s.id === 'lab-run-age').status, 'GREEN');
+});
+
+test('buildReport: stops at the first deployment with a success status, never checks the rest (one /statuses call, not three)', async t => {
+  const calls = withFetch(t, url => (url.includes('/statuses')
+    ? new Response(JSON.stringify([{ state: 'success' }]), { status: 200 })
+    : url.includes('/deployments?')
+      ? new Response(JSON.stringify([{ id: 1, sha: 'x', created_at: '2026-01-01T00:00:30Z' }, { id: 2, sha: 'y', created_at: '2026-01-01T00:00:00Z' }]), { status: 200 })
+      : url.includes('/pulls')
+        ? new Response(JSON.stringify([]), { status: 200 })
+        : url.includes('/commits/main')
+          ? new Response(JSON.stringify({ sha: 'x', commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 })
+          : new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 })));
+  await buildReport({ token: 'tok', now: '2026-01-01T00:01:00Z' });
+  assert.equal(calls.filter(c => c.url.includes('/statuses')).length, 1, 'a mutant that removes the early stop would make 2 calls here');
 });
 
 test('buildReport: a 200 of valid JSON but the wrong shape is a real failure, not a silent empty read', async t => {
@@ -187,6 +245,13 @@ test('main() --fixture synthetic-green: deploy == HEAD, no open records/* PRs, l
   withConsole(t);
   const code = await main(['--fixture', join(FIXTURES, 'synthetic-green'), '--now', '2026-01-02T00:00:00Z']);
   assert.equal(code, 0);
+});
+
+test('main() refuses a non-ISO --now with exit 2, before reading the fixture or the network', async t => {
+  const { err } = withConsole(t);
+  const code = await main(['--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', 'garbage']);
+  assert.equal(code, 2);
+  assert.match(err.join('\n'), /--now/);
 });
 
 test('main() refuses --post with no MM_WEBHOOK_URL, before any webhook call', async t => {

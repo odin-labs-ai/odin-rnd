@@ -7,8 +7,8 @@
 //                      record freshness -- the daily record itself comes from odin-labs'
 //                      private lab-runner.yml, which this token cannot read; see the PR body).
 //
-// Deliberately does NOT reuse scripts/rnd-factory-health.mjs's broker-probe tracking: this probe
-// must never name a broker PR or workflow, in its code, its fixtures or its output.
+// Deliberately narrower than scripts/rnd-factory-health.mjs's own PR tracking: this probe's filter
+// and output cover only the records/* prefix below, nothing wider.
 //
 //   node scripts/factory-staleness.mjs [--out DIR] [--fixture DIR] [--now ISO] [--post]
 //
@@ -81,6 +81,12 @@ export function deployDriftSignal({ commit, deployments, statusesById, publishRu
   // Compare the RAW gap against the threshold, before any rounding: rounding first (e.g. 30.4m -> 30)
   // can slide a true positive across the boundary and read it as GREEN.
   const rawGapMinutes = (Date.parse(now) - Date.parse(headDate)) / 60000;
+  // A non-finite gap (a missing/malformed headDate, or main()'s own --now validation somehow bypassed)
+  // must fail closed: `NaN > threshold` is false, which would otherwise read as GREEN.
+  if (!Number.isFinite(rawGapMinutes)) {
+    return { id: 'deploy-drift', status: 'RED', observed: null, threshold: `${DEPLOY_DRIFT_MINUTES}m`,
+      evidence: { cause: 'unreadable', reason: 'the gap is not a finite number', headSha, headDate, now } };
+  }
   const gapMinutes = Math.round(rawGapMinutes);
   const same = deployed.sha === headSha;
   const run = (publishRuns.workflow_runs ?? []).find(r => r.head_sha === headSha) ?? null;
@@ -104,7 +110,7 @@ const fixtureRecordPRsRaw = dir => readFixture(dir, 'pulls.json');
 /** A fork PR's head lives in the fork, not this repo, but the API still reports whatever ref name the
  * fork author chose (same hazard rnd-factory-health.mjs's openRecordsPRs() defends against) -- only a
  * records/* head whose own repo is this one is this factory's own automation. Never widened to
- * data/broker-probe-*: this probe must not name or track the broker PR class at all. */
+ * any other prefix: this probe tracks records/* only. */
 export function normalizeRecordPRs(raw) {
   return raw
     .filter(pr => pr.head?.repo?.full_name === `${OWNER}/${REPO}` && /^records\//.test(pr.head?.ref ?? ''))
@@ -116,14 +122,24 @@ export function normalizeRecordPRs(raw) {
  * queue, not just the part that already tripped. */
 export function recordPrAgeSignal(prs, now) {
   // `over` is decided on the RAW age, before rounding to one decimal for display: rounding first
-  // (2h59m30s -> 3.0h) can slide a true positive across the boundary and read it as GREEN.
+  // (2h59m30s -> 3.0h) can slide a true positive across the boundary and read it as GREEN. A
+  // non-finite age (a missing/malformed createdAt) must fail closed the same way a read failure
+  // does: `NaN > threshold` is false, which would otherwise read as GREEN.
+  let unreadable = false;
   const items = prs
-    .map(pr => { const raw = (Date.parse(now) - Date.parse(pr.createdAt)) / 3600000; return { number: pr.number, ref: pr.ref, ageHours: Math.round(raw * 10) / 10, over: raw > RECORD_PR_AGE_HOURS }; })
-    .sort((a, b) => b.ageHours - a.ageHours);
+    .map(pr => {
+      const raw = (Date.parse(now) - Date.parse(pr.createdAt)) / 3600000;
+      const finite = Number.isFinite(raw);
+      if (!finite) unreadable = true;
+      return { number: pr.number, ref: pr.ref, ageHours: finite ? Math.round(raw * 10) / 10 : null, over: !finite || raw > RECORD_PR_AGE_HOURS };
+    })
+    .sort((a, b) => (b.ageHours ?? Infinity) - (a.ageHours ?? Infinity));
   const status = items.some(pr => pr.over) ? 'RED' : 'GREEN';
+  const evidence = { prs: items };
+  if (unreadable) evidence.cause = 'unreadable';
   return { id: 'record-pr-age', status,
-    observed: items.length ? `${items.length} open records/* PR(s), oldest ${items[0].ageHours}h` : '0 open records/* PRs',
-    threshold: `${RECORD_PR_AGE_HOURS}h`, evidence: { prs: items } };
+    observed: items.length ? `${items.length} open records/* PR(s), oldest ${items[0].ageHours ?? 'unreadable'}h` : '0 open records/* PRs',
+    threshold: `${RECORD_PR_AGE_HOURS}h`, evidence };
 }
 
 async function fetchLabRunRaw(token) {
@@ -140,8 +156,14 @@ const fixtureLabRunRaw = dir => readFixture(dir, 'lab-kits-runs.json').workflow_
 export function labRunAgeSignal(run, now) {
   if (!run) return { id: 'lab-run-age', status: 'RED', observed: null, threshold: `${LAB_RUN_AGE_HOURS}h`,
     evidence: { cause: 'unreadable', reason: 'no scheduled success run of lab-kits.yml found' } };
-  // Same reasoning as recordPrAgeSignal: compare the RAW age against the threshold, round only for display.
+  // Same reasoning as recordPrAgeSignal: compare the RAW age against the threshold, round only for
+  // display, and fail closed on a non-finite age (a missing/malformed created_at) instead of letting
+  // `NaN > threshold` read as GREEN.
   const rawAgeHours = (Date.parse(now) - Date.parse(run.created_at)) / 3600000;
+  if (!Number.isFinite(rawAgeHours)) {
+    return { id: 'lab-run-age', status: 'RED', observed: null, threshold: `${LAB_RUN_AGE_HOURS}h`,
+      evidence: { cause: 'unreadable', reason: 'the age is not a finite number', runId: run.id, createdAt: run.created_at } };
+  }
   const ageHours = Math.round(rawAgeHours * 10) / 10;
   return { id: 'lab-run-age', status: rawAgeHours > LAB_RUN_AGE_HOURS ? 'RED' : 'GREEN',
     observed: `${ageHours}h since lab-kits.yml's last scheduled success (re-run age, not record freshness)`,
@@ -221,6 +243,10 @@ function parseArgs(argv) {
 
 export async function main(argv) {
   const opt = parseArgs(argv);
+  if (opt.now !== undefined && !Number.isFinite(Date.parse(opt.now))) {
+    console.error(`factory-staleness: --now is not a valid ISO timestamp: ${opt.now}`);
+    return 2;
+  }
   if (opt.post && !process.env.MM_WEBHOOK_URL) { console.error('factory-staleness: --post needs MM_WEBHOOK_URL'); return 2; }
   const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
   if (!opt.fixture && !token) { console.error('factory-staleness: GH_TOKEN (or GITHUB_TOKEN) is not set'); return 1; }
