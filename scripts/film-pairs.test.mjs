@@ -105,9 +105,11 @@ test('the home page carries its pinned player exactly once, and the dist pass ad
   const heroFilm = 'assets/home-film/inside-odin.mp4';
   const playLink = `<a class="watch-film" href="${heroFilm}">Watch the film (0:10)</a>`;
   const fileLink = `<a href="${heroFilm}">Open film file</a>`;
+  const phoneFilm = 'data-film-phone-src="assets/home-film/inside-odin-720.mp4"';
   assert.ok(home.includes(`data-film-src="${heroFilm}"`), 'the background has its own film source');
+  assert.ok(home.includes(phoneFilm), 'and its phone copy');
   assert.ok(home.includes(playLink) && home.includes(fileLink), 'the separate opening film has its play and file links');
-  assert.doesNotMatch(home.replace(playLink, '').replace(fileLink, '').replace(`data-film-src="${heroFilm}"`, ''), /\.mp4\b/i, 'only the build adds the archival MP4 source');
+  assert.doesNotMatch(home.replace(playLink, '').replace(fileLink, '').replace(`data-film-src="${heroFilm}"`, '').replace(phoneFilm, ''), /\.mp4\b/i, 'only the build adds the archival MP4 source');
   const run = distRun();
   assert.ifError(run.error);
   assert.deepEqual(run.result, { films: 1, pairs: 2 });

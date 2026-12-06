@@ -1,5 +1,13 @@
 const trigger = document.querySelector('.watch-film');
-const filmSrc = document.querySelector('.film-entrance')?.dataset.filmSrc;
+const entrance = document.querySelector('.film-entrance');
+const filmSrc = entrance?.dataset.filmSrc;
+// Narrow screens (the home.css phone breakpoint) play a 1280x720 copy of the same film, about half the bytes. The
+// choice is made once, when the background is created.
+const phoneSrc = entrance?.dataset.filmPhoneSrc;
+const narrow = window.matchMedia('(max-width: 800px)');
+// A visitor who asks to save data (the Save-Data client hint, or prefers-reduced-data where a browser supports it) gets
+// the still, and the background film only when they press Play: nothing of the film is downloaded until then.
+const saveData = globalThis.navigator?.connection?.saveData === true || window.matchMedia('(prefers-reduced-data: reduce)').matches === true;
 const player = document.querySelector('.home-film-player');
 const video = player?.querySelector('video');
 const still = document.querySelector('.film-still');
@@ -7,7 +15,7 @@ const motion = document.querySelector('.film-motion');
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 let background;
-let stopped = false;
+let stopped = saveData;
 
 // While the background film plays, the "Watch the film" link turns invisible but keeps its place, so nothing in the
 // hero moves (the hidden attribute would take it out of the layout). On pages that show the agent panel inline
@@ -57,11 +65,15 @@ function updateBackground() {
     background.loop = true;
     background.playsInline = true;
     background.autoplay = !stopped;
-    if (stopped) motion.hidden = false;
+    if (stopped) {
+      motion.hidden = false;
+      // A film that is not playing (save-data, or paused before a reduced-motion change) loads nothing until Play.
+      background.preload = 'none';
+    }
     background.poster = still.currentSrc || still.src;
     const source = document.createElement('source');
     source.type = 'video/mp4';
-    source.src = filmSrc;
+    source.src = phoneSrc && narrow.matches === true ? phoneSrc : filmSrc;
     background.append(source);
     background.addEventListener('playing', event => {
       if (event.target !== background) return;
@@ -83,6 +95,7 @@ function updateBackground() {
   }
 }
 
+if (saveData && motion) motion.textContent = 'Play background film';
 motion?.addEventListener('click', () => {
   stopped = !stopped;
   motion.textContent = stopped ? 'Resume background film' : 'Pause background film';
