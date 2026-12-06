@@ -1,5 +1,4 @@
-// Lab health (bigleap-1205 WIN-BL-FRESH): the site froze at a stale deploy for days (2026-12-02 onward) while main kept
-// moving, and nothing on the site said so. This page shows, honestly, how fresh every lab's record is right now.
+// Lab health: this page shows, honestly, how fresh every lab's record is right now.
 //
 // Cadence is a fact about each lab's own schedule, checked against the GitHub Actions cron that re-runs it
 // (odin-labs .github/workflows/lab-runner.yml, crons 23/33/43/53 5 * * * for rogue/review/red-build/measured-blind),
@@ -131,10 +130,14 @@ function row(entry) {
     return `<tr><td>${name}</td><td>${escape(entry.cadence)}</td><td>${when(entry.recorded)}</td><td><p class="lab-badge" data-state="one-shot"><strong>One-shot</strong> recorded ${when(entry.recorded)}.</p></td></tr>`;
   }
   const state = entry.different ? 'different' : entry.ageHours > STALE_AFTER_HOURS ? 'stale' : 'current';
-  const text = state === 'different' ? "the latest commit's runs do not agree; see its record"
-    : state === 'current' ? `last run ${ageWords(entry.ageHours)}`
-    : `last run ${ageWords(entry.ageHours)}, past the ${STALE_AFTER_HOURS}h daily window`;
   const label = state === 'different' ? 'Different' : state === 'current' ? 'Current' : 'Stale';
+  // A "different" verdict still states its own age, and still says so when that age is also past the daily window:
+  // the two facts are independent (a disagreement does not stop being stale, and staleness does not resolve it).
+  const stale = entry.ageHours > STALE_AFTER_HOURS;
+  const window = stale ? `, past the ${STALE_AFTER_HOURS}h daily window` : '';
+  const text = state === 'different'
+    ? `the latest commit's runs do not agree, last run ${ageWords(entry.ageHours)}${window}; see its record`
+    : `last run ${ageWords(entry.ageHours)}${window}`;
   return `<tr><td>${name}</td><td>${escape(entry.cadence)}</td><td>${when(entry.latest)}</td><td><p class="lab-badge" data-state="${state}"><strong>${label}</strong> ${escape(text)}.</p></td></tr>`;
 }
 
