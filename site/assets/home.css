@@ -58,6 +58,15 @@
   letter-spacing: -.052em;
 }
 .film-intro h1 span { display: block; }
+/* A soft, blurred scrim behind the title only, so the white title keeps at least 3:1 contrast over every frame of the
+   film and over the still (measured 2026-12-06 per pixel behind each word's text box, every frame, phone 390 px and
+   desktop 1440 px; without it the phone title fell below 1:1 over the bright chain). The rest of the film is untouched.
+   The h1 shrinks to its text so the scrim follows the title, not the whole row. */
+#floor .film-intro h1 { position: relative; width: fit-content; }
+#floor .film-intro h1::before {
+  content: ""; position: absolute; z-index: -1; inset: -.5em -.55em -.4em; border-radius: .8em;
+  background: rgb(5 9 7 / 50%); filter: blur(.28em); pointer-events: none;
+}
 .film-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px clamp(18px, 2.2vw, 38px); margin-top: clamp(24px, 3vw, 46px); }
 #floor .film-actions button, #floor .film-actions a, #floor .private-study a {
   display: inline-flex; gap: 10px; align-items: center; min-height: 46px;
@@ -135,6 +144,8 @@ html:not(.agent-door-js) #floor .watch-film { visibility: visible !important; }
   .film-still, .film-background { object-position: 72% 48%; }
   .film-entrance::after { background: linear-gradient(0deg, rgb(5 10 7 / 95%), rgb(5 10 7 / 74%) 31%, transparent 68%); }
   #floor .film-intro h1 { font-size: clamp(58px, 14vw, 100px); }
+  /* Phones crop the film to its bright middle and the bottom gradient fades out above the title: a darker scrim. */
+  #floor .film-intro h1::before { background: rgb(5 9 7 / 70%); }
   #floor .home-studies { grid-template-columns: minmax(0, 1fr); }
 }
 #how-we-check.home-check { margin-top: 0; padding-block:clamp(32px,4vw,64px); }

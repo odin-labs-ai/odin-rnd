@@ -108,3 +108,20 @@ test('the "Watch the film" link keeps its place, is never hidden while it has fo
   assert.ok(shown(), 'reduced motion brings the link back');
   assert.equal(trigger.hidden, false);
 });
+
+// The hero title sits on the film in white. On a phone the film is cropped to its bright middle and the bottom gradient
+// has faded out above the title, so without a scrim the title fell to under 1:1 against the bright chain link
+// (measured 2026-12-06 in a browser, per pixel behind each word, 50 frames: the L15 defects-1206 receipts). The soft
+// scrim behind the h1 is what keeps every frame at 3:1 or more; its measured strengths are pinned here.
+test('a soft scrim sits behind the hero title, darker on phones, and nothing else in the hero changes for it', () => {
+  const css = readFileSync('site/assets/home.css', 'utf8');
+  const rule = /#floor \.film-intro h1::before \{([^}]*)\}/.exec(css);
+  assert.ok(rule, 'the title has a ::before scrim');
+  const body = rule[1].replace(/\s+/g, ' ');
+  for (const part of ['content: ""', 'position: absolute', 'z-index: -1', 'inset: -.5em -.55em -.4em', 'filter: blur(.28em)', 'pointer-events: none', 'background: rgb(5 9 7 / 50%)'])
+    assert.ok(body.includes(part), `the scrim keeps ${part}`);
+  assert.match(css, /#floor \.film-intro h1 \{ position: relative; width: fit-content; \}/, 'the h1 shrinks to its text, so the scrim follows the title');
+  const phone = css.slice(css.indexOf('@media (max-width: 800px) {'));
+  assert.match(phone.slice(0, phone.indexOf('\n}')), /#floor \.film-intro h1::before \{ background: rgb\(5 9 7 \/ 70%\); \}/, 'phones get the darker scrim');
+  assert.match(css, /\.film-entrance::after \{\s*content: "";\s*z-index: -1;\s*background: linear-gradient\(90deg, rgb\(5 9 7 \/ 72%\), rgb\(5 9 7 \/ 22%\) 46%, transparent 70%\);/, 'the film\'s own gradient is unchanged');
+});
