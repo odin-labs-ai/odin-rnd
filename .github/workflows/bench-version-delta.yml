@@ -1,0 +1,87 @@
+# EXP 030, engine-version-delta: does bce-engine 0.6.4 (npm dist-tags.latest on freeze day, 2026-12-06) change the
+# published verdict for any of EXP 001-003 versus the pinned 0.3.1 the bench is actually recorded under? In the
+# lab-kits.yml style, but as its own workflow (not a job added to lab-kits.yml): lab-kits.yml's own header promises
+# "no dependency install and no network after the checkout", and this job needs both (npm install of two engine
+# versions). package.json, pnpm-lock.yaml, scripts/run-experiments.mjs and scripts/transcript.mjs are untouched;
+# each arm is installed into its own $RUNNER_TEMP prefix, never into this repository's own node_modules.
+#
+# Trigger: pull_request only (plus workflow_dispatch for a manual re-run once this file is on main). schedule
+# would only ever fire on the default branch, and workflow_dispatch cannot be dispatched before this file exists
+# there -- the counted run (experiments/engine-version-delta/preregistration.json#/stoppingRule) is the first
+# completed run this pull_request trigger produces on the PR head that carries this file. The paths filter below
+# names the frozen preregistration and the harness, but GitHub evaluates a pull_request workflow's paths filter
+# against the PR's cumulative base...head diff, not the single push's own diff: once any push on this PR has
+# touched one of these paths, every later push re-runs the matrix too, regardless of what that later push itself
+# touches. Any run after the first completed one is therefore an uncounted replication, not a second counted run.
+name: Bench engine version delta
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/bench-version-delta.yml'
+      - 'experiments/engine-version-delta/run.mjs'
+      - 'experiments/engine-version-delta/vendor/parse-demo.mjs'
+      - 'experiments/engine-version-delta/preregistration.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: bench-version-delta-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  run:
+    name: engine ${{ matrix.engine }} rep ${{ matrix.rep }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: ['0.3.1', '0.6.4']
+        rep: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Install bce-engine ${{ matrix.engine }} (its own prefix, never this repo's node_modules), run all 3 recipes
+        run: node experiments/engine-version-delta/run.mjs --engine ${{ matrix.engine }} --rep ${{ matrix.rep }} --out result.json
+      - name: Keep this job's per-recipe record, raw transcripts included, even on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: engine-run-${{ matrix.engine }}-rep${{ matrix.rep }}
+          path: result.json
+          retention-days: 90
+          if-no-files-found: error
+  analyse:
+    name: decision table
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Every engine x rep job succeeded
+        run: |
+          [ "${{ needs.run.result }}" = success ] || { echo "::error::the run matrix concluded '${{ needs.run.result }}', not success"; exit 1; }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Take every engine x rep job's record
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: engine-run-*
+          path: runs
+      - name: Decision table (INVALID-HARNESS > UNSTABLE > VERDICT-CHANGED > SCORE-CHANGED > SAME)
+        run: node experiments/engine-version-delta/analyse.mjs --runs-dir runs --out results.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep this run's results.json (the workspace copy; a reviewed PR commit publishes the record by hand)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: engine-version-delta-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: results.json
+          retention-days: 90
+          if-no-files-found: error
