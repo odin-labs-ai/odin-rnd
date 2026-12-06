@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 
 const page = readFileSync('site/work-with-us/index.html', 'utf8');
 const section = (page.match(/<section[^>]*id="claim-check"[\s\S]*?<\/section>/) || [''])[0];
-const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&rsquo;|’/g, "'").replace(/\s+/g, ' ');
+const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&rsquo;|’/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 
 test('Work with us offers a claim check under its public label', () => {
   assert.ok(section, 'a <section id="claim-check"> exists');
