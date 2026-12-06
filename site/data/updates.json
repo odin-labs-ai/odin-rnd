@@ -24,16 +24,6 @@
       "date": "2026-11-30"
     },
     {
-      "key": "exp-023-preregistration",
-      "experiment": "EXP 023",
-      "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
-      "kind": "Pre-registered",
-      "text": "The question and how it will be scored were published before any counted run.",
-      "href": "journal/record-lander-backlog-results.html",
-      "source": "data/record-lander-backlog/preregistration.json",
-      "date": "2026-11-30"
-    },
-    {
       "key": "exp-023-erratum-01",
       "experiment": "EXP 023",
       "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
@@ -71,6 +61,16 @@
       "text": "Amendment 01: the stillOutstanding metric is amended to the open-inclusive definition the frozen code and test already implement.",
       "href": "journal/record-lander-backlog-results.html",
       "source": "data/record-lander-backlog/amendment-01.json",
+      "date": "2026-11-28"
+    },
+    {
+      "key": "exp-023-preregistration",
+      "experiment": "EXP 023",
+      "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
+      "kind": "Pre-registered",
+      "text": "The question and how it will be scored were published before any counted run.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "data/record-lander-backlog/preregistration.json",
       "date": "2026-11-28"
     },
     {

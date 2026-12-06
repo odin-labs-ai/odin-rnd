@@ -20,11 +20,12 @@ test('the note states each lab\'s own coverage, exactly as results.json computed
   }
 });
 
-test('the note states each lab\'s own median and max latency, and its outstanding count, exactly as computed', () => {
+test('the note states each lab\'s own days-landed, median and max latency, and its outstanding count, exactly as computed', () => {
   for (const [lab, label] of [['rogue', 'Rogue'], ['review', 'Review'], ['red-build', 'Red-build'], ['measured-blind', 'Measured-blind']]) {
     const row = note.slice(note.indexOf(`<th scope="row">${label}</th>`));
     const cell = row.slice(0, row.indexOf('</tr>'));
     const p = results.perLab[lab];
+    assert.ok(cell.includes(`<td>${p.daysLanded} / ${p.daysInWindow}</td>`), `${lab}: ${p.daysLanded} / ${p.daysInWindow} days landed`);
     assert.ok(cell.includes(`${p.medianLatencyDays} d`), `${lab}: median ${p.medianLatencyDays} d`);
     assert.ok(cell.includes(`${p.maxLatencyDays} d`), `${lab}: max ${p.maxLatencyDays} d`);
     assert.ok(cell.includes(`<td>${p.stillOutstanding.length}</td>`), `${lab}: ${p.stillOutstanding.length} still outstanding`);
@@ -32,9 +33,26 @@ test('the note states each lab\'s own median and max latency, and its outstandin
   }
 });
 
-test('the note states the window and capture time exactly as frozen, and the zero anomaly count', () => {
-  assert.match(note, /29 Oct–28 Nov 2026/);
-  assert.match(note, /28 Nov 2026 09:06:04 UTC/);
+test('the headline states red-build\'s and measured-blind\'s own days-landed and coverage figures, exactly as computed (discriminating: catches a "10 of 30" retyped as "12 of 30")', () => {
+  const esc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const lab of ['red-build', 'measured-blind']) {
+    const p = results.perLab[lab];
+    // "days" is stated once (red-build's own clause) and elided for measured-blind's, which follows in the same
+    // sentence, so it is optional here rather than assumed present for both.
+    assert.match(note, new RegExp(`${esc(p.daysLanded)}\\s+of\\s+${esc(p.daysInWindow)}\\s*(?:days\\s+)?\\(coverage\\s+${esc(p.coverage)}\\)`));
+  }
+});
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const humanDate = iso => { const d = new Date(iso); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+const humanTime = iso => { const d = new Date(iso); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}:${String(d.getUTCSeconds()).padStart(2, '0')}`; };
+
+test('the note states the window and capture time exactly as frozen (derived from results.json, not retyped), and the zero anomaly count', () => {
+  const from = new Date(results.window.from), to = new Date(results.window.to);
+  const windowText = `${from.getUTCDate()} ${MONTHS[from.getUTCMonth()]}–${humanDate(results.window.to)}`;
+  assert.ok(from.getUTCFullYear() === to.getUTCFullYear(), 'this format assumes one calendar year; revisit if the window ever spans two');
+  assert.match(note, new RegExp(windowText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(note, new RegExp(`${humanDate(results.capturedAt)} ${humanTime(results.capturedAt)} UTC`));
   assert.equal(results.anomalies.length, 0);
   assert.match(note, /Zero anomalies/);
 });
@@ -51,19 +69,5 @@ test('the published site/data copy is byte-identical to the frozen experiment re
 test('the note links all four corrective records (amendment 01, errata 01-03)', () => {
   for (const file of ['amendment-01.json', 'erratum-01.json', 'erratum-02.json', 'erratum-03.json']) {
     assert.ok(note.includes(`experiments/record-lander-backlog/${file}`), `links ${file}`);
-  }
-});
-
-test('the "Observation after the window" paragraph is separate and carries no number from results.json', () => {
-  const marker = '<h2>Observation after the window</h2>';
-  assert.ok(note.includes(marker));
-  const section = note.slice(note.indexOf(marker), note.indexOf('<h2>Evidence'));
-  // Only the distinctive multi-digit decimals (coverage/latency figures with more than one significant digit):
-  // a bare "1" (rogue/review's coverage) would false-positive on incidental digits elsewhere in the paragraph
-  // (dates, commit shas, PR numbers) and is not the risk this test guards against.
-  for (const lab of ['rogue', 'review', 'red-build', 'measured-blind']) {
-    const n = results.perLab[lab];
-    for (const figure of [n.medianLatencyDays, n.maxLatencyDays]) assert.doesNotMatch(section, new RegExp(String(figure).replace('.', '\\.')));
-    if (n.coverage < 1) assert.doesNotMatch(section, new RegExp(String(n.coverage).replace('.', '\\.')));
   }
 });

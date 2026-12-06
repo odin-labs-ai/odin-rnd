@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { analyse, checkPins, parseBranch, sha256Hex, windowDays } from './analyse.mjs';
 
 const PREREG = {
@@ -188,4 +189,16 @@ test('erratum-02.json #7: checkPins actually hashes the live bytes, never just e
   assert.match(editedAnalyse[0], /analyse\.mjs .* no longer matches preregistration\.json#\/analysis\/sha256/);
   // Both edited at once: both are reported, neither masks the other.
   assert.equal(checkPins({ preregText: '{"a":2}', pinnedPreregHash, analyseBytes: Buffer.from('export const x = 2;\n'), pinnedAnalyseHash }).length, 2);
+});
+
+test('results.json, once committed, is exactly what the frozen analysis computes from the committed capture (the real guard: not a synthetic fixture)', () => {
+  if (!existsSync('experiments/record-lander-backlog/results.json')) return;
+  const preregText = readFileSync('experiments/record-lander-backlog/preregistration.json', 'utf8');
+  const prereg = JSON.parse(preregText);
+  // main()'s own step before calling analyse(): the preregistration's sha256 field is filled from its sidecar pin,
+  // never from the file's own text (which is PENDING-FILLED-IN-WHEN-FROZEN at commit time, erratum-01.json #2).
+  prereg.sha256 = readFileSync('experiments/record-lander-backlog/preregistration.sha256', 'utf8').trim().split(/\s+/)[0];
+  const capture = JSON.parse(readFileSync('experiments/record-lander-backlog/capture/records-prs.json', 'utf8'));
+  const out = analyse(capture, prereg);
+  assert.equal(readFileSync('experiments/record-lander-backlog/results.json', 'utf8'), JSON.stringify(out, null, 2) + '\n');
 });
