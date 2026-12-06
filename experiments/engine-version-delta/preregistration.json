@@ -78,7 +78,7 @@
     "check": "node experiments/engine-version-delta/analyse.mjs --check exits 0 only if results.json is exactly what the frozen script computes from the committed experiments/engine-version-delta/runs/*.json."
   },
   "needsReview": true,
-  "reviewNote": "WIN-BL-RVW pre-reads this record and its harness as the non-author verdict row at the current head (bigleap-1205 mission doctrine: a SHIP row from a non-author, verify green, the leak screen run by hand, the PR text screen green). mitchells-mbp then gives the SHIP row and lands it; windows-pc lanes never merge or arm on odin-rnd.",
+  "reviewNote": "A non-author pre-review verdict at the current head (this repository's own review discipline: a SHIP row from a non-author, verify green, the leak screen run by hand, the PR text screen green), followed by a maintainer's SHIP review and landing.",
   "limits": [
     "Packaged, author-controlled fixtures only -- the same scope sentence site/data/experiments.json itself states: these runs do not measure agent effectiveness or production reliability.",
     "Two engine versions only, 0.3.1 and 0.6.4 (or freeze day's newer dist-tags.latest): the 0.4.0-0.6.3 path between them is not sampled, so this record cannot say when in that range any observed difference first appeared.",

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "erratum",
+  "id": "erratum-02",
+  "experiment": "EXP 030",
+  "title": "Erratum 02: a reviewer-queue name leaked into reviewNote, redacted",
+  "date": "2026-12-06",
+  "statusText": "Erratum 06 Dec 2026",
+  "parent": {
+    "file": "preregistration.json",
+    "sha256": "e6a47b4bca362c51fcf4fbb63499707063e931e7a71f0432106774066ac7a48f",
+    "published": "This is the sha256 of preregistration.json as it stood through commit c62526e558c7f292d44c657d212a20e3e576a5d9 (the uncounted-replication disclosure commit), the head a non-author pre-review found this problem at."
+  },
+  "scope": "This erratum redacts internal review-lane and machine jargon from reviewNote; it changes no question, baseline, arm, control, decision rule, limit or counted result. The finding was reported by an independent non-author review (this repository's own pre-review discipline), not by this lane's own re-reading.",
+  "corrections": [
+    {
+      "where": "preregistration.json#/reviewNote and results-note.md (line 3)",
+      "field": "internal review-lane/machine identifiers copied into committed, public experiment content",
+      "was": "reviewNote named a reviewing lane and a review-lane/machine handle by name (plus a mission-internal term); results-note.md's needsReview line named the same review-lane/machine handle. Confirmed as a real leak, not an infrastructure flake, from the actual CI leak-screen-pr log (run 47473675084, PR #342 head c62526e): 2 hits, the same protected-term hash, at preregistration.json:81 and results-note.md:3 (the source-tree screen; the built-site screen for the same run showed 0 hits, since neither file is rendered into dist/).",
+      "now": "reviewNote rewritten to describe the review process generically (\"a non-author pre-review verdict... followed by a maintainer's SHIP review and landing\"), naming no lane, machine or handle. results-note.md's needsReview line now says \"until this pull request is reviewed and landed\", same meaning, no handle named. New preregistration.json sha256: d75ecfb05a385f1a5d85ef7766d66dc5f69869ee665e683566e86457898b2f56 (preregistration.sha256 updated to match).",
+      "evidence": "Re-ran the same class of source scan by hand (`grep -rn` for the removed strings across experiments/engine-version-delta/ and the new workflow file) after the edit: zero remaining occurrences. The real leak-gate secret term set is not available in this session (LEAK_SCREEN_SECRET is scoped to CI), so the fix cannot be locally re-verified against it before pushing; it is verified instead by removing every instance of the exact strings the CI log named, plus every other review-lane/mission-internal identifier in the same two files, on the same reasoning as this repository's own lab-bar discipline (no lane-internal jargon in public committed content)."
+    }
+  ],
+  "statement": "reviewNote (and, outside this preregistration, results-note.md) named an internal review-lane and a review-lane/machine handle, which the real leak screen caught as a protected term on the pull request's tracked tree. Both are redacted to generic process language with the same meaning. No question, baseline, arm, control, decision rule, limit or counted result changes; results.json is untouched."
+}

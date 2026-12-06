@@ -1,10 +1,10 @@
 # EXP 030 results: engine version delta -- SAME
 
-**needsReview: true** until mitchells-mbp lands this PR. This note describes an unmerged pull request's own CI run; it is not a published result and is not cited as one anywhere outside this PR.
+**needsReview: true** until this pull request is reviewed and landed. This note describes an unmerged pull request's own CI run; it is not a published result and is not cited as one anywhere outside this PR.
 
 ## Verdict: SAME
 
-The counted run is GitHub Actions run [47471987986](https://github.com/odin-labs-ai/odin-rnd/actions/runs/47471987986) of `.github/workflows/bench-version-delta.yml`, `pull_request` event, head `9112508` on `herd/bigleap-win-bench-delta`, started 2026-12-05T03:13:04Z, conclusion `success`. It is the first completed run of this workflow on a head carrying both the frozen preregistration (committed 2026-12-05T02:49:38Z, before this run) and the full harness, per `preregistration.json#/stoppingRule`.
+The counted run is GitHub Actions run [47471987986](https://github.com/odin-labs-ai/odin-rnd/actions/runs/47471987986) of `.github/workflows/bench-version-delta.yml`, `pull_request` event, head `9112508`, started 2026-12-05T03:13:04Z, conclusion `success`. It is the first completed run of this workflow on a head carrying both the frozen preregistration (committed 2026-12-05T02:49:38Z, before this run) and the full harness, per `preregistration.json#/stoppingRule`.
 
 - **Validity control:** the baseline arm (bce-engine 0.3.1) reproduced every field of the published baseline exactly, in all 3 reps, for all 3 recipes. INVALID-HARNESS did not apply.
 - **Self-consistency control:** the candidate arm (bce-engine 0.6.4) agreed with itself across all 3 reps, for all 3 recipes. UNSTABLE did not apply.
