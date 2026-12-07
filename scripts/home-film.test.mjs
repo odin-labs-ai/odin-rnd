@@ -190,8 +190,9 @@ test('a video error after the film played drops the pause button', () => {
 // has faded out above the title, so without a scrim the title fell to under 1:1 against the bright chain link
 // (measured 2026-12-06 in a browser, per pixel behind each word, 50 frames). The soft
 // scrim behind the h1 is what keeps every frame at 3:1 or more; its measured strengths are pinned here.
-test('a soft scrim sits behind the hero title, darker on phones, and nothing else in the hero changes for it', () => {
+test('the title scrim declarations are present', () => {
   const css = readFileSync('site/assets/home.css', 'utf8');
+  assert.equal(css.split('#floor .film-intro h1::before').length - 1, 2, 'home.css has exactly two scrim rules: the base and the phone one');
   const rule = /#floor \.film-intro h1::before \{([^}]*)\}/.exec(css);
   assert.ok(rule, 'the title has a ::before scrim');
   const body = rule[1].replace(/\s+/g, ' ');
