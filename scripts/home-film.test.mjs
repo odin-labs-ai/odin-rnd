@@ -176,6 +176,14 @@ test('a background film that cannot be fetched drops the pause button and leaves
   }
 });
 
+test('a video error after the film played drops the pause button', () => {
+  const { video, motion } = background({ narrow: true });
+  video.dispatchEvent(new Event('playing'));
+  assert.equal(motion.hidden, false);
+  video.dispatchEvent(new Event('error'));
+  assert.equal(motion.hidden, true, 'no button offers to pause a film that failed');
+});
+
 // The hero title sits on the film in white. On a phone the film is cropped to its bright middle and the bottom gradient
 // has faded out above the title, so without a scrim the title fell to under 1:1 against the bright chain link
 // (measured 2026-12-06 in a browser, per pixel behind each word, 50 frames). The soft

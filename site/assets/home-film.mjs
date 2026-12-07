@@ -90,11 +90,16 @@ function updateBackground() {
       hideTriggerWhenUnfocused();
     });
     // Buffering ('waiting') keeps the row as it is; only a real pause or an error brings the link back.
-    for (const eventName of ['pause', 'error']) {
-      background.addEventListener(eventName, event => {
-        if (event.target === background) showTrigger(true);
-      });
-    }
+    background.addEventListener('pause', event => {
+      if (event.target === background) showTrigger(true);
+    });
+    // An error on the video itself (a decode or network failure, even after it played) also leaves no film to pause:
+    // drop the button too, as for a source that cannot be fetched. Only for the current film, not one already replaced.
+    background.addEventListener('error', event => {
+      if (event.target !== background) return;
+      motion.hidden = true;
+      showTrigger(true);
+    });
     still.after(background);
   }
   if (stopped || document.hidden || player?.open) {
