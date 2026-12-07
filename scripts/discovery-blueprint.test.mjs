@@ -1,8 +1,9 @@
 // Find's network boundary as a blueprint (.ai/blueprints/rnd-local-discovery.engineering-blueprint.json): the released
-// engine grades site/assets/find.mjs, which may make exactly one request, the catalogue read
+// engine grades site/assets/find.mjs, whose one exempt request is the catalogue read
 // fetch(new URL('../data/index.json', doc.baseURI)) with no options or with the one read-only options object find.mjs
-// passes. Every other request, including the catalogue URL with any other options (a POST carrying the visitor's
-// search text, say), is planted in a disposable copy and must fail naming find.mjs (review be20adea item 1).
+// passes. The listed request shapes (a POST carrying the visitor's search text, options from a variable, the read
+// options with a method added, credentials included, another URL, a beacon) are each planted in a disposable copy and
+// must fail naming find.mjs (review be20adea item 1). A request shape not on that list is not tested here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -31,7 +32,7 @@ function grade(dir, extractor) {
   }
 }
 
-test('find.mjs makes exactly the one catalogue read the blueprint exempts, and the real tree passes', () => {
+test('find.mjs carries the catalogue read the blueprint exempts once, and the real tree passes', () => {
   assert.equal(readFileSync(FIND, 'utf8').split(READ).length, 2, 'find.mjs carries the exempt catalogue read once');
   for (const extractor of ['ast', 'line-scan']) {
     const report = grade(root, extractor);
@@ -40,7 +41,7 @@ test('find.mjs makes exactly the one catalogue read the blueprint exempts, and t
   }
 });
 
-test('any other request from find.mjs, the catalogue URL with other options included, is refused naming find.mjs', () => {
+test('the listed request shapes planted in find.mjs, the catalogue URL with other options included, are refused naming find.mjs', () => {
   const dir = mkdtempSync(join(tmpdir(), 'rnd-discovery-'));
   try {
     for (const p of ['.ai/blueprints', FIND]) {
