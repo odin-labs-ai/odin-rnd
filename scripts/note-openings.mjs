@@ -2,8 +2,9 @@
  * Field note openings, and each plan paired with its result (mission rnd-site-human PR 4, 2026-11-17; the founder found
  * the site "too technical / jargon" and "hard to navigate"; PLAN A4). Every field note the Notes & updates page lists
  * (dist/journal/*.html) opens, right after its own header, with the plain opening of PR 3: "In short" (two plain
- * sentences), "What we found" (or, for a plan not run yet, "Not run yet: what would count as a yes"), "Why it matters"
- * and a one-line "Limit", then the note exactly as its generator wrote it. The words come from site/data/note-openings.json
+ * sentences), "What we found" (or, for a plan not run yet, "Not run yet: what would count as a yes", and for a plan
+ * whose result is published, "The plan: what would count as a yes"), "Why it matters" and a one-line "Limit", then the
+ * note exactly as its generator wrote it. The words come from site/data/note-openings.json
  * and are rendered by renderOpening() in scripts/lab-pages.mjs, so they fail closed on the same rules: plain words carry
  * no digit and no number word, a number is a verbatim quote of the same note or a value read from a measured record,
  * the banned lab words stop the build, and the first use of each mapped word links its glossary entry on How we test.

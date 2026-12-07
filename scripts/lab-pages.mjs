@@ -586,8 +586,8 @@ function renderSegments(read, part, ctx, where) {
 /** The opening section for one page. `pageText` is the page's own text, before the opening, for the quotes; `config`
  *  names the opening's source in error messages. The parts sit in a field note's reading column (scripts/note-openings.mjs,
  *  the only built use), under an <h2> the note's own "On this page" list can name; `plan: true` in the opening (a plan
- *  whose page holds no result yet) heads its findings "Not run yet: what would count as a yes"; `more` replaces the
- *  closing line. */
+ *  page) heads its findings "Not run yet: what would count as a yes", or, when `pairs` links its published result,
+ *  "The plan: what would count as a yes"; `more` replaces the closing line. */
 export function renderOpening(read, lab, opening, { pageText, up = '../../', glossaryIds = null, config = 'opening', more = null } = {}) {
   const where = `${config} ${lab}`;
   for (const key of Object.keys(opening)) if (!['short', 'found', 'why', 'limit', 'glossary', 'pairs', 'plan'].includes(key)) throw new Error(`${where}: unknown field '${key}'`);
@@ -616,7 +616,7 @@ export function renderOpening(read, lab, opening, { pageText, up = '../../', glo
   const banned = bannedIn(blockText(`${short} ${found} ${why} ${limit}`), [...jargon, ...plainBanned]);
   if (banned.length) throw new Error(`${where}: the opening uses a banned lab word:\n  ${banned.join('\n  ')}`);
   const head = '<section class="note-opening lab-opening" id="in-short" aria-labelledby="in-short-title"><h2 id="in-short-title">In short</h2><div class="note-opening-prose">';
-  const foundHead = opening.plan ? 'Not run yet: what would count as a yes' : 'What we found';
+  const foundHead = !opening.plan ? 'What we found' : opening.pairs?.length ? 'The plan: what would count as a yes' : 'Not run yet: what would count as a yes';
   return head
     + `<p class="lab-opening-short">${short}</p>`
     + `<h3 class="lab-opening-head" id="opening-found">${foundHead}</h3><ul class="lab-opening-found">${found}</ul>`

@@ -44,6 +44,8 @@ test('the opening fails closed on a note as on a lab page: a number in plain wor
   assert.throws(() => render({ plan: 'yes' }), /'plan' is true or absent/);
   assert.throws(() => render({ price: 'none' }), /unknown field/);
   assert.match(render({ plan: true }), /<h3 class="lab-opening-head" id="opening-found">Not run yet: what would count as a yes<\/h3>/);
+  const paired = [{ plan: { href: 'journal/x.html', label: 'EXP 009: the plan' }, result: { href: 'journal/y.html', label: 'its result' } }];
+  assert.match(render({ plan: true, pairs: paired }), /<h3 class="lab-opening-head" id="opening-found">The plan: what would count as a yes<\/h3>/);
   assert.match(render({}), /^<section class="note-opening lab-opening" id="in-short" aria-labelledby="in-short-title"><h2 id="in-short-title">In short<\/h2>/);
 });
 
@@ -182,7 +184,8 @@ test('as built: every note opens with the four parts in order, right after its h
     assert.ok(html.indexOf(opening) < html.indexOf('<article class="article-body">'), `${rel}: before the note`);
     const text = blockText(opening);
     let at = -1;
-    for (const part of ['In short', config.notes[rel].plan ? 'Not run yet: what would count as a yes' : 'What we found', 'Why it matters', 'Limit:']) {
+    const planHead = notePairs(config).some(p => p.plan === rel) ? 'The plan: what would count as a yes' : 'Not run yet: what would count as a yes';
+    for (const part of ['In short', config.notes[rel].plan ? planHead : 'What we found', 'Why it matters', 'Limit:']) {
       const next = text.indexOf(part, at + 1);
       assert.ok(next > at, `${rel}: "${part}" comes next`);
       at = next;
