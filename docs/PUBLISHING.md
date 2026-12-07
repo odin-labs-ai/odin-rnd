@@ -4,6 +4,12 @@ The website source is `site/`. The build emits only `dist/`; development documen
 
 Keep the public project name and Pages prefix `odin-rnd`. The `github-pages` environment receives only the verified artifact from `Public experiments & Pages`. The first deployment uses GitHub's workflow-based Pages setting.
 
+## Branded research domain
+
+The default deployment serves the existing GitHub Pages project URL. For the branded deployment, set the repository variable `RND_PUBLIC_DOMAIN` to `research.odin-labs.ai`. This selects root-based canonical URLs, social previews, sitemap, robots directive and Atom links in the normal build. After editing the publish workflow or build script, rerun the Java 21 fixtures with `node scripts/run-roi-demos.mjs` and the experiments with `pnpm experiment`, as CI does. A local rehearsal uses `RND_PUBLIC_DOMAIN=research.odin-labs.ai pnpm build` followed by `pnpm check`.
+
+Coordinate the Pages custom-domain binding with the DNS operator. Bind the host in Pages settings, then create the DNS-only CNAME `research.odin-labs.ai` pointing to `odin-labs-ai.github.io`. Activate the branded build at cutover and enforce HTTPS once Pages has provisioned its certificate. Before switching social links, verify the homepage, a lab deep link and its old-URL redirect, the work-with-us page, social card, sitemap and robots over HTTPS. The page-view beacon and its receiver currently accept the legacy GitHub Pages origin only. Coordinate their origin update before measuring launch traffic. To revert, coordinate removal of the DNS record before releasing the Pages domain binding, clear the repository variable and rebuild for the default address.
+
 ## A new experiment
 
 Add a supported released upstream recipe to `scripts/run-experiments.mjs`, with a human question and a precise method. Update the deliberate three-recipe presence check, add a selector through the generated data and review the outcome. Do not invent a result or turn a failed recipe into a pass to publish a page. A changed upstream output format is a failed experiment until the parser and its meaningful negative cases are reviewed together.

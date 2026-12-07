@@ -322,6 +322,13 @@ for (const file of htmlFiles('dist')) {
   if (problems.length) throw new Error('Number provenance failed:\n' + problems.join('\n'));
 }
 
+// The default artifact still serves the project URL until the coordinated Pages/DNS cutover.
+if (process.env.RND_PUBLIC_DOMAIN) {
+  const { researchOrigin, useResearchDomain } = await import('./research-domain.mjs');
+  if (process.env.RND_PUBLIC_DOMAIN !== new URL(researchOrigin).hostname) throw new Error('Unexpected RND_PUBLIC_DOMAIN');
+  useResearchDomain('dist');
+}
+
 // Check the complete rendered sharing surface without changing the checker frozen into older experiments.
 {
   const { stale } = await import('./updates.mjs');
