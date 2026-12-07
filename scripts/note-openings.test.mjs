@@ -204,7 +204,10 @@ test('as built: every note opens with the four parts in order, right after its h
     for (const [phrase, entry] of Object.entries(config.notes[rel].glossary ?? {})) {
       assert.equal(opening.split(`href="../methods/#glossary-${entry}">${phrase}</a>`).length - 1, 1, `${rel}: '${phrase}' links its glossary entry at its first use`);
     }
-    for (const f of html.matchAll(/<details class="method-details lab-checked">/g)) assert.ok(html.startsWith(CHECKED_OPEN, f.index), `${rel}: a closed "${CHECKED_SUMMARY}" fold`);
+    for (const f of html.matchAll(/<details class="method-details lab-checked"[^>]*>/g)) {
+      assert.doesNotMatch(f[0], /\bopen\b/, `${rel}: a "${CHECKED_SUMMARY}" fold is closed`);
+      assert.ok(html.startsWith(CHECKED_OPEN, f.index), `${rel}: a closed "${CHECKED_SUMMARY}" fold`);
+    }
   }
   for (const p of notePairs(config)) {
     const result = readFileSync(join(dist, p.result), 'utf8');
