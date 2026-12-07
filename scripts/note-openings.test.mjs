@@ -80,6 +80,13 @@ test('the folds: a provenance line, a hash or a commit goes under How we checked
   }
 });
 
+test('the folds: a dated amendment stays in view with its identifiers; "amended" in a pin line does not keep it in view', () => {
+  const out = foldNoteChecks(notePage('<p><strong>Amended 01 Oct 2026.</strong> Pinned at 55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851.</p><p>The amended call, pinned at 3e35e4e274932a61bc0d92f378f8d506a9bb4ce0.</p>'));
+  const visible = out.replace(/<details\b[\s\S]*?<\/details>/g, ' ');
+  assert.match(visible, /Amended 01 Oct 2026\./);
+  assert.doesNotMatch(visible, /The amended call/);
+});
+
 test('the folds keep every committed note\'s text: unfolded, each is byte for byte the committed page, and every hash is still on it', () => {
   for (const rel of notes) {
     const page = readFileSync(join('site', rel), 'utf8');
@@ -138,6 +145,15 @@ test('the notes list says where each note stands in its pair, in words; without 
   assert.match(html, /<span class="update-kind technical">FIELD NOTE · RESULT<\/span>/);
   assert.match(html, /<span class="update-kind technical">FIELD NOTE · PLAN, RESULT PUBLISHED<\/span>/);
   assert.equal(renderJournalIndex(items), renderJournalIndex(items, { stages: null }));
+});
+
+test('as built: EXP 006\'s dated amendment paragraph stays in view, outside every "How we checked" fold', { timeout: 600_000 }, () => {
+  const html = readFileSync(join(builtCopy(), 'dist', 'journal/nina-reviews-the-change.html'), 'utf8');
+  const at = html.indexOf('<p><strong>Amended 01 Oct 2026, before any counted run.</strong>');
+  assert.ok(at > 0, 'the built note holds its amendment paragraph');
+  for (const m of html.matchAll(/<details class="method-details lab-checked"[^>]*>/g)) {
+    assert.ok(at < m.index || at >= elementEnd(html, m.index), 'the amendment paragraph is not inside a fold');
+  }
 });
 
 test('openNotePages leaves a test dist without the config\'s notes alone, and refuses an unconfigured note when required', () => {

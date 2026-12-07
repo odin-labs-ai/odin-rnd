@@ -15,11 +15,11 @@
  * The same pass folds the record's identifiers out of the reading line, verbatim: every paragraph, table, block of code
  * or list in the note's body that cites a hash, a commit, a run id or the "matching hash is not independent validation"
  * text goes into a closed native <details> titled "How we checked" (a list keeps its items in view when only some cite
- * one: those items' text is folded inside them). A block that states a verdict, a status, a failure, a limit or a
- * correction stays in view, identifiers and all, unless it is the record's own provenance line. Headings stay in view,
- * and nothing is reworded or removed: taking the fold tags and the opening out gives back the note byte for byte
- * (withoutNoteOpening). Built pages only: site/journal/ stays exactly its generators' output, so every byte pin of a
- * frozen note still holds.
+ * one: those items' text is folded inside them). A block that states a verdict, a status, a failure, a limit, a
+ * correction or a dated amendment stays in view, identifiers and all, unless it is the record's own provenance line.
+ * Headings stay in view, and nothing is reworded or removed: taking the fold tags and the opening out gives back the
+ * note byte for byte (withoutNoteOpening). Built pages only: site/journal/ stays exactly its generators' output, so
+ * every byte pin of a frozen note still holds.
  *
  * scripts/site-sections.mjs renderSectionPages runs openNotePages() over dist/ (kept out of scripts/build.mjs, a
  * generator input whose hash the witness records carry); it is required on the published site and a no-op on a test
@@ -44,9 +44,10 @@ const CHECKED_CLOSE = '</details>';
 // What a note folds: a hash or digest, a commit, a run id, or the hash disclaimer.
 const IDENTIFIER = /\b[0-9a-f]{12,64}\b|\bsha-?256\b|\bcommit [0-9a-f]{7,}\b|independent(?:ly)? validat|matching (?:record )?hash|\b(?:workflow )?run (?:id )?#?\d{8,}\b|\battempt \d+ of run\b/i;
 const RUN_LINK = /\/actions\/runs\/\d+/;
-// A block that states a verdict, a status, a failure, a limit or a correction stays in view even when it cites an
-// identifier, unless it is the record's own provenance line ("This page is rendered from …", the hash disclaimer).
-const STATES = /\b(?:refuted|supported|establish(?:es|ed)?|corrections?|corrected|errat(?:um|a)|stands|status|complete|stopped|failed|fails|limits?|limitations?)\b/i;
+// A block that states a verdict, a status, a failure, a limit, a correction or a dated amendment ("Amended 01 Oct 2026")
+// stays in view even when it cites an identifier, unless it is the record's own provenance line ("This page is rendered
+// from …", the hash disclaimer). "amended" counts only before a date, so a pin line that says "the amended git call" folds.
+const STATES = /\b(?:refuted|supported|establish(?:es|ed)?|corrections?|corrected|errat(?:um|a)|stands|status|complete|stopped|failed|fails|limits?|limitations?|amended(?= \d))\b/i;
 const PROVENANCE = /^(?:This (?:page|section) is rendered from|Provenance\b)|independent(?:ly)? validat|matching (?:record )?hash/i;
 const cites = fragment => {
   const text = blockText(fragment);
