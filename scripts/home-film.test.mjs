@@ -124,7 +124,7 @@ function background({ narrow = false, saveData = false, reducedData = false } = 
     pause() { this.paused = true; }
     replaceChildren() {}
     load() {}
-    remove() {}
+    remove() { this.removed = true; }
   }
   const still = new Image();
   const elements = { '.film-entrance': { dataset: { filmSrc: 'film-1080.mp4', filmPhoneSrc: 'film-720.mp4' } }, '.film-still': still, '.film-motion': motion };
@@ -135,7 +135,7 @@ function background({ narrow = false, saveData = false, reducedData = false } = 
   runInNewContext(readFileSync('site/assets/home-film.mjs', 'utf8'), {
     document, window: { matchMedia }, HTMLImageElement: Image, ...(saveData ? { navigator: { connection: { saveData: true } } } : {}),
   });
-  return { video: still.video, motion };
+  return { video: still.video, motion, still };
 }
 
 test('a narrow screen plays the 1280x720 phone copy, a wide screen the full film, and both autoplay', () => {
@@ -166,13 +166,15 @@ test('a visitor who asks to save data gets the still and loads no film until Pla
 
 test('a background film that cannot be fetched drops the pause button and leaves the still', () => {
   for (const ask of [{ saveData: true }, {}]) {
-    const { video, motion } = background({ narrow: true, ...ask });
+    const { video, motion, still } = background({ narrow: true, ...ask });
     if (ask.saveData) motion.dispatchEvent(new Event('click'));
     else video.dispatchEvent(new Event('playing'));
     assert.equal(motion.hidden, false, JSON.stringify(ask));
     video.source.dispatchEvent(new Event('error'));
     assert.equal(motion.hidden, true, 'no button offers to pause a film that is not there');
-    assert.equal(video.removed, undefined, 'the still and its place stay as they are');
+    assert.equal(video.removed, undefined, 'the video, posted with the still, is not removed');
+    assert.equal(still.src, 'still.webp', 'the still stays as it is');
+    assert.equal(video.poster, 'still.webp', 'the video still shows the still as its poster');
   }
 });
 
