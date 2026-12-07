@@ -27,6 +27,13 @@ function required(value, what) {
   return value;
 }
 
+// A printed count must be a real number: a missing field would publish "undefined of undefined",
+// and a string, NaN or Infinity would publish text the recorded data never measured.
+function count(value, what) {
+  if (!Number.isFinite(required(value, what))) throw new Error(`agent guide: ${what} is not a finite number in the recorded data`);
+  return value;
+}
+
 function latestResult(key, experiments, witnesses) {
   if (key === '001' || key === '000') {
     const runs = required(experiments.runs, 'the experiments runs');
@@ -42,7 +49,7 @@ function latestResult(key, experiments, witnesses) {
   const what = `metric '${metricId}' in witness record '${key}'`;
   const metric = required(required(record.metrics, `metrics of witness record '${key}'`).find(metric => metric.id === metricId), what);
   return {
-    text: `${required(metric.numerator, 'numerator of ' + what)} of ${required(metric.denominator, 'denominator of ' + what)} ${description}.`,
+    text: `${count(metric.numerator, 'numerator of ' + what)} of ${count(metric.denominator, 'denominator of ' + what)} ${description}.`,
     dataUrl: site + `data/witnesses/${key}.json`,
     recordedAt: required(record.completedAt, `completedAt of witness record '${key}'`),
   };
