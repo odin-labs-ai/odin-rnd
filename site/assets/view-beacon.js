@@ -5,8 +5,12 @@
 (() => {
   try {
     if (navigator.globalPrivacyControl === true || navigator.doNotTrack === '1') return;
-    const path = location.pathname;
-    if (location.origin !== 'https://odin-labs-ai.github.io' || !path.startsWith('/odin-rnd/')) return;
+    // The site moved from the legacy GitHub Pages origin (which now redirects) to its own host's root. The counter
+    // keeps one series: on the research host the path is reported under /odin-rnd, as it was on the legacy origin.
+    const research = location.origin === 'https://research.odin-labs.ai';
+    if (!research && location.origin !== 'https://odin-labs-ai.github.io') return;
+    const path = (research ? '/odin-rnd' : '') + location.pathname;
+    if (!path.startsWith('/odin-rnd/')) return;
     let ref = '';
     try { const url = new URL(document.referrer); if (url.origin !== location.origin) ref = url.hostname; } catch { /* no referrer */ }
     const body = JSON.stringify({ path: path.slice(0, 160), ref });
