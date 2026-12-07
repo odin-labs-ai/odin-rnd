@@ -16,7 +16,10 @@
     const body = JSON.stringify({ path: path.slice(0, 160), ref });
     const url = 'https://odin-labs.ai/api/rnd-hit/';
     // fetch with credentials omitted, never sendBeacon: sendBeacon always sends cookies the browser holds for the
-    // counter's site, and this beacon must carry nothing but the path and the referrer host.
-    fetch(url, { method: 'POST', body, keepalive: true, mode: 'no-cors', credentials: 'omit', referrerPolicy: 'no-referrer' }).catch(() => {});
+    // counter's site, and this beacon must carry nothing but the path and the referrer host. referrerPolicy
+    // 'strict-origin', not 'no-referrer': for a no-cors POST the Fetch Standard sends `Origin: null` under no-referrer
+    // (spec-following engines do), and the counter accepts only this site's real origin. strict-origin sends the
+    // origin alone (no path) as Origin and Referer, which the body already names.
+    fetch(url, { method: 'POST', body, keepalive: true, mode: 'no-cors', credentials: 'omit', referrerPolicy: 'strict-origin' }).catch(() => {});
   } catch { /* never break the page */ }
 })();

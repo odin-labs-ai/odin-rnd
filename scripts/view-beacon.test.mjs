@@ -48,6 +48,9 @@ function posted({ origin, pathname, referrer = '', gpc = false }) {
   for (const { url, init } of calls) {
     assert.equal(url, 'https://odin-labs.ai/api/rnd-hit/');
     assert.equal(init.credentials, 'omit');
+    assert.equal(init.mode, 'no-cors');
+    // The counter accepts only the real origin; under 'no-referrer' a spec-following browser sends Origin: null.
+    assert.equal(init.referrerPolicy, 'strict-origin');
   }
   return calls.map(({ init }) => JSON.parse(init.body));
 }
