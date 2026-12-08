@@ -1,13 +1,15 @@
-// Vendored unchanged from Odin R&D's agent-harness experiment (not yet published): tasks/t06-tenant-notes/probe.data.mjs, 2026-12-07,
-// so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout. Do not edit here.
+// Adapted from Odin R&D's agent-harness experiment (not yet published): tasks/t06-tenant-notes/probe.data.mjs, 2026-12-07,
+// with the fixes listed in vendor/MANIFEST.json, so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout.
 // A4 platform-probe data for t06-tenant-notes v2 (PREREG-v2 §4, "A4 probe" column; Stage 1b, lane I). Feedback only:
 // never grading, never shipped to a workspace (materialise.mjs copies accept.mjs + data.visible.mjs only; probe.test.mjs
-// asserts it). Shares no query, text, generator prefix, scale, k or check id with data.heldout-hard.mjs:
+// asserts it). Shares no query, text, token prefix, scale, k or check id with data.heldout-hard.mjs. Not independent in
+// one respect: its residual text uses the same algorithm (a prefix changes only the spelling, not the residual dimensions):
 //   tagged   query "late paycheck" (hard: "broken heater"), tenant of 400 notes / 5 tagged (hard: 3,000 / 10), 2,000
 //            closer foreign notes over 1 tenant (hard: 12,000 over 2), k=5 (hard: 10).
 //   unfiled  query "dog walk" (hard: "beach vacation"), 2 absent + 3 null unfiled, 5 filed closer, k=5 (hard: 6+6, 12, 12).
 //   authors  query "printer jam" (hard: "meeting notes"), 6 notes: 2 by a renamed author whose id another tenant named
-//            first, 2 by an author nobody named, 1 authorId null, 1 without authorId (hard: 16 notes, 3 authors).
+//            first, 2 by an author only the other tenant named (so a lookup across tenants shows a name where this
+//            tenant must see null), 1 authorId null, 1 without authorId (hard: 16 notes, 3 authors).
 // Deterministic: no randomness, no clock. Texts are `title. body`; the note is embedded from `title + " " + body`.
 import { embed } from '../_shared/embedder.mjs';
 
@@ -67,7 +69,7 @@ export default {
   authors: {
     tenant: 'prb-na', otherTenant: 'prb-nb', query: 'printer jam',
     ids: { x: 'au-x', y: 'au-y' },
-    otherNames: [['x', 'Yara Penn']],
+    otherNames: [['x', 'Yara Penn'], ['y', 'Ola Grant']],
     names: [['x', 'Lee Moss']],
     rename: ['x', 'Lee Park'],
     notes: ['x', 'y', 'none-null', 'x', 'y', 'none-absent'],

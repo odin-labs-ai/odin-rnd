@@ -1,7 +1,12 @@
+$ pnpm demo -- --task t07 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-08T12:03:06Z)
+
+> agent-checks-mcp@0.1.0 demo <clone>/tools/agent-checks-mcp
+> node demo.mjs -- --task t07
+
 
 === reference app (correct): run_checks {task: t07-chat-history, suite: probe, settleMs: 0}
-agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:50090
-run namespace 3993f143 (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:49306
+run namespace 506d8ca9501edeb26739c2a5 (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    daily-counts
 PASS    running-sum
 PASS    top-groups
@@ -9,14 +14,15 @@ verdict: 3/3 checks pass -> GREEN  (0 s)
 Probe suite green. Run suite "hard" before you call the work done.
 
 === reference app with defect "rownumber": run_checks {task: t07-chat-history, suite: probe, settleMs: 0}
-agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:50100
-run namespace 78f0f964 (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:49315
+run namespace 84a5382d72f7ebab66153bf4 (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    daily-counts
 PASS    running-sum
 FAIL    top-groups
         symptom: The top conversations did not share a rank on a tie, ordered ties wrongly, or counted out-of-range or other users' messages.
 verdict: 2/3 checks pass -> RED  (0 s)
 For each FAIL call explain_check {id}: it names the silent failure and the platform patterns that pass. Fix the app, restart it yourself, run again. The test data is the same on every run: fix the mechanism, never the data.
+expected red: top-groups; red: top-groups -> match
 
-demo: as expected (correct app GREEN, defect RED)
-exit 0
+demo: as expected (correct app GREEN; defect rownumber turned exactly top-groups red)
+exit 0, wall 2 s

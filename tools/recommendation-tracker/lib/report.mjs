@@ -20,6 +20,9 @@ export function loadLog(path, cfg) {
 }
 
 export function scoreRows(rows, cfg) {
+  // One log holds one run: a log with two session rows mixes two runs' calls, so it is refused rather than pooled.
+  const sessions = rows.filter(r => r.kind === 'session').length;
+  if (sessions > 1) throw new Error(`the log holds ${sessions} session rows; one log holds one run, so it is not scored`);
   const session = rows.find(r => r.kind === 'session') ?? null;
   const calls = rows.filter(r => r.kind === 'call').map(r => ({ ...r, score: r.ok ? scoreWith(cfg, r.text, r.form) : null }));
   return { session, calls, rows };
@@ -63,15 +66,17 @@ export function aggregate(log, cfg) {
       const ctl = { positive: [], negative: [] };
       for (const k of cfg.controls) for (const [role, list] of [['positive', k.positiveFor], ['negative', k.negativeFor]]) {
         if (!list.includes(t)) continue;
-        const scores = mine.filter(c => c.promptId === k.id).map(c => c.score);
+        // A control's evidence is its own rows only: the row must carry this control's id in its control field.
+        const scores = mine.filter(c => c.control === k.id && c.promptId === k.id).map(c => c.score);
         ctl[role].push({ control: k.id, ...controlVerdict(scores, t, role, cfg.negativeMaxFirstShare) });
       }
-      const pos = ctl.positive.some(v => v.pass === true), posAny = ctl.positive.some(v => v.n > 0);
-      const negBad = ctl.negative.some(v => v.pass === false), negAny = ctl.negative.some(v => v.n > 0);
+      // Every configured control counts: one failure gives a failure label, one control with no scored reply gives
+      // "controls not run", and "controls passed" needs every positive and every negative control to have run and passed.
+      const every = [...ctl.positive, ...ctl.negative];
       let label;
-      if (!posAny || !negAny) label = 'controls not run: rates unchecked';
-      else if (!pos) label = 'positive control failed: a zero here means nothing';
-      else if (negBad) label = 'negative control failed: the aliases may over-match';
+      if (ctl.positive.some(v => v.pass === false)) label = 'positive control failed: a zero here means nothing';
+      else if (ctl.negative.some(v => v.pass === false)) label = 'negative control failed: the aliases may over-match';
+      else if (!ctl.positive.length || !ctl.negative.length || every.some(v => v.pass !== true)) label = 'controls not run: rates unchecked';
       else label = 'controls passed';
       targets[t] = { advice, agent, gapSuggested: gap, separated, prompts, controls: ctl, label };
     }
@@ -91,10 +96,20 @@ export function aggregate(log, cfg) {
 export function record(log, cfg, agg = aggregate(log, cfg)) {
   const s = log.session ?? {};
   const configMatches = s.configSha256 ? s.configSha256 === cfg.sha256 : null;
+  const end = log.rows?.find(r => r.kind === 'end') ?? null;
+  // The spend is the sum of the call rows' costUsd; the end row's own total is kept beside it and checked against it
+  // within the rounding of the two (end row and sum to 6 decimals, each call row to 8), so a log whose end row
+  // disagrees with its calls is flagged.
+  const callRows = (log.rows ?? []).filter(r => r.kind === 'call');
+  const callsSpentUsd = +callRows.reduce((sum, r) => sum + (Number.isFinite(r.costUsd) ? r.costUsd : 0), 0).toFixed(6);
+  const endSpentUsd = Number.isFinite(end?.spentUsd) ? end.spentUsd : null;
+  const tolerance = 1e-6 + callRows.length * 1e-8 + 1e-12;
+  const spendMatches = endSpentUsd == null ? null : Math.abs(endSpentUsd - callsSpentUsd) <= tolerance;
   return {
     schema: RECORD_SCHEMA, label: LABEL, generatedAt: new Date().toISOString(),
     config: { name: cfg.name, version: cfg.version, sha256: cfg.sha256 ?? null, focus: cfg.focus, matchesRun: configMatches },
-    log: { file: log.file ?? null, sha256: log.sha256 ?? null, startedAt: s.at ?? null, toolSha256: s.toolSha256 ?? null, params: s.params ?? null, reps: s.reps ?? null, spentUsd: log.rows?.find(r => r.kind === 'end')?.spentUsd ?? null, stoppedByBudget: log.rows?.find(r => r.kind === 'end')?.stoppedByBudget ?? null },
+    log: { file: log.file ?? null, sha256: log.sha256 ?? null, startedAt: s.at ?? null, toolSha256: s.toolSha256 ?? null, params: s.params ?? null, reps: s.reps ?? null,
+      spentUsd: callsSpentUsd, endSpentUsd, spendMatches, stoppedByBudget: end?.stoppedByBudget ?? null },
     models: agg.models,
   };
 }
@@ -107,7 +122,9 @@ export function markdown(rec) {
   const L = [];
   L.push(`# Recommendation tracker: ${rec.config.name} (${rec.config.version ?? 'unversioned'})`, '', `Label: ${rec.label}.`, '');
   if (rec.config.matchesRun === false) L.push('**Warning:** the config scored here is not the config the run used (sha256 differs).', '');
-  L.push(`Log: ${rec.log.file ?? '(in memory)'} · spend: ${rec.log.spentUsd == null ? 'n/a' : `$${rec.log.spentUsd}`}${rec.log.stoppedByBudget ? ' (stopped by budget)' : ''}`, '');
+  L.push(`Log: ${rec.log.file ?? '(in memory)'} · spend (sum of the call rows): $${rec.log.spentUsd}${rec.log.stoppedByBudget ? ' (stopped by budget)' : ''}`, '');
+  if (rec.log.spendMatches === false) L.push(`**Warning:** the log's end row records $${rec.log.endSpentUsd}, but its call rows sum to $${rec.log.spentUsd}; the log is inconsistent.`, '');
+  if (rec.log.endSpentUsd == null && rec.log.file) L.push('**Warning:** the log has no end row with a spend; the run may not have finished.', '');
   for (const t of rec.config.focus) {
     L.push(`## ${t}: suggested when asked for advice vs when scaffolding as an agent (task prompts; Wilson 95%)`, '');
     L.push('| model | release | advice: suggested | agent: suggested | gap (agent - advice) | advice: first pick | agent: first pick | controls |');

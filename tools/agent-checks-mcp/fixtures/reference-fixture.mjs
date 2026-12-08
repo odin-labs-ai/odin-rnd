@@ -1,5 +1,5 @@
-// Test fixture: the vendored fixture embedder and the reference app (test/fixtures/reference-server.mjs), run as an
-// ALREADY-RUNNING app for the MCP server. Correct mode = REF_DEFECT empty; a defect mode = one named mistake.
+// Test fixture: the vendored fixture embedder and the reference app (fixtures/reference-server.mjs), run as an
+// ALREADY-RUNNING app for the MCP server. It sits outside test/ so that `node --test` never runs a fixture as a test. Correct mode = REF_DEFECT empty; a defect mode = one named mistake.
 // The reference stores JSON files under a temp dir (no database). Temp dirs are removed with rmSync.
 // Adapted from a test fixture of Odin R&D's agent-harness experiment (not yet published), 2026-12-06.
 import { spawn } from 'node:child_process';
@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const ROOT = join(HERE, '..');
-export const REF_SERVER = join(HERE, 'fixtures', 'reference-server.mjs');
+export const REF_SERVER = join(HERE, 'reference-server.mjs');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export async function startFixtureEmbedder() {

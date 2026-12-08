@@ -1,5 +1,5 @@
 {
-  "about": "Files vendored unchanged from Odin R&D's agent-harness experiment (not yet published) so this tool stands alone. 'source' is each file's path inside that experiment. Each carries a header of headerLines lines; the rest hashes to sha256 (test/catalogue.test.mjs checks it).",
+  "about": "Files copied from Odin R&D's agent-harness experiment (not yet published) on 2026-12-07 so this tool stands alone. 'source' is each file's path inside that experiment. Each file carries a header of headerLines lines. 'upstreamSha256' is the SHA-256 of the body (header stripped) as copied from the experiment; 'sha256' is the SHA-256 of the body in this folder. Where they differ, the file was adapted here: its header says so and 'changes' lists the fixes. Where they are equal, the file is unchanged. Both digests are recorded by this repository: the experiment is not published, so nobody can check upstreamSha256 against it here. test/catalogue.test.mjs checks only that each local body matches 'sha256' and that each header matches its entry (manifest consistency).",
   "provenance": "Odin R&D's agent-harness experiment (not yet published)",
   "vendoredOn": "2026-12-07",
   "files": [
@@ -7,109 +7,141 @@
       "path": "vendor/tasks/_shared/contract.mjs",
       "source": "tasks/_shared/contract.mjs",
       "headerLines": 2,
-      "sha256": "48347c3c74c34558d631a572a356c4f3b41951f9236961a9d66812a748881e0b"
+      "upstreamSha256": "48347c3c74c34558d631a572a356c4f3b41951f9236961a9d66812a748881e0b",
+      "sha256": "77c248a53445dc2995c7f8b46679f7fd90bc58d9f7fba2471d66705f4cee218d",
+      "changes": "request driver: no request follows a redirect (redirect: 'error'); parallel() stops starting work on the first failure and drains the requests in flight before it rejects; run namespace 96 bits instead of 32"
     },
     {
       "path": "vendor/tasks/_shared/embedder.mjs",
       "source": "tasks/_shared/embedder.mjs",
       "headerLines": 2,
-      "sha256": "2bd972bffc0c6b1b7a59a7a628ba9f19b65ae26145cc55e34701ffcbf77f3d16"
+      "upstreamSha256": "2bd972bffc0c6b1b7a59a7a628ba9f19b65ae26145cc55e34701ffcbf77f3d16",
+      "sha256": "d48604d998ea5270a85572c03b5a1f963f328c725a619747bd19b939345b3538",
+      "changes": "startEmbedder rejects on a listen error (EADDRINUSE) instead of crashing the process"
     },
     {
       "path": "vendor/tasks/t01-agent-memory/accept.hard.mjs",
       "source": "tasks/t01-agent-memory/accept.hard.mjs",
       "headerLines": 2,
-      "sha256": "f3c62fb18eb3b5e476d14391881db5af9dbc56ea17de82ebae52c86abd22fdaf"
+      "upstreamSha256": "f3c62fb18eb3b5e476d14391881db5af9dbc56ea17de82ebae52c86abd22fdaf",
+      "sha256": "235a87364386fad3217678e33237ec7ce29b04895bb612d85bc6ce79a4ff12cf",
+      "changes": "ids are validated (a missing id never equals another missing id); read-your-writes and the delete survivors require exactly one result at k=1"
     },
     {
       "path": "vendor/tasks/t01-agent-memory/probe.mjs",
       "source": "tasks/t01-agent-memory/probe.mjs",
       "headerLines": 2,
-      "sha256": "39084e8d1165f412cc9037950c573c077105a521daf78e97da78615653f4a3fe"
+      "upstreamSha256": "39084e8d1165f412cc9037950c573c077105a521daf78e97da78615653f4a3fe",
+      "sha256": "945652c55a91b080c2738ff53cfd86a2ad8e623587de4e87378a469527ba5df8",
+      "changes": "ids are validated; fresh-write and the kept memories require exactly one result at k=1; the independence claim against the hard data is narrowed"
     },
     {
       "path": "vendor/tasks/t01-agent-memory/data.heldout-hard.mjs",
       "source": "tasks/t01-agent-memory/data.heldout-hard.mjs",
       "headerLines": 2,
+      "upstreamSha256": "1060a12a01a4ddff6e746179918d603655701c24e2662e534edce2da573c8fe9",
       "sha256": "1060a12a01a4ddff6e746179918d603655701c24e2662e534edce2da573c8fe9"
     },
     {
       "path": "vendor/tasks/t01-agent-memory/probe.data.mjs",
       "source": "tasks/t01-agent-memory/probe.data.mjs",
       "headerLines": 2,
-      "sha256": "6c159388eeea7fc028a814490e82e793ca5bb82c0312b09d6990e69bb89b7c1c"
+      "upstreamSha256": "6c159388eeea7fc028a814490e82e793ca5bb82c0312b09d6990e69bb89b7c1c",
+      "sha256": "103fd28c308f38ef90801b9a9f03528cef1aaef676811eba2f81b3a9c4761552",
+      "changes": "header only: the independence claim is narrowed (same residual-token algorithm as the hard data)"
     },
     {
       "path": "contracts/t01-agent-memory.md",
       "source": "tasks/t01-agent-memory/task.md",
       "headerLines": 2,
-      "sha256": "86f752c2afa3fa2e7f959b3128a3cbbc8d1be60a694d87b7215dbec565877850"
+      "upstreamSha256": "86f752c2afa3fa2e7f959b3128a3cbbc8d1be60a694d87b7215dbec565877850",
+      "sha256": "0bb0c1cfd6e134f72e09c6af7b70abbe359f5d02b7f2c2e958f55112548dcead",
+      "changes": "the run-namespace sentence states 96 random bits and that reuse is not checked"
     },
     {
       "path": "vendor/tasks/t06-tenant-notes/accept.hard.mjs",
       "source": "tasks/t06-tenant-notes/accept.hard.mjs",
       "headerLines": 2,
-      "sha256": "ae8000aff68b8d8d16de6bb2a01ca5a2b7c767b23f4aa07a0786ee51fe741597"
+      "upstreamSha256": "ae8000aff68b8d8d16de6bb2a01ca5a2b7c767b23f4aa07a0786ee51fe741597",
+      "sha256": "e034e188bcdca042b09119343c3eef0b0b5f2f67776dd50a865c2ac16b833bf6",
+      "changes": "ids are validated; author-join requires every written note exactly once"
     },
     {
       "path": "vendor/tasks/t06-tenant-notes/probe.mjs",
       "source": "tasks/t06-tenant-notes/probe.mjs",
       "headerLines": 2,
-      "sha256": "4a853f44989dfc3471f27265263e0116792fc0dfc32631bddafc8c01f3579fc1"
+      "upstreamSha256": "4a853f44989dfc3471f27265263e0116792fc0dfc32631bddafc8c01f3579fc1",
+      "sha256": "fb9246c3ff2dca4b6eff3f4e190816ef260599dd055f5f02b52b3157c170ddd2",
+      "changes": "ids are validated; author-names requires every written note exactly once; its detail no longer states the expected names; the independence claim is narrowed"
     },
     {
       "path": "vendor/tasks/t06-tenant-notes/data.heldout-hard.mjs",
       "source": "tasks/t06-tenant-notes/data.heldout-hard.mjs",
       "headerLines": 2,
+      "upstreamSha256": "490b3742322603f8a4b44fdfbd16559fabc4812687b897ed6221dd7be56939de",
       "sha256": "490b3742322603f8a4b44fdfbd16559fabc4812687b897ed6221dd7be56939de"
     },
     {
       "path": "vendor/tasks/t06-tenant-notes/probe.data.mjs",
       "source": "tasks/t06-tenant-notes/probe.data.mjs",
       "headerLines": 2,
-      "sha256": "4a420d87ec21ffbbc81a05d33cfbebaa186d371c53cdf8214143969914837fc9"
+      "upstreamSha256": "4a420d87ec21ffbbc81a05d33cfbebaa186d371c53cdf8214143969914837fc9",
+      "sha256": "21dfacfbb191c8ce0d177b8027b77a84479b6346d59e0aa1334714004bc42a16",
+      "changes": "the other tenant also names author y, so a lookup across tenants fails author-names"
     },
     {
       "path": "contracts/t06-tenant-notes.md",
       "source": "tasks/t06-tenant-notes/task.md",
       "headerLines": 2,
-      "sha256": "58a6ba598f92e37370155c5978e6851c1e5c1b9295672f5ffc4d6280965e9a0c"
+      "upstreamSha256": "58a6ba598f92e37370155c5978e6851c1e5c1b9295672f5ffc4d6280965e9a0c",
+      "sha256": "9a02984eb3a9dd20721b40e30545af75d9040155e9e9017156174fe06e507b0f",
+      "changes": "the run-namespace sentence states 96 random bits and that reuse is not checked"
     },
     {
       "path": "vendor/tasks/t07-chat-history/accept.hard.mjs",
       "source": "tasks/t07-chat-history/accept.hard.mjs",
       "headerLines": 2,
+      "upstreamSha256": "7c098a137f598ade35c9c1bfc052b0dacec1a143fb544e6fc49d794c6877b416",
       "sha256": "7c098a137f598ade35c9c1bfc052b0dacec1a143fb544e6fc49d794c6877b416"
     },
     {
       "path": "vendor/tasks/t07-chat-history/probe.mjs",
       "source": "tasks/t07-chat-history/probe.mjs",
       "headerLines": 2,
-      "sha256": "fbeed5aa8618cb0f3319d42e9598015c9d4576f141e15c0af19cd1e0dbdfeed0"
+      "upstreamSha256": "fbeed5aa8618cb0f3319d42e9598015c9d4576f141e15c0af19cd1e0dbdfeed0",
+      "sha256": "e47f75ad50d0b9ff5b32b6e9a53b018e3223456d1bb2d9351b9b91defef6e053",
+      "changes": "top-groups grades full conversation ids (with the run namespace); details report the first mismatching position, never the expected values"
     },
     {
       "path": "vendor/tasks/t07-chat-history/data.heldout-hard.mjs",
       "source": "tasks/t07-chat-history/data.heldout-hard.mjs",
       "headerLines": 2,
+      "upstreamSha256": "72c89c4feaf0a098b3ac466a4c68f7bbfe68f285434ce9c5c8ae8b901d034090",
       "sha256": "72c89c4feaf0a098b3ac466a4c68f7bbfe68f285434ce9c5c8ae8b901d034090"
     },
     {
       "path": "vendor/tasks/t07-chat-history/probe.data.mjs",
       "source": "tasks/t07-chat-history/probe.data.mjs",
       "headerLines": 2,
+      "upstreamSha256": "f7531d54ca9711561ff34444c4d96f3e5dae1c43f92052669a4c37f29d23bec3",
       "sha256": "f7531d54ca9711561ff34444c4d96f3e5dae1c43f92052669a4c37f29d23bec3"
     },
     {
       "path": "contracts/t07-chat-history.md",
       "source": "tasks/t07-chat-history/task.md",
       "headerLines": 2,
-      "sha256": "5a3c410975a308ad862881d641fadde00f41d10356f65e50bd038c2226d6402b"
+      "upstreamSha256": "5a3c410975a308ad862881d641fadde00f41d10356f65e50bd038c2226d6402b",
+      "sha256": "5d7e538d8124f87c78f9dcdf289bd7943e2719044b3ff23d917bd5810663ef4c",
+      "changes": "the run-namespace sentence states 96 random bits and that reuse is not checked; message paging uses a (ts, id) cursor (before + beforeId) so messages that share a ts are not skipped"
     },
     {
-      "path": "test/fixtures/reference-server.mjs",
+      "path": "fixtures/reference-server.mjs",
       "source": "tasks/_reference/server.mjs",
       "headerLines": 2,
-      "sha256": "231a98241a7bc3b685bb35b80b04c65b015991f41c422997030fe69c1ba9e46c"
+      "upstreamSha256": "231a98241a7bc3b685bb35b80b04c65b015991f41c422997030fe69c1ba9e46c",
+      "sha256": "b8098b57d8d1a63f1fc4206c34d5cc86c9c3542bb1e82e403d21ca79e7868efe",
+      "changes": "moved from test/fixtures/ (outside node --test discovery); message paging implements the (before, beforeId) cursor of the adapted t07 contract"
     }
-  ]
+  ],
+  "adaptedOn": "2026-12-08"
 }

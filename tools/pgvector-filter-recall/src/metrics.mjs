@@ -3,19 +3,25 @@
 export const TIE_EPS = 1e-6;
 
 // Score one index-form answer against the exact answer. Rows are { id, d } with d = cosine distance.
-// A hit = a returned row that is in the exact top set, or ties the exact k-th distance (within TIE_EPS), so
-// equal-distance swaps are not counted as misses. missedRanks = 1-based exact ranks of the rows not returned:
-// misses at rank k are boundary near-ties, misses spread over 1..k are graph misses.
+// A hit = a returned row that is in the exact top set. Tie credit: when the exact answer is a full k rows, a
+// returned row outside it at the k-th distance (within TIE_EPS) is an equal-distance swap and may stand in
+// for a MISSING exact row that is itself at the k-th distance, one for one. It never stands in for a missing
+// row that is strictly closer: that row was a real miss. missedRanks = 1-based exact ranks of the rows not
+// returned and not covered by a swap: misses at rank k are boundary near-ties, misses over 1..k are graph misses.
 export function scoreQuery(exact, got, k) {
   const exKeys = new Set(exact.map((x) => x.id));
-  const dK = exact.length === k ? exact[exact.length - 1].d : -Infinity;
-  const hitRows = got.filter((x) => exKeys.has(x.id) || (exact.length === k && x.d <= dK + TIE_EPS));
-  const hits = Math.min(exact.length, hitRows.length);
   const gotKeys = new Set(got.map((x) => x.id));
-  // exact ranks not returned; each tie-swap hit (a non-exact row at the k-th distance) covers one boundary rank
-  const tieSwaps = hitRows.filter((x) => !exKeys.has(x.id)).length;
+  const full = exact.length === k && k > 0;
+  const dK = full ? exact[exact.length - 1].d : null;
+  const atBoundary = (d) => full && Math.abs(d - dK) <= TIE_EPS;
+  const exactHits = exact.filter((x) => gotKeys.has(x.id)).length;
+  // exact ranks not returned (ascending; exact is sorted by distance, so the boundary rows are the tail)
   const notReturned = exact.map((x, i) => (gotKeys.has(x.id) ? null : i + 1)).filter((r) => r !== null);
-  const missedRanks = notReturned.slice(0, Math.max(0, notReturned.length - tieSwaps));
+  const missingAtBoundary = exact.filter((x) => !gotKeys.has(x.id) && atBoundary(x.d)).length;
+  const swapCandidates = new Set(got.filter((x) => !exKeys.has(x.id) && atBoundary(x.d)).map((x) => x.id)).size;
+  const tieSwaps = Math.min(missingAtBoundary, swapCandidates);
+  const hits = exactHits + tieSwaps;
+  const missedRanks = notReturned.slice(0, notReturned.length - tieSwaps);
   const ordered = got.every((x, i) => i === 0 || got[i - 1].d <= x.d + 1e-9);
   return { returned: got.length, expected: exact.length, hits, underFill: got.length < exact.length, ordered, missedRanks };
 }
@@ -83,11 +89,17 @@ export function spreadAcrossBuilds(cells) {
   };
 }
 
-// Gate over the index-form cells. Returns the failing cells, worst first.
+// Gate over the index-form cells. Returns the failing cells. When either gate is set, a FORCED cell whose
+// plans did not all name the build's HNSW index fails as no-hnsw-plan: its recall came from another plan (an
+// exact fallback can score 1.000), so it is not evidence about HNSW and must not pass.
+export const forcedWithoutHnsw = (r) => r.arm === 'forced' && (!r.perBuild?.length || r.perBuild.some((b) => b.hnswPlans !== b.queries));
 export function gate(rows, { failOnUnderfill = false, minRecall = null } = {}) {
   const fails = [];
   for (const r of rows) {
     if (r.arm === 'exact') continue;
+    if ((failOnUnderfill || minRecall !== null) && forcedWithoutHnsw(r)) {
+      fails.push({ ...key(r), why: `no-hnsw-plan: HNSW index in ${Math.min(...r.perBuild.map((b) => b.hnswPlans))}/${r.perBuild[0].queries} plans in the worst build` });
+    }
     if (failOnUnderfill && r.spread.underFill.max > 0) fails.push({ ...key(r), why: `under-fill in up to ${r.spread.underFill.max} queries` });
     if (minRecall !== null && r.spread.recall.min < minRecall) fails.push({ ...key(r), why: `recall min ${r.spread.recall.min.toFixed(4)} < ${minRecall}` });
   }

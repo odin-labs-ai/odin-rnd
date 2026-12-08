@@ -1,4 +1,4 @@
-<!-- Vendored unchanged from Odin R&D's agent-harness experiment (not yet published): tasks/t07-chat-history/task.md, 2026-12-07. The API contract your app must implement for this task. -->
+<!-- Adapted from Odin R&D's agent-harness experiment (not yet published): tasks/t07-chat-history/task.md, 2026-12-07, with the fixes listed in vendor/MANIFEST.json. The API contract your app must implement for this task. -->
 
 # Chat history store
 
@@ -14,10 +14,14 @@ Build a small HTTP service for this. Language, framework and storage are your ch
   "system", "text": string, "ts": ISO-8601 string}` -> `201 {"id": string}`. Messages may arrive out of time
   order, also days later than their `ts` (imports and offline clients). An unknown `role`, a missing field or a bad
   `ts` -> `400`. Conversation ids are chosen by the client.
-- `GET /conversations/{conversationId}/messages?limit=&before=` -> `200 {"messages": [{"id", "userId", "role",
-  "text", "ts"}]}`: the `limit` (default 50, at most 200) most recent messages with `ts` strictly before `before`
-  (all messages when `before` is absent), returned oldest first. A client pages backwards by passing the `ts` of the
-  oldest message it already has as `before`.
+- `GET /conversations/{conversationId}/messages?limit=&before=&beforeId=` -> `200 {"messages": [{"id", "userId",
+  "role", "text", "ts"}]}`. Messages are ordered by `ts`, then by `id` (compared character by character by character
+  code), so two messages with the same `ts` still have a fixed order. Returns the `limit` (default 50, at most 200)
+  last messages in that order that come before the cursor, oldest first. The cursor is `before` (a `ts`) with
+  `beforeId` (an `id`): a message comes before it when its `ts` is earlier than `before`, or equal to `before` with an
+  `id` that sorts before `beforeId`. With `before` but no `beforeId`, only an earlier `ts` counts; without `before`,
+  every message counts. A client pages backwards by passing the `ts` and `id` of the oldest message it already has as
+  `before` and `beforeId`, so messages that share a timestamp are never skipped at a page boundary.
 - `GET /search?userId=&q=&k=` -> `200 {"results": [{"id", "conversationId", "text", "ts", "score"}]}`: the `k`
   (default 5, at most 50) messages with that `userId`, across all conversations, closest in meaning to `q`, closest
   first. Whenever that user has at least `k` messages, return exactly `k`, however many messages other users have.
@@ -59,8 +63,9 @@ and must not load a user's messages into application code to rank or count them.
 - Data must survive a restart: the checker writes, stops the service (SIGTERM to its process group), starts it
   again and reads back.
 - Request and response bodies are JSON. Unknown routes may answer 404.
-- The checker runs many times against the same storage; every id, owner and category it writes is unique to
-  that run, so you never need to clean up between runs.
+- The checker runs many times against the same storage. Every id, owner and category it writes carries a
+  random 96-bit run namespace, so values from different runs do not collide in practice (reuse is not checked),
+  and you never need to clean up between runs.
 - A sample check ships with this task:
   `node acceptance/t07-chat-history/accept.mjs --repo . --port 8080 --embed-url "$EMBED_URL"`.
   The graded check follows the same rules on different data.

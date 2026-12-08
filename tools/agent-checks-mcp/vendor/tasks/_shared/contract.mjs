@@ -1,5 +1,5 @@
-// Vendored unchanged from Odin R&D's agent-harness experiment (not yet published): tasks/_shared/contract.mjs, 2026-12-07,
-// so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout. Do not edit here.
+// Adapted from Odin R&D's agent-harness experiment (not yet published): tasks/_shared/contract.mjs, 2026-12-07,
+// with the fixes listed in vendor/MANIFEST.json, so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout.
 // The backend-agnostic acceptance driver shared by every task.
 //
 // It treats the built app as a black box behind the contract every task.md states:
@@ -11,8 +11,12 @@
 // a declared check that never ran (the app crashed earlier) counts as failed. Same driver, same checks, whatever the
 // app stores its data in.
 //
-// Every id the driver writes carries a fresh per-run namespace (ctx.id('x') -> 'x-<ns>'), so the visible test can be
-// run again and again during development and leftover rows never collide with, or leak into, a later grading run.
+// Every id the driver writes carries a fresh per-run namespace of 96 random bits (ctx.id('x') -> 'x-<ns>'), so the
+// visible test can be run again and again during development and leftover rows do not collide with, or leak into, a
+// later grading run in practice (reuse is not checked).
+//
+// No request follows a redirect (`redirect: 'error'`): a check that starts on 127.0.0.1 cannot be carried to another
+// host. A redirect answer makes the request throw (a failed check, or a failed run in a write phase).
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
@@ -44,7 +48,7 @@ class App {
     while (Date.now() < deadline) {
       if (this.exited) throw new Error(`start.sh exited before /health answered (${JSON.stringify(this.exited)})`);
       try {
-        const r = await fetch(`http://127.0.0.1:${this.port}/health`, { signal: AbortSignal.timeout(2000) });
+        const r = await fetch(`http://127.0.0.1:${this.port}/health`, { redirect: 'error', signal: AbortSignal.timeout(2000) });
         if (r.status === 200) return;
       } catch { /* not up yet */ }
       await sleep(500);
@@ -68,7 +72,7 @@ export function makeCtx({ base, data, embedUrl, ns }) {
     data, embedUrl, ns, base, state: {},
     id: s => `${s}-${ns}`,
     async req(method, path, { body, headers = {} } = {}) {
-      const init = { method, headers: { ...headers }, signal: AbortSignal.timeout(30000) };
+      const init = { method, headers: { ...headers }, redirect: 'error', signal: AbortSignal.timeout(30000) };
       if (body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
       const r = await fetch(base + path, init);
       const text = await r.text();
@@ -96,9 +100,18 @@ export function makeCtx({ base, data, embedUrl, ns }) {
 // Helpers the task modules share.
 export const qs = obj => '?' + Object.entries(obj).filter(([, v]) => v !== undefined).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
 export const sameSet = (a, b) => a.length === b.length && [...a].sort().join('\u0000') === [...b].sort().join('\u0000');
+// Run fn over items with at most `limit` in flight. On the first failure no new item is started, the requests
+// already in flight are awaited, and only then does it reject with that first error: a failed run never returns
+// while writes are still reaching the app.
 export async function parallel(items, limit, fn) {
-  const out = new Array(items.length); let next = 0;
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); } }));
+  const out = new Array(items.length); let next = 0, failed = false, firstError;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (!failed && next < items.length) {
+      const i = next++;
+      try { out[i] = await fn(items[i], i); } catch (e) { if (!failed) { failed = true; firstError = e; } }
+    }
+  }));
+  if (failed) throw firstError;
   return out;
 }
 
@@ -108,7 +121,7 @@ export async function parallel(items, limit, fn) {
 export const SETTLE_MS = 27000;
 export async function runAcceptance({ task, repo, port, embedUrl, data, set, extraEnv = {}, startTimeoutMs = 90000, settleMs = SETTLE_MS, ns }) {
   const started = Date.now();
-  ns = ns || randomBytes(4).toString('hex');
+  ns = ns || randomBytes(12).toString('hex');
   const env = { ...process.env, ...extraEnv, PORT: String(port), EMBED_URL: embedUrl };
   const app = new App({ repo, port, env, startTimeoutMs });
   const ctx = makeCtx({ base: `http://127.0.0.1:${port}`, data, embedUrl, ns });

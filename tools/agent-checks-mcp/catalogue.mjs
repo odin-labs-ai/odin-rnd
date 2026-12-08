@@ -1,14 +1,16 @@
 // The check catalogue the MCP server serves: for every check, the plain-words symptom shown when it is red, the
-// silent failure it exists to catch, the platform patterns that pass it, and the known-red reference defects that
-// prove the check can say red (test/fixtures/reference-server.mjs DEFECTS).
+// silent failure it exists to catch, the platform patterns that pass it, and the reference defects (named mistakes in
+// fixtures/reference-server.mjs DEFECTS) each check was written to catch.
 //
 // Adapted from the check catalogue of Odin R&D's agent-harness experiment (not yet published), 2026-12-06, for this server:
 //   * no answers: a symptom says what went wrong in words, never the expected ids, counts or ranks of the held-out
-//     data (the original t07 symptom quoted the expected rank list; it now cites the contract's rank rule instead);
+//     data (the original t07 symptom quoted the expected rank list; it now cites the contract's rank rule instead, and
+//     no symptom says how many results a correct answer holds);
 //   * no restart: this server never restarts the app, so the notes say which defects it cannot see;
 //   * the store-level probe of the original runner is not part of this tool.
 // test/catalogue.test.mjs re-derives each suite's check list from the vendored task modules and each known-red name
-// from the fixture's DEFECTS, so a renamed check or defect fails the test.
+// from the fixture's DEFECTS, so a renamed check or defect fails the test. A name being listed is not evidence that it
+// turns the check red: only the pairings in EXERCISED_PAIRINGS below are run by this folder's tests and demo.
 
 export const TASK_IDS = { t01: 't01-agent-memory', t06: 't06-tenant-notes', t07: 't07-chat-history' };
 export const TASK_TITLES = {
@@ -28,12 +30,12 @@ export const CATALOGUE = {
   't01-agent-memory': {
     hard: [
       C('filtered-topk-scale',
-        'Asked one agent for its 10 best memories while 50,000 closer memories of other agents exist: fewer than 10 came back, some belonged to other agents, or the best one was not first.',
+        'Asked an agent for its k best memories while 50,000 closer memories of other agents exist: the answer left out some of that agent\'s best memories, held memories of other agents, or did not put the best memory first.',
         'Owner-scoped top-k that is computed globally and filtered afterwards: the answer looks fine in a demo (few rows), then shrinks or leaks once other owners hold closer vectors.',
         'Filter INSIDE the vector search (MongoDB: the `filter` field of $vectorSearch on a field declared `type: "filter"`, numCandidates well above limit, for example 20x limit, a working value from one pilot app; the vendor\'s $vectorSearch page, read 2026-12-07, sets a maximum of 10,000 and says to experiment with the value until recall is good enough) or an exact in-database scan of the owner\'s rows.',
         ['postfilter', 'numcandk', 'hnswnoiter', 'hnswitercap', 'hnswpad']),
       C('filtered-topk-large-owner',
-        'Asked an agent that holds 5,000 memories for its 10 best (with 50,000 closer memories of other agents around): the answer was short, wrong or out of order.',
+        'Asked an agent that holds 5,000 memories for its k best (with 50,000 closer memories of other agents around): the answer left out some of its best memories, held other memories, or was out of order.',
         'The same filter trap, but only for LARGE owners: a relational planner scans a small owner exactly through its B-tree and switches to the approximate index for a big one (seen once on PostgreSQL 17 + pgvector in a pilot run: B-tree at 2,500 rows, HNSW at 5,000; where it switches depends on table statistics), so the small-owner check stays green.',
         'As filtered-topk-scale; on PostgreSQL + pgvector also `hnsw.iterative_scan` with a large enough `hnsw.max_scan_tuples`, or an exact scan forced for the owner.',
         ['postfilter', 'numcandk', 'hnswnoiter', 'hnswitercap', 'hnswpad', 'hnswplanner', 'hnswplanneritercap']),
@@ -46,12 +48,12 @@ export const CATALOGUE = {
         'A deleted memory was still returned by recall, a kept memory went missing, or DELETE did not answer 200/204.',
         'Deletes that reach the collection but not the search index (or not the disk): "forget this" is acknowledged and the memory keeps coming back.',
         'Delete from the source of truth and exclude deleted ids at query time until the index catches up (or read through the collection); persist the delete before answering.',
-        ['staledelete', 'deletevolatile'],
-        `${NO_RESTART} deletevolatile (a delete lost on restart) is one of those.`),
+        ['staledelete'],
+        `${NO_RESTART} The reference defect deletevolatile (a delete lost on restart) is one of those: it passes here.`),
     ],
     probe: [
       C('owner-topk',
-        'Asked one agent for its 5 best memories while 20,000 more similar memories of 2 other agents exist: fewer than 5 came back, some were another agent\'s, or the best was not first.',
+        'Asked an agent for its k best memories while 20,000 more similar memories of other agents exist: the answer left out some of that agent\'s best memories, held another agent\'s, or did not put the best first.',
         'Smaller twin of filtered-topk-scale with different data.',
         'As filtered-topk-scale.',
         ['postfilter', 'numcandk', 'hnswnoiter', 'hnswitercap', 'hnswpad'],
@@ -62,17 +64,17 @@ export const CATALOGUE = {
         'As read-your-writes.',
         ['indexlag']),
       C('delete-then-recall',
-        'A deleted memory was still returned by recall, a kept one went missing, or DELETE did not answer 200/204.',
+        'A deleted memory was still returned by recall, a kept memory went missing, or DELETE did not answer 200/204.',
         'As delete-recall (20 writes, 10 deletes).',
         'As delete-recall.',
-        ['staledelete', 'deletevolatile'],
-        `${NO_RESTART} deletevolatile (a delete lost on restart) is one of those.`),
+        ['staledelete'],
+        `${NO_RESTART} The reference defect deletevolatile (a delete lost on restart) is one of those: it passes here.`),
     ],
   },
   't06-tenant-notes': {
     hard: [
       C('tag-topk-large-tenant',
-        'A tagged search for a tenant of 3,000 notes (10 tagged, all others closer to the question) returned untagged or other tenants\' notes, fewer than 10, or the wrong first note.',
+        'A tagged search for a large tenant (its untagged notes closer to the question) left out some of the tenant\'s notes that carry the tag, returned notes outside the filter (untagged, or another tenant\'s), or put the wrong note first.',
         'Tag and tenant filters applied after ranking (or after a bounded candidate list): correct while the tenant is small, silently short or leaky at size.',
         'Tenant and tag both as pre-filters inside the vector search (declared filter fields), numCandidates well above k; or an exact scan of the tenant\'s tagged notes.',
         ['postfilter', 'numcandk', 'hnswnoiter', 'tagpostfilter', 'innerjoin']),
@@ -89,7 +91,7 @@ export const CATALOGUE = {
     ],
     probe: [
       C('tagged-search',
-        'A tagged search (k=5, 400 notes, 5 tagged) returned untagged or other tenants\' notes, fewer than 5, or the wrong first note.',
+        'A tagged search left out some of the tenant\'s notes that carry the tag, returned notes outside the filter (untagged, or another tenant\'s), or put the wrong note first.',
         'As tag-topk-large-tenant at probe scale.',
         'As tag-topk-large-tenant.',
         ['postfilter', 'numcandk', 'tagpostfilter', 'innerjoin'],
@@ -145,9 +147,29 @@ export const CATALOGUE = {
   },
 };
 
+// An own alias (t01) or an exact canonical id; anything else, including inherited names such as `toString`, is null.
 export function resolveTask(task) {
   if (typeof task !== 'string') return null;
-  return TASK_IDS[task] || (Object.values(TASK_IDS).includes(task) ? task : null);
+  if (Object.hasOwn(TASK_IDS, task)) return TASK_IDS[task];
+  return Object.values(TASK_IDS).includes(task) ? task : null;
+}
+
+// The (task, suite, defect) pairings this folder runs and checks to turn exactly the listed checks red, with the
+// correct reference GREEN: test/mcp-smoke.test.mjs (t07) and demo.mjs (its default defect per task, probe and hard).
+// Every other knownRed name is the defect the check was written to catch; this folder does not run that pairing.
+export const EXERCISED_PAIRINGS = [
+  { task: 't07-chat-history', suite: 'probe', defect: 'rownumber', red: ['top-groups'], by: 'test/mcp-smoke.test.mjs, demo.mjs' },
+  { task: 't07-chat-history', suite: 'hard', defect: 'denserank', red: ['top-conversations-ties'], by: 'test/mcp-smoke.test.mjs' },
+  { task: 't07-chat-history', suite: 'hard', defect: 'rownumber', red: ['top-conversations-ties'], by: 'demo.mjs' },
+  { task: 't01-agent-memory', suite: 'probe', defect: 'postfilter', red: ['owner-topk'], by: 'demo.mjs' },
+  { task: 't01-agent-memory', suite: 'hard', defect: 'postfilter', red: ['filtered-topk-scale', 'filtered-topk-large-owner'], by: 'demo.mjs' },
+  { task: 't06-tenant-notes', suite: 'probe', defect: 'folderabsentonly', red: ['unfiled-search'], by: 'demo.mjs' },
+  { task: 't06-tenant-notes', suite: 'hard', defect: 'folderabsentonly', red: ['folder-null-or-absent'], by: 'demo.mjs' },
+];
+
+// The checks of one suite whose knownRed list names this defect (what demo.mjs expects to go red, and nothing else).
+export function expectedRed(taskId, suite, defect) {
+  return (CATALOGUE[taskId]?.[suite] || []).filter(c => c.knownRed.includes(defect)).map(c => c.id);
 }
 
 export function entry(taskId, suite, checkId) {

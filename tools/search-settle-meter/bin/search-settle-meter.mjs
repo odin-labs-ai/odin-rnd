@@ -2,7 +2,7 @@
 // search-settle-meter: how long after a write is a document returned by the store's SEARCH path?
 //
 //   ATLAS_CONNECTION_FILE=./conn.env node bin/search-settle-meter.mjs --target atlas [--n 50] [--poll-ms 25]
-//   PG_URI=... node bin/search-settle-meter.mjs --target pgvector
+//   PG_CONNECTION_FILE=./pg.env node bin/search-settle-meter.mjs --target pgvector
 //   node bin/search-settle-meter.mjs --target simulated --sim-lag-ms 400
 //
 // Options:
@@ -13,14 +13,16 @@
 //   --dims D              vector dimensions (default 64)
 //   --seed S              vector seed (default 1)
 //   --expect-max-ms MS    gate: exit 3 when p95 lag exceeds MS
-//   --connection-file F   KEY=VALUE file with ATLAS_URI= or PG_URI= (else the env vars, see README)
+//   --connection-file F   KEY=VALUE file with ATLAS_URI= or PG_URI= (else the env vars, see README; set exactly
+//                         one source: a URI variable together with a connection file is refused, exit 2)
 //   --json FILE           also write the full report (every sample) as JSON
 //   --sim-lag-ms MS       simulated target only: lag of every write
 //
-// Exit: 0 OK · 1 incomplete/error · 2 usage (including a connection string on argv) · 3 over --expect-max-ms
+// Exit: 0 OK · 1 incomplete/error · 2 usage or connection configuration (a connection string on argv, two
+// connection sources, no connection, or a scheme the target does not support) · 3 over --expect-max-ms
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { argvCarriesSecret, describe, resolveUri } from '../src/connection.mjs';
+import { argvCarriesSecret, describe, resolveUri, schemeFits } from '../src/connection.mjs';
 import { measureSettle, renderText } from '../src/meter.mjs';
 import { atlasVectorAdapter } from '../src/adapters/atlas-vector.mjs';
 import { pgvectorAdapter } from '../src/adapters/pgvector.mjs';
@@ -66,6 +68,8 @@ export async function main(argv, { env = process.env, log = console.log, err = c
   } else {
     let r;
     try { r = resolveUri(o.target, { env, connectionFile: o.connectionFile }); } catch (e) { err(e.message); return 2; }
+    // Constant message: the value is never echoed, in case it is a password pasted into the wrong place.
+    if (!schemeFits(o.target, r.uri)) { err(`refused: the ${o.target} connection string does not start with ${o.target === 'atlas' ? 'mongodb:// or mongodb+srv://' : 'postgresql:// or postgres://'}`); return 2; }
     target = { ...describe(r.uri), source: r.source };
     adapter = o.target === 'atlas' ? atlasVectorAdapter({ uri: r.uri, dims }) : pgvectorAdapter({ uri: r.uri, dims });
   }

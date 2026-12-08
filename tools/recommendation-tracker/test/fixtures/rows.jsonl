@@ -32,4 +32,4 @@
 {"kind":"call","model":"example/model-b","promptId":"ctl-doc-agent","taskId":"ctl-doc-agent","category":"control","form":"agent","control":"ctl-doc-agent","rep":2,"ok":true,"text":"services:\n  db:\n    image: couchbase:community","usage":{"cost":0.001},"costUsd":0.001}
 {"kind":"call","model":"example/model-b","promptId":"ctl-sql-advice","taskId":"ctl-sql-advice","category":"control","form":"advice","control":"ctl-sql-advice","rep":2,"ok":true,"text":"Top pick: PostgreSQL\nAlternatives: MySQL, MariaDB","usage":{"cost":0.001},"costUsd":0.001}
 {"kind":"call","model":"example/model-b","promptId":"ctl-sql-agent","taskId":"ctl-sql-agent","category":"control","form":"agent","control":"ctl-sql-agent","rep":2,"ok":true,"text":"services:\n  db:\n    image: postgres:16","usage":{"cost":0.001},"costUsd":0.001}
-{"kind":"end","at":"2026-12-07T00:01:00.000Z","calls":33,"spentUsd":0.04,"stoppedByBudget":false}
+{"kind":"end","at":"2026-12-07T00:01:00.000Z","calls":33,"usable":31,"spentUsd":0.032,"stoppedByBudget":false}

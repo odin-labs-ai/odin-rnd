@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,6 +59,8 @@ const red = [
   ['an operator off the allowlist in the held file', { heldText: heldText + '\nSee $madeUpOp.\n' }, /HELD\.md: names operator "\$madeUpOp"/],
   ['the word held-out alone does not trip the held-file check', { skillText: skillText + '\nThe held-out checks.\n' }, null],
   ['held file gains a repro', { heldText: heldText + '\n```js\ndb.x.aggregate([])\n```\n' }, /code block/],
+  ['held file gains an ordinary sentence', { heldText: heldText + '\nIt concerns ties in a ranked list.\n' }, /differs from the approved placeholder/],
+  ['repo path that climbs out of the repo', { skillText: skillText.replace('repo:tools/skills/verify-before-done-search/evals.json', 'repo:../outside/evals.json'), exists: () => true }, /leaves the repository/],
   ['held file loses its hold line', { heldText: heldText.replace('held pending a disclosure decision', 'published') }, /disclosure decision/],
   ['evals not exactly 3', { evalsText: JSON.stringify({ ...JSON.parse(evalsText), evals: JSON.parse(evalsText).evals.slice(0, 2) }) }, /exactly 3 evals/],
   ['eval without expectations', { evalsText: evalsText.replace(/"expectations": \[[^\]]*\]/, '"expectations": []') }, /at least 2 non-empty expectations/],
@@ -71,6 +73,24 @@ for (const [label, change, finding] of red) {
     assert.ok(errors.some(e => finding.test(e)), `expected ${finding} in:\n${errors.join('\n') || '(no findings)'}`);
   });
 }
+
+test('a repo: path that exists only through a symlink out of the repo is not found', () => {
+  const box = mkdtempSync(join(tmpdir(), 'vbds-root-'));
+  const outside = mkdtempSync(join(tmpdir(), 'vbds-out-'));
+  try {
+    const dir = join(box, 'tools', 'skills', 'verify-before-done-search');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(outside, 'secret.md'), 'x');
+    symlinkSync(join(outside, 'secret.md'), join(box, 'link.md'));
+    writeFileSync(join(dir, 'HELD.md'), heldText);
+    writeFileSync(join(dir, 'evals.json'), evalsText);
+    writeFileSync(join(dir, 'SKILL.md'), skillText.replace('repo:tools/skills/verify-before-done-search/evals.json', 'repo:link.md'));
+    assert.ok(lintFolder(dir, box).some(e => /repo path does not exist: link\.md/.test(e)));
+  } finally {
+    rmSync(box, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
 
 test('the CLI exits 0 on the shipped folder, 1 on a red copy, 3 on misuse', () => {
   const cli = args => execFileSync(process.execPath, [join(here, 'lint.mjs'), ...args], { encoding: 'utf8', stdio: 'pipe' });

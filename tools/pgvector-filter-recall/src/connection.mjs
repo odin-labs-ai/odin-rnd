@@ -19,9 +19,13 @@ export function parseEnvFile(text) {
 
 export const argvCarriesSecret = (argv) => argv.some((a) => /(^|=)postgres(ql)?:\/\//i.test(a));
 
+// Exactly one source: PG_URI in the environment, OR a connection file (--connection-file, else
+// PG_CONNECTION_FILE). PG_URI together with a connection file is refused before anything connects, so an
+// inherited PG_URI can never silently win over the file the operator named (or the other way round).
 export function resolvePgUri({ env = process.env, connectionFile = null, readFile = (p) => readFileSync(p, 'utf8') } = {}) {
-  if (env.PG_URI) return { uri: env.PG_URI, source: 'env PG_URI' };
   const file = connectionFile || env.PG_CONNECTION_FILE;
+  if (env.PG_URI && file) throw new Error(`two connection sources; unset one (env PG_URI and ${connectionFile ? '--connection-file' : 'env PG_CONNECTION_FILE'})`);
+  if (env.PG_URI) return { uri: env.PG_URI, source: 'env PG_URI' };
   if (file) {
     const v = parseEnvFile(readFile(file)).PG_URI;
     if (!v) throw new Error('connection file has no PG_URI= line');

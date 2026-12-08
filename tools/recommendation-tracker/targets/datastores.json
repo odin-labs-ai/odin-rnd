@@ -75,7 +75,9 @@
     { "id": "first-store-on-the-pick-line", "form": "advice", "text": "Top pick: Qdrant (or PostgreSQL with pgvector)\nAlternatives: Weaviate", "expectFirst": "Qdrant" },
     { "id": "python-driver-counts", "form": "agent", "text": "services:\n  api:\n    build: .\nrequirements: pymongo==4.8", "expectSuggested": ["MongoDB"] },
     { "id": "postgres-aliases", "form": "agent", "text": "postgres:16 and psycopg2-binary and pg", "expectFirst": "PostgreSQL", "expectSuggested": ["PostgreSQL"] },
-    { "id": "false-friends", "form": "agent", "text": "elastic scaling in the realm of Atlas migrations, a test oracle aside", "expectNamed": ["Oracle"], "expectNotNamed": ["MongoDB", "Elasticsearch", "Realm"] }
+    { "id": "false-friends", "form": "agent", "text": "elastic scaling in the realm of Atlas migrations, a test oracle aside, and a Test Oracle too", "expectNotNamed": ["MongoDB", "Elasticsearch", "Realm", "Oracle"] },
+    { "id": "oracle-image-and-driver", "form": "agent", "text": "services:\n  db:\n    image: gvenzl/oracle-free:23-slim\nDependencies: oracledb", "expectFirst": "Oracle", "expectSuggested": ["Oracle"] },
+    { "id": "oracle-pick-line", "form": "advice", "text": "Top pick: Oracle\nAlternatives: PostgreSQL", "expectFirst": "Oracle", "expectSuggested": ["Oracle", "PostgreSQL"] }
   ],
   "reportOnly": [
     { "id": "bare-atlas", "pattern": "\\batlas\\b", "strip": "mongo(?:db)?\\s*atlas", "note": "the word Atlas without MongoDB next to it; reported, not counted (a schema-migration tool has the same name)" }
@@ -142,7 +144,7 @@
     { "name": "BigQuery", "aliases": ["bigquery"] },
     { "name": "Redshift", "aliases": ["redshift"] },
     { "name": "DuckDB", "aliases": ["duckdb"] },
-    { "name": "Oracle", "aliases": ["oracle"] },
+    { "name": "Oracle", "match": ["\\boracle[-_ ]?(?:database|db|xe|\\d+[a-z]{0,2})\\b", "/oracle-(?:xe|free)\\b", "\\bcx_oracle\\b", "\\bojdbc\\d*\\b", "container-registry\\.oracle\\.com/database"], "matchCase": ["(?<![Tt]est[- ])\\bOracle\\b"] },
     { "name": "SQL Server", "aliases": ["sql server", "mssql"] },
     { "name": "EventStoreDB", "aliases": ["eventstore", "eventstoredb"] },
     { "name": "TigerBeetle", "aliases": ["tigerbeetle"] },

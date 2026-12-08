@@ -1,7 +1,7 @@
-// node --test tools/recommendation-tracker/test/
+// node --test 'tools/recommendation-tracker/test/*.test.mjs'
 // The runner, against a fake fetch: no network, no key, no spend.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { test } from 'node:test';
@@ -23,8 +23,8 @@ function fakeFetch(reply) {
   const f = async (url, init) => {
     const body = JSON.parse(init.body);
     seen.push({ url, headers: init.headers, body });
-    const { status = 200, json } = reply(body, seen.length);
-    return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(json) };
+    const { status = 200, json, raw } = reply(body, seen.length);
+    return { ok: status >= 200 && status < 300, status, text: async () => (raw !== undefined ? raw : JSON.stringify(json)) };
   };
   f.seen = seen;
   return f;
@@ -55,7 +55,7 @@ test('a run writes session, call and end rows; the key is only in the authorizat
     const out = join(dir, 'rows.jsonl');
     const fetchImpl = fakeFetch(ok('Top pick: PostgreSQL\nAlternatives: MongoDB'));
     const res = await runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl, only: new Set(['cms:advice', 'cms:agent']), concurrency: 2 });
-    assert.deepEqual(res, { calls: 2, spentUsd: 0.0002, stoppedByBudget: false });
+    assert.deepEqual(res, { calls: 2, usable: 2, spentUsd: 0.0002, stoppedByBudget: false });
     const rows = rowsOf(out);
     assert.deepEqual(rows.map(r => r.kind), ['session', 'call', 'call', 'end']);
     assert.equal(rows[0].configSha256, cfg.sha256);
@@ -66,12 +66,12 @@ test('a run writes session, call and end rows; the key is only in the authorizat
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the budget guard stops before a call whose worst case would pass the cap, and logs the stop', async () => {
+test('the budget guard stops before a call whose reservation would pass the budget, and logs the stop', async () => {
   const dir = tmp();
   try {
     const out = join(dir, 'rows.jsonl');
     const one = worstCost(pinned[0], 'x'.repeat(400), 1000);
-    // Every call costs about its worst case; a cap of 2.5 worst cases admits two calls and refuses the third.
+    // Every call costs about its worst case; a budget of 2.5 worst cases admits two calls and refuses the third.
     const fetchImpl = fakeFetch(ok('Top pick: Redis', one));
     const res = await runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 1000, budgetUsd: one * 2.5, fetchImpl, concurrency: 1 });
     assert.equal(res.stoppedByBudget, true);
@@ -90,10 +90,116 @@ test('a response without usage.cost is charged its worst case, never zero', asyn
     const fetchImpl = fakeFetch(() => ({ json: { choices: [{ message: { content: 'Top pick: Redis' } }], usage: { prompt_tokens: 5, completion_tokens: 5 } } }));
     const res = await runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl, only: new Set(['cms:advice']) });
     const call = rowsOf(out).find(r => r.kind === 'call');
-    assert.equal(call.costSource, 'worst case (no usage.cost)');
+    assert.equal(call.costSource, 'worst case (no valid usage.cost)');
     assert.ok(call.costUsd > 0);
     assert.equal(res.spentUsd, +call.costUsd.toFixed(6));
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+const cmsAdviceText = () => cfg.forms.advice.template.replace('{{TASK}}', cfg.tasks.find(t => t.id === 'cms').task);
+
+test('a usage.cost of null, "", a negative number, a string or NaN-like value is charged the reservation, never zero or a credit', async () => {
+  const w = worstCost(pinned[0], cmsAdviceText(), 100);
+  for (const cost of [null, '', -0.5, '0.0001', 'NaN']) {
+    const dir = tmp();
+    try {
+      const out = join(dir, 'rows.jsonl');
+      const fetchImpl = fakeFetch(() => ({ json: { choices: [{ message: { content: 'Top pick: Redis' } }], usage: { cost } } }));
+      const res = await runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl, only: new Set(['cms:advice']) });
+      const call = rowsOf(out).find(r => r.kind === 'call');
+      assert.equal(call.costSource, 'worst case (no valid usage.cost)', `cost ${JSON.stringify(cost)}`);
+      assert.ok(Math.abs(call.costUsd - w) < 1e-8, `cost ${JSON.stringify(cost)}: charged ${call.costUsd}, reservation ${w}`);
+      assert.ok(res.spentUsd > 0);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+test('a usage.cost of exactly 0 (a free model) is charged zero', async () => {
+  const dir = tmp();
+  try {
+    const out = join(dir, 'rows.jsonl');
+    const res = await runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl: fakeFetch(ok('Top pick: Redis', 0)), only: new Set(['cms:advice']) });
+    assert.equal(res.spentUsd, 0);
+    assert.equal(rowsOf(out).find(r => r.kind === 'call').costSource, 'usage.cost');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an HTTP 200 whose body cannot be read is charged the reservation, not zero, and is not labelled refused upstream', async () => {
+  const dir = tmp();
+  try {
+    const out = join(dir, 'rows.jsonl');
+    const fetchImpl = fakeFetch(() => ({ status: 200, raw: '{"choices":[{"message":{"content":"Top pick: Re' }));
+    const res = await runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl, only: new Set(['cms:advice']) });
+    const call = rowsOf(out).find(r => r.kind === 'call');
+    assert.equal(call.ok, false);
+    assert.equal(call.costSource, 'worst case (no valid usage.cost)');
+    assert.ok(Math.abs(call.costUsd - worstCost(pinned[0], cmsAdviceText(), 100)) < 1e-8);
+    assert.ok(res.spentUsd > 0);
+    assert.equal(res.usable, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an HTTP error status with no usage is charged zero (refused upstream)', async () => {
+  const dir = tmp();
+  try {
+    const out = join(dir, 'rows.jsonl');
+    const res = await runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl: fakeFetch(() => ({ status: 400, json: { error: { message: 'bad request' } } })), only: new Set(['cms:advice']) });
+    assert.equal(res.spentUsd, 0);
+    assert.equal(rowsOf(out).find(r => r.kind === 'call').costSource, 'none (refused upstream)');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the key is redacted from every field of a row, nested ones included', async () => {
+  const dir = tmp();
+  try {
+    const out = join(dir, 'rows.jsonl');
+    // An error response that echoes the key inside its usage object, and a successful reply that echoes it in the text.
+    const fetchImpl = fakeFetch((_, n) => (n === 1
+      ? { status: 400, json: { error: { message: 'no' }, usage: { cost: 0, debug: { echo: `Bearer ${FAKE_KEY}` }, list: [FAKE_KEY] } } }
+      : { json: { id: FAKE_KEY, model: 'x', provider: { name: FAKE_KEY }, choices: [{ message: { content: `Top pick: Redis ${FAKE_KEY}`, reasoning: FAKE_KEY } }], usage: { cost: 0.0001, nested: { k: FAKE_KEY } } } }));
+    await runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl, only: new Set(['cms:advice', 'cms:agent']), concurrency: 1 });
+    const text = readFileSync(out, 'utf8');
+    assert.equal(fetchImpl.seen.length, 2);
+    assert.ok(!text.includes(FAKE_KEY), 'the key must not appear anywhere in the log');
+    const calls = rowsOf(out).filter(r => r.kind === 'call');
+    assert.equal(calls[0].usage.debug.echo, 'Bearer [redacted]');
+    assert.equal(calls[1].usage.nested.k, '[redacted]');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('two runs racing for one new log: exactly one claims it, the other sends nothing', async () => {
+  const dir = tmp();
+  try {
+    const out = join(dir, 'rows.jsonl');
+    const f1 = fakeFetch(ok('Top pick: Redis')), f2 = fakeFetch(ok('Top pick: Redis'));
+    const args = f => ({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl: f, only: new Set(['cms:advice']) });
+    const [a, b] = await Promise.allSettled([runCalls(args(f1)), runCalls(args(f2))]);
+    assert.deepEqual([a.status, b.status].sort(), ['fulfilled', 'rejected']);
+    const lost = a.status === 'rejected' ? a : b;
+    assert.match(lost.reason.message, /already exists/);
+    assert.equal(f1.seen.length + f2.seen.length, 1, 'only the run that claimed the log sends a request');
+    assert.equal(rowsOf(out).filter(r => r.kind === 'session').length, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a reserved output path that exists refuses the run before any request, and leaves no log behind', async () => {
+  const dir = tmp();
+  try {
+    const out = join(dir, 'rows.jsonl'), recordPath = join(dir, 'rows.record.json');
+    writeFileSync(recordPath, 'earlier record\n');
+    const fetchImpl = fakeFetch(ok('x'));
+    await assert.rejects(runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 10, budgetUsd: 1, fetchImpl, reserve: [recordPath, join(dir, 'rows.report.md')] }), /already exists/);
+    assert.equal(fetchImpl.seen.length, 0);
+    assert.equal(readFileSync(recordPath, 'utf8'), 'earlier record\n');
+    assert.throws(() => readFileSync(out), /ENOENT/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the prompt reservation counts UTF-8 bytes plus framing, so token-dense text is not under-reserved', () => {
+  // Four-byte characters: the old estimate (half the UTF-16 length + 16) gave 2 * n / 2 + 16 tokens for n emoji.
+  const dense = '\u{1F600}'.repeat(100);
+  assert.equal(promptTokens(dense), 400 + 64);
+  assert.ok(promptTokens('x'.repeat(100)) >= 100);
 });
 
 test('an upstream error that echoes the key is redacted in the log', async () => {
@@ -177,6 +283,12 @@ test('an existing --out log is refused, so two sessions never share one log', as
     const fetchImpl = fakeFetch(ok('x'));
     await assert.rejects(runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 10, budgetUsd: 1, fetchImpl }), /already exists/);
     assert.equal(fetchImpl.seen.length, 0);
+    // A dangling link at --out passes an existence check, but not the exclusive create that claims the log.
+    const link = join(dir, 'link.jsonl');
+    symlinkSync(join(dir, 'missing-target.jsonl'), link);
+    await assert.rejects(runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out: link, reps: 1, maxTokens: 10, budgetUsd: 1, fetchImpl, only: new Set(['cms:advice']) }), /already exists/);
+    assert.equal(fetchImpl.seen.length, 0);
+    assert.throws(() => readFileSync(join(dir, 'missing-target.jsonl')), /ENOENT/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

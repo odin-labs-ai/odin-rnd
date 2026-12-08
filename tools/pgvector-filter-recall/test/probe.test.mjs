@@ -8,6 +8,7 @@ import { renderText } from '../src/report.mjs';
 import { runProbe } from '../src/run.mjs';
 import { main, parseArgs } from '../bin/pgvector-filter-recall.mjs';
 import { fakePg } from './fake-pg.mjs';
+import { isCreateOnly } from './create-only.mjs';
 // Connection strings with a user and password are built at load time, so this file holds no literal
 // credential-shaped URI for a secret scanner to flag. The values are fake.
 const cred = (scheme, user, pass) => scheme + '://' + [user, pass].join(':') + '@';
@@ -43,6 +44,16 @@ test('scoring: hits, under-fill, tie swaps at the k-th distance, missed ranks', 
   // id 9 ties the exact 3rd distance: an equal-distance swap is a hit, not a miss
   const tie = scoreQuery(exact, [{ id: 1, d: 0.1 }, { id: 2, d: 0.2 }, { id: 9, d: 0.3 }], 3);
   assert.equal(tie.hits, 3); assert.deepEqual(tie.missedRanks, []);
+  // R40: a boundary tie never stands in for a strictly closer missing row. k=2, exact 0.1 and 0.3; the index
+  // returns the exact 2nd row and another row at 0.3: rank 1 is missing, so 1 hit and missed rank 1.
+  const k2 = scoreQuery([{ id: 1, d: 0.1 }, { id: 2, d: 0.3 }], [{ id: 2, d: 0.3 }, { id: 7, d: 0.3 }], 2);
+  assert.equal(k2.hits, 1); assert.deepEqual(k2.missedRanks, [1]);
+  assert.equal(aggregateCell([k2], [1], 2).recall, 0.5, 'a perfect-recall gate must not pass this query');
+  // two tie rows can cover only as many missing boundary rows as there are: exact 0.1,0.3,0.3 (k=3), got 1 + two others at 0.3
+  const twoTies = scoreQuery([{ id: 1, d: 0.1 }, { id: 2, d: 0.3 }, { id: 3, d: 0.3 }], [{ id: 1, d: 0.1 }, { id: 8, d: 0.3 }, { id: 9, d: 0.3 }], 3);
+  assert.equal(twoTies.hits, 3); assert.deepEqual(twoTies.missedRanks, []);
+  const oneBoundaryMissing = scoreQuery([{ id: 1, d: 0.1 }, { id: 2, d: 0.2 }, { id: 3, d: 0.3 }], [{ id: 2, d: 0.2 }, { id: 8, d: 0.3 }, { id: 9, d: 0.3 }], 3);
+  assert.equal(oneBoundaryMissing.hits, 2); assert.deepEqual(oneBoundaryMissing.missedRanks, [1]);
   const graphMiss = scoreQuery(exact, [{ id: 2, d: 0.2 }, { id: 3, d: 0.3 }, { id: 8, d: 0.35 }], 3);
   assert.equal(graphMiss.hits, 2); assert.deepEqual(graphMiss.missedRanks, [1]);
   assert.equal(scoreQuery(exact, [{ id: 2, d: 0.2 }, { id: 1, d: 0.1 }], 3).ordered, false);
@@ -58,10 +69,19 @@ test('statistics: Wilson interval, per-cell totals, spread across builds, gate',
   const s = spreadAcrossBuilds([perfect, poor]);
   assert.deepEqual(s.recall, { min: 0.2, median: 0.6, max: 1 });
   assert.equal(s.outsideFirstBuildCI, 1);
-  const rows = [{ arm: 'forced', iterative_scan: 'off', ef_search: 40, shape: 's0', spread: s }, { arm: 'exact', shape: 's0', spread: s }];
+  const viaHnsw = [{ hnswPlans: 1, queries: 1 }, { hnswPlans: 1, queries: 1 }];
+  const rows = [{ arm: 'forced', iterative_scan: 'off', ef_search: 40, shape: 's0', perBuild: viaHnsw, spread: s }, { arm: 'exact', shape: 's0', spread: s }];
   assert.equal(gate(rows, {}).length, 0);
   assert.equal(gate(rows, { failOnUnderfill: true }).length, 1, 'the exact arm is never gated');
   assert.match(gate(rows, { minRecall: 0.9 })[0].why, /recall min 0.2000 < 0.9/);
+  // R41: a forced row whose plans did not all use HNSW fails either gate, even with perfect recall
+  const clean = spreadAcrossBuilds([perfect]);
+  const fallback = [{ arm: 'forced', iterative_scan: 'off', ef_search: 40, shape: 's0', perBuild: [{ hnswPlans: 0, queries: 1 }], spread: clean }];
+  assert.equal(gate(fallback, {}).length, 0, 'no gate set, nothing gated');
+  assert.match(gate(fallback, { minRecall: 0 })[0].why, /^no-hnsw-plan: HNSW index in 0\/1 plans/);
+  assert.match(gate(fallback, { failOnUnderfill: true })[0].why, /^no-hnsw-plan/);
+  const plannerRow = [{ ...fallback[0], arm: 'planner' }];
+  assert.equal(gate(plannerRow, { failOnUnderfill: true, minRecall: 0 }).length, 0, 'the planner arm records its plans, it is not required to use HNSW');
 });
 
 test('SQL: only create/insert/analyze/set/select statements; identifiers and integers validated', () => {
@@ -74,7 +94,13 @@ test('SQL: only create/insert/analyze/set/select statements; identifiers and int
     query({ schema: 'pgfr_x', table: 'items_b2', form: 'index', scoped: false }),
     postFilterQuery({ schema: 'pgfr_x', table: 'items_b2' }),
   ];
-  for (const s of stmts) assert.match(s, /^(CREATE (EXTENSION IF NOT EXISTS|SCHEMA|TABLE|INDEX)|INSERT INTO|ANALYZE|SET|RESET ALL|SELECT)\b/, s);
+  // R48: every statement must be WHOLLY one create-only shape (anchored), not just start with an allowed verb
+  for (const s of stmts) assert.ok(isCreateOnly(s), s);
+  for (const s of stmts) assert.ok(!isCreateOnly(`${s}; ALTER SCHEMA pgfr_x RENAME TO pgfr_y`), `a trailing second statement must be refused: ${s}`);
+  assert.ok(!isCreateOnly('CREATE INDEX ON pgfr_x.items (scope); UPDATE pgfr_x.items SET scope = $1'));
+  assert.ok(!isCreateOnly('ANALYZE pgfr_x.items; ALTER TABLE pgfr_x.items RENAME TO gone'));
+  assert.ok(!isCreateOnly('ANALYZE pgfr_x.items\n'), 'trailing text, even a newline, is refused');
+  assert.ok(!isCreateOnly('SET search_path = public'), 'SET is allowed only for the settings the probe uses');
   assert.throws(() => ddl({ schema: 'x; select 1', dims: 8 }), /safe lower-case SQL identifier/);
   assert.throws(() => query({ schema: 'pgfr_x', table: 'Items', form: 'index' }), /identifier/);
   assert.throws(() => cellSettings({ arm: 'forced', iterative: 'off', efSearch: 0, iterativeSupported: true }), /ef_search/);
@@ -101,7 +127,50 @@ test('probe end to end (fake pgvector): iterative scan fills every scope, the ex
   assert.equal(cell(r, 'exact', null, 's0_15').spread.recall.min, 1);
   // every statement the probe issued was in fake-pg's create-only vocabulary (it throws otherwise)
   assert.ok(pg.statements.some((s) => s.startsWith('CREATE TABLE pgfr_test.items_b2 (LIKE')));
-  assert.match(renderText(r), /scratch schema pgfr_test is left in place/);
+  assert.equal(r.schemaCreated, true);
+  assert.match(renderText(r), /scratch schema pgfr_test was created by this run and is left in place: remove it/);
+});
+
+test('create-only: every statement of a full run (both arms, all modes, postfilter) is wholly allowed; the fake refuses trailing text', async () => {
+  const pg = fakePg();
+  const r = await runProbe(pg, small({ arms: ['forced', 'planner'], iterative: ['off', 'relaxed_order', 'strict_order'], includePostfilter: true }));
+  assert.equal(r.error, undefined, r.error);
+  for (const kind of ['INSERT INTO pgfr_test.items (', 'SELECT 1 FROM pg_namespace', 'EXPLAIN (FORMAT JSON) SELECT id, d FROM (', 'CREATE INDEX items_b2_hnsw']) {
+    assert.ok(pg.statements.some((s) => s.startsWith(kind)), `the run issued ${kind}`);
+  }
+  const bad = pg.statements.filter((s) => !isCreateOnly(s) || s.includes(';'));
+  assert.deepEqual(bad, []);
+  // negative: an allowed statement followed by a second statement is refused by the fake itself
+  const f = fakePg({ existingSchemas: ['pgfr_x'] });
+  await assert.rejects(f.query('ANALYZE pgfr_x.items; ALTER SCHEMA pgfr_x RENAME TO pgfr_y'), /outside the create-only vocabulary/);
+  await assert.rejects(f.query('CREATE INDEX ON pgfr_x.items (scope) WHERE true; UPDATE pgfr_x.items SET scope = $1', ['x']), /outside the create-only vocabulary/);
+  await assert.rejects(f.query('CREATE SCHEMA pgfr_z; ALTER SCHEMA pgfr_x RENAME TO pgfr_y'), /outside the create-only vocabulary/);
+});
+
+test('forced cells count only with an HNSW plan in every query: an exact fallback is marked no-hnsw-plan and fails the gate', async () => {
+  // the fake's forced plan falls back to an exact scan: perfect recall, no HNSW index in any plan
+  const r = await runProbe(fakePg({ forcedUsesHnsw: false }), small());
+  assert.equal(r.error, undefined, r.error);
+  const c = cell(r, 'forced', 'off', 's0_15');
+  assert.equal(c.spread.recall.min, 1, 'the fallback scores perfect recall');
+  assert.equal(c.spread.underFill.max, 0);
+  assert.equal(c.hnswEveryPlan, false);
+  assert.ok(c.perBuild.every((b) => b.hnswPlans === 0));
+  assert.ok(gate(r.rows, { failOnUnderfill: true }).every((g) => /^no-hnsw-plan/.test(g.why)));
+  assert.equal(gate(r.rows, { failOnUnderfill: true }).length, 6, 'all 6 forced cells (2 modes x 3 shapes)');
+  assert.match(renderText(r), /forced {5}off .* s0_15 .*no-hnsw-plan \(HNSW in 0\/8\)/);
+  // with HNSW in every plan the same cells carry hnswEveryPlan
+  const ok = await runProbe(fakePg(), small());
+  assert.ok(ok.rows.filter((x) => x.arm === 'forced').every((x) => x.hnswEveryPlan === true));
+  // the CLI: a gate that would otherwise pass exits 4
+  const args = ['--rows', '1500', '--dims', '16', '--scopes', '15,300', '--nq', '8', '--builds', '1', '--arms', 'forced', '--ef', '40', '--seed', '3', '--topics', '20', '--schema', 'pgfr_cli', '--iterative', 'relaxed_order'];
+  const env = { PG_URI: (cred('postgresql', 'u', 'p') + 'fake:5432/d') };
+  assert.equal(await main([...args, '--fail-on-underfill'], { ...quiet(), env, makeClient: () => fakePg() }), 0);
+  for (const g of [['--fail-on-underfill'], ['--min-recall', '0']]) {
+    const out = quiet();
+    assert.equal(await main([...args, ...g], { ...out, env, makeClient: () => fakePg({ forcedUsesHnsw: false }) }), 4, g.join(' '));
+    assert.match(out.out.join('\n'), /GATE: 3 failing cell.*\n.*no-hnsw-plan/s);
+  }
 });
 
 test('KNOWN-RED: iterative_scan off on a small scope under-fills; the post-filter form comes back short', async () => {
@@ -120,8 +189,25 @@ test('KNOWN-RED: iterative_scan off on a small scope under-fills; the post-filte
 test('the probe refuses a schema that already exists and an old pgvector with iterative modes', async () => {
   const r1 = await runProbe(fakePg({ existingSchemas: ['pgfr_test'] }), small());
   assert.match(r1.error, /already exists/);
+  // R33: a refused run created nothing, so it must not tell the operator to remove the existing schema
+  assert.equal(r1.schemaCreated, false);
+  const t1 = renderText(r1);
+  assert.doesNotMatch(t1, /remove it|scratch schema pgfr_test/);
+  assert.match(t1, /this run created no scratch schema; schema pgfr_test is not the probe's to remove/);
+  const viaCli = quiet();
+  assert.equal(await main(['--schema', 'pgfr_taken'], { ...viaCli, env: { PG_URI: (cred('postgresql', 'u', 'p') + 'fake:5432/d') }, makeClient: () => fakePg({ existingSchemas: ['pgfr_taken'] }) }), 1);
+  assert.doesNotMatch(viaCli.out.join('\n'), /remove it/);
+  // a CREATE SCHEMA that itself fails (created concurrently after the check) is not this run's schema either
+  const racing = fakePg();
+  const raceQuery = racing.query;
+  racing.query = (text, params) => (text === 'CREATE SCHEMA pgfr_test' ? Promise.reject(new Error('schema "pgfr_test" already exists')) : raceQuery(text, params));
+  const r0 = await runProbe(racing, small());
+  assert.equal(r0.schemaCreated, false);
+  assert.doesNotMatch(renderText(r0), /remove it/);
   const r2 = await runProbe(fakePg({ pgvector: '0.7.4' }), small());
   assert.match(r2.error, /no hnsw.iterative_scan/);
+  assert.equal(r2.schemaCreated, true, 'this refusal comes after CREATE SCHEMA, so the schema is the run\'s own');
+  assert.match(renderText(r2), /scratch schema pgfr_test was created by this run and is left in place: remove it/);
   const r3 = await runProbe(fakePg({ pgvector: '0.7.4' }), small({ iterative: ['off'] }));
   assert.equal(r3.error, undefined);
 });
@@ -131,6 +217,13 @@ test('connections: env or file, never argv; described without the password', () 
   assert.equal(resolvePgUri({ env: {}, connectionFile: '/c', readFile: () => ('PG_URI="' + cred('postgresql', 'u', 'p') + 'h:5/d"\n') }).uri, (cred('postgresql', 'u', 'p') + 'h:5/d'));
   assert.throws(() => resolvePgUri({ env: {} }), /no connection/);
   assert.throws(() => resolvePgUri({ env: { PG_CONNECTION_FILE: '/c' }, readFile: () => 'X=1' }), /no PG_URI= line/);
+  // R27: PG_URI plus a connection file (flag or env) is refused; neither silently wins
+  const reads = [];
+  const readFile = (p) => { reads.push(p); return 'PG_URI=' + cred('postgresql', 'u', 'p') + 'file/d'; };
+  assert.throws(() => resolvePgUri({ env: { PG_URI: 'postgresql://a@env/d' }, connectionFile: '/c', readFile }), /two connection sources; unset one \(env PG_URI and --connection-file\)$/);
+  assert.throws(() => resolvePgUri({ env: { PG_URI: 'postgresql://a@env/d', PG_CONNECTION_FILE: '/c' }, readFile }), /two connection sources; unset one \(env PG_URI and env PG_CONNECTION_FILE\)$/);
+  assert.deepEqual(reads, [], 'refused before reading the file');
+  assert.equal(resolvePgUri({ env: { PG_CONNECTION_FILE: '/c' }, connectionFile: '/d', readFile }).source, '--connection-file');
   assert.deepEqual(describe((cred('postgresql', 'user', 'secret') + 'db:5433/x')), { scheme: 'postgresql', host: 'db:5433' });
   assert.ok(argvCarriesSecret([('--x=' + cred('postgres', 'u', 'p') + 'h/d')]) && !argvCarriesSecret(['--connection-file', 'c.env']));
 });
@@ -145,6 +238,20 @@ test('CLI: usage errors exit 2, a connection string on argv is refused, the gate
   assert.match(parseArgs(['--schema', 'Bad-Name']).error, /identifier/);
   assert.match(parseArgs(['--min-recall', '2']).error, /min-recall/);
   assert.equal(await main([], { ...quiet(), env: {} }), 2, 'no connection configured');
+  // R27 + R28: refused with exit 2 BEFORE any client is made or connected
+  let made = 0;
+  const spy = () => { made++; return fakePg(); };
+  const envUri = { PG_URI: (cred('postgresql', 'u', 'p') + 'fake:5432/d') };
+  const two = quiet();
+  assert.equal(await main(['--connection-file', '/nonexistent/pg.env', '--schema', 'pgfr_two'], { ...two, env: envUri, makeClient: spy }), 2);
+  assert.match(two.out.join('\n'), /two connection sources; unset one/);
+  assert.equal(await main(['--schema', 'pgfr_two'], { ...quiet(), env: { ...envUri, PG_CONNECTION_FILE: '/nonexistent/pg.env' }, makeClient: spy }), 2);
+  for (const bad of [['--json', '--fail-on-underfill'], ['--json', '--min-recall', '0.9'], ['--min-recall', '--fail-on-underfill'], ['--schema', '--help'], ['--connection-file', '--json', 'out.json']]) {
+    const o = quiet();
+    assert.equal(await main(bad, { ...o, env: envUri, makeClient: spy }), 2, bad.join(' '));
+    assert.match(o.out.join('\n'), /needs a value, got the option --/);
+  }
+  assert.equal(made, 0, 'no client was made for a refused invocation');
   const args = ['--rows', '1500', '--dims', '16', '--scopes', '15,300', '--nq', '8', '--builds', '1', '--arms', 'forced', '--ef', '40', '--seed', '3', '--topics', '20', '--schema', 'pgfr_cli'];
   const env = { PG_URI: (cred('postgresql', 'u', 'p') + 'fake:5432/d') };
   const green = quiet();
@@ -157,4 +264,15 @@ test('CLI: usage errors exit 2, a connection string on argv is refused, the gate
   const refusing = { ...fakePg(), async connect() { throw new Error('ECONNREFUSED'); } };
   assert.equal(await main(args, { ...down, env, makeClient: () => refusing }), 1);
   assert.ok(!down.out.join('\n').includes('u:p@'));
+});
+
+test('no vector extension: the probe stops before creating anything and never installs it', async () => {
+  const pg = fakePg({ pgvector: null });
+  const q = quiet();
+  const code = await main(['--rows', '1500', '--dims', '16', '--scopes', '15,300', '--nq', '8', '--builds', '1', '--arms', 'forced', '--schema', 'pgfr_noext'],
+    { ...q, env: { PG_URI: cred('postgresql', 'u', 'p') + 'fake:5432/d' }, makeClient: () => pg });
+  assert.equal(code, 1);
+  assert.ok(!pg.statements.some(s => /^CREATE /.test(s)), 'nothing was created');
+  assert.ok(!pg.statements.some(s => /EXTENSION/.test(s) && !/^SELECT/.test(s)), 'no extension statement');
+  assert.match(q.out.join('\n'), /vector extension is not installed/);
 });

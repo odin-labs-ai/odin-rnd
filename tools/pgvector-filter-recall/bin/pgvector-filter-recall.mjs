@@ -18,12 +18,15 @@
 //   --seed S --topics T --noise X  fixture shape [1 / 50 / 0.35]
 //   --schema NAME          scratch schema to CREATE (refused if it exists) [pgfr_<time>_<random>]
 //   --include-postfilter   also run the KNOWN-RED 'top-k first, filter after' form (proves the probe sees under-fill)
-//   --connection-file F    KEY=VALUE file with PG_URI= (else PG_URI / PG_CONNECTION_FILE env)
+//   --connection-file F    KEY=VALUE file with PG_URI= (else PG_CONNECTION_FILE env; or PG_URI env alone)
+//                          PG_URI together with a connection file is refused (exit 2): two connection sources
 //   --json FILE            full report (every cell, every build) as JSON
 //   --fail-on-underfill    gate: exit 4 when any index-form cell under-fills in any build
 //   --min-recall X         gate: exit 4 when any index-form cell's minimum recall across builds is below X
+//   With either gate set, a forced cell whose plans did not ALL use the build's HNSW index (marked no-hnsw-plan
+//   in the report) also fails with exit 4: its recall came from another plan.
 //
-// Exit: 0 OK · 1 error · 2 usage (including a connection string on argv) · 4 gate failed
+// Exit: 0 OK · 1 error · 2 usage (including a connection string on argv, or two connection sources) · 4 gate failed
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { argvCarriesSecret, describe, resolvePgUri } from '../src/connection.mjs';
@@ -45,6 +48,9 @@ export function parseArgs(argv, { now = Date.now(), rand = Math.random } = {}) {
     if (FLAGS.includes(a)) { raw[a] = true; continue; }
     if (!VALUED.includes(a)) return { error: `unknown option ${a}` };
     if (argv[i + 1] === undefined) return { error: `${a} needs a value` };
+    // a recognised option in a value position is a missing value, never a value: `--json --fail-on-underfill`
+    // must not swallow the gate flag as a filename
+    if ([...FLAGS, ...VALUED, '--help', '-h'].includes(argv[i + 1])) return { error: `${a} needs a value, got the option ${argv[i + 1]}` };
     raw[a] = argv[++i];
   }
   try {

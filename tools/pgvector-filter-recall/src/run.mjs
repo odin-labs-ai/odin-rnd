@@ -5,6 +5,10 @@
 //    every query scored against the exact answer
 // 4. fold: per build, then the spread across builds
 // Nothing is ever removed: the report names the scratch schema so its owner can clean it up (README §Cleanup).
+// report.schemaCreated is true only once THIS run's CREATE SCHEMA has succeeded; a refused run (the schema
+// already exists) never marks someone else's schema as the probe's.
+// A forced cell is HNSW evidence only when every query's EXPLAIN names the build's HNSW index: each row
+// carries hnswEveryPlan, and gate() fails a forced row without it (README §Gates).
 import { aggregateCell, scoreQuery, spreadAcrossBuilds } from './metrics.mjs';
 import { plan, queriesFor, rowsFor, vecLiteral } from './fixture.mjs';
 import { buildIndexSql, buildTable, cellSettings, ddl, EXACT_SETTINGS, planNodes, postFilterQuery, query, supportsIterative } from './sql.mjs';
@@ -14,12 +18,18 @@ const hr = () => Number(process.hrtime.bigint()) / 1e6;
 export async function runProbe(client, cfg, { log = () => {} } = {}) {
   const { schema, rows, dims, scopeSizes, nq, k, builds, arms, iterative, efSearch, m, efConstruction, seed, topics, noise, broad = true, includePostfilter = false } = cfg;
   const q = (text, params) => client.query(text, params);
-  const report = { tool: 'pgvector-filter-recall', label: 'synthetic rows; one host, one load level: indicative', at: new Date().toISOString(), config: { ...cfg }, scratchSchema: schema, builds: [], rows: [] };
+  const report = { tool: 'pgvector-filter-recall', label: 'synthetic rows; one host, one load level: indicative', at: new Date().toISOString(), config: { ...cfg }, scratchSchema: schema, schemaCreated: false, builds: [], rows: [] };
   try {
     report.server = (await q("SELECT current_setting('server_version') AS v")).rows[0].v;
     if ((await q('SELECT 1 FROM pg_namespace WHERE nspname = $1', [schema])).rows.length) throw new Error(`schema ${schema} already exists; the probe only writes into a new scratch schema of its own`);
-    for (const s of ddl({ schema, dims })) await q(s);
-    report.pgvector = (await q("SELECT extversion FROM pg_extension WHERE extname = 'vector'")).rows[0].extversion;
+    // The probe never installs the extension: it is database-wide and outside the scratch schema. Check first, create nothing if it is missing.
+    const ext = (await q("SELECT extversion FROM pg_extension WHERE extname = 'vector'")).rows[0];
+    if (!ext) throw new Error('the vector extension is not installed in this database; install it yourself on a throwaway database you own (CREATE EXTENSION vector;). The probe never installs it.');
+    report.pgvector = ext.extversion;
+    for (const s of ddl({ schema, dims })) {
+      await q(s);
+      if (s === `CREATE SCHEMA ${schema}`) report.schemaCreated = true;
+    }
     const iterativeSupported = supportsIterative(report.pgvector);
     if (iterative.some((it) => it !== 'off') && !iterativeSupported) throw new Error(`pgvector ${report.pgvector} has no hnsw.iterative_scan; run with --iterative off`);
 
@@ -101,7 +111,7 @@ export async function runProbe(client, cfg, { log = () => {} } = {}) {
         log(`  b${b} postfilter (known-red) ef${ef} ${sh.id}: recall ${agg.recall.toFixed(3)} under-fill ${agg.underFill}/${nq}`);
       }
     }
-    for (const c of cells.values()) report.rows.push({ ...c, spread: spreadAcrossBuilds(c.perBuild) });
+    for (const c of cells.values()) report.rows.push({ ...c, hnswEveryPlan: c.perBuild.every((b) => b.hnswPlans === b.queries), spread: spreadAcrossBuilds(c.perBuild) });
   } catch (e) {
     report.error = e.message;
   } finally {

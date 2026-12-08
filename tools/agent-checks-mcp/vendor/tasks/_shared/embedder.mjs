@@ -1,5 +1,5 @@
-// Vendored unchanged from Odin R&D's agent-harness experiment (not yet published): tasks/_shared/embedder.mjs, 2026-12-07,
-// so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout. Do not edit here.
+// Adapted from Odin R&D's agent-harness experiment (not yet published): tasks/_shared/embedder.mjs, 2026-12-07,
+// with the fixes listed in vendor/MANIFEST.json, so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout.
 // A deterministic, offline embedding service for the agent-harness-atlas tasks.
 //
 // Why not a real model: the acceptance tests must grade a PostgreSQL build and a MongoDB build with the same
@@ -113,7 +113,11 @@ export function startEmbedder({ port = 0, host = '127.0.0.1' } = {}) {
       send(200, { model: MODEL, dims: DIMS, vectors: texts.map(embed) });
     });
   });
-  return new Promise(resolve => server.listen(port, host, () => resolve({ server, port: server.address().port, url: `http://${host}:${server.address().port}` })));
+  // A listen error (EADDRINUSE: the port is taken) rejects the promise instead of crashing the process.
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => { server.off('error', reject); resolve({ server, port: server.address().port, url: `http://${host}:${server.address().port}` }); });
+  });
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

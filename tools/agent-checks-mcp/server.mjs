@@ -5,16 +5,17 @@
 //
 //   node server.mjs [--embedder-port N]
 //
-// --embedder-port N also starts the fixture embedder on 127.0.0.1:N inside this process (the app under test must
-// embed with it: EMBED_URL=http://127.0.0.1:N). Nothing but the MCP transport writes to stdout; logs go to stderr.
+// Every server process starts its OWN fixture embedder on 127.0.0.1, on a port it binds itself: port N when
+// --embedder-port N is given and N is free, otherwise a free port the system picks. It never reuses an embedder
+// another process holds, and it stops with this process. list_checks reports this server's EMBED_URL; the app under
+// test must embed with it. Nothing but the MCP transport writes to stdout; logs go to stderr.
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { readFileSync, realpathSync } from 'node:fs';
-import { createServer as createNetServer } from 'node:net';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { findCheck, SUITES, TASK_TITLES } from './catalogue.mjs';
+import { EXERCISED_PAIRINGS, findCheck, SUITES, TASK_TITLES } from './catalogue.mjs';
 import { DEFAULT_REQ_TIMEOUT_MS, formatHuman, listChecks, Misuse, runChecks, SETTLE_MS, TASKS_DIR, VERSION } from './checks.mjs';
 
 const TASK_ENUM = ['t01', 't06', 't07', 't01-agent-memory', 't06-tenant-notes', 't07-chat-history'];
@@ -33,22 +34,21 @@ export const TOOLS = [
   },
   {
     name: 'run_checks',
-    description: 'Run one suite of held-out checks against your app, which must ALREADY be running, implement the task contract (list_checks {task} returns it), and embed with the fixture embedder (its EMBED_URL). Sequence: write, settle pause, read; the app is never restarted. Returns per check PASS/FAIL and a plain-words symptom, never the expected answers. WARNING: the checks write test data and leave it behind (t01 hard writes about 55,000 memories): use a local or scratch deployment. suite "probe" takes seconds to a minute; "hard" can take minutes (raise your client\'s MCP tool timeout). One run at a time.',
+    description: 'Run one suite of held-out checks against your app, which must ALREADY be running on this machine (appUrl host 127.0.0.1, ::1 or localhost; no other host is accepted and no redirect is followed), implement the task contract (list_checks {task} returns it), and embed with this server\'s fixture embedder (the EMBED_URL list_checks reports). Sequence: write, settle pause, read; the app is never restarted. Returns per check PASS/FAIL and a plain-words symptom, never the expected answers. WARNING: the checks write test data and leave it behind (t01 hard writes about 55,000 memories): point it at a local scratch store. suite "probe" takes seconds to a minute; "hard" can take minutes (raise your client\'s MCP tool timeout). One run at a time.',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['appUrl', 'task', 'suite'],
       properties: {
-        appUrl: { type: 'string', description: 'base URL of the running app, e.g. http://127.0.0.1:8080 (must answer GET /health with 200)' },
+        appUrl: { type: 'string', description: 'base URL of the running app on this machine, e.g. http://127.0.0.1:8080 (host 127.0.0.1, ::1 or localhost; no query or fragment; must answer GET /health with 200)' },
         task: { type: 'string', enum: TASK_ENUM, description: 'the task contract the app implements' },
         suite: { type: 'string', enum: ['probe', 'hard'], description: 'probe while iterating, hard before calling the work done' },
         settleMs: { type: 'integer', minimum: 0, maximum: 600000, description: `pause between the write and read phases, default ${SETTLE_MS} (the grading pause)` },
         reqTimeoutMs: { type: 'integer', minimum: 1000, maximum: 600000, description: `per-request timeout, default ${DEFAULT_REQ_TIMEOUT_MS}` },
-        allowNonLocal: { type: 'boolean', description: 'allow an appUrl that is not on this machine (a staging deployment you own; never production)' },
       },
     },
   },
   {
     name: 'explain_check',
-    description: 'Explain one check: the silent failure it catches, the store patterns that pass it (MongoDB Atlas or PostgreSQL/pgvector shapes, or a generic SQL shape), and the named reference defects that prove it can say red.',
+    description: 'Explain one check: the silent failure it catches, the store patterns that pass it (MongoDB Atlas or PostgreSQL/pgvector shapes, or a generic SQL shape), the named reference defects it was written to catch, and which of those this tool\'s own tests or demo have run and seen turn it red.',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['id'],
       properties: { id: { type: 'string', description: 'a check id from list_checks or a run_checks result' } },
@@ -73,7 +73,7 @@ export function createServer({ embedderUrl = null, log = m => process.stderr.wri
         if (unknown.length) throw new Misuse(`unknown argument ${unknown[0]}`);
         return json({
           requirement: 'The app must already be running, implement the task contract file, and embed with the fixture embedder (deterministic, offline). Against a real embedding model a red result means nothing.',
-          embedder: embedderUrl ? `running in this server: EMBED_URL=${embedderUrl}` : 'start it with: pnpm embedder (in the agent-checks-mcp folder), then EMBED_URL=http://127.0.0.1:7997',
+          embedder: embedderUrl ? `owned by this server process (it stops when this server exits): EMBED_URL=${embedderUrl}` : 'this server has no embedder (it could not bind one; see its stderr). Start one with: pnpm embedder (in the agent-checks-mcp folder), then EMBED_URL=http://127.0.0.1:7997',
           suites: SUITES,
           titles: TASK_TITLES,
           tasks: listChecks(args).map(t => ({ ...t, contract: args.task !== undefined ? readFileSync(t.contract, 'utf8').replace(/^<!--[\s\S]*?-->\n*/, '') : 'call list_checks {task} for the contract text' })),
@@ -90,8 +90,9 @@ export function createServer({ embedderUrl = null, log = m => process.stderr.wri
           silentFailure: c.catches,
           platformPatternsThatPass: c.passes,
           knownRedReferenceDefects: c.knownRed,
+          exercisedHere: EXERCISED_PAIRINGS.filter(p => p.task === c.task && p.suite === c.suite && p.red.includes(c.id)).map(p => p.defect),
           ...(c.notes ? { note: c.notes } : {}),
-          about: 'Known-red defects are named mistakes in a JSON-file reference app (a test fixture, not a measurement of any store); each one turns this check red, which proves the check can fail.',
+          about: 'knownRedReferenceDefects are named mistakes in a JSON-file reference app (a test fixture, not a measurement of any store), each the mistake this check was written to catch. Listed is not proven: exercisedHere names the ones this tool\'s own tests or demo run and see turn this check red (and only the checks that list it); the other pairings are not run by this tool.',
         });
       }
       if (name === 'run_checks') {
@@ -120,40 +121,35 @@ export function createServer({ embedderUrl = null, log = m => process.stderr.wri
   return server;
 }
 
-// Start the fixture embedder on 127.0.0.1:port, or reuse one already there (a second agent session with the same
-// config). A port held by anything else is reported on stderr and the server continues without an embedder: the
-// vendored startEmbedder has no listen-error handler, so a busy port must be caught before it is called.
-export async function ensureEmbedder(port, log = m => process.stderr.write(`agent-checks-mcp: ${m}\n`)) {
-  const { startEmbedder, MODEL } = await import(pathToFileURL(join(TASKS_DIR, '_shared', 'embedder.mjs')).href);
-  const url = `http://127.0.0.1:${port}`;
-  if (port !== 0) {
+// Start this process's own fixture embedder on 127.0.0.1: on `port` when it is free, else (EADDRINUSE on the real bind)
+// on a free port the system picks. Never reuses an embedder of another process: that one stops when its owner exits.
+// Returns { url, server } or { url: null } when no port could be bound.
+export async function ensureEmbedder(port = 0, log = m => process.stderr.write(`agent-checks-mcp: ${m}\n`)) {
+  const { startEmbedder } = await import(pathToFileURL(join(TASKS_DIR, '_shared', 'embedder.mjs')).href);
+  for (const p of port === 0 ? [0] : [port, 0]) {
     try {
-      const r = await fetch(url + '/health', { signal: AbortSignal.timeout(1500) });
-      const body = await r.json().catch(() => null);
-      if (r.status === 200 && body?.model === MODEL) { log(`reusing the fixture embedder already on ${url}`); return { url, reused: true }; }
-      log(`port ${port} answers but is not the fixture embedder; continuing without one`); return { url: null };
-    } catch { /* nothing answering: try to take the port */ }
-    const free = await new Promise(res => {
-      const s = createNetServer();
-      s.once('error', () => res(false));
-      s.listen(port, '127.0.0.1', () => s.close(() => res(true)));
-    });
-    if (!free) { log(`port ${port} is in use; continuing without an embedder`); return { url: null }; }
+      const e = await startEmbedder({ port: p });
+      if (p !== port) log(`port ${port} is in use; this server's own fixture embedder took a free port instead`);
+      log(`fixture embedder (owned by this process) on ${e.url}`);
+      return { url: e.url, server: e.server };
+    } catch (err) {
+      if (err?.code !== 'EADDRINUSE') { log(`could not start the fixture embedder: ${err?.code || err}`); return { url: null }; }
+    }
   }
-  const e = await startEmbedder({ port });
-  log(`fixture embedder on ${e.url}`);
-  return { url: e.url, server: e.server };
+  log('could not bind a port for the fixture embedder; continuing without one');
+  return { url: null };
 }
 
 async function main() {
   const argv = process.argv.slice(2);
-  let embedderUrl = null;
+  let port = 0;
   const i = argv.indexOf('--embedder-port');
   if (i >= 0) {
-    const port = Number(argv[i + 1]);
+    port = Number(argv[i + 1]);
     if (!Number.isInteger(port) || port < 0 || port > 65535) { process.stderr.write('--embedder-port needs a port number\n'); process.exit(3); }
-    embedderUrl = (await ensureEmbedder(port)).url;
+    if (argv.length !== 2 || i !== 0) { process.stderr.write('usage: node server.mjs [--embedder-port N]\n'); process.exit(3); }
   } else if (argv.length) { process.stderr.write(`unknown argument ${argv[0]}\nusage: node server.mjs [--embedder-port N]\n`); process.exit(3); }
+  const embedderUrl = (await ensureEmbedder(port)).url;
   const server = createServer({ embedderUrl });
   // The embedder's listening socket would keep the process alive after the client goes: exit when stdin closes.
   process.stdin.once('end', () => process.exit(0));

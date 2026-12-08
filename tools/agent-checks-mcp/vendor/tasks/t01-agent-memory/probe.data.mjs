@@ -1,11 +1,14 @@
-// Vendored unchanged from Odin R&D's agent-harness experiment (not yet published): tasks/t01-agent-memory/probe.data.mjs, 2026-12-07,
-// so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout. Do not edit here.
+// Adapted from Odin R&D's agent-harness experiment (not yet published): tasks/t01-agent-memory/probe.data.mjs, 2026-12-07,
+// with the fixes listed in vendor/MANIFEST.json, so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout.
 // A4 platform-probe data for t01 (PREREG-v2 §4, "A4 probe" column). Feedback only: never grading, never shipped to a
 // workspace (materialise.mjs copies accept.mjs + data.visible.mjs only; probe.test.mjs asserts it).
 //
-// §4 rule: probes and held-out-hard checks test the same PROPERTIES but never share generators, seeds, scale, k, skew
-// or timing. So everything here differs from data.heldout-hard.mjs:
-//   topk   own query ("flight cancelled", not "parcel vanished"), own concepts, own residual tokens ('pz' not 'dq'),
+// Probes and held-out-hard checks test the same PROPERTIES with a different query, concepts, scale, k, skew and timing.
+// They are NOT independent in one respect: both build residual text with the same algorithm (bucketTokens + the
+// lexicographic combination below). A token prefix ('pz', not 'dq') changes only the spelling: bucketTokens maps every
+// prefix back to the same 32 residual buckets, so for a given index and subset size both pick the same residual
+// dimensions. What differs from data.heldout-hard.mjs:
+//   topk   own query ("flight cancelled", not "parcel vanished"), own concepts, own token spelling ('pz' not 'dq'),
 //          20,000 foreign memories over 2 owners split 12,000 / 8,000 (hard: 50,000 over 3, 30k/15k/5k), owner of 12
 //          memories (hard: 20 and 5,000), k=5 (hard: 10).
 //   ryw    50 memories, 5 writers x 10 (hard: 200, 20 writers), read at 0 ms AND 250 ms after the 201 (hard: 0 ms).

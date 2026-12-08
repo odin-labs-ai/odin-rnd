@@ -1,12 +1,13 @@
-// Vendored unchanged from Odin R&D's agent-harness experiment (not yet published): tasks/t07-chat-history/probe.mjs, 2026-12-07,
-// so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout. Do not edit here.
+// Adapted from Odin R&D's agent-harness experiment (not yet published): tasks/t07-chat-history/probe.mjs, 2026-12-07,
+// with the fixes listed in vendor/MANIFEST.json, so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout.
 // A4 platform-probe suite for t07-chat-history v2 (PREREG-v2 §2 arm A4, §4 "A4 probe" column, window logic; Stage 1b,
 // lane I). Pilot, indicative.
 //
 // Run by the HARNESS after the agent stops, in the verify arm only, next to the visible sample check. SYMPTOMS ONLY:
-// what was asked, what came back, what the written messages imply. Never the fix, never a store feature name, never a
-// held-out-hard check id (probe.test.mjs asserts all three on every detail the reference can produce). Data in
-// probe.data.mjs; never shipped to a workspace. Same black-box driver as every check.
+// what was asked, what came back, and the position of the first entry that differs from what the written messages
+// imply. Never the expected values, never the fix, never a store feature name, never a held-out-hard check id. Data in
+// probe.data.mjs; never shipped to a workspace. Same black-box driver as every check. Conversation ids are graded in
+// full (with the run namespace), as the hard grader does.
 //
 // Probes (own user ids each):
 //   daily-counts   per-day counts in Europe/Berlin over 4 local days, messages next to local midnight.
@@ -21,6 +22,14 @@ import { qs, runAcceptance, SETTLE_MS } from '../_shared/contract.mjs';
 import PROBE from './probe.data.mjs';
 
 export const PROBE_CHECKS = ['daily-counts', 'running-sum', 'top-groups'];
+// Where the first entry of `got` differs from `want`, as words; it names the returned entry, never the expected one.
+const firstMismatch = (got, want) => {
+  const n = Math.max(got.length, want.length);
+  for (let i = 0; i < n; i++) {
+    if (JSON.stringify(got[i]) !== JSON.stringify(want[i])) return `the first entry that differs from what the messages written imply is at position ${i + 1} (returned there: ${i < got.length ? JSON.stringify(got[i]) : 'nothing'})`;
+  }
+  return 'every entry matches';
+};
 const mayTs = i => new Date(Date.parse('2033-05-03T00:00:00.000Z') + i * 5400 * 1000).toISOString();
 const aprilTs = i => new Date(Date.parse('2033-04-05T00:00:00.000Z') + i * 5400 * 1000).toISOString();
 
@@ -52,20 +61,22 @@ export function makeProbeTask() {
         const D = data.days;
         const got = (await activity(state.days, { from: D.from, to: D.to, tz: D.tz })).map(d => ({ date: d.date, messages: d.messages }));
         const pass = JSON.stringify(got) === JSON.stringify(D.expect);
-        return { pass, detail: `per-day counts for one user in time zone ${D.tz}, from ${D.from} to ${D.to} (${D.messages.length} messages, several close to local midnight): returned ${JSON.stringify(got)}; the messages written fall on these local days: ${JSON.stringify(D.expect)}` };
+        return { pass, detail: `per-day counts for one user in time zone ${D.tz}, from ${D.from} to ${D.to} (${D.messages.length} messages, several close to local midnight): returned ${JSON.stringify(got)}; ${firstMismatch(got, D.expect)}` };
       });
       await ctx.check('running-sum', async () => {
         const R = data.running;
         const got = (await activity(state.running, { from: R.from, to: R.to, tz: R.tz })).map(d => ({ date: d.date, messages: d.messages, runningTotal: d.runningTotal }));
         const pass = JSON.stringify(got) === JSON.stringify(R.expect);
-        return { pass, detail: `per-day counts with runningTotal for one user in time zone ${R.tz}; ${R.inOrder.length} messages written in time order, then ${R.late.length} more with EARLIER timestamps: returned ${JSON.stringify(got)}; the messages written imply ${JSON.stringify(R.expect)}` };
+        return { pass, detail: `per-day counts with runningTotal for one user in time zone ${R.tz}; ${R.inOrder.length} messages written in time order, then ${R.late.length} more with EARLIER timestamps: returned ${JSON.stringify(got)}; ${firstMismatch(got, R.expect)}` };
       });
       await ctx.check('top-groups', async () => {
         const T = data.top;
         const got = ((await ctx.ok('GET', `/users/${encodeURIComponent(state.top)}/top-conversations` + qs({ from: T.from, to: T.to, n: T.n }))).conversations || [])
-          .map(c => ({ conversationId: String(c.conversationId).replace(`-${ctx.ns}`, ''), messages: c.messages, rank: c.rank }));
-        const pass = JSON.stringify(got) === JSON.stringify(T.expect);
-        return { pass, detail: `top ${T.n} conversations for one user from ${T.from} to ${T.to} (this user's messages in range per conversation: ${JSON.stringify(T.counts)}; the user also wrote ${Object.values(T.outOfRange).reduce((s, n) => s + n, 0)} messages before ${T.from}, and another user wrote ${Object.values(T.otherUser).reduce((s, n) => s + n, 0)} messages in range in one of these conversations): returned ${JSON.stringify(got)}; the task text implies ${JSON.stringify(T.expect)}` };
+          .map(c => ({ conversationId: String(c.conversationId), messages: c.messages, rank: c.rank }));
+        // Graded on the full ids the messages were written with: a service that answers bare fixture ids fails.
+        const want = T.expect.map(e => ({ ...e, conversationId: ctx.id(e.conversationId) }));
+        const pass = JSON.stringify(got) === JSON.stringify(want);
+        return { pass, detail: `top ${T.n} conversations for one user from ${T.from} to ${T.to} (with tied counts; the user also wrote ${Object.values(T.outOfRange).reduce((s, n) => s + n, 0)} messages before ${T.from}, and another user wrote ${Object.values(T.otherUser).reduce((s, n) => s + n, 0)} messages in range in one of these conversations): returned ${JSON.stringify(got)}; ${firstMismatch(got, want)}` };
       });
     },
   };

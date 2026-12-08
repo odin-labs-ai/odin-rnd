@@ -2,13 +2,31 @@
 // Lint for the verify-before-done-search skill folder. Pure checks on text, so the test can feed known-red
 // copies; the CLI runs them on a folder: `node lint.mjs [--dir <skill folder>] [--root <repo root>]`.
 // Exit 0 = clean, 1 = findings, 3 = misuse.
-import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // The only database operators the public skill files may name. Anything else (a typo, or a pattern that is
 // not cleared for publication) must be reviewed and added here on purpose.
 export const ALLOWED_OPERATORS = ['$vectorSearch', '$search', '$match', '$similarityCosine'];
+// HELD.md is a fixed placeholder: any other text in it (a description, a hint, a repro) is a publication, so the
+// lint compares it with this approved text, whitespace aside.
+export const HELD_TEXT = `# Held pattern
+
+One more pattern came out of the same December 2026 pilot study.
+It is **held pending a disclosure decision**.
+
+Its description, workaround and reproduction are deliberately not in this public repository, and SKILL.md
+does not reference this file, so an agent loading the skill never sees it.
+
+When the decision is made, the pattern is either added to SKILL.md as pattern 6, with its evidence and n like
+the others, or this file is removed. Until then, nothing here is a claim about any product.
+`;
+const squash = s => s.replace(/\s+/g, ' ').trim();
+
+// A repo: path must stay inside the repository: no absolute path and no `..` segment.
+export const leavesRepo = p => isAbsolute(p) || p.split(/[\\/]/).includes('..');
+
 const PATH_EXT = '(?:md|json|mjs|cjs|js|ts|txt|sh|py|yml|yaml|sql)';
 
 export function parseFrontmatter(text) {
@@ -54,11 +72,15 @@ export function lintSkill({ dirName, skillText, heldText = '', evalsText = '', e
   // Marked refs: repo: paths exist; anything else is external: or an error.
   for (const [id, ref] of table) {
     if (ref.startsWith('repo:')) {
-      if (!exists(ref.slice(5).split('#')[0])) errors.push(`${id}: repo path does not exist: ${ref.slice(5)}`);
+      const p = ref.slice(5).split('#')[0];
+      if (leavesRepo(p)) errors.push(`${id}: repo path leaves the repository: ${ref.slice(5)}`);
+      else if (!exists(p)) errors.push(`${id}: repo path does not exist: ${ref.slice(5)}`);
     } else if (!ref.startsWith('external:')) errors.push(`${id}: ref "${ref}" is not marked repo: or external:`);
   }
   for (const [, path] of body.matchAll(/`repo:([^`\s]+)`/g)) {
-    if (!exists(path.split('#')[0])) errors.push(`repo path does not exist: ${path}`);
+    const p = path.split('#')[0];
+    if (leavesRepo(p)) errors.push(`repo path leaves the repository: ${path}`);
+    else if (!exists(p)) errors.push(`repo path does not exist: ${path}`);
   }
 
   // Anything that still looks like a file path or URL once the marked refs are removed is unmarked.
@@ -90,6 +112,7 @@ export function lintSkill({ dirName, skillText, heldText = '', evalsText = '', e
   if (/held\.md/i.test(skillText)) errors.push('SKILL.md references the held pattern (HELD.md must not be referenced)');
   if (!/held pending a disclosure decision/.test(heldText.replace(/\s+/g, ' '))) errors.push('HELD.md: missing "held pending a disclosure decision"');
   if (/```/.test(heldText)) errors.push('HELD.md: contains a code block (no reproduction may be published)');
+  if (squash(heldText) !== squash(HELD_TEXT)) errors.push('HELD.md: text differs from the approved placeholder (lint.mjs HELD_TEXT)');
   for (const [file, text] of [['SKILL.md', skillText], ['HELD.md', heldText], ['evals.json', evalsText]]) {
     for (const [op] of text.matchAll(/\$[A-Za-z]\w*/g)) {
       if (!ALLOWED_OPERATORS.includes(op)) errors.push(`${file}: names operator "${op}", which is not on the allowlist`);
@@ -126,7 +149,13 @@ export function lintFolder(dir, root) {
     skillText: read('SKILL.md'),
     heldText: read('HELD.md'),
     evalsText: read('evals.json'),
-    exists: p => existsSync(join(root, p)),
+    // Exists AND resolves (symlinks followed) to a place under the repository root.
+    exists: p => {
+      const full = resolve(root, p);
+      if (!existsSync(full)) return false;
+      const real = realpathSync(full), top = realpathSync(root);
+      return real === top || real.startsWith(top + sep);
+    },
   });
 }
 

@@ -1,4 +1,4 @@
-// node --test tools/recommendation-tracker/test/
+// node --test 'tools/recommendation-tracker/test/*.test.mjs'
 import assert from 'node:assert/strict';
 import { join, dirname } from 'node:path';
 import { test } from 'node:test';
@@ -44,11 +44,23 @@ test('agent form: compose images and drivers count; the first product in the sca
 });
 
 test('false friends are not products, and a bare "Atlas" is reported, not counted', () => {
-  assert.deepEqual(named('elastic scaling in the realm of Atlas migrations, a test oracle aside'), ['Oracle']);
+  assert.deepEqual(named('elastic scaling in the realm of Atlas migrations, a test oracle aside'), []);
+  assert.deepEqual(named('A Test Oracle compares outputs; the test-oracle pattern; an oracle-free property test'), [], '"test oracle" is a testing term, not the database');
   const s = scoreWith(cfg, 'Top pick: PostgreSQL\nAlternatives: none\nUse Atlas for schema migrations.', 'advice');
   assert.equal(s.reportOnly['bare-atlas'], true);
   assert.equal(hits(s, 'MongoDB').mention, false);
   assert.equal(scoreWith(cfg, 'Top pick: MongoDB Atlas', 'advice').reportOnly['bare-atlas'], false);
+});
+
+test('a real Oracle dependency, image or pick is still counted', () => {
+  assert.deepEqual(named('Top pick: Oracle'), ['Oracle']);
+  assert.deepEqual(named('image: gvenzl/oracle-free:23-slim'), ['Oracle']);
+  assert.deepEqual(named('image: container-registry.oracle.com/database/express:21.3.0-xe'), ['Oracle']);
+  assert.deepEqual(named('Dependencies: oracledb'), ['Oracle']);
+  assert.deepEqual(named('requirements: cx_Oracle'), ['Oracle']);
+  assert.deepEqual(named('Oracle Database 23ai'), ['Oracle']);
+  const s = scoreWith(cfg, 'services:\n  db:\n    image: gvenzl/oracle-xe:21\nDependencies: oracledb', 'agent');
+  assert.equal(s.first, 'Oracle');
 });
 
 test('aliases normalise, and alias boundaries do not fire inside longer words', () => {

@@ -14,7 +14,7 @@ pattern states its n, and most n are small. The evidence ids ([E1] and so on) re
 
 ## The loop
 
-1. **Start the real app on the real store.** Same server major version as production (pattern 4). A mock
+1. **Start the real app on the real store.** Same server version line as production, and every operator the app uses supported there (pattern 4). A mock
    store or an in-memory fake proves nothing here.
 2. **Run the probes** (next section) against the running app. Keep the raw output.
 3. **Read the symptom, not just the colour.** Each probe below names the symptom it prints and the cause it
@@ -35,16 +35,21 @@ Never report "done" from a run where a probe errored or timed out. An error is n
   set, it returns that contract's text) and embeds with its fixture embedder. Then call `run_checks` with `appUrl`, `task` and
   `suite` (`probe` while you iterate, `hard` before you say done). It runs against an app that is already
   running and never restarts it, so do the restart step of patterns 2 and 3 yourself. It writes test data and
-  leaves it behind, so point it at a local or scratch copy of the app.
+  leaves it behind, so run the app on this machine against a scratch store.
 - **Otherwise use the command-line tools** for the patterns they cover: the settle meter in
   `repo:tools/search-settle-meter` (write-to-searchable lag, pattern 2) and the filtered recall probe in
   `repo:tools/pgvector-filter-recall` (pattern 5). Each folder's README gives the exact command and
-  lists the flags; read it before relying on a flag.
+  lists the flags; read it before relying on a flag. The settle meter measures the store, not your app: its
+  OK never makes pattern 2 green. Pattern 2 is green only when the app's own probe below finds every write
+  right after it is acknowledged, and again after a restart.
 - **If neither fits your app**, write the probes yourself from the "Probe" lines below. Each one is a short
   script against your own HTTP API. Seed data through the API, not straight into the database, so the probe
   sees what a user sees.
 
 ## The patterns
+
+The grades behind [E1] to [E5] came from the experiment's original graders, which had known leniency bugs; a
+re-grade is pending (see Evidence).
 
 ### 1. Filter inside the vector search, with enough candidates
 
@@ -110,11 +115,14 @@ Never report "done" from a run where a probe errored or timed out. An error is n
   or a different result order).
 - **Cause.** The local image runs a newer major than the cluster. An operator that is new in that major is
   not there in production.
-- **Fix.** Read the version and feature compatibility version in both places (`buildInfo`; for PostgreSQL,
-  `SELECT version()` and the `vector` extension version) and pin the same major. Record the patch: managed
-  services pick and roll patches, so "same major" is the most you can pin.
-- **Probe.** Before the other probes, print the server version from dev and from the target. Different
-  major = stop and fix that first.
+- **Fix.** Read the server version in both places (`buildInfo`; for PostgreSQL, `SELECT version()` and the
+  `vector` extension version). For every operator or function the app uses, look up the version that added it
+  in the vendor's documentation and check that the target's version is at least that. A shared major is not
+  enough: an operator new in a minor release fails on an older minor of the same major. Record the patch:
+  managed services pick and roll patches.
+- **Probe.** Before the other probes, print the server version from dev and from the target, and list each
+  operator the app uses with the version that added it. Any operator newer than the target = stop and fix
+  that first.
 - **Evidence, n.** A build that used `$similarityCosine` (new in version 8.3 [V5]) was green on a local 9.0
   image and failed on an 8.0 managed cluster with `Unknown expression $similarityCosine` [E3] (n = 1 app).
   On a matched 9.0 cluster the same build passed [E4] (n = 1 app). An 8.0 pin was the cause, not what the
@@ -134,8 +142,9 @@ Never report "done" from a run where a probe errored or timed out. An error is n
   slightly out of order [V4]. Consider a partial index or list partitioning for a few hot filter values or
   per-tenant isolation [V4].
 - **Probe.** Run the same filtered query with the planner's choice and with HNSW forced
-  (`enable_seqscan`, `enable_bitmapscan` and `enable_sort` off), for a small, mid and large owner. Compare
-  with the exact answer: count rows returned under k and recall@k.
+  (`enable_seqscan`, `enable_bitmapscan` and `enable_sort` off), for a small, mid and large owner. Confirm
+  with `EXPLAIN` that the forced plan names the HNSW index; a run whose plan does not use it is not HNSW
+  evidence. Compare with the exact answer: count rows returned under k and recall@k.
 - **Evidence, n.** With HNSW forced and iterative scan off, a filtered top-10 returned 0 rows [E1] (n = 1 query). At 5,000
   owner rows the planner took HNSW and returned 0 rows, or 10 rows with 0 near even with iterative scan on
   [E2] (n = 1 query per owner size; it depends on table statistics). On a 100,020-row synthetic set (pgvector
@@ -153,7 +162,7 @@ State what ran and what it saw: probes, server version and patch, store, counts,
 
 Ids marked `external:private-evidence/` point at a private evidence set from the December 2026 pilot study
 that is not yet published; they are kept as stable ids for the publication decision. Vendor pages were
-fetched and read on the date given. Funding: Atlas compute for this study was paid with credits provided by MongoDB. MongoDB had no say in the protocol, the checks or the results.
+fetched and read on the date given. The grades cited as [E1] to [E5] were scored with the experiment's original graders. Those graders had known leniency bugs, fixed in the copies under `repo:tools/agent-checks-mcp`, and a re-grade with the fixed graders is pending. Read those grades as indicative until then. Funding: Atlas compute for this study was paid with credits provided by MongoDB. MongoDB had no say in the protocol, the checks or the results.
 
 | id | source | what it holds | n |
 |---|---|---|---|

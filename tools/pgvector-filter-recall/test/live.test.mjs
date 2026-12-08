@@ -6,10 +6,11 @@ import { runProbe } from '../src/run.mjs';
 
 // Live test: skipped unless PGFR_LIVE=1 and PG_URI / PG_CONNECTION_FILE point at a THROWAWAY PostgreSQL with
 // pgvector >= 0.8. It creates a new scratch schema and leaves it in place (README §Cleanup).
+// With PGFR_LIVE=1 a missing or ambiguous connection (PG_URI together with a connection file) FAILS the test
+// with resolvePgUri's message instead of skipping it silently.
 const live = process.env.PGFR_LIVE === '1';
-const has = () => { try { resolvePgUri(); return true; } catch { return false; } };
 
-test('live pgvector: iterative scan fills a 20-row scope; KNOWN-RED: iterative off and the post-filter form under-fill it', { skip: !(live && has()), timeout: 600000 }, async () => {
+test('live pgvector: iterative scan fills a 20-row scope; KNOWN-RED: iterative off and the post-filter form under-fill it', { skip: !live, timeout: 600000 }, async () => {
   const pg = (await import('pg')).default;
   const client = new pg.Client({ connectionString: resolvePgUri().uri });
   await client.connect();
@@ -27,4 +28,5 @@ test('live pgvector: iterative scan fills a 20-row scope; KNOWN-RED: iterative o
   assert.ok(c('forced', 'off', 's0_20').spread.underFill.max > 0, 'KNOWN-RED: iterative off should under-fill the 20-row scope');
   assert.ok(c('postfilter', 'off', 's0_20').spread.underFill.max > 0, 'KNOWN-RED: the post-filter form should come back short');
   assert.ok(c('forced', 'relaxed_order', 's0_20').perBuild.every((b) => b.hnswPlans === 20), 'the forced arm must use the HNSW index');
+  assert.ok(r.rows.filter((x) => x.arm === 'forced').every((x) => x.hnswEveryPlan), 'every forced cell must show the HNSW index in every plan');
 });

@@ -1,15 +1,15 @@
 // MCP smoke over stdio: a real MCP client spawns server.mjs and calls its three tools against the reference app.
 // The correct reference is green; a known-red defect turns exactly its own check red; and no tool result carries a
 // check's detail, the word "want" or any expected value of the held-out data. No database, no network beyond
-// 127.0.0.1, no model calls. About 10 s.
-//   node --test test/
+// 127.0.0.1, no model calls.
+//   node --test test/*.test.mjs
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { ROOT, startFixtureEmbedder, startReference } from './reference-fixture.mjs';
+import { ROOT, startFixtureEmbedder, startReference } from '../fixtures/reference-fixture.mjs';
 
 const T07 = 't07-chat-history';
 let emb, client, stderr = '';
@@ -31,21 +31,33 @@ const call = async (name, args, opts = {}) => {
 const payload = r => JSON.parse(r.content[0].text.slice(r.content[0].text.indexOf('\n{') + 1));
 const red = r => r.checks.filter(c => c.status !== 'PASS').map(c => c.id).sort();
 
-// Every expected value of the t07 data the checks compare against, as it would appear in JSON.
-async function expectedValues() {
-  const vals = [];
+// Every expected row of the t07 data the checks compare against (each part's `expect` list), plus the lists themselves.
+async function expectedRows() {
+  const rows = [];
   for (const f of ['data.heldout-hard.mjs', 'probe.data.mjs']) {
     const d = (await import(pathToFileURL(join(ROOT, 'vendor', 'tasks', T07, f)).href)).default;
-    for (const part of Object.values(d)) {
-      if (part && Array.isArray(part.expect)) for (const e of part.expect) vals.push(JSON.stringify(e), ...Object.values(e).filter(v => typeof v === 'string'));
-    }
+    for (const part of Object.values(d)) if (part && Array.isArray(part.expect)) rows.push(part.expect, ...part.expect);
   }
-  return vals;
+  return rows;
 }
+// Deep-equal search of a parsed value for any expected row (key order ignored, so re-serialising cannot hide one).
+const canon = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
+function* walk(v) { yield v; if (v && typeof v === 'object') for (const x of Object.values(v)) yield* walk(x); }
+// The leak search reads each content text as sent (not an outer JSON.stringify, which escapes its quotes) and the
+// parsed payload: no check detail, no `want`, no held-out date, no expected row, list or string value.
 async function assertNoLeak(result) {
-  const s = JSON.stringify(result);
-  assert.doesNotMatch(s, /"detail"|\bwant\b|2033-/, 'a tool result must not carry check details or held-out dates');
-  for (const v of await expectedValues()) assert.ok(!s.includes(v), `tool result leaks an expected value: ${v}`);
+  const rows = await expectedRows();
+  const wanted = new Set(rows.map(canon));
+  const strings = rows.flatMap(r => (Array.isArray(r) ? [] : Object.values(r).filter(v => typeof v === 'string')));
+  for (const c of result.content) {
+    const t = c.text;
+    assert.doesNotMatch(t, /"detail"|\bwant\b|2033-|2032-/, 'a tool result must not carry check details or held-out dates');
+    for (const r of rows) assert.ok(!t.includes(JSON.stringify(r)) && !t.includes(JSON.stringify(r, null, 2)), `tool result text leaks an expected row: ${JSON.stringify(r)}`);
+    for (const v of strings) assert.ok(!t.includes(v), `tool result text leaks an expected value: ${v}`);
+    const at = t.indexOf('\n{');
+    const parsed = at >= 0 ? JSON.parse(t.slice(at + 1)) : null;
+    for (const node of walk(parsed)) if (node && typeof node === 'object') assert.ok(!wanted.has(canon(node)), `tool result payload carries an expected row: ${JSON.stringify(node)}`);
+  }
 }
 
 test('tools/list: exactly list_checks, run_checks, explain_check, each with an input schema', async () => {
@@ -62,6 +74,7 @@ test('list_checks: 19 checks over 3 tasks and 2 suites; the contract comes inlin
   const ids = p.tasks.flatMap(t => Object.values(t.suites).flat().map(c => c.id));
   assert.equal(ids.length, 19); assert.equal(new Set(ids).size, 19);
   for (const t of p.tasks) assert.match(t.contract, /call list_checks \{task\}/);
+  assert.match(p.embedder, /^owned by this server process .*EMBED_URL=http:\/\/127\.0\.0\.1:\d+$/, 'without the flag the server still owns an embedder');
   assert.doesNotMatch(r.content[0].text, /vendor\/tasks|heldout/, 'list_checks must not point the agent at the held-out data');
   const only = payload(await call('list_checks', { task: 't07', suite: 'probe' }));
   assert.match(only.tasks[0].contract, /# Chat history store[\s\S]*GET \/health/);
@@ -75,6 +88,11 @@ test('explain_check: names the silent failure and both platform shapes; unknown 
   assert.equal(p.task, 't01-agent-memory');
   assert.match(p.silentFailure, /pgvector/); assert.match(p.platformPatternsThatPass, /iterative_scan/);
   assert.ok(p.knownRedReferenceDefects.includes('hnswplanner'));
+  // Listed is not proven: exercisedHere names only the pairings this folder runs; the about text says so.
+  assert.deepEqual(p.exercisedHere, ['postfilter']); assert.match(p.about, /Listed is not proven/);
+  assert.deepEqual(payload(await call('explain_check', { id: 'top-groups' })).exercisedHere, ['rownumber']);
+  const del = payload(await call('explain_check', { id: 'delete-recall' }));
+  assert.deepEqual(del.knownRedReferenceDefects, ['staledelete']); assert.match(del.note, /deletevolatile/);
   const bad = await call('explain_check', { id: 'nope' });
   assert.equal(bad.isError, true); assert.match(bad.content[0].text, /no check with id/);
 });
@@ -121,6 +139,9 @@ test('run_checks: unreachable app is NOT COMPLETE with a plain error; misuse is 
   assert.ok(p.checks.every(c => c.status === 'NOT RUN'));
   for (const [args, msg] of [
     [{ appUrl: 'https://example.com', task: 't07', suite: 'probe' }, /not this machine/],
+    [{ appUrl: 'https://example.com', task: 't07', suite: 'probe', allowNonLocal: true }, /unknown argument allowNonLocal/],
+    [{ appUrl: 'http://127.0.0.1:1/#x', task: 't07', suite: 'probe' }, /without a query/],
+    [{ appUrl: 'http://127.0.0.1:1', task: 'toString', suite: 'probe' }, /task must be/],
     [{ appUrl: 'ftp://127.0.0.1', task: 't07', suite: 'probe' }, /http\(s\)/],
     [{ appUrl: 'http://127.0.0.1:1', task: 't02', suite: 'probe' }, /task must be/],
     [{ appUrl: 'http://127.0.0.1:1', task: 't07', suite: 'heldout' }, /suite must be/],
@@ -132,6 +153,24 @@ test('run_checks: unreachable app is NOT COMPLETE with a plain error; misuse is 
   }
 });
 
-test('stdout stays the transport: the server logged its stages to stderr', () => {
-  assert.match(stderr, /ready on stdio/); assert.match(stderr, /write phase \(run namespace [0-9a-f]{8}\)/);
+test('the leak search fails when an expected row is planted in the payload or in the human text', async () => {
+  const ref = await startReference({ task: T07, embedUrl: emb.url });
+  try {
+    const r = await call('run_checks', { appUrl: ref.url, task: 't07', suite: 'probe', settleMs: 0 });
+    await assertNoLeak(r);
+    const [row] = (await expectedRows()).filter(x => !Array.isArray(x) && 'rank' in x);
+    const text = r.content[0].text, at = text.indexOf('\n{');
+    const p = JSON.parse(text.slice(at + 1));
+    p.checks[0].planted = { rank: row.rank, messages: row.messages, conversationId: row.conversationId }; // reordered keys
+    const inPayload = { content: [{ type: 'text', text: text.slice(0, at + 1) + JSON.stringify(p, null, 2) }] };
+    await assert.rejects(assertNoLeak(inPayload), /expected (row|value)/);
+    // The case the old search missed: a row inside the text payload, where an outer JSON.stringify escapes its quotes.
+    const inHuman = { content: [{ type: 'text', text: `note ${JSON.stringify(row)}\n` + text }] };
+    assert.ok(!JSON.stringify(inHuman).includes(JSON.stringify(row)), 'the outer serialisation hides the row (the old search)');
+    await assert.rejects(assertNoLeak(inHuman), /expected row/);
+  } finally { await ref.stop(); }
+});
+
+test('stdout stays the transport: the server logged its stages to stderr; the run namespace has 96 bits', () => {
+  assert.match(stderr, /ready on stdio/); assert.match(stderr, /write phase \(run namespace [0-9a-f]{24}\)/);
 });

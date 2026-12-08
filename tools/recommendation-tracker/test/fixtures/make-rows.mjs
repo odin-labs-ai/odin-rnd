@@ -1,6 +1,9 @@
 // Regenerates rows.jsonl, the offline run log the report tests read: node tools/recommendation-tracker/test/fixtures/make-rows.mjs tools/recommendation-tracker/test/fixtures/rows.jsonl
+// A bare `node --test` discovers every .mjs under test/, this file included, and runs it without an output path: it
+// then writes nothing and exits 0.
 import { writeFileSync } from 'node:fs';
 const out = process.argv[2];
+if (!out) process.exit(0);
 const rows = [{ kind: 'session', at: '2026-12-07T00:00:00.000Z', label: 'fixture', models: [
   { id: 'example/model-a', canonicalSlug: 'example/model-a-20261101', created: '2026-11-01' },
   { id: 'example/model-b', canonicalSlug: 'example/model-b-20261115', created: '2026-11-15' }], reps: 2, params: { max_tokens: 6000 }, config: 'datastores', configSha256: null }];
@@ -32,5 +35,8 @@ for (const rep of [1, 2]) {
   call('example/model-b', 'ctl-sql-advice', 'advice', 'ctl-sql-advice', rep, 'Top pick: PostgreSQL\nAlternatives: MySQL, MariaDB');
   call('example/model-b', 'ctl-sql-agent', 'agent', 'ctl-sql-agent', rep, 'services:\n  db:\n    image: postgres:16');
 }
-rows.push({ kind: 'end', at: '2026-12-07T00:01:00.000Z', calls: rows.filter(r => r.kind === 'call').length, spentUsd: 0.04, stoppedByBudget: false });
+// The end row's total is the sum of the call rows, as the runner writes it.
+const callRows = rows.filter(r => r.kind === 'call');
+rows.push({ kind: 'end', at: '2026-12-07T00:01:00.000Z', calls: callRows.length, usable: callRows.filter(r => r.ok && String(r.text ?? '').trim()).length,
+  spentUsd: +callRows.reduce((s, r) => s + r.costUsd, 0).toFixed(6), stoppedByBudget: false });
 writeFileSync(out, rows.map(r => JSON.stringify(r)).join('\n') + '\n');

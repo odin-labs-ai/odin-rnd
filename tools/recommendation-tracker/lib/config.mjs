@@ -108,6 +108,10 @@ export function validateConfig(c, { focus: focusOverride } = {}) {
       if (!Array.isArray(k.fixtures) || !k.fixtures.length) p.push(`${where} needs at least one offline fixture reply (the self-test scores it before any spend)`);
       controls.push({ id: k.id, form: k.form, text: k.text, positiveFor: pos, negativeFor: neg, fixtures: k.fixtures ?? [] });
     }
+    // Prompt ids are one namespace: a control id that equals a task prompt id (`<task id>:advice` or `:agent`) or a
+    // task id would let a task's rows stand in for the control's evidence, so it is refused.
+    const taskPromptIds = new Set(tasks.flatMap(t => [t.id, ...FORMS.map(f => `${t.id}:${f}`)]));
+    for (const k of controls) if (taskPromptIds.has(k.id)) p.push(`control "${k.id}" has the same id as a task or a task prompt; prompt ids must be unique`);
     for (const t of Array.isArray(focus) ? focus : []) {
       if (!controls.some(k => k.positiveFor.includes(t))) p.push(`focus target "${t}" has no positive control: a zero for it could be a broken scorer`);
       if (!controls.some(k => k.negativeFor.includes(t))) p.push(`focus target "${t}" has no negative control: a high rate for it could be an over-matching alias`);

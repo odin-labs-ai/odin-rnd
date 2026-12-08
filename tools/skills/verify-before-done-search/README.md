@@ -35,7 +35,7 @@ node tools/skills/verify-before-done-search/lint.mjs
 ```
 
 The lint checks the frontmatter, that every citation has an Evidence row and every `repo:` path exists, that each pattern states its n, and that every
-database operator the skill names is on an allowlist. The tests include 18 changed copies that must each fail
+database operator the skill names is on an allowlist. The tests include 20 changed copies that must each fail
 the lint with their own finding.
 
 ## Limits

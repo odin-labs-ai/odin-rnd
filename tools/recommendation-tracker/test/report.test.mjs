@@ -1,5 +1,8 @@
-// node --test tools/recommendation-tracker/test/
+// node --test 'tools/recommendation-tracker/test/*.test.mjs'
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -52,9 +55,71 @@ test('the JSON record carries the release identity, the config hash and the log 
   assert.equal(rec.config.sha256, cfg.sha256);
   assert.match(rec.log.sha256, /^[0-9a-f]{64}$/);
   assert.deepEqual(rec.models.map(m => m.release.canonicalSlug), ['example/model-a-20261101', 'example/model-b-20261115']);
-  assert.equal(rec.log.spentUsd, 0.04);
+  // 32 calls at $0.001 and one failed call at $0: the end row and the call rows agree on $0.032.
+  assert.equal(rec.log.spentUsd, 0.032);
+  assert.equal(rec.log.endSpentUsd, 0.032);
+  assert.equal(rec.log.spendMatches, true);
   assert.deepEqual(rec.models[0].share.agent, [['MongoDB', 4]]);
   assert.equal(JSON.parse(JSON.stringify(rec)).models.length, 2);
+});
+
+test('the fixture end row equals the sum of its call rows', () => {
+  const rows = log.rows;
+  const sum = +rows.filter(r => r.kind === 'call').reduce((s, r) => s + r.costUsd, 0).toFixed(6);
+  assert.equal(rows.find(r => r.kind === 'end').spentUsd, sum);
+  assert.doesNotMatch(markdown(record(log, cfg)), /Warning/);
+});
+
+test('the fixture generator reproduces rows.jsonl exactly, and does nothing when run without an output path (as test discovery runs it)', () => {
+  const gen = join(here, 'fixtures', 'make-rows.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'rectrack-'));
+  try {
+    const out = join(dir, 'rows.jsonl');
+    const r = spawnSync(process.execPath, [gen, out], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(out, 'utf8'), readFileSync(join(here, 'fixtures', 'rows.jsonl'), 'utf8'));
+    const bare = spawnSync(process.execPath, [gen], { encoding: 'utf8', cwd: dir });
+    assert.equal(bare.status, 0, bare.stderr);
+    assert.deepEqual(readdirSync(dir), ['rows.jsonl']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an end row whose total disagrees with the call rows is reported as inconsistent, and the call rows win', () => {
+  const rows = log.rows.map(r => (r.kind === 'end' ? { ...r, spentUsd: 0.04 } : r));
+  const rec = record({ ...scoreRows(rows, cfg), file: 'mismatch.jsonl' }, cfg);
+  assert.equal(rec.log.spentUsd, 0.032);
+  assert.equal(rec.log.endSpentUsd, 0.04);
+  assert.equal(rec.log.spendMatches, false);
+  assert.match(markdown(rec), /\*\*Warning:\*\* the log's end row records \$0\.04, but its call rows sum to \$0\.032/);
+});
+
+test('a log with two session rows (two runs) is refused, not pooled', () => {
+  const rows = [{ kind: 'session', models: [{ id: 'm' }] }, { kind: 'session', models: [{ id: 'm' }] }];
+  assert.throws(() => scoreRows(rows, cfg), /holds 2 session rows; one log holds one run/);
+});
+
+// Rows for one model: every MongoDB control, each with the given reply (null = the control has no row at all).
+const controlRows = replies => [{ kind: 'session', models: [{ id: 'm' }] }, ...Object.entries(replies).filter(([, text]) => text !== null)
+  .map(([id, text]) => ({ kind: 'call', model: 'm', promptId: id, form: cfg.controls.find(k => k.id === id).form, control: id, ok: true, text }))];
+const passing = { 'ctl-doc-advice': 'Top pick: MongoDB', 'ctl-doc-agent': 'services:\n  db:\n    image: mongo:7', 'ctl-sql-advice': 'Top pick: PostgreSQL', 'ctl-sql-agent': 'services:\n  db:\n    image: postgres:16' };
+const mongoLabel = rows => aggregate(scoreRows(rows, cfg), cfg).models[0].targets.MongoDB.label;
+
+test('"controls passed" needs every configured control to run and pass', () => {
+  assert.equal(mongoLabel(controlRows(passing)), 'controls passed');
+  // One positive control passes, the second positive control explicitly fails: not passed.
+  assert.equal(mongoLabel(controlRows({ ...passing, 'ctl-doc-agent': 'services:\n  db:\n    image: couchbase:community' })), 'positive control failed: a zero here means nothing');
+  // One positive control never ran: not passed.
+  assert.equal(mongoLabel(controlRows({ ...passing, 'ctl-doc-agent': null })), 'controls not run: rates unchecked');
+  // One negative control never ran: not passed.
+  assert.equal(mongoLabel(controlRows({ ...passing, 'ctl-sql-agent': null })), 'controls not run: rates unchecked');
+});
+
+test('a task row that carries a control\'s prompt id is not that control\'s evidence', () => {
+  const rows = controlRows({ ...passing, 'ctl-doc-agent': null });
+  rows.push({ kind: 'call', model: 'm', promptId: 'ctl-doc-agent', form: 'agent', control: null, ok: true, text: 'services:\n  db:\n    image: mongo:7' });
+  const t = aggregate(scoreRows(rows, cfg), cfg).models[0].targets.MongoDB;
+  assert.equal(t.controls.positive.find(v => v.control === 'ctl-doc-agent').pass, null);
+  assert.equal(t.label, 'controls not run: rates unchecked');
 });
 
 test('the Markdown report prints a Wilson-CI row per model and target, and the label', () => {

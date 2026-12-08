@@ -1,0 +1,190 @@
+$ pnpm test (in tools/agent-checks-mcp, node v22.22.2, 2026-12-08T12:02:54Z)
+
+> agent-checks-mcp@0.1.0 test <clone>/tools/agent-checks-mcp
+> node --test test/*.test.mjs
+
+TAP version 13
+# Subtest: catalogue check ids equal the vendored task modules' check lists, in order, and are unique
+ok 1 - catalogue check ids equal the vendored task modules' check lists, in order, and are unique
+  ---
+  duration_ms: 77.03375
+  type: 'test'
+  ...
+# Subtest: every known-red name is a DEFECTS key of the reference fixture; no restart-only defect is listed; exercised pairings match the catalogue
+ok 2 - every known-red name is a DEFECTS key of the reference fixture; no restart-only defect is listed; exercised pairings match the catalogue
+  ---
+  duration_ms: 0.903
+  type: 'test'
+  ...
+# Subtest: no symptom quotes an answer: no rank list, ids, held-out dates or expected result counts (digits or number words)
+ok 3 - no symptom quotes an answer: no rank list, ids, held-out dates or expected result counts (digits or number words)
+  ---
+  duration_ms: 0.657125
+  type: 'test'
+  ...
+# Subtest: vendored files match vendor/MANIFEST.json (manifest consistency; adapted files say so and keep their upstream digest)
+ok 4 - vendored files match vendor/MANIFEST.json (manifest consistency; adapted files say so and keep their upstream digest)
+  ---
+  duration_ms: 1.990625
+  type: 'test'
+  ...
+# Subtest: sanitizeError keeps method, first path segment and status; drops query, ids and response body; names a redirect
+ok 5 - sanitizeError keeps method, first path segment and status; drops query, ids and response body; names a redirect
+  ---
+  duration_ms: 0.26475
+  type: 'test'
+  ...
+# Subtest: parseRunArgs: defaults, own aliases only, loopback only (no allowNonLocal), no query, fragment or credentials
+ok 6 - parseRunArgs: defaults, own aliases only, loopback only (no allowNonLocal), no query, fragment or credentials
+  ---
+  duration_ms: 0.437208
+  type: 'test'
+  ...
+# Subtest: --embedder-port N: list_checks reports this server's own EMBED_URL on N, and an app on it goes GREEN
+ok 7 - --embedder-port N: list_checks reports this server's own EMBED_URL on N, and an app on it goes GREEN
+  ---
+  duration_ms: 602.515458
+  type: 'test'
+  ...
+# Subtest: two servers started together on the same --embedder-port each own a working embedder; closing the first leaves the second working
+ok 8 - two servers started together on the same --embedder-port each own a working embedder; closing the first leaves the second working
+  ---
+  duration_ms: 863.890958
+  type: 'test'
+  ...
+# Subtest: --embedder-port on a port held by something else: the server binds its own embedder on a free port and reports it
+ok 9 - --embedder-port on a port held by something else: the server binds its own embedder on a free port and reports it
+  ---
+  duration_ms: 111.157209
+  type: 'test'
+  ...
+# Subtest: closing stdin ends the process and frees the embedder port (no lingering listener)
+ok 10 - closing stdin ends the process and frees the embedder port (no lingering listener)
+  ---
+  duration_ms: 161.203792
+  type: 'test'
+  ...
+# Subtest: a /health redirect to another port is not followed: NOT COMPLETE, the other port receives no request
+ok 11 - a /health redirect to another port is not followed: NOT COMPLETE, the other port receives no request
+  ---
+  duration_ms: 24.494583
+  type: 'test'
+  ...
+# Subtest: a check request redirected (307, method-preserving) to another port is not followed: no write reaches it
+ok 12 - a check request redirected (307, method-preserving) to another port is not followed: no write reaches it
+  ---
+  duration_ms: 17.570334
+  type: 'test'
+  ...
+# Subtest: parallel(): after the first failure no new item starts, and it rejects only once nothing is in flight
+ok 13 - parallel(): after the first failure no new item starts, and it rejects only once nothing is in flight
+  ---
+  duration_ms: 80.879791
+  type: 'test'
+  ...
+# Subtest: t01 probe fresh-write: a create and a recall that both lack an id do not compare equal (fails)
+ok 14 - t01 probe fresh-write: a create and a recall that both lack an id do not compare equal (fails)
+  ---
+  duration_ms: 5231.908291
+  type: 'test'
+  ...
+# Subtest: t01 hard read-your-writes: k=1 must return exactly the one memory, and ids must be present
+ok 15 - t01 hard read-your-writes: k=1 must return exactly the one memory, and ids must be present
+  ---
+  duration_ms: 811.734875
+  type: 'test'
+  ...
+# Subtest: t06 hard author-join: k copies of one correctly named note fail; each written note must come back once
+ok 16 - t06 hard author-join: k copies of one correctly named note fail; each written note must come back once
+  ---
+  duration_ms: 126.826833
+  type: 'test'
+  ...
+# Subtest: t06 probe author-names: copies of one note fail; a global author table fails (the other tenant names y)
+ok 17 - t06 probe author-names: copies of one note fail; a global author table fails (the other tenant names y)
+  ---
+  duration_ms: 36.878458
+  type: 'test'
+  ...
+# Subtest: t07 probe top-groups grades full ids: bare fixture ids fail, the written ids pass
+ok 18 - t07 probe top-groups grades full ids: bare fixture ids fail, the written ids pass
+  ---
+  duration_ms: 1.2995
+  type: 'test'
+  ...
+# Subtest: t07 probe feedback never carries the expected values (daily counts, running totals, ranked rows)
+ok 19 - t07 probe feedback never carries the expected values (daily counts, running totals, ranked rows)
+  ---
+  duration_ms: 0.407
+  type: 'test'
+  ...
+# Subtest: reference app pages with (before, beforeId): messages that share a ts are not skipped at limit=1
+ok 20 - reference app pages with (before, beforeId): messages that share a ts are not skipped at limit=1
+  ---
+  duration_ms: 369.568292
+  type: 'test'
+  ...
+# Subtest: tools/list: exactly list_checks, run_checks, explain_check, each with an input schema
+ok 21 - tools/list: exactly list_checks, run_checks, explain_check, each with an input schema
+  ---
+  duration_ms: 156.83325
+  type: 'test'
+  ...
+# Subtest: list_checks: 19 checks over 3 tasks and 2 suites; the contract comes inline for one task; no path to the data
+ok 22 - list_checks: 19 checks over 3 tasks and 2 suites; the contract comes inline for one task; no path to the data
+  ---
+  duration_ms: 4.546833
+  type: 'test'
+  ...
+# Subtest: explain_check: names the silent failure and both platform shapes; unknown id is an error
+ok 23 - explain_check: names the silent failure and both platform shapes; unknown id is an error
+  ---
+  duration_ms: 3.562625
+  type: 'test'
+  ...
+# Subtest: run_checks t07 probe: the correct reference app is GREEN
+ok 24 - run_checks t07 probe: the correct reference app is GREEN
+  ---
+  duration_ms: 466.453958
+  type: 'test'
+  ...
+# Subtest: KNOWN-RED run_checks t07 probe: defect rownumber turns exactly top-groups RED, symptom only
+ok 25 - KNOWN-RED run_checks t07 probe: defect rownumber turns exactly top-groups RED, symptom only
+  ---
+  duration_ms: 390.641
+  type: 'test'
+  ...
+# Subtest: KNOWN-RED run_checks t07 hard: defect denserank turns exactly top-conversations-ties RED (its detail quotes the answer; the result does not)
+ok 26 - KNOWN-RED run_checks t07 hard: defect denserank turns exactly top-conversations-ties RED (its detail quotes the answer; the result does not)
+  ---
+  duration_ms: 509.85075
+  type: 'test'
+  ...
+# Subtest: run_checks: unreachable app is NOT COMPLETE with a plain error; misuse is a tool error
+ok 27 - run_checks: unreachable app is NOT COMPLETE with a plain error; misuse is a tool error
+  ---
+  duration_ms: 3.787042
+  type: 'test'
+  ...
+# Subtest: the leak search fails when an expected row is planted in the payload or in the human text
+ok 28 - the leak search fails when an expected row is planted in the payload or in the human text
+  ---
+  duration_ms: 417.069625
+  type: 'test'
+  ...
+# Subtest: stdout stays the transport: the server logged its stages to stderr; the run namespace has 96 bits
+ok 29 - stdout stays the transport: the server logged its stages to stderr; the run namespace has 96 bits
+  ---
+  duration_ms: 0.441708
+  type: 'test'
+  ...
+1..29
+# tests 29
+# suites 0
+# pass 29
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 11783.275208
+exit 0, wall 12 s

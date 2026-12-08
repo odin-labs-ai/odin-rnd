@@ -4,27 +4,35 @@
 //
 //   node tools/recommendation-tracker/rectrack.mjs selftest [--config <file>]
 //   node tools/recommendation-tracker/rectrack.mjs plan --models <ids> [--reps 3] [--max-tokens 6000] [--budget-usd 5] [--pricing-file <listing.json>]
-//   node tools/recommendation-tracker/rectrack.mjs run  --models <ids> --key-file <path> --budget-usd <cap> --out <rows.jsonl> [--dry-run]
+//   node tools/recommendation-tracker/rectrack.mjs run  --models <ids> --key-file <path> --budget-usd <usd> --out <rows.jsonl> [--dry-run]
 //   node tools/recommendation-tracker/rectrack.mjs score <rows.jsonl> [--json] [--record-out <file>]
 //
 // The OpenRouter key is read from the file named by --key-file or by the OPENROUTER_KEY_FILE environment variable,
-// inside this process. It is never accepted on the command line, never printed and never written to the log.
-// Exit codes: 0 ok, 1 refused or failed (self-test, config, budget, network), 2 usage error.
+// inside this process. It is never accepted on the command line, never printed, and every log row is redacted before
+// it is written.
+// Exit codes: 0 ok; 1 refused or failed (self-test, config, budget, network, an output path that exists), and also a
+// run with no usable reply (the budget stopped it before its first call, or every call failed or came back empty),
+// whose log, record and report are still written; 2 usage error.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ConfigError, loadConfig, selftest } from './lib/config.mjs';
-import { buildPlan, fetchListing, pinModels, planText, runCalls } from './lib/openrouter.mjs';
+import { buildPlan, buildQueue, checkKey, fetchListing, pinModels, planText, runCalls } from './lib/openrouter.mjs';
 import { loadLog, markdown, record } from './lib/report.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const BOOLEAN = new Set(['dry-run', 'json', 'help']);
+// Every option the CLI reads. Anything else (a typo such as --dry_run) is a usage error, so it can never slip a paid run
+// past a switch the caller meant to set. `key` and `api-key` are listed only so they get their own refusal below.
+const KNOWN = new Set([...BOOLEAN, 'config', 'focus', 'models', 'out', 'prompts', 'key-file', 'pricing-file', 'record-out',
+  'retry-empty-from', 'budget-usd', 'concurrency', 'timeout', 'reps', 'max-tokens', 'key', 'api-key']);
 const USAGE = `usage:
   rectrack selftest [--config <file>]
-  rectrack plan  --models <id,id> [--reps 3] [--max-tokens 6000] [--budget-usd <cap>] [--pricing-file <listing.json>] [--prompts <id,id>] [--focus <name,name>] [--config <file>]
-  rectrack run   --models <id,id> --key-file <path> --budget-usd <cap> --out <rows.jsonl> [--reps 3] [--max-tokens 6000] [--concurrency 4] [--timeout 180000] [--retry-empty-from <rows.jsonl>] [--dry-run]
+  rectrack plan  --models <id,id> [--reps 3] [--max-tokens 6000] [--budget-usd <usd>] [--pricing-file <listing.json>] [--retry-empty-from <rows.jsonl>] [--prompts <id,id>] [--focus <name,name>] [--config <file>]
+  rectrack run   --models <id,id> --key-file <path> --budget-usd <usd> --out <rows.jsonl> [--reps 3] [--max-tokens 6000] [--concurrency 4] [--timeout 180000] [--retry-empty-from <rows.jsonl>] [--dry-run]
   rectrack score <rows.jsonl> [--json] [--record-out <file>] [--config <file>]
+--dry-run, --json and --help take no value. run reads prices from the live OpenRouter listing; --pricing-file is for plan only.
 The key file may also be named by OPENROUTER_KEY_FILE. The default config is targets/datastores.json.`;
 
 class UsageError extends Error {}
@@ -36,8 +44,10 @@ export function parseArgs(argv) {
     if (!a.startsWith('--')) { positional.push(a); continue; }
     const eq = a.indexOf('=');
     const name = eq > 0 ? a.slice(2, eq) : a.slice(2);
-    if (eq > 0) flags[name] = a.slice(eq + 1);
-    else if (BOOLEAN.has(name)) flags[name] = true;
+    if (!KNOWN.has(name)) throw new UsageError(`unknown option --${name}`);
+    // A switch has one spelling: `--dry-run=true` (or =false) is refused, so a dry run can never be read as a paid run.
+    if (BOOLEAN.has(name)) { if (eq > 0) throw new UsageError(`--${name} takes no value; write --${name}`); flags[name] = true; }
+    else if (eq > 0) flags[name] = a.slice(eq + 1);
     else { const v = argv[i + 1]; if (v === undefined || v.startsWith('--')) throw new UsageError(`--${name} needs a value`); flags[name] = v; i++; }
   }
   return { flags, positional };
@@ -78,6 +88,9 @@ async function pinnedFrom(flags, fetchImpl) {
   return pinModels(listing, ids);
 }
 
+/** The record and report paths of a run log: rows.jsonl -> rows.record.json, rows.report.md. */
+export const reportPaths = out => { const base = out.replace(/\.jsonl$/, ''); return { recordPath: `${base}.record.json`, reportPath: `${base}.report.md` }; };
+
 /** The CLI, with injectable output and fetch for the tests. Returns the exit code. */
 export async function main(argv, { out = s => console.log(s), err = s => console.error(s), fetchImpl = fetch, env = process.env } = {}) {
   try {
@@ -106,6 +119,8 @@ export async function main(argv, { out = s => console.log(s), err = s => console
     }
 
     if (cmd === 'plan' || cmd === 'run') {
+      // A paid run prices its reservations from the live listing only: a local file could carry a stale zero price.
+      if (cmd === 'run' && flags['pricing-file'] !== undefined) throw new UsageError('run reads prices from the live OpenRouter listing only; --pricing-file is accepted by plan');
       const cfg = configFrom(flags);
       requireSelftest(cfg, err);
       const reps = num(flags, 'reps', 3), maxTokens = num(flags, 'max-tokens', 6000), budgetUsd = num(flags, 'budget-usd', null);
@@ -113,28 +128,37 @@ export async function main(argv, { out = s => console.log(s), err = s => console
       if (!(maxTokens >= 1)) throw new UsageError('--max-tokens must be >= 1');
       const only = flags.prompts ? new Set(list(flags.prompts)) : null;
       const dry = cmd === 'plan' || flags['dry-run'] === true;
+      let key = null;
       if (!dry) {
         // Check every required input before any network access.
-        if (!(budgetUsd > 0)) throw new UsageError('run needs --budget-usd <positive cap>');
+        if (!(budgetUsd > 0)) throw new UsageError('run needs --budget-usd <positive amount>');
         if (!flags.out) throw new UsageError('run needs --out <rows.jsonl>');
-        if (!(flags['key-file'] ?? env.OPENROUTER_KEY_FILE)) throw new UsageError('run needs --key-file <path> or OPENROUTER_KEY_FILE');
+        const keyFile = flags['key-file'] ?? env.OPENROUTER_KEY_FILE;
+        if (!keyFile) throw new UsageError('run needs --key-file <path> or OPENROUTER_KEY_FILE');
+        try { key = readFileSync(keyFile, 'utf8').trim(); } catch { throw new Error('the key file could not be read (path not shown)'); }
+        if (!key) throw new Error('the key file is empty (path not shown)');
+        checkKey(key);
       }
+      const retryText = flags['retry-empty-from'] ? readFileSync(flags['retry-empty-from'], 'utf8') : null;
       const pinned = await pinnedFrom(flags, fetchImpl);
-      const plan = buildPlan({ cfg, pinned, reps, maxTokens, budgetUsd, only });
+      // One queue for both the plan and the run, so the plan shows exactly the calls a run would send.
+      const calls = buildQueue({ cfg, pinned, reps, only, retryEmptyFrom: retryText });
+      const plan = buildPlan({ cfg, pinned, reps, maxTokens, budgetUsd, calls });
       if (dry) { out(flags.json ? JSON.stringify(plan, null, 2) : planText(plan)); return 0; }
+      if (!calls.queue.length) throw new Error('nothing to ask: the selected prompts (or the retry log) give no calls; nothing was called or written');
 
-      const keyFile = flags['key-file'] ?? env.OPENROUTER_KEY_FILE;
-      let key;
-      try { key = readFileSync(keyFile, 'utf8').trim(); } catch { throw new Error('the key file could not be read (path not shown)'); }
-      if (!key) throw new Error('the key file is empty (path not shown)');
       out(planText(plan).replace('dry run: no key read, no model called, nothing written', 'running: key read from file (not shown)'));
-      const res = await runCalls({ cfg, pinned, key, out: flags.out, reps, maxTokens, budgetUsd, only, fetchImpl,
-        concurrency: num(flags, 'concurrency', 4), timeoutMs: num(flags, 'timeout', 180000), retryEmptyFrom: flags['retry-empty-from'] ?? null, toolSha256: toolSha256(), log: out });
+      const { recordPath, reportPath } = reportPaths(flags.out);
+      const res = await runCalls({ cfg, pinned, key, out: flags.out, reps, maxTokens, budgetUsd, calls, reserve: [recordPath, reportPath], fetchImpl,
+        concurrency: num(flags, 'concurrency', 4), timeoutMs: num(flags, 'timeout', 180000), toolSha256: toolSha256(), log: out });
       const rec = record(loadLog(flags.out, cfg), cfg);
-      const base = flags.out.replace(/\.jsonl$/, '');
-      writeFileSync(`${base}.record.json`, `${JSON.stringify(rec, null, 2)}\n`);
-      writeFileSync(`${base}.report.md`, `${markdown(rec)}\n`);
-      out(`end: ${res.calls} calls, $${res.spentUsd.toFixed(4)}${res.stoppedByBudget ? ' (stopped by budget)' : ''}; wrote ${base}.record.json and ${base}.report.md`);
+      writeFileSync(recordPath, `${JSON.stringify(rec, null, 2)}\n`);
+      writeFileSync(reportPath, `${markdown(rec)}\n`);
+      out(`end: ${res.calls} calls, ${res.usable} usable, $${res.spentUsd.toFixed(4)}${res.stoppedByBudget ? ' (stopped by budget)' : ''}; wrote ${recordPath} and ${reportPath}`);
+      if (!res.usable) {
+        err(`run failed: no usable reply (${res.calls ? 'every call failed or came back empty' : 'the budget stopped the run before its first call'}); the log, record and report are kept`);
+        return 1;
+      }
       return 0;
     }
     throw new UsageError(`unknown command "${cmd}"`);

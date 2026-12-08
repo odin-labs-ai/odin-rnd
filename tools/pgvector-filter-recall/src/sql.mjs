@@ -28,7 +28,6 @@ export function ddl({ schema, dims }) {
   assertIdent(schema);
   assertInt('dims', dims, 1, 16000);
   return [
-    'CREATE EXTENSION IF NOT EXISTS vector',
     `CREATE SCHEMA ${schema}`,
     `CREATE TABLE ${schema}.items (id integer PRIMARY KEY, scope text NOT NULL, embedding vector(${dims}) NOT NULL)`,
     // A plain btree on the filter column, as a real table has: it gives the planner arm a non-vector path.
@@ -76,9 +75,11 @@ export function postFilterQuery({ schema, table }) {
   return `SELECT id, d FROM (SELECT id, scope, (embedding <=> $1::vector) AS d FROM ${schema}.${table} ORDER BY embedding <=> $1::vector LIMIT $3) top WHERE scope = $2 ORDER BY d`.replace(/\s+/g, ' ');
 }
 
-// Session settings for one cell. `forced` switches off every non-HNSW path that can still produce an
-// ordered result, so the index form uses HNSW in every query: the worst case if statistics or the plan
-// shift. `planner` leaves the planner free and records what it picked.
+// Session settings for one cell. `forced` switches off the non-HNSW paths that can still produce an ordered
+// result, to push the index form onto HNSW: the worst case if statistics or the plan shift. Settings are a
+// request, not proof: run.mjs checks every query's EXPLAIN for the build's HNSW index, and a forced cell where
+// any plan lacks it is marked no-hnsw-plan and fails the gate. `planner` leaves the planner free and records
+// what it picked.
 export function cellSettings({ arm, iterative, efSearch, iterativeSupported }) {
   if (!ARMS.includes(arm)) throw new Error(`unknown arm ${arm}`);
   if (!ITERATIVE.includes(iterative)) throw new Error(`unknown iterative_scan ${iterative}`);

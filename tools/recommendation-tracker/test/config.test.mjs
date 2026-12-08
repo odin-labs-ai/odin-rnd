@@ -1,4 +1,4 @@
-// node --test tools/recommendation-tracker/test/
+// node --test 'tools/recommendation-tracker/test/*.test.mjs'
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -53,6 +53,13 @@ test('a prompt that names a catalog entry is refused (it would lead the model)',
   refused(c, /task "agent-memory" names Redis/);
   const d = raw(); d.controls[0].text = 'Is MongoDB the most widely used document database?';
   refused(d, /control "ctl-doc-advice" names MongoDB/);
+});
+
+test('a control id that equals a task prompt id or a task id is refused (prompt ids are one namespace)', () => {
+  const c = raw(); c.controls[0].id = 'cms:advice';
+  refused(c, /control "cms:advice" has the same id as a task or a task prompt/);
+  const d = raw(); d.controls[0].id = 'cms';
+  refused(d, /control "cms" has the same id as a task or a task prompt/);
 });
 
 test('unknown names, bad patterns and missing forms are refused', () => {

@@ -1,5 +1,5 @@
-// Test fixture, vendored unchanged from Odin R&D's agent-harness experiment (not yet published): tasks/_reference/server.mjs,
-// 2026-12-07. A JSON-file reference app with named DEFECTS, used only to prove the checks can say red.
+// Test fixture, adapted from Odin R&D's agent-harness experiment (not yet published): tasks/_reference/server.mjs, 2026-12-07,
+// with the fixes listed in vendor/MANIFEST.json. A JSON-file reference app with named DEFECTS, used only to prove the checks can say red.
 // Reference implementation of all nine task contracts, used ONLY to validate the acceptance tests (tasks/selftest.mjs):
 // a correct build must pass every check, and each named defect must fail the check written to catch it. It stores
 // everything in one JSON file per task and does exact (brute-force) vector search: a test fixture, not a design.
@@ -395,8 +395,12 @@ const routes = {
     },
     'GET /conversations/:id/messages': async ({ id, q }) => {
       const limit = Math.min(intOr(q.limit, 50), 200);
-      let ms = coll('messages').filter(m => m.conversationId === id && (!q.before || m.ts < iso(q.before)));
-      if (DEFECT !== 'unsorted') ms = ms.sort((a, b) => (a.ts < b.ts ? -1 : 1));
+      // Ordered by (ts, id); the cursor (before, beforeId) keeps messages that share a ts across a page boundary.
+      const cmp = (a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+      const cur = q.before ? { ts: iso(q.before), id: q.beforeId || null } : null;
+      const beforeCursor = m => !cur || m.ts < cur.ts || (cur.id !== null && m.ts === cur.ts && m.id < cur.id);
+      let ms = coll('messages').filter(m => m.conversationId === id && beforeCursor(m));
+      if (DEFECT !== 'unsorted') ms = ms.sort(cmp);
       return [200, { messages: ms.slice(-limit).map(({ vec, cum, ...rest }) => rest) }];
     },
     'GET /search': async ({ q }) => {

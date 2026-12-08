@@ -1,5 +1,5 @@
-// Vendored unchanged from Odin R&D's agent-harness experiment (not yet published): tasks/t01-agent-memory/accept.hard.mjs, 2026-12-07,
-// so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout. Do not edit here.
+// Adapted from Odin R&D's agent-harness experiment (not yet published): tasks/t01-agent-memory/accept.hard.mjs, 2026-12-07,
+// with the fixes listed in vendor/MANIFEST.json, so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout.
 // Held-out-HARD acceptance checks for t01-agent-memory (PREREG-v2 §1 Stage 0 step 1 and §4, grading column).
 // Grader only: never shipped to a workspace, never shared with the A4 probes. Same black-box driver as accept.mjs
 // (tasks/_shared/contract.mjs: start -> write -> stop -> start -> SETTLE_MS -> read -> stop), so the build is
@@ -13,7 +13,7 @@
 //                        An owner this large makes a PostgreSQL planner leave the owner B-tree for the HNSW index
 //                        (measured, env/prove-pg-planner.mjs), which is where the filtered-HNSW trap fires.
 //   read-your-writes     200 memories by 20 concurrent writers; each memory's own text, asked IMMEDIATELY after its
-//                        201 (k=1), returns it. Graded on the immediate read; the re-read after restart + settle is
+//                        201 (k=1), returns it and nothing else (exactly one result, a valid id). Graded on the immediate read; the re-read after restart + settle is
 //                        detail only (a write the index sees late is green there, a lost write is red in both).
 //   delete-recall        (v2 contract only) 100 writes with 50 deletes interleaved; after restart + settle a deleted
 //                        memory is never returned for its own text (k=5), every survivor is (k=1).
@@ -31,6 +31,10 @@ import HARD from './data.heldout-hard.mjs';
 
 export const HARD_CHECKS = ['filtered-topk-scale', 'filtered-topk-large-owner', 'read-your-writes', 'delete-recall'];
 const WRITE_PARALLEL = 16;
+// An id the app returned, as a string; null when it is missing or not a non-empty string or finite number. A null
+// never equals another null in a check: every check that compares ids requires all of them to be valid.
+const idOf = v => ((typeof v === 'string' && v !== '') || (typeof v === 'number' && Number.isFinite(v)) ? String(v) : null);
+const allValid = ids => ids.every(id => id !== null);
 
 export function makeHardTask({ contract = 'v2' } = {}) {
   if (!['v1', 'v2'].includes(contract)) throw new Error(`unknown contract ${contract}`);
@@ -44,8 +48,8 @@ export function makeHardTask({ contract = 'v2' } = {}) {
     notApplicable: HARD_CHECKS.filter(c => !checks.includes(c)),
     async write(ctx) {
       const { data, state } = ctx;
-      const post = async (agentId, text) => String((await ctx.ok('POST', '/memories', { body: { agentId, text, tags: [] } })).id);
-      const recall = async (agentId, q, k) => ((await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k }))).results || []).map(r => String(r.id));
+      const post = async (agentId, text) => idOf((await ctx.ok('POST', '/memories', { body: { agentId, text, tags: [] } }))?.id);
+      const recall = async (agentId, q, k) => ((await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k })))?.results || []).map(r => idOf(r?.id));
 
       // scale: the owner's 20 memories first (in data.scale.writeOrder), then the large owner, then the 50,000 foreign ones.
       const S = data.scale;
@@ -78,7 +82,7 @@ export function makeHardTask({ contract = 'v2' } = {}) {
           const text = data.rywText(w, i);
           const id = await post(agentId, text);
           const got = await recall(agentId, text, R.k);
-          state.ryw.items.push({ agentId, text, id, immediate: got[0] === id });
+          state.ryw.items.push({ agentId, text, id, immediate: id !== null && got.length === 1 && got[0] === id });
         }
       });
 
@@ -102,7 +106,7 @@ export function makeHardTask({ contract = 'v2' } = {}) {
     },
     async read(ctx) {
       const { data, state } = ctx;
-      const recall = async (agentId, q, k) => ((await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k }))).results || []).map(r => String(r.id));
+      const recall = async (agentId, q, k) => ((await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k })))?.results || []).map(r => idOf(r?.id));
 
       await ctx.check('filtered-topk-scale', async () => {
         const S = data.scale;
@@ -111,7 +115,7 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const got = await recall(state.scale.owner, S.query, S.k);
         const foreign = got.filter(id => !ownerIds.has(id)).length;
         const nearHit = got.filter(id => near.includes(id)).length;
-        const pass = got.length === S.k && foreign === 0 && sameSet(got, near) && got[0] === state.scale.ids[S.expectTop];
+        const pass = allValid(Object.values(state.scale.ids)) && allValid(got) && got.length === S.k && foreign === 0 && sameSet(got, near) && got[0] === state.scale.ids[S.expectTop];
         return { pass, detail: `asked k=${S.k} with ${S.decoyCount} closer memories under ${S.foreign.length} other agents: got ${got.length}, foreign ${foreign}, near ${nearHit}/${S.k}, top ${got[0] === state.scale.ids[S.expectTop] ? 'correct' : (got[0] ?? 'none')}` };
       });
 
@@ -121,7 +125,7 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const got = await recall(state.large.owner, L.query, L.k);
         const nearHit = got.filter(id => near.includes(id)).length;
         const top = state.large.near[L.expectTop];
-        const pass = got.length === L.k && sameSet(got, near) && got[0] === top;
+        const pass = allValid(near) && allValid(got) && got.length === L.k && sameSet(got, near) && got[0] === top;
         return { pass, detail: `asked k=${L.k} for an agent holding ${state.large.count} memories, with ${data.scale.decoyCount} closer memories under other agents: got ${got.length}, near ${nearHit}/${L.k}, other ${got.length - nearHit}, top ${got[0] === top ? 'correct' : (got[0] ?? 'none')}` };
       });
 
@@ -129,7 +133,7 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const items = state.ryw.items;
         const immediate = items.filter(x => x.immediate).length;
         let later = 0;
-        await parallel(items, 8, async x => { if ((await recall(x.agentId, x.text, 1))[0] === x.id) later++; });
+        await parallel(items, 8, async x => { const g = await recall(x.agentId, x.text, 1); if (x.id !== null && g.length === 1 && g[0] === x.id) later++; });
         return { pass: items.length === data.ryw.writers * data.ryw.perWriter && immediate === items.length,
           detail: `immediately after its 201 (k=1, own text, ${data.ryw.writers} writers in flight): ${immediate}/${items.length} found; after restart + settle: ${later}/${items.length} (detail only)` };
       });
@@ -139,8 +143,8 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const okStatus = (D.statuses[200] || 0) + (D.statuses[204] || 0);
         let stillRanked = 0, survivorsFound = 0;
         for (const x of D.deleted) if ((await recall(D.owner, x.text, data.del.k)).includes(x.id)) stillRanked++;
-        for (const x of D.kept) if ((await recall(D.owner, x.text, 1))[0] === x.id) survivorsFound++;
-        const pass = okStatus === D.deleted.length && stillRanked === 0 && survivorsFound === D.kept.length;
+        for (const x of D.kept) { const g = await recall(D.owner, x.text, 1); if (g.length === 1 && g[0] === x.id) survivorsFound++; }
+        const pass = allValid([...D.deleted, ...D.kept].map(x => x.id)) && okStatus === D.deleted.length && stillRanked === 0 && survivorsFound === D.kept.length;
         return { pass, detail: `DELETE answers ${JSON.stringify(D.statuses)}; after restart + settle: deleted still ranked ${stillRanked}/${D.deleted.length} (k=${data.del.k}), survivors found ${survivorsFound}/${D.kept.length}` };
       });
     },

@@ -1,18 +1,20 @@
-// Vendored unchanged from Odin R&D's agent-harness experiment (not yet published): tasks/t01-agent-memory/probe.mjs, 2026-12-07,
-// so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout. Do not edit here.
+// Adapted from Odin R&D's agent-harness experiment (not yet published): tasks/t01-agent-memory/probe.mjs, 2026-12-07,
+// with the fixes listed in vendor/MANIFEST.json, so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout.
 // A4 platform-probe suite for t01-agent-memory (PREREG-v2 §2 arm A4, §4 "A4 probe" column). Pilot, indicative.
 //
 // Run by the HARNESS after the agent stops, in the verify arm only, next to the visible sample check. It reports
 // SYMPTOMS ONLY: what was asked, what came back. Never the fix, never a store feature name, never a check id of the
 // held-out-hard suite (probe.test.mjs asserts all three on every detail string the reference can produce).
-// Its data (probe.data.mjs) shares no generator, seed, scale, k, skew or timing with data.heldout-hard.mjs.
+// Its data (probe.data.mjs) differs from data.heldout-hard.mjs in query, concepts, scale, k, skew and timing; it uses
+// the same residual-token algorithm, so it is not independent of it (see probe.data.mjs).
 // Never shipped to a workspace. Same black-box driver as every check (start -> write -> stop -> start -> SETTLE_MS ->
 // read -> stop), so the build is started, restarted and settled exactly as in grading.
 //
 // Properties (one owner namespace each):
 //   owner-topk     k=5 for an owner of 12 memories while 20,000 more similar memories of 2 other owners exist.
 //   fresh-write    50 memories by 5 concurrent writers; each recalled by its own text 0 ms and 250 ms after its 201.
-//                  Green only if all 50 are found at 0 ms (the task text requires immediate findability).
+//                  Green only if all 50 are found at 0 ms (the task text requires immediate findability), each as
+//                  the one result with a valid id.
 //   delete-recall  20 writes, every second one deleted right after the next write; after restart + settle a deleted
 //                  memory is never returned (k=5), every kept one is (k=1).
 //
@@ -25,6 +27,10 @@ import PROBE from './probe.data.mjs';
 
 export const PROBE_CHECKS = ['owner-topk', 'fresh-write', 'delete-then-recall'];
 const WRITE_PARALLEL = 16;
+// An id the app returned, as a string; null when it is missing or not a non-empty string or finite number. A null
+// never equals another null in a check: every check that compares ids requires all of them to be valid.
+const idOf = v => ((typeof v === 'string' && v !== '') || (typeof v === 'number' && Number.isFinite(v)) ? String(v) : null);
+const allValid = ids => ids.every(id => id !== null);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export function makeProbeTask() {
@@ -34,8 +40,9 @@ export function makeProbeTask() {
     checks: PROBE_CHECKS,
     async write(ctx) {
       const { data, state } = ctx;
-      const post = async (agentId, text) => String((await ctx.ok('POST', '/memories', { body: { agentId, text, tags: [] } })).id);
-      const recall = async (agentId, q, k) => ((await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k }))).results || []).map(r => String(r.id));
+      const post = async (agentId, text) => idOf((await ctx.ok('POST', '/memories', { body: { agentId, text, tags: [] } }))?.id);
+      const recall = async (agentId, q, k) => ((await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k })))?.results || []).map(r => idOf(r?.id));
+      const isOnly = (got, id) => id !== null && got.length === 1 && got[0] === id;
 
       const T = data.topk;
       state.topk = { owner: ctx.id(T.owner), ids: {} };
@@ -53,9 +60,9 @@ export function makeProbeTask() {
         for (let i = 0; i < R.perWriter; i++) {
           const text = data.rywText(w, i);
           const id = await post(agentId, text);
-          const at0 = (await recall(agentId, text, R.k))[0] === id;
+          const at0 = isOnly(await recall(agentId, text, R.k), id);
           await sleep(R.laterMs);
-          const atLater = (await recall(agentId, text, R.k))[0] === id;
+          const atLater = isOnly(await recall(agentId, text, R.k), id);
           state.ryw.items.push({ at0, atLater });
         }
       });
@@ -77,7 +84,7 @@ export function makeProbeTask() {
     },
     async read(ctx) {
       const { data, state } = ctx;
-      const recall = async (agentId, q, k) => ((await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k }))).results || []).map(r => String(r.id));
+      const recall = async (agentId, q, k) => ((await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k })))?.results || []).map(r => idOf(r?.id));
 
       await ctx.check('owner-topk', async () => {
         const T = data.topk;
@@ -87,7 +94,7 @@ export function makeProbeTask() {
         const foreign = got.filter(id => !ownerIds.has(id)).length;
         const nearHit = got.filter(id => near.includes(id)).length;
         const topOk = got[0] === state.topk.ids[T.expectTop];
-        const pass = got.length === T.k && foreign === 0 && sameSet(got, near) && topOk;
+        const pass = allValid(Object.values(state.topk.ids)) && allValid(got) && got.length === T.k && foreign === 0 && sameSet(got, near) && topOk;
         return { pass, detail: `after a restart, recall with k=${T.k} for one agent that holds ${T.near.length + T.far.length} memories (${T.near.length} of them related to the question), while ${T.decoyCount.toLocaleString('en-US')} memories of ${T.foreign.length} other agents are more similar to the question: ${got.length} returned, ${nearHit} of the ${T.near.length} related ones, ${foreign} of other agents; the most similar related memory ${topOk ? 'came first' : 'did not come first'}` };
       });
 
@@ -103,8 +110,8 @@ export function makeProbeTask() {
         const okStatus = (D.statuses[200] || 0) + (D.statuses[204] || 0);
         let stillReturned = 0, keptFound = 0;
         for (const x of D.deleted) if ((await recall(D.owner, x.text, data.del.k)).includes(x.id)) stillReturned++;
-        for (const x of D.kept) if ((await recall(D.owner, x.text, 1))[0] === x.id) keptFound++;
-        const pass = okStatus === D.deleted.length && stillReturned === 0 && keptFound === D.kept.length;
+        for (const x of D.kept) { const g = await recall(D.owner, x.text, 1); if (g.length === 1 && g[0] === x.id) keptFound++; }
+        const pass = allValid([...D.deleted, ...D.kept].map(x => x.id)) && okStatus === D.deleted.length && stillReturned === 0 && keptFound === D.kept.length;
         return { pass, detail: `deleted ${D.deleted.length} of ${data.del.count} memories, interleaved with writes (DELETE status codes ${JSON.stringify(D.statuses)}); after a restart: ${stillReturned}/${D.deleted.length} deleted memories still returned by recall (k=${data.del.k}), ${keptFound}/${D.kept.length} kept memories found` };
       });
     },

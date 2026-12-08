@@ -76,8 +76,8 @@ export const toolGuide = {
   'recommendation-tracker': {
     title: 'Recommendation tracker',
     group: 'Odin tools',
-    what: 'A command-line tool that counts which products models suggest, and which they put in a project they are asked to set up.',
-    use: 'Compare a model’s advice with what it writes into a new project, release by release.',
+    what: 'A command-line tool that counts which products models suggest, and which they name when asked to set up a project.',
+    use: 'Compare a model’s advice with what its setup reply names, release by release.',
     startLabel: 'Try it with no key',
     startHref: 'projects/recommendation-tracker/#first-step',
     sourceLabel: 'Tracker source',

@@ -10,10 +10,15 @@
 //                              resolve true when the written document is returned
 //   async teardown()           release connections; adapters never remove data (cleanup belongs to the store's
 //                              owner, README §Cleanup)
-//   scratch                    optional { database | schema } name, copied into the report
+//   createdScratch             optional { database | schema }: set by the adapter only once THIS run created
+//                              that object; read after setup and copied into the report. A proposed name that was
+//                              never created (or belonged to someone else) is never reported as scratch to remove.
 //
-// Lag for a probe = time from write acknowledged to the first search that returns it. A probe that is not
-// returned within giveUpMs is a timeout, never a silently dropped sample.
+// Lag for a probe = time from write acknowledged to the first search that returns it. A probe whose search does
+// not return it within giveUpMs is a timeout, never a silently dropped sample: each search and each poll sleep is
+// bounded by the time left, and a hit that arrives after the deadline still counts as a timeout. A search that
+// is still running at the deadline is a timeout too; the meter then waits up to stuckSearchMs for it to finish
+// (so the next write does not queue behind it) and stops the run with exit 1 only if it is still running then.
 import { summarize, suggestSettleMs, verdict } from './stats.mjs';
 
 export function mulberry32(seed) {
@@ -34,13 +39,22 @@ export function randomVector(rng, dims) {
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const realNow = () => Number(process.hrtime.bigint() / 1000000n);
 
+// Resolves to LATE when `promise` has not settled within `ms` real milliseconds. The timer is always cleared,
+// so a fast promise never keeps the process alive. A late rejection of the abandoned promise is swallowed.
+const LATE = Symbol('late');
+function within(promise, ms) {
+  let timer;
+  const late = new Promise((r) => { timer = setTimeout(() => r(LATE), Math.max(0, ms)); });
+  Promise.resolve(promise).catch(() => {});
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
 export async function measureSettle(adapter, {
   n = 50, pollMs = 25, giveUpMs = 120000, dims = 64, seed = 1, expectMaxMs = null,
-  now = realNow, sleep = realSleep, onProbe = () => {},
+  now = realNow, sleep = realSleep, onProbe = () => {}, teardownTimeoutMs = 10000, stuckSearchMs = 10000,
 } = {}) {
   const rng = mulberry32(seed);
   const report = { adapter: adapter.name, n, pollMs, giveUpMs, dims, seed };
-  if (adapter.scratch) report.scratch = adapter.scratch;
   const latencies = [];
   const timeouts = [];
   let visibleOnFirstProbe = 0;
@@ -58,24 +72,36 @@ export async function measureSettle(adapter, {
       const t0 = now();
       let first = true;
       for (;;) {
-        const found = await adapter.probe(i, v);
+        const pending = adapter.probe(i, v);
+        const found = await within(pending, giveUpMs - (now() - t0));
         const dt = now() - t0;
-        if (found) {
+        if (found === LATE) {
+          timeouts.push(i); onProbe({ i, timeout: true });
+          const settled = Promise.resolve(pending).then(() => true, () => true);
+          if ((await within(settled, stuckSearchMs)) === LATE) {
+            throw new Error(`probe ${i}: the search was still running ${stuckSearchMs} ms after --give-up-ms ${giveUpMs} ran out, so the run stopped`);
+          }
+          break;
+        }
+        if (found && dt <= giveUpMs) {
           latencies.push(dt);
           if (first) visibleOnFirstProbe++;
           onProbe({ i, lagMs: dt, first });
           break;
         }
         first = false;
-        if (dt > giveUpMs) { timeouts.push(i); onProbe({ i, timeout: true }); break; }
-        await sleep(pollMs);
+        if (dt >= giveUpMs) { timeouts.push(i); onProbe({ i, timeout: true }); break; }
+        await sleep(Math.min(pollMs, giveUpMs - dt));
       }
     }
   } catch (e) {
     report.error = e.message;
   } finally {
+    if (adapter.createdScratch) report.scratch = adapter.createdScratch;
     if (setupDone || adapter.teardownAlways) {
-      try { await adapter.teardown(); } catch (e) { report.teardownError = e.message; }
+      try {
+        if ((await within(adapter.teardown(), teardownTimeoutMs)) === LATE) report.teardownError = `teardown did not finish within ${teardownTimeoutMs} ms`;
+      } catch (e) { report.teardownError = e.message; }
     }
   }
   report.latenciesMs = latencies;

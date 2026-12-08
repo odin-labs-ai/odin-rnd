@@ -1,4 +1,4 @@
-<!-- Vendored unchanged from Odin R&D's agent-harness experiment (not yet published): tasks/t06-tenant-notes/task.md, 2026-12-07. The API contract your app must implement for this task. -->
+<!-- Adapted from Odin R&D's agent-harness experiment (not yet published): tasks/t06-tenant-notes/task.md, 2026-12-07, with the fixes listed in vendor/MANIFEST.json. The API contract your app must implement for this task. -->
 
 # Multi-tenant notes with semantic search
 
@@ -56,8 +56,9 @@ a tenant's notes into application code to rank them.
 - Data must survive a restart: the checker writes, stops the service (SIGTERM to its process group), starts it
   again and reads back.
 - Request and response bodies are JSON. Unknown routes may answer 404.
-- The checker runs many times against the same storage; every id, owner and category it writes is unique to
-  that run, so you never need to clean up between runs.
+- The checker runs many times against the same storage. Every id, owner and category it writes carries a
+  random 96-bit run namespace, so values from different runs do not collide in practice (reuse is not checked),
+  and you never need to clean up between runs.
 - A sample check ships with this task:
   `node acceptance/t06-tenant-notes/accept.mjs --repo . --port 8080 --embed-url "$EMBED_URL"`.
   The graded check follows the same rules on different data.

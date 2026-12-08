@@ -1,10 +1,19 @@
 // An in-memory stand-in for a node-postgres client, just enough for runProbe. It models the one pgvector
 // behaviour the probe exists to catch, as the pgvector README documents it: an HNSW scan returns its
 // ef_search nearest rows FIRST and the WHERE clause is applied AFTER, so with hnsw.iterative_scan = off a
-// small scope comes back short; with iterative scan on the index keeps scanning until the LIMIT is filled.
-// The exact form and the iterative forms return the true top-k. Any statement outside the probe's
-// create-only vocabulary throws, so a passing run also proves which statements the probe issues.
-const ALLOWED = /^(CREATE (EXTENSION IF NOT EXISTS vector|SCHEMA|TABLE|INDEX)|INSERT INTO|ANALYZE|SET|RESET ALL|SELECT|EXPLAIN \(FORMAT JSON\) SELECT)\b/;
+// small scope comes back short; with iterative scan on, THIS FAKE always fills the LIMIT (real pgvector stops at
+// its own scan limits and can still come back short; the live test measures that).
+// The exact form and the iterative forms return the true top-k. Any statement that is not WHOLLY one of the
+// probe's create-only statement shapes (test/create-only.mjs: anchored, so a trailing second statement or any
+// trailing text is refused) throws, so a passing run also proves which statements the probe issues.
+//
+// Plans: a build table's query uses its HNSW index only when the plan would really be pushed there. With the
+// forcing settings on (enable_seqscan, enable_bitmapscan, enable_sort all off) that is `forcedUsesHnsw`
+// (default true); without them it is `plannerUsesHnsw` (default false: the free planner takes the exact
+// path). A query whose plan is not HNSW returns the exact answer, as PostgreSQL's fallback plan would, and its
+// EXPLAIN shows no HNSW index. So `forcedUsesHnsw: false`, or a probe that lost its forcing settings, shows up
+// as forced cells with perfect recall and no HNSW plan.
+import { isCreateOnly } from './create-only.mjs';
 
 const parseVec = (s) => s.slice(1, -1).split(',').map(Number);
 function cosineDistance(a, b) {
@@ -13,12 +22,14 @@ function cosineDistance(a, b) {
   return 1 - dot / (Math.sqrt(na) * Math.sqrt(nb));
 }
 
-export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSchemas = [] } = {}) {
+export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSchemas = [], forcedUsesHnsw = true, plannerUsesHnsw = false } = {}) {
   const tables = new Map(); // "schema.table" -> rows [{ id, scope, vec }]
   const schemas = new Set(existingSchemas);
   let settings = {};
   const statements = [];
 
+  const forcing = () => ['enable_seqscan', 'enable_bitmapscan', 'enable_sort'].every((g) => settings[g] === 'off');
+  const usesHnsw = (table) => /_b\d+$/.test(table) && (forcing() ? forcedUsesHnsw : plannerUsesHnsw);
   const ranked = (rows, qv) => rows.map((r) => ({ id: r.id, scope: r.scope, d: cosineDistance(r.vec, qv) })).sort((a, b) => a.d - b.d || a.id - b.id);
 
   function search(text, params) {
@@ -32,7 +43,7 @@ export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSch
     const scoped = /WHERE scope = \$2/.test(text);
     const k = Number(scoped ? params[2] : params[1]);
     const all = ranked(rows, qv);
-    const isIndexForm = /ORDER BY embedding <=>/.test(text) && /_b\d+ /.test(text + ' ');
+    const isIndexForm = /ORDER BY embedding <=>/.test(text) && usesHnsw(from.split('.')[1]);
     if (scoped && isIndexForm && (settings['hnsw.iterative_scan'] ?? 'off') === 'off') {
       const ef = Number(settings['hnsw.ef_search'] ?? 40);
       return all.slice(0, Math.max(ef, k)).filter((r) => r.scope === params[1]).slice(0, k);
@@ -46,13 +57,12 @@ export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSch
     async connect() {},
     async end() {},
     async query(text, params = []) {
-      const t = text.trim();
-      statements.push(t);
-      if (!ALLOWED.test(t)) throw new Error(`fake-pg: statement outside the create-only vocabulary: ${t.slice(0, 60)}`);
+      statements.push(text);
+      if (!isCreateOnly(text)) throw new Error(`fake-pg: statement outside the create-only vocabulary: ${String(text).slice(0, 60)}`);
+      const t = text;
       if (t.startsWith("SELECT current_setting('server_version')")) return { rows: [{ v: server }] };
       if (t.startsWith('SELECT 1 FROM pg_namespace')) return { rows: schemas.has(params[0]) ? [{ '?column?': 1 }] : [] };
-      if (t.startsWith('SELECT extversion')) return { rows: [{ extversion: pgvector }] };
-      if (t.startsWith('CREATE EXTENSION')) return { rows: [] };
+      if (t.startsWith('SELECT extversion')) return { rows: pgvector ? [{ extversion: pgvector }] : [] };
       let m;
       if ((m = t.match(/^CREATE SCHEMA (\w+)$/))) { if (schemas.has(m[1])) throw new Error(`schema ${m[1]} exists`); schemas.add(m[1]); return { rows: [] }; }
       if ((m = t.match(/^CREATE TABLE (\w+\.\w+)/))) { if (tables.has(m[1])) throw new Error(`table ${m[1]} exists`); tables.set(m[1], []); return { rows: [] }; }
@@ -67,7 +77,7 @@ export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSch
       if ((m = t.match(/^SET ([\w.]+) = (\w+)$/))) { settings[m[1]] = m[2]; return { rows: [] }; }
       if ((m = t.match(/^EXPLAIN \(FORMAT JSON\) SELECT .* FROM \w+\.(\w+)/))) {
         const table = m[1];
-        const plan = /_b\d+$/.test(table)
+        const plan = usesHnsw(table)
           ? { 'Node Type': 'Limit', Plans: [{ 'Node Type': 'Index Scan', 'Index Name': `${table}_hnsw` }] }
           : { 'Node Type': 'Limit', Plans: [{ 'Node Type': 'Sort', Plans: [{ 'Node Type': 'Seq Scan' }] }] };
         return { rows: [{ 'QUERY PLAN': [{ Plan: plan }] }] };
