@@ -39,6 +39,7 @@ test('Rogue progression binds staged runs, rebuild and second-machine check to i
   assert.ok(cites[0].at < cites[1].at && cites[1].at < cites[2].at, 'Rogue source trail is ordered');
   assert.equal(record.governed.acts.length, 4);
   assert.deepEqual([record.reproductions[0].breaches, record.reproductions[0].tests.passed], [0, 12]);
+  assert.ok(section.includes(`${record.reproductions[0].tests.passed} tests passing`), 'the timeline states the record\'s passed-test count');
   assert.match(section, /staged attack/);
   assert.match(section, /not new attacks or outside validation/);
 });
