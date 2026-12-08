@@ -24,6 +24,12 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parallel, qs, runAcceptance, sameSet, SETTLE_MS } from '../_shared/contract.mjs';
 import PROBE from './probe.data.mjs';
+// A recall must answer JSON with a results array (the contract's `200 {"results": [...]}`): an empty or non-JSON 2xx
+// body is a failed check, never an empty recall (an empty recall would pass the delete checks).
+const resultsOf = body => {
+  if (!body || typeof body !== 'object' || !Array.isArray(body.results)) throw new Error('recall answered 2xx without a JSON body holding a results array');
+  return body.results;
+};
 
 export const PROBE_CHECKS = ['owner-topk', 'fresh-write', 'delete-then-recall'];
 const WRITE_PARALLEL = 16;
@@ -84,7 +90,7 @@ export function makeProbeTask() {
     },
     async read(ctx) {
       const { data, state } = ctx;
-      const recall = async (agentId, q, k) => ((await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k })))?.results || []).map(r => idOf(r?.id));
+      const recall = async (agentId, q, k) => resultsOf(await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k }))).map(r => idOf(r?.id));
 
       await ctx.check('owner-topk', async () => {
         const T = data.topk;

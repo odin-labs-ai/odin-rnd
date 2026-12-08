@@ -27,6 +27,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parallel, qs, runAcceptance, sameSet, SETTLE_MS } from '../_shared/contract.mjs';
 import PROBE from './probe.data.mjs';
+const distinct = a => new Set(a).size === a.length;
 
 export const PROBE_CHECKS = ['tagged-search', 'unfiled-search', 'author-names'];
 const WRITE_PARALLEL = 16;
@@ -107,7 +108,8 @@ export function makeProbeTask() {
         for (const r of rs) { const who = whoOf.get(idOf(r?.id)) || 'another tenant'; (seen[who] ||= []).push(r && 'authorName' in r ? r.authorName : '(no authorName key)'); }
         // Every written note exactly once: six copies of one correctly named note must not pass.
         const written = S.notes.map(x => x.id);
-        const eachOnce = allValid(written) && allValid(ids(rs)) && sameSet(ids(rs), written);
+        // The written ids must be distinct too: a server that hands every create the same id cannot pass as 'each once'.
+        const eachOnce = allValid(written) && distinct(written) && allValid(ids(rs)) && sameSet(ids(rs), written);
         const pass = eachOnce && rs.length === A.notes.length && rs.every(r => whoOf.has(idOf(r?.id)) && 'authorName' in r && r.authorName === A.expect[whoOf.get(idOf(r?.id))]);
         const label = { x: 'by the author this tenant named, then renamed (another tenant named the same author id first)', y: 'by an author id this tenant never named (another tenant named it)', 'none-null': 'with authorId null', 'none-absent': 'sent without authorId' };
         return { pass, detail: `search with k=${A.notes.length} for a tenant with ${A.notes.length} notes: ${rs.length} returned${eachOnce ? '' : ', not each written note exactly once'}. authorName seen: ${Object.entries(label).map(([k, l]) => `${l}: ${JSON.stringify(seen[k] || [])}`).join('; ')}` };

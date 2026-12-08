@@ -24,16 +24,16 @@
       "source": "tasks/t01-agent-memory/accept.hard.mjs",
       "headerLines": 2,
       "upstreamSha256": "f3c62fb18eb3b5e476d14391881db5af9dbc56ea17de82ebae52c86abd22fdaf",
-      "sha256": "235a87364386fad3217678e33237ec7ce29b04895bb612d85bc6ce79a4ff12cf",
-      "changes": "ids are validated (a missing id never equals another missing id); read-your-writes and the delete survivors require exactly one result at k=1"
+      "sha256": "edbc61d6b0b5cdc156866332e06fec32dda144b37b9b13eff6e21217d4739c65",
+      "changes": "ids are validated (a missing id never equals another missing id); read-your-writes and the delete survivors require exactly one result at k=1; the read-phase recall fails on a 2xx body that is empty or holds no results array (was read as an empty recall, so delete-recall could pass)"
     },
     {
       "path": "vendor/tasks/t01-agent-memory/probe.mjs",
       "source": "tasks/t01-agent-memory/probe.mjs",
       "headerLines": 2,
       "upstreamSha256": "39084e8d1165f412cc9037950c573c077105a521daf78e97da78615653f4a3fe",
-      "sha256": "945652c55a91b080c2738ff53cfd86a2ad8e623587de4e87378a469527ba5df8",
-      "changes": "ids are validated; fresh-write and the kept memories require exactly one result at k=1; the independence claim against the hard data is narrowed"
+      "sha256": "902640c4b86a2d6e6e8dc9a23de281b9664cc54533e0857a555252d8c0539e87",
+      "changes": "ids are validated; fresh-write and the kept memories require exactly one result at k=1; the independence claim against the hard data is narrowed; the read-phase recall fails on a 2xx body that is empty or holds no results array (was read as an empty recall, so delete-then-recall could pass)"
     },
     {
       "path": "vendor/tasks/t01-agent-memory/data.heldout-hard.mjs",
@@ -63,16 +63,16 @@
       "source": "tasks/t06-tenant-notes/accept.hard.mjs",
       "headerLines": 2,
       "upstreamSha256": "ae8000aff68b8d8d16de6bb2a01ca5a2b7c767b23f4aa07a0786ee51fe741597",
-      "sha256": "e034e188bcdca042b09119343c3eef0b0b5f2f67776dd50a865c2ac16b833bf6",
-      "changes": "ids are validated; author-join requires every written note exactly once"
+      "sha256": "e6123c5565433002e8b6bd9ce087c8b3c8d5ea94fddba544cc63e704600e056c",
+      "changes": "ids are validated; author-join requires every written note exactly once; author-join also requires the written ids to be distinct (one id for every create passed)"
     },
     {
       "path": "vendor/tasks/t06-tenant-notes/probe.mjs",
       "source": "tasks/t06-tenant-notes/probe.mjs",
       "headerLines": 2,
       "upstreamSha256": "4a853f44989dfc3471f27265263e0116792fc0dfc32631bddafc8c01f3579fc1",
-      "sha256": "fb9246c3ff2dca4b6eff3f4e190816ef260599dd055f5f02b52b3157c170ddd2",
-      "changes": "ids are validated; author-names requires every written note exactly once; its detail no longer states the expected names; the independence claim is narrowed"
+      "sha256": "ac533dfc2c30018a05fb828f5b7b84a40927c908701f7e951a3517ad8998dab8",
+      "changes": "ids are validated; author-names requires every written note exactly once; its detail no longer states the expected names; the independence claim is narrowed; author-names also requires the written ids to be distinct (one id for every create passed)"
     },
     {
       "path": "vendor/tasks/t06-tenant-notes/data.heldout-hard.mjs",

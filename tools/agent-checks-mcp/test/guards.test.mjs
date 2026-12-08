@@ -4,6 +4,7 @@
 //   * parallel() never returns a failure while requests are still in flight;
 //   * a missing id never equals another missing id, and k=1 means exactly one result (t01 hard + probe);
 //   * every written note comes back exactly once (t06 hard + probe); a cross-tenant author table fails the probe;
+//   * the written ids are distinct (t06 author checks); a 2xx recall without a JSON results body fails (t01 delete checks);
 //   * the t07 probe grades full ids and its details never carry the expected values;
 //   * the reference app pages with the (before, beforeId) cursor of the t07 contract.
 // The graders run in process against fake apps (ctx.req replaced), so the 55,000-row suites take well under a second.
@@ -121,6 +122,38 @@ test('t01 hard read-your-writes: k=1 must return exactly the one memory, and ids
   assert.equal(noid.results.get('read-your-writes').pass, false, 'missing ids must fail');
 });
 
+// A t01 app whose DELETE really removes. mode 'ok' | 'emptybody' (recall answers 200 with an EMPTY body whenever it
+// finds nothing, and a normal body otherwise: an earlier grader read the empty body as an empty recall, so every
+// deleted memory looked gone while every kept one was found, and the delete checks passed).
+function t01DelApp(mode) {
+  const mem = new Map(); let n = 0;
+  return (method, path, q, body) => {
+    if (method === 'POST' && path === '/memories') { const id = `m${++n}`; mem.set(id, { id, ...body }); return reply(201, { id }); }
+    if (method === 'DELETE') { mem.delete(decodeURIComponent(path.split('/').pop())); return reply(204); }
+    if (method === 'GET' && path === '/memories/recall') {
+      const own = [...mem.values()].find(m => m.agentId === q.agentId && m.text === q.q);
+      if (!own && mode === 'emptybody') return { status: 200, json: undefined, text: '' };
+      return reply(200, { results: own ? [{ id: own.id }] : [] });
+    }
+    return reply(404, {});
+  };
+}
+
+test('t01 delete checks: a 2xx recall with an empty or non-JSON body fails, it is not read as an empty recall', async () => {
+  const probe = await vendor('t01-agent-memory', 'probe.mjs');
+  const pdata = (await vendor('t01-agent-memory', 'probe.data.mjs')).default;
+  const ok = await runTask(probe.makeProbeTask(), pdata, t01DelApp('ok'));
+  assert.equal(ok.results.get('delete-then-recall').pass, true, 'control: deleted memories gone, kept ones found');
+  const empty = await runTask(probe.makeProbeTask(), pdata, t01DelApp('emptybody'));
+  assert.equal(empty.results.get('delete-then-recall').pass, false);
+  const hard = await vendor('t01-agent-memory', 'accept.hard.mjs');
+  const hdata = (await vendor('t01-agent-memory', 'data.heldout-hard.mjs')).default;
+  const hok = await runTask(hard.makeHardTask({ contract: 'v2' }), hdata, t01DelApp('ok'));
+  assert.equal(hok.results.get('delete-recall').pass, true, 'control: the hard delete check passes on a real delete');
+  const hempty = await runTask(hard.makeHardTask({ contract: 'v2' }), hdata, t01DelApp('emptybody'));
+  assert.equal(hempty.results.get('delete-recall').pass, false);
+});
+
 // A t06 app: notes per tenant, authors per tenant (or one global table), search returns the tenant's notes.
 // mode 'ok' | 'copies' (author search returns k copies of one correctly named note) | 'global' (one author table for all tenants).
 function t06App(mode, expectName) {
@@ -129,11 +162,14 @@ function t06App(mode, expectName) {
   return (method, path, q, body, headers) => {
     const tenant = headers['x-tenant'];
     if (method === 'PUT' && path.startsWith('/authors/')) { authors.set(key(tenant, decodeURIComponent(path.slice(9))), body.name); return reply(200, {}); }
-    if (method === 'POST' && path === '/notes') { const id = `n${++n}`; notes.push({ id, tenant, ...body }); return reply(201, { id }); }
+    if (method === 'POST' && path === '/notes') { const id = mode === 'sameid' ? 'n1' : `n${++n}`; notes.push({ id, tenant, ...body }); return reply(201, { id }); }
     if (method === 'GET' && path === '/notes/search') {
       const mine = notes.filter(x => x.tenant === tenant).slice(0, Number(q.k));
       const row = x => ({ id: x.id, authorName: x.authorId == null ? null : authors.get(key(tenant, x.authorId)) ?? null });
       if (mode === 'copies') { const named = mine.find(x => row(x).authorName === expectName) || mine[0]; return reply(200, { results: mine.map(() => row(named)) }); }
+      // 'sameid': every create got id n1, so the grader's id -> author map holds only the LAST note written; each row
+      // carries that note's author name, which is exactly what the grader expects for id n1.
+      if (mode === 'sameid') { const last = notes.filter(x => x.tenant === tenant).at(-1); return reply(200, { results: mine.map(() => row(last)) }); }
       return reply(200, { results: mine.map(row) });
     }
     if (method === 'GET' && path.startsWith('/notes/')) return reply(200, { folder: null });
@@ -181,6 +217,17 @@ async function t07Run(mode) {
   const ctx = await runTask(makeProbeTask(), data, app);
   return { ctx, data, symptoms: probeSymptoms({ checks: [...ctx.results.values()] }) };
 }
+
+test('t06 author checks: a server that hands every create the same id fails, hard and probe', async () => {
+  const hard = await vendor('t06-tenant-notes', 'accept.hard.mjs');
+  const hdata = (await vendor('t06-tenant-notes', 'data.heldout-hard.mjs')).default;
+  const h = await runTask(hard.makeHardTask(), hdata, t06App('sameid'));
+  assert.equal(h.results.get('author-join').pass, false);
+  const probe = await vendor('t06-tenant-notes', 'probe.mjs');
+  const pdata = (await vendor('t06-tenant-notes', 'probe.data.mjs')).default;
+  const p = await runTask(probe.makeProbeTask(), pdata, t06App('sameid'));
+  assert.equal(p.results.get('author-names').pass, false);
+});
 
 test('t07 probe top-groups grades full ids: bare fixture ids fail, the written ids pass', async () => {
   assert.equal((await t07Run('full')).ctx.results.get('top-groups').pass, true);

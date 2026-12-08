@@ -1,4 +1,4 @@
-$ pnpm demo -- --task t07 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-08T13:04:42Z)
+$ pnpm demo -- --task t07 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-08T20:32:55Z)
 
 
 > agent-checks-mcp@0.1.0 demo <clone>/tools/agent-checks-mcp
@@ -6,10 +6,10 @@ $ pnpm demo -- --task t07 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-08T
 
 
 === reference app (correct): run_checks {task: t07-chat-history, suite: probe, settleMs: 0}
-  # write phase (run namespace 379c7563f88a24a55aeb269d)
+  # write phase (run namespace 891d3eb9768448b655d7d698)
   # read phase
-agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:58886
-run namespace 379c7563f88a24a55aeb269d (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:51760
+run namespace 891d3eb9768448b655d7d698 (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    daily-counts
 PASS    running-sum
 PASS    top-groups
@@ -17,10 +17,10 @@ verdict: 3/3 checks pass -> GREEN  (0 s)
 Probe suite green. Run suite "hard" before you call the work done.
 
 === reference app with defect "rownumber": run_checks {task: t07-chat-history, suite: probe, settleMs: 0}
-  # write phase (run namespace ad98093086bab3da2c2fcc24)
+  # write phase (run namespace 34a6372d1d2a5b332d3a9ef2)
   # read phase
-agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:58897
-run namespace ad98093086bab3da2c2fcc24 (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:51768
+run namespace 34a6372d1d2a5b332d3a9ef2 (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    daily-counts
 PASS    running-sum
 FAIL    top-groups

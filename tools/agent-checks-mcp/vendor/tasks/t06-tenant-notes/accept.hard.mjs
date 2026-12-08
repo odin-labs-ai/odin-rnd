@@ -24,6 +24,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parallel, qs, runAcceptance, sameSet, SETTLE_MS } from '../_shared/contract.mjs';
 import HARD, { splitNote } from './data.heldout-hard.mjs';
+const distinct = a => new Set(a).size === a.length;
 
 export const HARD_CHECKS = ['tag-topk-large-tenant', 'folder-null-or-absent', 'author-join'];
 const WRITE_PARALLEL = 16;
@@ -118,7 +119,8 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const rs = await search(S.tenant, { q: A.query, k: A.notes.length });
         const whoOf = new Map(S.ids.map(x => [x.id, x.who]));
         // Every written note exactly once: 16 copies of one correctly named note must not pass.
-        const eachOnce = allValid(S.ids.map(x => x.id)) && allValid(ids(rs)) && sameSet(ids(rs), S.ids.map(x => x.id));
+        // The written ids must be distinct too: a server that hands every create the same id cannot pass as 'each once'.
+        const eachOnce = allValid(S.ids.map(x => x.id)) && distinct(S.ids.map(x => x.id)) && allValid(ids(rs)) && sameSet(ids(rs), S.ids.map(x => x.id));
         const wrong = {}; let missingKey = 0, foreign = 0;
         for (const r of rs) {
           const who = whoOf.get(idOf(r?.id));

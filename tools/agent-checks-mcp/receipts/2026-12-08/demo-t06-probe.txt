@@ -1,4 +1,4 @@
-$ pnpm demo -- --task t06 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-08T13:04:44Z)
+$ pnpm demo -- --task t06 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-08T20:33:00Z)
 
 
 > agent-checks-mcp@0.1.0 demo <clone>/tools/agent-checks-mcp
@@ -6,21 +6,21 @@ $ pnpm demo -- --task t06 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-08T
 
 
 === reference app (correct): run_checks {task: t06-tenant-notes, suite: probe, settleMs: 0}
-  # write phase (run namespace eedf4cdeef9ca7458fa359ab)
+  # write phase (run namespace 38c4b85d2efbb4522903ed96)
   # read phase
-agent-checks 0.1.0  task t06-tenant-notes  suite probe  app http://127.0.0.1:58908
-run namespace eedf4cdeef9ca7458fa359ab (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t06-tenant-notes  suite probe  app http://127.0.0.1:51786
+run namespace 38c4b85d2efbb4522903ed96 (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    tagged-search
 PASS    unfiled-search
 PASS    author-names
-verdict: 3/3 checks pass -> GREEN  (1 s)
+verdict: 3/3 checks pass -> GREEN  (2 s)
 Probe suite green. Run suite "hard" before you call the work done.
 
 === reference app with defect "folderabsentonly": run_checks {task: t06-tenant-notes, suite: probe, settleMs: 0}
-  # write phase (run namespace bd6acb5ea43c9f9a41da9b0a)
+  # write phase (run namespace 54ca1c44379c6219eca68a40)
   # read phase
-agent-checks 0.1.0  task t06-tenant-notes  suite probe  app http://127.0.0.1:58962
-run namespace bd6acb5ea43c9f9a41da9b0a (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t06-tenant-notes  suite probe  app http://127.0.0.1:51849
+run namespace 54ca1c44379c6219eca68a40 (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    tagged-search
 FAIL    unfiled-search
         symptom: Searching for unfiled notes missed notes sent with null or without a folder key, or returned filed ones.
@@ -30,4 +30,4 @@ For each FAIL call explain_check {id}: it names the silent failure and the platf
 expected red: unfiled-search; red: unfiled-search -> match
 
 demo: as expected (correct app GREEN; defect folderabsentonly turned exactly unfiled-search red)
-exit 0, wall 2 s
+exit 0, wall 4 s
