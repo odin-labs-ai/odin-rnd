@@ -152,3 +152,18 @@ test('the binding script reads the pull request and one compare, and any failed 
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('without the binder\'s outputs the screen cannot run: pr-text-screen.mjs fails on a missing event.json or commits.json', () => {
+  // With no `if:` in the workflow (pinned in leak-gate.test.mjs) a failed bind already skips the screen steps; this is the
+  // second wall: even if the screen ran after a failed bind, the files the binder writes last are absent and it exits red.
+  const dir = mkdtempSync(join(tmpdir(), 'pr-text-noout-'));
+  try {
+    for (const [event, commits] of [[join(dir, 'event.json'), join(dir, 'commits.json')], [join(dir, 'event.json'), null], [null, join(dir, 'commits.json')]]) {
+      if (event === null) writeFileSync(join(dir, 'event.json'), JSON.stringify({ pull_request: { number: 1, title: 'ok', body: '', commits: 1 } }));
+      if (commits === null) writeFileSync(join(dir, 'commits.json'), '[]');
+      const r = spawnSync(process.execPath, ['scripts/pr-text-screen.mjs', '--event', join(dir, 'event.json'), '--commits', join(dir, 'commits.json'), '--out', join(dir, 'out')], { encoding: 'utf8' });
+      assert.notEqual(r.status, 0, `screen exits red without ${event ? 'event.json' : ''} ${commits ? 'commits.json' : ''}`);
+      rmSync(join(dir, 'event.json'), { force: true }); rmSync(join(dir, 'commits.json'), { force: true });
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

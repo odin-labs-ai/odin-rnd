@@ -700,7 +700,11 @@ test('the pull request text screen runs on every PR event, from main, on GitHub-
   assert.equal((wf.match(/actions\/checkout@/g) ?? []).length, 1, 'one checkout: main at the run');
   assert.match(wf, /runs-on: ubuntu-latest/);
   assert.match(wf, /\n    environment: leak-screen\n/);
-  assert.doesNotMatch(wf, /self-hosted|continue-on-error|\|\| true|\n\s+if:/);
+  assert.doesNotMatch(wf, /self-hosted|continue-on-error|\|\| true/);
+  // No condition anywhere, in either file, in any YAML spelling (a key line, or a list item's first key "- if:"): every
+  // step runs only when every earlier step succeeded, so a failed bind (scripts/pr-text-bind.sh, which runs before both
+  // screen steps) skips the screen and the job is red. A condition is a GitHub expression even without ${{ }}.
+  for (const [name, text] of [['pr-text.yml', wf], ['pr-text-request.yml', rq]]) assert.deepEqual(conditionLines(text), [], name);
   // One screen per pull request AND requested head: a request for an older head that completes late can never cancel
   // the current head's screen (it only supersedes an earlier screen of its own head).
   assert.match(wf, /\nconcurrency:\n  group: pr-text-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \}\}-\$\{\{ github\.event\.workflow_run\.head_sha \}\}\n  cancel-in-progress: true\n/);
@@ -725,6 +729,18 @@ test('the pull request text screen runs on every PR event, from main, on GitHub-
   // expression (a PR-chosen field in any spelling, bracket notation, toJSON of the event) fails this test.
   assert.deepEqual(expressionsOutsideAllowlist(rq, new Set()), [], 'the request has no expression');
   assert.deepEqual(expressionsOutsideAllowlist(wf, PR_TEXT_EXPRESSIONS), [], 'the screen uses only the allowed expressions');
+});
+
+/** -> every line of a workflow that sets an `if:` condition: a mapping key or the first key of a list item, quoted or not. */
+function conditionLines(text) {
+  return text.split('\n').filter(l => /^\s*(?:-\s+)?["']?if["']?\s*:/.test(l));
+}
+
+test('a condition is found in every YAML spelling a step or job can use', () => {
+  for (const bad of ['    if: always()', '      - if: failure()', '      - if: ${{ always() }}', '  "if": true', "      - 'if': success() || failure()", '      -   if:   always()'])
+    assert.deepEqual(conditionLines(`steps:\n${bad}\n`), [bad], bad);
+  for (const ok of ['        run: echo "if: not a key"', '      - name: verify if the bind ran', '  gif: x', '      # if: a comment'])
+    assert.deepEqual(conditionLines(`steps:\n${ok}\n`), [], ok);
 });
 
 // The exact expressions pr-text.yml needs, whitespace removed: event data GitHub sets (never text a pull request chose),
