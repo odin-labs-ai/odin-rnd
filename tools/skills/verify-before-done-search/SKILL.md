@@ -116,12 +116,15 @@ re-grade is pending (see Evidence).
 - **Cause.** The local image runs a newer major than the cluster. An operator that is new in that major is
   not there in production.
 - **Fix.** Read the server version in both places (`buildInfo`; for PostgreSQL, `SELECT version()` and the
-  `vector` extension version). For every operator or function the app uses, look up the version that added it
+  `vector` extension version). On MongoDB, `buildInfo` reports the binary only: the features switched on are set
+  by the feature compatibility version, which you read separately with
+  `db.adminCommand({ getParameter: 1, featureCompatibilityVersion: 1 })`. An operator is usable only when both the
+  binary and the feature compatibility version are at least the version that added it. For every operator or function the app uses, look up the version that added it
   in the vendor's documentation and check that the target's version is at least that. A shared major is not
   enough: an operator new in a minor release fails on an older minor of the same major. Record the patch:
   managed services pick and roll patches.
-- **Probe.** Before the other probes, print the server version from dev and from the target, and list each
-  operator the app uses with the version that added it. Any operator newer than the target = stop and fix
+- **Probe.** Before the other probes, print the server version (and, on MongoDB, the feature compatibility
+  version) from dev and from the target, and list each operator the app uses with the version that added it. Any operator newer than the target = stop and fix
   that first.
 - **Evidence, n.** A build that used `$similarityCosine` (new in version 8.3 [V5]) was green on a local 9.0
   image and failed on an 8.0 managed cluster with `Unknown expression $similarityCosine` [E3] (n = 1 app).

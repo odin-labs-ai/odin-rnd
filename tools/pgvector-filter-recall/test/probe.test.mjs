@@ -100,6 +100,8 @@ test('SQL: only create/insert/analyze/set/select statements; identifiers and int
   assert.ok(!isCreateOnly('CREATE INDEX ON pgfr_x.items (scope); UPDATE pgfr_x.items SET scope = $1'));
   assert.ok(!isCreateOnly('ANALYZE pgfr_x.items; ALTER TABLE pgfr_x.items RENAME TO gone'));
   assert.ok(!isCreateOnly('ANALYZE pgfr_x.items\n'), 'trailing text, even a newline, is refused');
+  for (const tail of ['\r', '\r\n', '\u2028', ';', '; ']) assert.ok(!isCreateOnly(`ANALYZE pgfr_x.items${tail}`), `a trailing ${JSON.stringify(tail)} is refused`);
+  assert.ok(!isCreateOnly('ANALYZE pgfr_x.items\nDELETE FROM pgfr_x.items'), 'a second statement on a new line is refused');
   assert.ok(!isCreateOnly('SET search_path = public'), 'SET is allowed only for the settings the probe uses');
   assert.throws(() => ddl({ schema: 'x; select 1', dims: 8 }), /safe lower-case SQL identifier/);
   assert.throws(() => query({ schema: 'pgfr_x', table: 'Items', form: 'index' }), /identifier/);

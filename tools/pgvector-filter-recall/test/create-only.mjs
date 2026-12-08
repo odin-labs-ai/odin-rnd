@@ -33,4 +33,6 @@ export const CREATE_ONLY = [
   new RegExp(`^(EXPLAIN \\(FORMAT JSON\\) )?SELECT id, d FROM \\(SELECT id, scope, ${VECQ} AS d FROM ${T} ORDER BY embedding <=> \\$1::vector LIMIT \\$3\\) top WHERE scope = \\$2 ORDER BY d$`),
 ];
 
-export const isCreateOnly = (stmt) => typeof stmt === 'string' && CREATE_ONLY.some((re) => re.test(stmt));
+// A statement separator or any line break anywhere is refused before the patterns run, so no statement can carry a
+// second one, whatever a regular-expression engine does with a line terminator at `$`.
+export const isCreateOnly = (stmt) => typeof stmt === 'string' && !/[;\r\n\u2028\u2029]/.test(stmt) && CREATE_ONLY.some((re) => re.test(stmt));
