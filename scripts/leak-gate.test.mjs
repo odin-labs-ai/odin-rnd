@@ -701,13 +701,61 @@ test('the pull request text screen runs on every PR event, from main, on GitHub-
   assert.match(wf, /runs-on: ubuntu-latest/);
   assert.match(wf, /\n    environment: leak-screen\n/);
   assert.doesNotMatch(wf, /self-hosted|continue-on-error|\|\| true|\n\s+if:/);
-  // The run is bound before any text is read, and every node it runs is main's own script.
-  assert.match(wf, /set -euo pipefail\n\s+pr="\$\(node scripts\/pr-text-bind\.mjs number "\$\{GITHUB_EVENT_PATH\}"\)"\n/);
-  assert.match(wf, /node scripts\/pr-text-bind\.mjs event "\$\{GITHUB_EVENT_PATH\}" "\$\{RUNNER_TEMP\}\/pull\.json" "\$\{RUNNER_TEMP\}\/commits\.json" "\$\{GITHUB_REPOSITORY\}" > "\$\{RUNNER_TEMP\}\/event\.json"\n/);
-  assert.ok(wf.indexOf('pr-text-bind.mjs event') < wf.indexOf('pr-text-screen.mjs --event "${RUNNER_TEMP}/event.json"'));
+  // One screen per pull request AND requested head: a request for an older head that completes late can never cancel
+  // the current head's screen (it only supersedes an earlier screen of its own head).
+  assert.match(wf, /\nconcurrency:\n  group: pr-text-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \}\}-\$\{\{ github\.event\.workflow_run\.head_sha \}\}\n  cancel-in-progress: true\n/);
+  // The run is bound before any text is read, by main's own script, and every node it runs is main's own script.
+  assert.match(wf, /\n        run: bash scripts\/pr-text-bind\.sh "\$\{GITHUB_EVENT_PATH\}" "\$\{GITHUB_REPOSITORY\}" "\$\{RUNNER_TEMP\}"\n/);
+  assert.ok(wf.indexOf('scripts/pr-text-bind.sh') < wf.indexOf('pr-text-screen.mjs --event "${RUNNER_TEMP}/event.json" --commits "${RUNNER_TEMP}/commits.json"'));
+  assert.doesNotMatch(wf, /--paginate|--slurp|\/commits"/, 'the commits are never read by pull request number');
   for (const line of wf.split('\n').filter(l => /(?:^|[\s"(])node /.test(l))) assert.match(line, /node (scripts\/|"\$\{GITHUB_WORKSPACE\}\/scripts\/)/, line);
   assert.doesNotMatch(wf, /pnpm|npm (install|ci)/);
   assert.match(wf, /LEAK_SCREEN_SECRET: \$\{\{ secrets\.LEAK_SCREEN_SECRET \}\}/);
   assert.match(wf, /--terms-only pr-text\n/);
-  assert.doesNotMatch(wf, /\$\{\{ github\.event\.(pull_request|workflow_run)\.(title|body|display_title|head_branch|head_commit)/, 'no PR-chosen text interpolated into a command');
+  // The binding script: fails on any failed command, reads the pull request and one immutable compare, runs only the
+  // binder next to it, and writes its outputs only once every check passed.
+  const sh = readFileSync('scripts/pr-text-bind.sh', 'utf8');
+  assert.equal(sh.split('\n').find(l => l.trim() && !l.startsWith('#')), 'set -euo pipefail', 'set -euo pipefail before any command');
+  assert.doesNotMatch(sh, /\|\| true|set \+e|--paginate|--slurp|\/commits"|continue-on-error/);
+  assert.deepEqual(sh.match(/^gh .*$/gm), ['gh api "repos/${repo}/pulls/${pr}" > "${out}/pull.json"', 'gh api "repos/${repo}/compare/${range}" > "${out}/compare.json"']);
+  assert.match(sh, /\nbind="\$\(dirname "\$0"\)\/pr-text-bind\.mjs"\n/);
+  for (const line of sh.split('\n').filter(l => /(?:^|[\s"(])node /.test(l))) assert.match(line, /node "\$\{bind\}" (number|range|event|commits) /, line);
+  assert.ok(sh.indexOf('mv "${out}/event.json.part"') > sh.lastIndexOf('node "${bind}"'), 'the outputs appear only after the last check');
+  // Every expression in either workflow is one the screen needs, from GitHub's own data or the secret; any other
+  // expression (a PR-chosen field in any spelling, bracket notation, toJSON of the event) fails this test.
+  assert.deepEqual(expressionsOutsideAllowlist(rq, new Set()), [], 'the request has no expression');
+  assert.deepEqual(expressionsOutsideAllowlist(wf, PR_TEXT_EXPRESSIONS), [], 'the screen uses only the allowed expressions');
+});
+
+// The exact expressions pr-text.yml needs, whitespace removed: event data GitHub sets (never text a pull request chose),
+// the run's own sha and token, and the secret.
+const PR_TEXT_EXPRESSIONS = new Set([
+  'github.event.workflow_run.pull_requests[0].number',
+  'github.event.workflow_run.head_sha',
+  'github.sha',
+  'github.token',
+  'secrets.LEAK_SCREEN_SECRET',
+]);
+/** -> every ${{ }} expression in a workflow's text that is not in `allowed` once its whitespace is removed, and an unclosed one. */
+function expressionsOutsideAllowlist(text, allowed) {
+  const found = [...text.matchAll(/\$\{\{([\s\S]*?)\}\}/g)];
+  const outside = found.filter(([, inner]) => !allowed.has(inner.replace(/\s+/g, ''))).map(([whole]) => whole);
+  if (found.length !== (text.match(/\$\{\{/g) ?? []).length) outside.push('an unclosed or nested ${{');
+  return outside;
+}
+
+test('the workflow expression allowlist refuses every other expression, in any whitespace or notation', () => {
+  for (const ok of ['${{ github.sha }}', '${{github.sha}}', '${{\n  github.event.workflow_run.head_sha\n}}', 'x: ${{ secrets.LEAK_SCREEN_SECRET }}'])
+    assert.deepEqual(expressionsOutsideAllowlist(ok, PR_TEXT_EXPRESSIONS), [], ok);
+  for (const bad of [
+    '${{github.event.workflow_run.head_branch}}',
+    "${{ github.event['workflow_run']['display_title'] }}",
+    '${{  github.event.workflow_run.head_commit.message }}',
+    '${{\n github.event.pull_request.title\n}}',
+    '${{ github.event.workflow_run.pull_requests[0].number }} ${{ toJSON(github.event) }}',
+    '${{ github.event.workflow_run.pull_requests[0].head.ref }}',
+    '${{ secrets.OTHER }}',
+    'run: echo ${{ github.sha',
+    "${{ format('${{', github.event.workflow_run.display_title) }}",
+  ]) assert.notDeepEqual(expressionsOutsideAllowlist(bad, PR_TEXT_EXPRESSIONS), [], bad);
 });

@@ -7,7 +7,8 @@ name: Pull request text screen
 # the API; no file of the pull request is checked out or run. This used pull_request_target before GitHub began
 # blocking that event by default on public repositories (enforced 2026-12-02).
 # The run's name binds it to one pull request and head, from trusted event data (never the PR's text). The run fails
-# unless the request names exactly one open pull request of this repository whose head is that commit. The lander
+# unless the request names exactly one open pull request of this repository, from a branch of this repository (never a
+# fork), whose head is that commit; its commits are read by one immutable base...head compare. The lander
 # requires a green run with exactly this name, created after the PR's last title or body edit; the text is read after
 # the run is created, so such a run screened text at least as new as that edit.
 run-name: 'PR text screen for #${{ github.event.workflow_run.pull_requests[0].number }} at ${{ github.event.workflow_run.head_sha }}'
@@ -18,8 +19,10 @@ on:
 permissions:
   contents: read
   pull-requests: read
+# Keyed by the pull request and the requested head: a later request for the same head supersedes an earlier screen of
+# that head, and a request for an older head that completes late never touches the current head's screen.
 concurrency:
-  group: pr-text-${{ github.event.workflow_run.pull_requests[0].number }}
+  group: pr-text-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event.workflow_run.head_sha }}
   cancel-in-progress: true
 jobs:
   screen:
@@ -35,15 +38,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
+      # The pull request by number, then its commits by the compare of its base sha and the run's head sha (immutable,
+      # one response). scripts/pr-text-bind.sh fails this step on any failed call or refused check, before any text is
+      # read, and leaves no event.json or commits.json behind.
       - name: Bind the run to exactly one open pull request at the requested head, and read its text and commits
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          pr="$(node scripts/pr-text-bind.mjs number "${GITHUB_EVENT_PATH}")"
-          gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" > "${RUNNER_TEMP}/pull.json"
-          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls/${pr}/commits" > "${RUNNER_TEMP}/commits.json"
-          node scripts/pr-text-bind.mjs event "${GITHUB_EVENT_PATH}" "${RUNNER_TEMP}/pull.json" "${RUNNER_TEMP}/commits.json" "${GITHUB_REPOSITORY}" > "${RUNNER_TEMP}/event.json"
+        run: bash scripts/pr-text-bind.sh "${GITHUB_EVENT_PATH}" "${GITHUB_REPOSITORY}" "${RUNNER_TEMP}"
       - name: Lay out the title, the body and every commit message
         run: node scripts/pr-text-screen.mjs --event "${RUNNER_TEMP}/event.json" --commits "${RUNNER_TEMP}/commits.json" --out "${RUNNER_TEMP}/pr-text"
       - name: PR text screen, fail closed on any protected term or canary
