@@ -81,13 +81,13 @@ test('the page opens in plain words: none of the banned lab words, short sentenc
   assert.match(text, /not a check by an outside team/, 'a rerun by our own team is not outside replication');
 });
 
-test('nothing was deleted: the earlier opening, the dated corrections and every step stay, the dense text folded under "The details"', () => {
-  assert.ok(html.includes('<p>A public number should have an inspectable method, date and source boundary.'), 'the earlier opening, folded');
+test('the earlier opening and the dated corrections are on the page, and each listed step has a plain first line and a "The details" fold', () => {
+  assert.ok(html.includes('<p>A public number should have an inspectable method, date and source boundary.'), 'the earlier opening is on the page');
   for (const date of ['2026-11-01', '2026-11-02']) assert.ok(html.includes(`<time datetime="${date}">`), `the ${date} source date`);
   for (const id of ['pre-registration', 'freezing', 'spend', 'refutation', 'review', 'reproduce', 'limits']) {
     const section = html.match(new RegExp(`<section\\b[^>]*\\sid="${id}"[\\s\\S]*?</section>`))?.[0] ?? '';
     assert.match(section, /<p class="method-plain">In short: /, `${id}: a plain first line`);
-    assert.match(section, /<details class="method-details"><summary>The details[^<]* <span aria-hidden="true">\+<\/span><\/summary>/, `${id}: its detail folded, not deleted`);
+    assert.match(section, /<details class="method-details"><summary>The details[^<]* <span aria-hidden="true">\+<\/span><\/summary>/, `${id}: its detail folded under "The details"`);
     if (id === 'review' || id === 'limits') {
       assert.equal(section.split('<time datetime="2026-11-02">').length - 1, 1, `${id}: its dated 2 November correction`);
     }
