@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { agentGuide, renderLlms } from './agent-guide.mjs';
+import { agentGuide, renderLlms, unrecordedTools } from './agent-guide.mjs';
 import { projects } from './witness-records.mjs';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -20,7 +20,7 @@ import { idOf, openAround } from '../site/assets/home-fold.mjs';
 const OPENED_BY_SCRIPT = ['all-experiments'];
 // Keep the first read short. Limits and correction text are required disclosures and counted separately below.
 // The former 720-word limit included a measured 158 words in Tools. Retain the remainder
-// for the rest of the homepage and limit each of the nine actionable summaries independently.
+// for the rest of the homepage and limit each tool's actionable summary independently (fourteen since 7 December 2026).
 const NON_DIRECTORY_WORDS = 562;
 const WORDS_PER_TOOL = 48;
 // Measured 74 on 3 November 2026: Lane B's /journal/ redirect (PR #173) removed 46 old #journal links,
@@ -68,7 +68,7 @@ test('the built homepage exposes the featured study, tool directory, factory and
   const projects = main.slice(main.indexOf('id="projects"'), main.indexOf('id="how-we-check"'));
   const rows = [...projects.matchAll(/<article\b[^>]*class="project-row[^"]*"[^>]*>[\s\S]*?<\/article>/g)];
   // An independent count first: a row dropped from both tool-guide.mjs and the page still fails here.
-  assert.equal(rows.length, 9, 'the Tools section renders nine tool rows');
+  assert.equal(rows.length, 14, 'the Tools section renders fourteen tool rows');
   assert.deepEqual(rows.map(([row]) => /data-tool="([^"]+)"/.exec(row)?.[1]), Object.keys(toolGuide));
   assert.match(projects, /href="#how-we-check"/, 'Tools links to the original factory');
   const factory = main.slice(main.indexOf('id="how-we-check"'), main.indexOf('id="findings"'));
@@ -182,7 +182,7 @@ test('the enhanced home a visitor sees without opening anything is short: under 
     checked.push(key);
   }
   // Every tool row was held to its own bound: none skipped, none missing.
-  assert.equal(checked.length, 9, `the per-tool bound checked nine rows (${checked.join(', ')})`);
+  assert.equal(checked.length, 14, `the per-tool bound checked fourteen rows (${checked.join(', ')})`);
   assert.deepEqual(checked, Object.keys(toolGuide));
   assert.ok(all > words * 4, `under a quarter of the home's words show unopened (${words} of ${all})`);
 });
@@ -393,7 +393,12 @@ test('both agent guides cite the dated measurements in the published data, in di
   const guide = JSON.parse(read('agents.json'));
   const markdown = read('llms.txt');
   const lines = markdown.split('\n').filter(line => line.startsWith('- '));
-  const tools = Object.values(toolGuide).filter(tool => tool.group === 'Odin tools');
+  // The pilot tools with no dated data file on this site are left out by name, and only those.
+  assert.deepEqual([...unrecordedTools].sort(),
+    ['agent-checks-mcp', 'pgvector-filter-recall', 'recommendation-tracker', 'search-settle-meter', 'verify-before-done-search']);
+  for (const key of unrecordedTools) assert.equal(toolGuide[key]?.group, 'Odin tools', key);
+  const tools = Object.entries(toolGuide).filter(([key, tool]) => tool.group === 'Odin tools' && !unrecordedTools.has(key))
+    .map(([, tool]) => tool);
   assert.deepEqual(guide.tools.map(tool => tool.name), tools.map(tool => tool.title));
   assert.ok(markdown.startsWith('# Odin Labs R&D\n\n> ' + guide.summary));
   assert.ok(Number.isFinite(Date.parse(guide.generatedAt)));

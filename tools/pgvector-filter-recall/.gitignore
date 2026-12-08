@@ -1,0 +1,2 @@
+# Connection files (README "First step") hold a connection string, often with a password. Never commit them.
+*.env

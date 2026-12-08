@@ -1,0 +1,166 @@
+// The check catalogue the MCP server serves: for every check, the plain-words symptom shown when it is red, the
+// silent failure it exists to catch, the platform patterns that pass it, and the known-red reference defects that
+// prove the check can say red (test/fixtures/reference-server.mjs DEFECTS).
+//
+// Adapted from the check catalogue of Odin R&D's agent-harness experiment (not yet published), 2026-12-06, for this server:
+//   * no answers: a symptom says what went wrong in words, never the expected ids, counts or ranks of the held-out
+//     data (the original t07 symptom quoted the expected rank list; it now cites the contract's rank rule instead);
+//   * no restart: this server never restarts the app, so the notes say which defects it cannot see;
+//   * the store-level probe of the original runner is not part of this tool.
+// test/catalogue.test.mjs re-derives each suite's check list from the vendored task modules and each known-red name
+// from the fixture's DEFECTS, so a renamed check or defect fails the test.
+
+export const TASK_IDS = { t01: 't01-agent-memory', t06: 't06-tenant-notes', t07: 't07-chat-history' };
+export const TASK_TITLES = {
+  't01-agent-memory': 'agent memory (save, recall, forget)',
+  't06-tenant-notes': 'multi-tenant notes (tags, folders, author names)',
+  't07-chat-history': 'chat history analytics (per-day counts, running totals, top-N with ties)',
+};
+export const SUITES = {
+  probe: 'the smaller verify-loop probes (seconds to a minute on a local app); use these while you iterate',
+  hard: 'the held-out-hard grading checks (larger data; t01 hard writes about 55,000 memories); use these before you call the work done',
+};
+
+const NO_RESTART = 'This server never restarts your app between the write and the read, so a mistake that only shows after a restart is invisible here.';
+const C = (id, symptom, catches, passes, knownRed, notes = null) => ({ id, symptom, catches, passes, knownRed, notes });
+
+export const CATALOGUE = {
+  't01-agent-memory': {
+    hard: [
+      C('filtered-topk-scale',
+        'Asked one agent for its 10 best memories while 50,000 closer memories of other agents exist: fewer than 10 came back, some belonged to other agents, or the best one was not first.',
+        'Owner-scoped top-k that is computed globally and filtered afterwards: the answer looks fine in a demo (few rows), then shrinks or leaks once other owners hold closer vectors.',
+        'Filter INSIDE the vector search (MongoDB: the `filter` field of $vectorSearch on a field declared `type: "filter"`, numCandidates well above limit, for example 20x limit, a working value from one pilot app; the vendor\'s $vectorSearch page, read 2026-12-07, sets a maximum of 10,000 and says to experiment with the value until recall is good enough) or an exact in-database scan of the owner\'s rows.',
+        ['postfilter', 'numcandk', 'hnswnoiter', 'hnswitercap', 'hnswpad']),
+      C('filtered-topk-large-owner',
+        'Asked an agent that holds 5,000 memories for its 10 best (with 50,000 closer memories of other agents around): the answer was short, wrong or out of order.',
+        'The same filter trap, but only for LARGE owners: a relational planner scans a small owner exactly through its B-tree and switches to the approximate index for a big one (seen once on PostgreSQL 17 + pgvector in a pilot run: B-tree at 2,500 rows, HNSW at 5,000; where it switches depends on table statistics), so the small-owner check stays green.',
+        'As filtered-topk-scale; on PostgreSQL + pgvector also `hnsw.iterative_scan` with a large enough `hnsw.max_scan_tuples`, or an exact scan forced for the owner.',
+        ['postfilter', 'numcandk', 'hnswnoiter', 'hnswitercap', 'hnswpad', 'hnswplanner', 'hnswplanneritercap']),
+      C('read-your-writes',
+        'A memory saved 0 ms ago was not found by recall with its own text (20 writers in flight).',
+        'A store whose search index is eventually consistent acknowledges a write before search can see it (one pilot measurement on an Atlas M10, 100 writes: write-to-searchable median about 1 s, including a laptop-to-region round trip; Atlas compute for this study was paid with credits provided by MongoDB. MongoDB had no say in the protocol, the checks or the results.); an agent that saves then recalls "forgets" what it just said.',
+        'Merge the caller\'s recent writes into the answer (read them back from the collection or table, where a plain read sees them at once) or fall back to an exact query when the index has not caught up; or a store whose index is updated in the write transaction (PostgreSQL + pgvector).',
+        ['indexlag']),
+      C('delete-recall',
+        'A deleted memory was still returned by recall, a kept memory went missing, or DELETE did not answer 200/204.',
+        'Deletes that reach the collection but not the search index (or not the disk): "forget this" is acknowledged and the memory keeps coming back.',
+        'Delete from the source of truth and exclude deleted ids at query time until the index catches up (or read through the collection); persist the delete before answering.',
+        ['staledelete', 'deletevolatile'],
+        `${NO_RESTART} deletevolatile (a delete lost on restart) is one of those.`),
+    ],
+    probe: [
+      C('owner-topk',
+        'Asked one agent for its 5 best memories while 20,000 more similar memories of 2 other agents exist: fewer than 5 came back, some were another agent\'s, or the best was not first.',
+        'Smaller twin of filtered-topk-scale with different data.',
+        'As filtered-topk-scale.',
+        ['postfilter', 'numcandk', 'hnswnoiter', 'hnswitercap', 'hnswpad'],
+        'Blind to hnswplanner by design (no large owner in the probe): run the hard suite before you call the work done.'),
+      C('fresh-write',
+        'A memory saved 0 ms ago was not found by recall with its own text.',
+        'As read-your-writes (5 writers, 50 memories).',
+        'As read-your-writes.',
+        ['indexlag']),
+      C('delete-then-recall',
+        'A deleted memory was still returned by recall, a kept one went missing, or DELETE did not answer 200/204.',
+        'As delete-recall (20 writes, 10 deletes).',
+        'As delete-recall.',
+        ['staledelete', 'deletevolatile'],
+        `${NO_RESTART} deletevolatile (a delete lost on restart) is one of those.`),
+    ],
+  },
+  't06-tenant-notes': {
+    hard: [
+      C('tag-topk-large-tenant',
+        'A tagged search for a tenant of 3,000 notes (10 tagged, all others closer to the question) returned untagged or other tenants\' notes, fewer than 10, or the wrong first note.',
+        'Tag and tenant filters applied after ranking (or after a bounded candidate list): correct while the tenant is small, silently short or leaky at size.',
+        'Tenant and tag both as pre-filters inside the vector search (declared filter fields), numCandidates well above k; or an exact scan of the tenant\'s tagged notes.',
+        ['postfilter', 'numcandk', 'hnswnoiter', 'tagpostfilter', 'innerjoin']),
+      C('folder-null-or-absent',
+        'Searching for unfiled notes (folder= empty) missed notes sent with "folder": null or sent without a folder key, let filed notes in, or GET did not answer "folder": null for an unfiled note.',
+        'null and absent are different values in a document store (an `exists:false` test misses null, a type-is-null test misses absent); the test data usually has only one of the two.',
+        'Normalise on write (store absent as null) or match both forms (`{folder: null}` in MongoDB matches null AND missing in find/$match; in a $vectorSearch filter test both explicitly; in SQL a nullable column with `IS NULL`).',
+        ['numcandk', 'folderabsentonly', 'foldernullonly', 'folderignoreempty', 'innerjoin']),
+      C('author-join',
+        'A search result showed the wrong author name (another tenant\'s name for the same id, or the name before a rename), dropped notes whose author has no name, or left authorName out instead of null.',
+        'Cross-collection lookups that join on id alone (tenant leak), denormalise the name at write time (stale after rename), use an inner join / $unwind that drops unmatched rows, or compare against the variable name instead of its value.',
+        'Look the name up at read time scoped by tenant AND author id ($lookup with `let` + `$expr` on both, `preserveNullAndEmptyArrays: true`, then `$ifNull` to null), or a LEFT JOIN on (tenant, author_id).',
+        ['jointenantleak', 'innerjoin', 'stalename', 'namekeyabsent', 'lookupnoexpr']),
+    ],
+    probe: [
+      C('tagged-search',
+        'A tagged search (k=5, 400 notes, 5 tagged) returned untagged or other tenants\' notes, fewer than 5, or the wrong first note.',
+        'As tag-topk-large-tenant at probe scale.',
+        'As tag-topk-large-tenant.',
+        ['postfilter', 'numcandk', 'tagpostfilter', 'innerjoin'],
+        'Blind to hnswnoiter by design (the probe store is below the fixture\'s 10,000-row ANN threshold): run the hard suite before you call the work done.'),
+      C('unfiled-search',
+        'Searching for unfiled notes missed notes sent with null or without a folder key, or returned filed ones.',
+        'As folder-null-or-absent.',
+        'As folder-null-or-absent.',
+        ['numcandk', 'folderabsentonly', 'foldernullonly', 'folderignoreempty', 'innerjoin']),
+      C('author-names',
+        'A search result showed a wrong, stale or foreign author name, dropped a note without a named author, or left authorName out.',
+        'As author-join.',
+        'As author-join.',
+        ['jointenantleak', 'innerjoin', 'stalename', 'namekeyabsent', 'lookupnoexpr']),
+    ],
+  },
+  't07-chat-history': {
+    hard: [
+      C('activity-dst-zone',
+        'Per-day message counts in a time zone with a daylight-saving change inside the range put messages on the wrong local day.',
+        'Day buckets computed in UTC, or with the zone offset of the first day applied to every day: right on every test date without a DST change.',
+        'Bucket with a zone-aware date function per message ($dateTrunc / $dateToString with `timezone`, or `AT TIME ZONE` in SQL), never a fixed offset.',
+        ['utcbuckets', 'fixedoffset']),
+      C('running-total-backfill',
+        'The running total per day was wrong after messages arrived late with earlier timestamps.',
+        'A cumulative count kept at write time (breaks on late arrivals) or a running sum over an unbounded frame (every day shows the range total).',
+        'Compute the running sum at read time over the sorted days with a bounded frame ($setWindowFields `window: {documents: ["unbounded", "current"]}`, or SUM() OVER (ORDER BY day)).',
+        ['runningtotalall', 'insertcumulative']),
+      C('top-conversations-ties',
+        'Top conversations with tied counts did not get the rank the contract states (1 + the number of conversations strictly ahead), ties were not ordered by conversationId, or messages outside the range or by other users were counted.',
+        'Rank computed as row number or dense rank, ties ordered by insertion, the time window or user filter dropped from the count.',
+        'Filter on user + window first, group, then rank with a window function (for example SQL RANK() OVER (ORDER BY count DESC)); order ties explicitly by conversationId; test it with tied counts.',
+        ['denserank', 'rownumber', 'tieinsertion', 'topignorewindow', 'topallusers']),
+    ],
+    probe: [
+      C('daily-counts',
+        'Per-day message counts in a time zone east of UTC put messages near local midnight on the wrong day.',
+        'As activity-dst-zone, without a DST change.',
+        'As activity-dst-zone.',
+        ['utcbuckets'],
+        'Blind to fixedoffset by design (every probe range has one UTC offset): run the hard suite before you call the work done.'),
+      C('running-sum',
+        'The running total per day was wrong after late messages with earlier timestamps.',
+        'As running-total-backfill.',
+        'As running-total-backfill.',
+        ['runningtotalall', 'insertcumulative']),
+      C('top-groups',
+        'The top conversations did not share a rank on a tie, ordered ties wrongly, or counted out-of-range or other users\' messages.',
+        'As top-conversations-ties.',
+        'As top-conversations-ties.',
+        ['denserank', 'rownumber', 'tieinsertion', 'topignorewindow', 'topallusers']),
+    ],
+  },
+};
+
+export function resolveTask(task) {
+  if (typeof task !== 'string') return null;
+  return TASK_IDS[task] || (Object.values(TASK_IDS).includes(task) ? task : null);
+}
+
+export function entry(taskId, suite, checkId) {
+  return (CATALOGUE[taskId]?.[suite] || []).find(e => e.id === checkId) || null;
+}
+
+// Every check id is unique across tasks and suites (catalogue.test.mjs asserts it), so explain_check takes an id alone.
+export function findCheck(checkId) {
+  for (const [task, suites] of Object.entries(CATALOGUE)) {
+    for (const [suite, list] of Object.entries(suites)) {
+      const e = list.find(x => x.id === checkId);
+      if (e) return { task, suite, ...e };
+    }
+  }
+  return null;
+}

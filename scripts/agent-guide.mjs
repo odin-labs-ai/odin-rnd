@@ -12,6 +12,12 @@ const witnessMeasures = {
   'ci-witness': ['controlled-corrections', 'authored CI corrections passed their declared assertions'],
 };
 
+// Pilot tools that have no dated data file on this site yet. The agent guide lists only tools whose latest result it
+// can cite, so these five are left out by name. Any other tool without a recorded result still stops the build.
+export const unrecordedTools = new Set([
+  'agent-checks-mcp', 'verify-before-done-search', 'recommendation-tracker', 'search-settle-meter', 'pgvector-filter-recall',
+]);
+
 function required(value, what) {
   if (value === undefined || value === null) throw new Error(`agent guide: ${what} is missing from the recorded data`);
   return value;
@@ -36,7 +42,7 @@ function latestResult(key, experiments, witnesses) {
 }
 
 export function agentGuide(experiments, witnesses, generatedAt) {
-  const tools = Object.entries(toolGuide).filter(([, tool]) => tool.group === 'Odin tools')
+  const tools = Object.entries(toolGuide).filter(([key, tool]) => tool.group === 'Odin tools' && !unrecordedTools.has(key))
     .map(([key, tool]) => ({
       name: tool.title,
       url: site + (key === '001' ? 'experiments/' : key === '000' ? 'projects/#odin-tools' : tool.startHref),

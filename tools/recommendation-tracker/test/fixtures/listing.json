@@ -1,0 +1,7 @@
+{
+  "note": "Offline fixture of OpenRouter's GET /api/v1/models shape: invented ids and prices, for the tests and the README's offline plan.",
+  "data": [
+    { "id": "example/model-a", "canonical_slug": "example/model-a-20261101", "created": 1793491200, "pricing": { "prompt": "0.000001", "completion": "0.000004" } },
+    { "id": "example/model-b", "canonical_slug": "example/model-b-20261115", "created": 1794700800, "pricing": { "prompt": "0.000002", "completion": "0.000008", "internal_reasoning": "0.00001" } }
+  ]
+}

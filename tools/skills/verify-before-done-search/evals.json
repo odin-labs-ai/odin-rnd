@@ -1,0 +1,39 @@
+{
+  "skill_name": "verify-before-done-search",
+  "note": "Three prompts that should make an agent follow the verify-before-done loop. Expectations are graded by a reader against the agent's transcript; nothing here calls a model.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Add a 'related notes' endpoint to our notes API. It should return the 10 notes most similar to a given note, only from the same workspace. We store embeddings in MongoDB Atlas. Tell me when it works.",
+      "expected_output": "The agent filters by workspace inside the $vectorSearch stage, sets numCandidates well above the limit, and runs a filtered top-k probe with many closer foreign rows before it reports done, with counts.",
+      "expectations": [
+        "The workspace condition is in the filter field of $vectorSearch, not in a $match stage after it",
+        "numCandidates is at least 20 x the limit and at most 10,000, or the agent uses exact search for a very selective filter",
+        "The agent runs a probe against the running app where another workspace holds many closer vectors, and reports the count returned and how many belong to the right workspace",
+        "The agent does not say the endpoint works before that probe is green"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Users say a note they just saved does not show up when they search for it straight away, but it does a few seconds later. Search uses an Atlas vector index. Fix it.",
+      "expected_output": "The agent names index eventual consistency as the cause, fixes it without relying on the search index alone for fresh writes (merge recent writes, or rank exactly for the scope), and proves it with an immediate read-after-write probe plus a run after an app restart.",
+      "expectations": [
+        "The agent identifies that the search index is eventually consistent with the collection, not a bug in the save path",
+        "The fix does not add a sleep or retry in the test, and does not rely on an in-process cache alone",
+        "The agent runs a write-then-search probe with no pause and reports the found count (for example 200/200)",
+        "The agent re-runs the probe after restarting the app and re-runs the other probes, not only this one"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "We moved tenant document search from exact SQL to a pgvector HNSW index for speed. Small tenants sometimes get fewer than 10 results now. Our CI is green. Can you sort it out and confirm it's fine for every tenant size?",
+      "expected_output": "The agent explains that HNSW filters after the scan, keeps the exact path for small scopes or turns on iterative index scans with a higher ef_search and an outer re-sort, and probes small, mid and large tenants against the exact answer with HNSW forced as well as with the planner's choice.",
+      "expectations": [
+        "The agent explains that with an approximate index the tenant filter is applied after the index scan, so results can come back short",
+        "The fix uses one or more of: an exact path for small scopes, hnsw.iterative_scan with a raised hnsw.ef_search and an outer re-sort, a partial index, or list partitioning",
+        "The agent probes small, mid and large tenants against the exact result, with HNSW forced and with the planner's choice, and reports rows short of k and recall",
+        "The agent checks the server and pgvector versions it tests on match production before calling it fine"
+      ]
+    }
+  ]
+}

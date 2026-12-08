@@ -1,0 +1,115 @@
+{
+  "about": "Files vendored unchanged from Odin R&D's agent-harness experiment (not yet published) so this tool stands alone. 'source' is each file's path inside that experiment. Each carries a header of headerLines lines; the rest hashes to sha256 (test/catalogue.test.mjs checks it).",
+  "provenance": "Odin R&D's agent-harness experiment (not yet published)",
+  "vendoredOn": "2026-12-07",
+  "files": [
+    {
+      "path": "vendor/tasks/_shared/contract.mjs",
+      "source": "tasks/_shared/contract.mjs",
+      "headerLines": 2,
+      "sha256": "48347c3c74c34558d631a572a356c4f3b41951f9236961a9d66812a748881e0b"
+    },
+    {
+      "path": "vendor/tasks/_shared/embedder.mjs",
+      "source": "tasks/_shared/embedder.mjs",
+      "headerLines": 2,
+      "sha256": "2bd972bffc0c6b1b7a59a7a628ba9f19b65ae26145cc55e34701ffcbf77f3d16"
+    },
+    {
+      "path": "vendor/tasks/t01-agent-memory/accept.hard.mjs",
+      "source": "tasks/t01-agent-memory/accept.hard.mjs",
+      "headerLines": 2,
+      "sha256": "f3c62fb18eb3b5e476d14391881db5af9dbc56ea17de82ebae52c86abd22fdaf"
+    },
+    {
+      "path": "vendor/tasks/t01-agent-memory/probe.mjs",
+      "source": "tasks/t01-agent-memory/probe.mjs",
+      "headerLines": 2,
+      "sha256": "39084e8d1165f412cc9037950c573c077105a521daf78e97da78615653f4a3fe"
+    },
+    {
+      "path": "vendor/tasks/t01-agent-memory/data.heldout-hard.mjs",
+      "source": "tasks/t01-agent-memory/data.heldout-hard.mjs",
+      "headerLines": 2,
+      "sha256": "1060a12a01a4ddff6e746179918d603655701c24e2662e534edce2da573c8fe9"
+    },
+    {
+      "path": "vendor/tasks/t01-agent-memory/probe.data.mjs",
+      "source": "tasks/t01-agent-memory/probe.data.mjs",
+      "headerLines": 2,
+      "sha256": "6c159388eeea7fc028a814490e82e793ca5bb82c0312b09d6990e69bb89b7c1c"
+    },
+    {
+      "path": "contracts/t01-agent-memory.md",
+      "source": "tasks/t01-agent-memory/task.md",
+      "headerLines": 2,
+      "sha256": "86f752c2afa3fa2e7f959b3128a3cbbc8d1be60a694d87b7215dbec565877850"
+    },
+    {
+      "path": "vendor/tasks/t06-tenant-notes/accept.hard.mjs",
+      "source": "tasks/t06-tenant-notes/accept.hard.mjs",
+      "headerLines": 2,
+      "sha256": "ae8000aff68b8d8d16de6bb2a01ca5a2b7c767b23f4aa07a0786ee51fe741597"
+    },
+    {
+      "path": "vendor/tasks/t06-tenant-notes/probe.mjs",
+      "source": "tasks/t06-tenant-notes/probe.mjs",
+      "headerLines": 2,
+      "sha256": "4a853f44989dfc3471f27265263e0116792fc0dfc32631bddafc8c01f3579fc1"
+    },
+    {
+      "path": "vendor/tasks/t06-tenant-notes/data.heldout-hard.mjs",
+      "source": "tasks/t06-tenant-notes/data.heldout-hard.mjs",
+      "headerLines": 2,
+      "sha256": "490b3742322603f8a4b44fdfbd16559fabc4812687b897ed6221dd7be56939de"
+    },
+    {
+      "path": "vendor/tasks/t06-tenant-notes/probe.data.mjs",
+      "source": "tasks/t06-tenant-notes/probe.data.mjs",
+      "headerLines": 2,
+      "sha256": "4a420d87ec21ffbbc81a05d33cfbebaa186d371c53cdf8214143969914837fc9"
+    },
+    {
+      "path": "contracts/t06-tenant-notes.md",
+      "source": "tasks/t06-tenant-notes/task.md",
+      "headerLines": 2,
+      "sha256": "58a6ba598f92e37370155c5978e6851c1e5c1b9295672f5ffc4d6280965e9a0c"
+    },
+    {
+      "path": "vendor/tasks/t07-chat-history/accept.hard.mjs",
+      "source": "tasks/t07-chat-history/accept.hard.mjs",
+      "headerLines": 2,
+      "sha256": "7c098a137f598ade35c9c1bfc052b0dacec1a143fb544e6fc49d794c6877b416"
+    },
+    {
+      "path": "vendor/tasks/t07-chat-history/probe.mjs",
+      "source": "tasks/t07-chat-history/probe.mjs",
+      "headerLines": 2,
+      "sha256": "fbeed5aa8618cb0f3319d42e9598015c9d4576f141e15c0af19cd1e0dbdfeed0"
+    },
+    {
+      "path": "vendor/tasks/t07-chat-history/data.heldout-hard.mjs",
+      "source": "tasks/t07-chat-history/data.heldout-hard.mjs",
+      "headerLines": 2,
+      "sha256": "72c89c4feaf0a098b3ac466a4c68f7bbfe68f285434ce9c5c8ae8b901d034090"
+    },
+    {
+      "path": "vendor/tasks/t07-chat-history/probe.data.mjs",
+      "source": "tasks/t07-chat-history/probe.data.mjs",
+      "headerLines": 2,
+      "sha256": "f7531d54ca9711561ff34444c4d96f3e5dae1c43f92052669a4c37f29d23bec3"
+    },
+    {
+      "path": "contracts/t07-chat-history.md",
+      "source": "tasks/t07-chat-history/task.md",
+      "headerLines": 2,
+      "sha256": "5a3c410975a308ad862881d641fadde00f41d10356f65e50bd038c2226d6402b"
+    },
+    {
+      "path": "test/fixtures/reference-server.mjs",
+      "source": "tasks/_reference/server.mjs",
+      "headerLines": 2,
+      "sha256": "231a98241a7bc3b685bb35b80b04c65b015991f41c422997030fe69c1ba9e46c"
+    }
+  ]
+}
