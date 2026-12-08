@@ -26,7 +26,7 @@ back GREEN, and with one named defect, which must turn exactly the checks that l
 compares the failed check ids, and exits 1 on any other outcome). `pnpm demo -- --task t01` does the same for agent
 memory; add `--suite hard` for the hard suite. Receipts of all six runs (three tasks, both suites) and of `pnpm test`:
 `receipts/2026-12-08/`, recorded on 8 December 2026 with the command at the top of each file (the clone's absolute
-path is shown as `<clone>`; on one laptop the t01 probe demo took 20 s and the t01 hard demo 56 s).
+path is shown as `<clone>`; on one laptop the t01 probe demo took 16 s and the t01 hard demo 58 s).
 
 ## Add it to Claude Code
 

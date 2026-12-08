@@ -131,7 +131,7 @@
       "source": "tasks/t07-chat-history/task.md",
       "headerLines": 2,
       "upstreamSha256": "5a3c410975a308ad862881d641fadde00f41d10356f65e50bd038c2226d6402b",
-      "sha256": "5d7e538d8124f87c78f9dcdf289bd7943e2719044b3ff23d917bd5810663ef4c",
+      "sha256": "81a7aff63e778db3e3d3e8088bea986b8032a6ba517549916d0fcb153cd6637a",
       "changes": "the run-namespace sentence states 96 random bits and that reuse is not checked; message paging uses a (ts, id) cursor (before + beforeId) so messages that share a ts are not skipped"
     },
     {

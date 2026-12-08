@@ -1,21 +1,26 @@
-$ pnpm demo -- --task t01 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-08T12:03:12Z)
+$ pnpm demo -- --task t01 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-08T13:05:01Z)
+
 
 > agent-checks-mcp@0.1.0 demo <clone>/tools/agent-checks-mcp
 > node demo.mjs -- --task t01
 
 
 === reference app (correct): run_checks {task: t01-agent-memory, suite: probe, settleMs: 0}
-agent-checks 0.1.0  task t01-agent-memory  suite probe  app http://127.0.0.1:49466
-run namespace e5ec7ad019cd0052eb78ce0f (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+  # write phase (run namespace 815a42729aa27cdfd8752541)
+  # read phase
+agent-checks 0.1.0  task t01-agent-memory  suite probe  app http://127.0.0.1:59017
+run namespace 815a42729aa27cdfd8752541 (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    owner-topk
 PASS    fresh-write
 PASS    delete-then-recall
-verdict: 3/3 checks pass -> GREEN  (11 s)
+verdict: 3/3 checks pass -> GREEN  (7 s)
 Probe suite green. Run suite "hard" before you call the work done.
 
 === reference app with defect "postfilter": run_checks {task: t01-agent-memory, suite: probe, settleMs: 0}
-agent-checks 0.1.0  task t01-agent-memory  suite probe  app http://127.0.0.1:49739
-run namespace 8db707e25d1bcde2357378c9 (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+  # write phase (run namespace eeac1fecfd200bc6c6cce17b)
+  # read phase
+agent-checks 0.1.0  task t01-agent-memory  suite probe  app http://127.0.0.1:59094
+run namespace eeac1fecfd200bc6c6cce17b (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 FAIL    owner-topk
         symptom: Asked an agent for its k best memories while 20,000 more similar memories of other agents exist: the answer left out some of that agent's best memories, held another agent's, or did not put the best first.
 PASS    fresh-write
@@ -25,4 +30,4 @@ For each FAIL call explain_check {id}: it names the silent failure and the platf
 expected red: owner-topk; red: owner-topk -> match
 
 demo: as expected (correct app GREEN; defect postfilter turned exactly owner-topk red)
-exit 0, wall 20 s
+exit 0, wall 16 s

@@ -1,12 +1,15 @@
-$ pnpm demo -- --task t07 --suite hard (in tools/agent-checks-mcp, node v22.22.2, 2026-12-08T12:03:32Z)
+$ pnpm demo -- --task t07 --suite hard (in tools/agent-checks-mcp, node v22.22.2, 2026-12-08T13:05:02Z)
+
 
 > agent-checks-mcp@0.1.0 demo <clone>/tools/agent-checks-mcp
 > node demo.mjs -- --task t07 --suite hard
 
 
 === reference app (correct): run_checks {task: t07-chat-history, suite: hard, settleMs: 0}
-agent-checks 0.1.0  task t07-chat-history  suite hard  app http://127.0.0.1:49902
-run namespace 38dd70a90d8eccd4a8de4d5e (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+  # write phase (run namespace 78a6161a65429963d2aa977a)
+  # read phase
+agent-checks 0.1.0  task t07-chat-history  suite hard  app http://127.0.0.1:59181
+run namespace 78a6161a65429963d2aa977a (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    activity-dst-zone
 PASS    running-total-backfill
 PASS    top-conversations-ties
@@ -14,8 +17,10 @@ verdict: 3/3 checks pass -> GREEN  (0 s)
 Hard suite green. Durability across a restart is not checked here.
 
 === reference app with defect "rownumber": run_checks {task: t07-chat-history, suite: hard, settleMs: 0}
-agent-checks 0.1.0  task t07-chat-history  suite hard  app http://127.0.0.1:49916
-run namespace c81b01b8147664ad701c0b4a (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+  # write phase (run namespace 01024395233420ffead36c6f)
+  # read phase
+agent-checks 0.1.0  task t07-chat-history  suite hard  app http://127.0.0.1:59193
+run namespace 01024395233420ffead36c6f (ids written carry it; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    activity-dst-zone
 PASS    running-total-backfill
 FAIL    top-conversations-ties

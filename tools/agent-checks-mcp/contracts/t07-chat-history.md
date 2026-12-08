@@ -15,7 +15,7 @@ Build a small HTTP service for this. Language, framework and storage are your ch
   order, also days later than their `ts` (imports and offline clients). An unknown `role`, a missing field or a bad
   `ts` -> `400`. Conversation ids are chosen by the client.
 - `GET /conversations/{conversationId}/messages?limit=&before=&beforeId=` -> `200 {"messages": [{"id", "userId",
-  "role", "text", "ts"}]}`. Messages are ordered by `ts`, then by `id` (compared character by character by character
+  "role", "text", "ts"}]}`. Messages are ordered by `ts`, then by `id` (compared character by character
   code), so two messages with the same `ts` still have a fixed order. Returns the `limit` (default 50, at most 200)
   last messages in that order that come before the cursor, oldest first. The cursor is `before` (a `ts`) with
   `beforeId` (an `id`): a message comes before it when its `ts` is earlier than `before`, or equal to `before` with an
@@ -33,7 +33,7 @@ Build a small HTTP service for this. Language, framework and storage are your ch
   whenever it arrived.
 - `GET /users/{userId}/top-conversations?from=&to=&n=` -> `200 {"conversations": [{"conversationId", "messages",
   "rank"}]}`: the conversations in which that user wrote the most messages with `ts` in `[from, to)`, most first.
-  Ties are broken by `conversationId` ascending, compared character by character by character code. At most `n`
+  Ties are broken by `conversationId` ascending, compared character by character code. At most `n`
   (default 3, at most 50) entries. `messages` counts only that user's messages in the range. `rank` is 1 + the
   number of that user's conversations with strictly more messages in the range, so tied conversations share a rank
   (for example 1, 2, 2, 4).
