@@ -47,7 +47,8 @@ const IDENTIFIER = /\b[0-9a-f]{12,64}\b|\bsha-?256\b|\bcommit [0-9a-f]{7,}\b|ind
 const RUN_LINK = /\/actions\/runs\/\d+/;
 // A block that states a verdict, a status, a failure, a limit, a correction or a dated amendment ("Amended 01 Oct 2026")
 // stays in view even when it cites an identifier, unless it is the record's own provenance line ("This page is rendered
-// from …", the hash disclaimer). "amended" counts only before a date, so a pin line that says "the amended git call" folds.
+// from …", the hash disclaimer). "amended" counts only when a space and a digit follow it (in every committed note that is a date, "Amended 01 Oct 2026"),
+// so a pin line that says "the amended git call" folds.
 const STATES = /\b(?:refuted|supported|establish(?:es|ed)?|corrections?|corrected|errat(?:um|a)|stands|status|complete|stopped|failed|fails|limits?|limitations?|amended(?= \d))\b/i;
 const PROVENANCE = /^(?:This (?:page|section) is rendered from|Provenance\b)|independent(?:ly)? validat|matching (?:record )?hash/i;
 const cites = fragment => {

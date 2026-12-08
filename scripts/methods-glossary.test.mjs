@@ -87,6 +87,7 @@ test('the earlier opening and the dated corrections are on the page, and each li
   for (const id of ['pre-registration', 'freezing', 'spend', 'refutation', 'review', 'reproduce', 'limits']) {
     const section = html.match(new RegExp(`<section\\b[^>]*\\sid="${id}"[\\s\\S]*?</section>`))?.[0] ?? '';
     assert.match(section, /<p class="method-plain">In short: /, `${id}: a plain first line`);
+    assert.ok(section.indexOf('<p class="method-plain">In short: ') < section.indexOf('<details class="method-details">'), `${id}: the plain line comes before the fold`);
     assert.match(section, /<details class="method-details"><summary>The details[^<]* <span aria-hidden="true">\+<\/span><\/summary>/, `${id}: its detail folded under "The details"`);
     if (id === 'review' || id === 'limits') {
       assert.equal(section.split('<time datetime="2026-11-02">').length - 1, 1, `${id}: its dated 2 November correction`);

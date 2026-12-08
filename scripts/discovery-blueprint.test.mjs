@@ -52,7 +52,7 @@ test('the listed request shapes planted in find.mjs, the catalogue URL with othe
     const plants = {
       'a POST with the search text': "win.fetch(new URL('../data/index.json', doc.baseURI), { method: 'POST', body: search.value })",
       'options from a variable': "win.fetch(new URL('../data/index.json', doc.baseURI), options)",
-      'the read options plus a body': "win.fetch(new URL('../data/index.json', doc.baseURI), { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', method: 'PUT' })",
+      'the read options with a method added': "win.fetch(new URL('../data/index.json', doc.baseURI), { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', method: 'PUT' })",
       'credentials included': "win.fetch(new URL('../data/index.json', doc.baseURI), { credentials: 'include', redirect: 'error', referrerPolicy: 'no-referrer' })",
       'another URL': "win.fetch(new URL('/collect', doc.baseURI), { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' })",
       'a beacon': "navigator.sendBeacon('/collect', search.value); win.fetch(new URL('../data/index.json', doc.baseURI))",
