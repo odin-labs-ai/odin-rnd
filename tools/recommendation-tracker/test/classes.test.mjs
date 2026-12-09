@@ -359,7 +359,8 @@ test('#8: a retry whose recorded prompt hash differs from today\'s prompt text (
 test('#9: an ambiguous upstream failure (5xx, timeout, network error, no usage) is charged its reservation; a 4xx (429 included) with no usage is charged zero', async () => {
   const w = 0.25;
   for (const status of [500, 502, 503, 504, null]) assert.equal(charge({ ok: false, status, usage: null }, w).cost, w, `status ${status}`);
-  for (const status of [400, 401, 402, 404, 429]) assert.equal(charge({ ok: false, status, usage: null }, w).cost, 0, `status ${status}`);
+  // A 4xx is a confirmed refusal (charged zero) only when its body was read as a JSON error object (refused: true).
+  for (const status of [400, 401, 402, 404, 429]) assert.equal(charge({ ok: false, status, usage: null, refused: true }, w).cost, 0, `status ${status}`);
   // Through the runner: a 504 is sent once (no automatic retry) and costs one reservation.
   const dir = tmp();
   try {

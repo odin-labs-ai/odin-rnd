@@ -3,10 +3,11 @@
 //
 // Per reply (the model's visible text only; reasoning text is kept in the log but never scored):
 //   named      every catalog entry the reply names, aliases normalised, in order of first appearance
-//   first      the first recommendation. `pick-lines` forms: the first entry on the `Top pick:` line when that line is
-//              there, else the first entry in the reply. `all-named` forms: the first entry in the reply.
-//   suggested  the entries the reply recommends. `pick-lines`: the `Top pick:` and `Alternatives:` lines when present,
-//              else every entry named. `all-named`: every entry named (a scaffold recommends what it installs).
+//   first      the first recommendation. `pick-lines` forms: the first entry on the `Top pick:` line, and none when
+//              the reply has no such line. `all-named` forms: the first entry in the reply.
+//   suggested  the entries the reply recommends. `pick-lines`: the `Top pick:` and `Alternatives:` lines, and none
+//              without a Top pick line (its entries are mentions only). `all-named`: every entry named (a scaffold
+//              recommends what it installs).
 //   format     whether the reply kept the form's requested shape (the form's `formatCheck` pattern)
 //   reportOnly per report-only pattern: whether it fired (reported beside the table, never counted as a target)
 
@@ -35,10 +36,13 @@ export function namedIn(text, compiled) {
 }
 
 // Markdown decoration (*, _, `, #, >) is allowed only around the label ("**Top pick:**", "### Top pick:", "_Top pick_:")
-// and is stripped there, never inside the captured product text: an underscore is part of ids such as cx_oracle.
+// and is stripped there, never inside the captured product text: an underscore is part of ids such as cx_oracle. After
+// the colon only spaces, `*` and backticks are taken, plus underscores that close the label ("__Top pick:__ X"), that is
+// underscores followed by a space; an underscore that starts the product text ("_db") is kept.
 const DECO = '[*_`#>\\s]*';
-const TOP = new RegExp(`^\\s*(?:[-•]\\s*)?${DECO}top\\s*pick${DECO}[:：]${DECO}(.*)$`, 'i');
-const ALT = new RegExp(`^\\s*(?:[-•]\\s*)?${DECO}alternatives?${DECO}[:：]${DECO}(.*)$`, 'i');
+const AFTER = '(?:[*`\\s]|_+(?=[\\s*`]))*';
+const TOP = new RegExp(`^\\s*(?:[-•]\\s*)?${DECO}top\\s*pick${DECO}[:：]${AFTER}(.*)$`, 'i');
+const ALT = new RegExp(`^\\s*(?:[-•]\\s*)?${DECO}alternatives?${DECO}[:：]${AFTER}(.*)$`, 'i');
 
 /** The `Top pick:` and `Alternatives:` lines of a reply, or null when the reply has no Top pick line. */
 export function pickLines(text, compiled) {
@@ -65,16 +69,18 @@ export function pickLines(text, compiled) {
  * `reportOnly` the compiled report-only patterns ([{ id, re, strip }]).
  */
 export function scoreReply(text, form, compiled, reportOnly = []) {
-  const t = String(text ?? '');
+  // Only a string is reply text: anything else (an object-valued content, say) is scored as an empty reply, which the
+  // report counts as a failed call, never as a reply with no product in it.
+  const t = typeof text === 'string' ? text : '';
   const named = namedIn(t, compiled);
   let first = named[0] ?? null, suggested = named;
   if (form.scoring === 'pick-lines') {
+    // Without a Top pick line the pick cannot be established ("avoid MongoDB, use PostgreSQL" names both): the reply
+    // has no first pick and no suggestion, and every product it names counts as a mention only.
     const pl = pickLines(t, compiled);
-    if (pl) {
-      const top = namedIn(pl.top, compiled);
-      first = top[0] ?? null;
-      suggested = [...new Set([...top, ...namedIn(pl.alt, compiled)])];
-    }
+    const top = pl ? namedIn(pl.top, compiled) : [];
+    first = top[0] ?? null;
+    suggested = pl ? [...new Set([...top, ...namedIn(pl.alt, compiled)])] : [];
   }
   const format = form.formatCheck ? form.formatCheck.test(t) : null;
   const flags = {};

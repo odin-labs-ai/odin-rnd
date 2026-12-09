@@ -1,7 +1,8 @@
 // node --test 'tools/recommendation-tracker/test/*.test.mjs'
 // The runner, against a fake fetch: no network, no key, no spend.
 import assert from 'node:assert/strict';
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { closeSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { test } from 'node:test';
@@ -58,7 +59,8 @@ test('a run writes session, call and end rows; the key is only in the authorizat
     const out = join(dir, 'rows.jsonl');
     const fetchImpl = fakeFetch(ok('Top pick: PostgreSQL\nAlternatives: MongoDB'));
     const res = await runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl, only: new Set(['cms:advice', 'cms:agent']) });
-    assert.deepEqual(res, { calls: 2, usable: 2, spentUsd: 0.0002, stoppedByBudget: false });
+    assert.deepEqual({ ...res, logText: undefined }, { calls: 2, usable: 2, spentUsd: 0.0002, stoppedByBudget: false, logText: undefined });
+    assert.equal(res.logText, readFileSync(out, 'utf8'), 'the lines the run returns are the bytes it wrote');
     const rows = rowsOf(out);
     assert.deepEqual(rows.map(r => r.kind), ['session', 'call', 'call', 'end']);
     assert.equal(rows[0].configSha256, cfg.sha256);
@@ -185,6 +187,30 @@ test('two runs racing for one new log: exactly one claims it, the other sends no
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('the log claim is an exclusive create: a file that appears between any existence check and the open is refused', async () => {
+  // Two processes can both pass an existence check before either creates the log. This test makes that happen
+  // deterministically: the open call itself first creates the file (as the other process would), then opens. An
+  // exclusive create ('wx') refuses; a check-then-open implementation would open the other process's file and run.
+  const dir = tmp();
+  const original = fs.openSync;
+  try {
+    const out = join(dir, 'rows.jsonl');
+    fs.openSync = (p, ...rest) => {
+      if (p === out) writeFileSync(out, '{"kind":"session","from":"the other process"}\n');
+      return original(p, ...rest);
+    };
+    syncBuiltinESMExports();
+    const f = fakeFetch(ok('Top pick: Redis'));
+    await assert.rejects(runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl: f, only: new Set(['cms:advice']) }), /already exists/);
+    assert.equal(f.seen.length, 0, 'no request');
+    assert.equal(readFileSync(out, 'utf8'), '{"kind":"session","from":"the other process"}\n', 'the other process\'s log is untouched');
+  } finally {
+    fs.openSync = original;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a reserved output path that exists refuses the run before any request, and leaves no log behind', async () => {
   const dir = tmp();
   try {
@@ -259,6 +285,32 @@ test('calls are sent one at a time, in queue order: no second request is in flig
     assert.equal(maxInFlight, 1);
     const queueOrder = promptList(cfg).filter(p => only.has(p.promptId)).map(p => p.text);
     assert.deepEqual(order, queueOrder);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the next request starts only after the previous body is read and its call row is written', async () => {
+  const dir = tmp();
+  try {
+    const out = join(dir, 'rows.jsonl');
+    let releaseFirst, firstBodyRead = false, requests = 0;
+    const seenAtSecond = [];
+    const fetchImpl = async () => {
+      requests++;
+      if (requests === 1) {
+        // Headers arrive at once; the body stays open until the test releases it.
+        return { ok: true, status: 200, text: () => new Promise(r => { releaseFirst = () => { firstBodyRead = true; r(JSON.stringify(ok('Top pick: Redis')().json)); }; }) };
+      }
+      // The second request: the first body must have been read and its call row written by now.
+      seenAtSecond.push({ firstBodyRead, callRows: rowsOf(out).filter(r => r.kind === 'call').length });
+      return { ok: true, status: 200, text: async () => JSON.stringify(ok('Top pick: Redis')().json) };
+    };
+    const run = runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl, only: new Set(['cms:advice', 'cms:agent']) });
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(requests, 1, 'no second request while the first body is still open');
+    releaseFirst();
+    await run;
+    assert.equal(requests, 2);
+    assert.deepEqual(seenAtSecond, [{ firstBodyRead: true, callRows: 1 }]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

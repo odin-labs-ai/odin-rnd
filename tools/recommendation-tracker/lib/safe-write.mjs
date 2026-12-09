@@ -2,16 +2,18 @@
 // record of `score --record-out`.
 //
 //   - A new file is created exclusively (flag 'wx'): a path that already exists (a file, a directory, a link, even a
-//     dangling one) is refused, and so is a second process racing for the same path. Only `--overwrite` (score)
-//     replaces an existing file, and never in place: the new content is written in full to a new temporary file
-//     beside it, which is then renamed over the target, so a failed write leaves the old file byte-identical.
+//     dangling one) is refused, and so is a second process racing for the same path.
+//   - The record of `score --record-out` is published only once complete (publishFile): written in full to a new
+//     0600 temporary file beside the target, then linked to a new path (no-clobber) or, with `--overwrite`, renamed
+//     over the old file with the old file's permission bits. A failed write leaves no file, or the old file
+//     byte-identical.
 //   - Every write loops until the whole text is written (writeSync may write fewer bytes than asked).
 //   - A target that is one of the run's inputs (the config, the key file, the log being scored, the retry log) is
 //     ALWAYS refused, with or without --overwrite: the same real path (a symbolic link resolves; for a file that does
 //     not exist yet, the real path of its directory plus its name) or the same device and inode (a hard link).
 //   - Messages name the option, never the path.
 import { randomBytes } from 'node:crypto';
-import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 export class OutputError extends Error {}
@@ -64,26 +66,37 @@ export function claimFile(path, { label, inputs = [] }) {
 }
 
 /**
- * Replace `path` with `text` (score --record-out --overwrite). A target that is one of `inputs` is refused, as in
- * claimFile. The text is written in full to a new temporary file in the same folder, which is then renamed over the
- * target: the old file is never truncated, so a failed write leaves it byte-identical. A link at the target is replaced
- * by the new file; the file it pointed to is not written.
+ * Publish `text` at `path` only once it is written in full (score --record-out). A target that is one of `inputs` is
+ * refused, as in claimFile. The text goes to a new temporary file in the same folder, created with mode 0600, and is
+ * then put in place:
+ *   - without `overwrite`: linked to `path`, which fails if anything exists there (no-clobber, like an exclusive
+ *     create), so a failed write or a refusal leaves no file at `path`;
+ *   - with `overwrite`: renamed over `path`. The old file is never truncated, so a failed write leaves it
+ *     byte-identical. When the old file is a regular file, the new one gets its permission bits (a 0600 record stays
+ *     0600). A link at the target is replaced by the new file; the file it pointed to is not written.
+ * The temporary file is removed in every case.
  */
-export function replaceFile(path, text, { label, inputs = [], writeImpl = writeSync }) {
+export function publishFile(path, text, { label, inputs = [], overwrite = false, writeImpl = writeSync }) {
   refuseInputs(path, label, inputs);
-  try { if (lstatSync(path).isDirectory()) throw new OutputError(`${label} is a folder; nothing was written`); } catch (e) { if (e instanceof OutputError) throw e; }
+  let old = null;
+  try { old = lstatSync(path); } catch { /* nothing there */ }
+  if (old?.isDirectory()) throw new OutputError(`${label} is a folder; nothing was written`);
+  if (old && !overwrite) throw new OutputError(`${label} already exists; nothing was written. Name a new file (score also takes --overwrite; a run log is never overwritten)`);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString('hex')}.tmp`);
-  let fd = null;
+  let fd = null, published = false;
   try {
-    fd = openSync(tmp, 'wx');
+    fd = openSync(tmp, 'wx', 0o600);
     writeAll(fd, text, writeImpl);
+    if (overwrite && old?.isFile()) fchmodSync(fd, old.mode & 0o7777);
     closeSync(fd); fd = null;
-    renameSync(tmp, path);
+    if (overwrite) { renameSync(tmp, path); published = true; } else linkSync(tmp, path);
   } catch (e) {
     if (fd !== null) { try { closeSync(fd); } catch { /* closed */ } }
-    try { unlinkSync(tmp); } catch { /* gone */ }
-    throw new OutputError(`${label} could not be written (${e.code ?? 'error'}); the existing file is unchanged`);
+    if (e.code === 'EEXIST') throw new OutputError(`${label} already exists; nothing was written. Name a new file (score also takes --overwrite; a run log is never overwritten)`);
+    throw new OutputError(`${label} could not be written (${e.code ?? 'error'}); ${overwrite ? 'the existing file is unchanged' : 'nothing was written'}`);
+  } finally {
+    if (!published) { try { unlinkSync(tmp); } catch { /* gone */ } }
   }
 }
 

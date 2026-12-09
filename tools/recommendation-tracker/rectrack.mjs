@@ -23,13 +23,13 @@
 // unusable.
 import { createHash } from 'node:crypto';
 import { closeSync, readFileSync, writeSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ConfigError, loadConfig, parseJson, promptList, selftest } from './lib/config.mjs';
 import { buildPlan, buildQueue, checkKey, fetchListing, MAX_CALLS, pinModels, plannedCalls, planText, runCalls } from './lib/openrouter.mjs';
-import { loadLog, markdown, record } from './lib/report.mjs';
-import { claimFile, claimFiles, OutputError, replaceFile, sameFile, writeAll } from './lib/safe-write.mjs';
+import { loadLog, logFromText, markdown, record } from './lib/report.mjs';
+import { claimFiles, OutputError, publishFile, sameFile, writeAll } from './lib/safe-write.mjs';
 
 export { sameFile };
 const here = dirname(fileURLToPath(import.meta.url));
@@ -194,7 +194,9 @@ export async function main(argv, { out = s => console.log(s), err = s => console
     const cmd = positionals[0];
     if (values.help) { out(USAGE); return 0; }
     if (!cmd) { err(USAGE); return 2; }
-    if (!(cmd in ALLOWED)) throw new UsageError(`unknown command "${cmd}"`);
+    // An own-property check (`in` would admit inherited names such as "constructor"), and a constant message: the text
+    // in the command position is never printed (a key pasted there by mistake must not reach the terminal).
+    if (!Object.hasOwn(ALLOWED, cmd)) throw new UsageError('unknown command; the commands are selftest, plan, run and score');
     if (positionals.length > (cmd === 'score' ? 2 : 1)) throw new UsageError(`${cmd} takes ${cmd === 'score' ? 'one log path' : 'no further argument'}; an extra argument is refused (a misspelled option such as -dry-run is not an option)`);
     for (const name of Object.keys(values)) {
       if (name === 'help' || ALLOWED[cmd].includes(name)) continue;
@@ -222,12 +224,10 @@ export async function main(argv, { out = s => console.log(s), err = s => console
       if (!log.session && !log.calls.length) throw new UsageError('the log being scored holds no session row and no call row; it is not a run log, so nothing was scored or written');
       const rec = record(log, cfg);
       if (values['record-out'] !== undefined) {
-        // The record never replaces an input (the log or the config), with or without --overwrite. With --overwrite an
-        // existing record is replaced only after the new one is written in full (replaceFile).
-        const opts = { label: '--record-out', inputs: [{ path, role: 'the log being scored' }, { path: cfg.path, role: 'the config' }] };
-        const text = `${JSON.stringify(rec, null, 2)}\n`;
-        if (values.overwrite === true) replaceFile(values['record-out'], text, { ...opts, writeImpl });
-        else { const fd = claimFile(values['record-out'], opts); try { writeAll(fd, text, writeImpl); } finally { closeSync(fd); } }
+        // The record never replaces an input (the log or the config), with or without --overwrite, and it appears at its
+        // path only once written in full (publishFile): a failed write leaves no file, or the old record unchanged.
+        publishFile(values['record-out'], `${JSON.stringify(rec, null, 2)}\n`, { label: '--record-out', overwrite: values.overwrite === true, writeImpl,
+          inputs: [{ path, role: 'the log being scored' }, { path: cfg.path, role: 'the config' }] });
       }
       out(values.json ? JSON.stringify(rec, null, 2) : markdown(rec));
       return 0;
@@ -288,7 +288,8 @@ export async function main(argv, { out = s => console.log(s), err = s => console
     try {
       out(planText(plan).replace('dry run: no key read, no model called, nothing written', 'running (--spend): key read from file (not shown)'));
       const res = await runCalls({ cfg, pinned, key, fd: logFd, reps, maxTokens, budgetUsd, calls, fetchImpl, timeoutMs, toolSha256: toolSha256(), log: out, writeImpl });
-      const rec = record(loadLog(values.out, cfg, 'the run log'), cfg);
+      // The record and the report are built from the lines this run wrote, never by reopening --out by name.
+      const rec = record(logFromText(Buffer.from(res.logText, 'utf8'), cfg, basename(values.out), 'the run log'), cfg);
       writeAll(recordFd, `${JSON.stringify(rec, null, 2)}\n`, writeImpl);
       writeAll(reportFd, `${markdown(rec)}\n`, writeImpl);
       out(`end: ${res.calls} calls, ${res.usable} usable, $${res.spentUsd.toFixed(4)}${res.stoppedByBudget ? ' (stopped by budget)' : ''}; wrote ${recordPath} and ${reportPath}`);

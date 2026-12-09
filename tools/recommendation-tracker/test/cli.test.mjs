@@ -52,7 +52,7 @@ function keyDir() {
 test('selftest exits 0 on the shipped config', async () => {
   const r = await run(['selftest']);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /self-test passed: 23\/23 checks, config datastores/);
+  assert.match(r.out, /self-test passed: 24\/24 checks, config datastores/);
 });
 
 test('plan prints calls and the estimated worst-case cost without a key or a model request', async () => {
@@ -261,7 +261,18 @@ test('score prints the table and writes a JSON record', async () => {
 test('the CLI runs as a process and exits 2 on a usage error', () => {
   const r = spawnSync(process.execPath, [cli, 'nonsense'], { encoding: 'utf8' });
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /unknown command "nonsense"/);
+  assert.match(r.stderr, /unknown command; the commands are selftest, plan, run and score/);
   const ok = spawnSync(process.execPath, [cli, 'selftest'], { encoding: 'utf8' });
   assert.equal(ok.status, 0, ok.stderr);
+});
+
+test('an unknown command is never echoed, and an inherited property name is not a command', async () => {
+  // A key pasted into the command position by mistake.
+  const pasted = ['sk', 'or', 'v1', 'e'.repeat(64)].join('-');
+  for (const cmd of [pasted, 'constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    const r = await run([cmd]);
+    assert.equal(r.code, 2, `${cmd}: ${r.err}`);
+    assert.match(r.err, /^unknown command; the commands are selftest, plan, run and score/);
+    assert.ok(!r.err.includes(pasted.slice(0, 16)), 'the pasted text is not printed');
+  }
 });

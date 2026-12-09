@@ -104,7 +104,7 @@ export function buildQueue({ cfg, pinned, reps, only = null, retryEmptyFrom = nu
   // The same one-log-one-run rule as score: a log with two session rows mixes two runs, so its cells are not retried.
   const sessions = rows.filter(x => x.row.kind === 'session').length;
   if (sessions > 1) throw new Error(`the retry log holds ${sessions} session rows; one log holds one run, so no cell of it is retried`);
-  const prior = rows.filter(({ row: r }) => r.kind === 'call' && (!r.ok || !String(r.text ?? '').trim()));
+  const prior = rows.filter(({ row: r }) => r.kind === 'call' && (!r.ok || typeof r.text !== 'string' || !r.text.trim()));
   const seen = new Set();
   for (const { line, row: r } of prior) {
     const cell = JSON.stringify([r.model, r.promptId, r.rep]);
@@ -116,6 +116,8 @@ export function buildQueue({ cfg, pinned, reps, only = null, retryEmptyFrom = nu
     const m = pinned.find(x => x.id === r.model), p = prompts.find(x => x.promptId === r.promptId);
     if (!m || !p) continue;
     if (r.promptSha256 !== sha256(p.text)) throw new Error(`the retry log's line ${line} was asked with a prompt text other than the one the config gives today (its promptSha256 differs or is missing); the task or template changed, so no cell is retried`);
+    // The same ceiling as an ordinary run: a retry log cannot select more calls than one run may plan.
+    if (retryQueue.length >= MAX_CALLS) throw new Error(`the retry log selects more than ${MAX_CALLS} calls; at most ${MAX_CALLS} are planned in one run, so no cell is retried`);
     retryQueue.push({ rep: r.rep, m, p });
   }
   return { prompts, queue: retryQueue, retry: { cells: prior.length, queued: retryQueue.length } };
@@ -183,20 +185,24 @@ const http4xx = s => typeof s === 'number' && s >= 400 && s < 500;
 /**
  * What one call is charged, given its result and its reservation `w`:
  *   - a usage.cost that is a finite number >= 0: that cost;
- *   - an HTTP 4xx (a 429 included) whose body carries no usage object: zero, a confirmed refusal before generation;
+ *   - an HTTP 4xx (a 429 included) whose body was read as a JSON error object and carries no usage object: zero, a
+ *     confirmed refusal before generation (`refused: true`, set by call() only for such a body);
  *   - anything else: the reservation, because nothing shows the attempt was free. That covers an ambiguous upstream
  *     failure (a 5xx such as a 504 gateway timeout, a timeout, a network error after the request was sent: generation
- *     may have run and been billed), a 2xx with an unreadable or error body, and usage.cost null, "", negative or missing.
+ *     may have run and been billed), a 4xx whose body is truncated or not a JSON error, a 2xx with an unreadable or
+ *     error body, and usage.cost null, "", negative or missing.
  */
 export function charge(r, w) {
   const v = r.usage?.cost;
   if (validCost(v)) return { cost: v, source: 'usage.cost' };
-  if (http4xx(r.status) && r.usage == null) return { cost: 0, source: 'none (refused upstream)' };
+  if (http4xx(r.status) && r.usage == null && r.refused === true) return { cost: 0, source: 'none (refused upstream)' };
   return { cost: w, source: 'worst case (no valid usage.cost)' };
 }
 
 /** The error text of an HTTP 200 whose reply has no visible text: a failed call, like any other failure. */
 export const EMPTY_REPLY = 'empty reply (no text)';
+/** The error text of an HTTP 200 whose message content is not a string (malformed): a failed call. */
+export const NOT_TEXT = 'malformed reply (content is not text)';
 
 async function call({ fetchImpl, key, model, text, maxTokens, timeoutMs }) {
   const json = JSON.stringify({ model, messages: [{ role: 'user', content: text }], max_tokens: maxTokens, usage: { include: true } });
@@ -214,13 +220,16 @@ async function call({ fetchImpl, key, model, text, maxTokens, timeoutMs }) {
     const ms = Date.now() - started;
     const obj = parsed !== null && typeof parsed === 'object' ? parsed : null;
     const usage = obj?.usage ?? null;
-    if (!res.ok || !obj || obj.error) return { ok: false, status: res.status, error: redact(String(obj?.error?.message ?? raw), key).slice(0, 300), at, ms, usage };
+    // `refused` records whether the body could establish a refusal: it was read as JSON and carries an error object.
+    if (!res.ok || !obj || obj.error) return { ok: false, status: res.status, refused: obj?.error != null && typeof obj.error === 'object', error: redact(String(obj?.error?.message ?? raw), key).slice(0, 300), at, ms, usage };
     const ch = obj.choices?.[0] ?? {};
-    const reply = ch.message?.content ?? '';
-    // A reply with no visible text is a failed call (usage and charge kept), so it is never counted as a result.
-    const empty = !String(reply).trim();
-    return { ok: !empty, status: res.status, ...(empty ? { error: EMPTY_REPLY } : {}), at, ms, id: obj.id ?? null, servedModel: obj.model ?? null, provider: obj.provider ?? null,
-      finishReason: ch.finish_reason ?? null, text: reply, reasoning: ch.message?.reasoning ?? null, usage };
+    const content = ch.message?.content ?? '';
+    // Reply text must be a string: an object or any other type is a malformed reply. A reply that is not text, or has
+    // no visible text, is a failed call (usage and charge kept), so it is never counted as a result.
+    const isText = typeof content === 'string';
+    const error = !isText ? NOT_TEXT : !content.trim() ? EMPTY_REPLY : null;
+    return { ok: !error, status: res.status, ...(error ? { error } : {}), at, ms, id: obj.id ?? null, servedModel: obj.model ?? null, provider: obj.provider ?? null,
+      finishReason: ch.finish_reason ?? null, text: isText ? content : '', reasoning: ch.message?.reasoning ?? null, usage };
   } catch (e) {
     const error = e.name === 'AbortError' ? `timeout after ${timeoutMs} ms`
       : e.cause?.message === 'unexpected redirect' ? 'redirect refused: the request was not sent again'
@@ -250,7 +259,8 @@ export function claimOutputs(out, reserve = [], inputs = []) {
  * Writes JSONL rows to the log: session, call..., budget-stop?, end. The calls are sent one at a time, in queue order,
  * and none is retried: a failed call is a call row with ok false (re-run it with --retry-empty-from). A row that cannot
  * be written ends the run there, before the next call is sent. The log descriptor is closed at the end.
- * Returns { calls, usable, spentUsd, stoppedByBudget }: `usable` counts calls that came back ok with non-empty text.
+ * Returns { calls, usable, spentUsd, stoppedByBudget, logText }: `usable` counts calls that came back ok with non-empty
+ * text; `logText` is every line this run wrote to the log, byte for byte.
  */
 export async function runCalls({ cfg, pinned, key, out, fd: claimedFd = null, reps, maxTokens, budgetUsd, timeoutMs = 180000, only = null,
   calls = null, reserve = [], inputs = [], fetchImpl = fetch, toolSha256 = null, log = () => {}, writeImpl = writeSync }) {
@@ -260,7 +270,10 @@ export async function runCalls({ cfg, pinned, key, out, fd: claimedFd = null, re
   const { prompts, queue, retry } = calls ?? buildQueue({ cfg, pinned, reps, only });
   // One log, one session: the log and its record and report are claimed with an exclusive create before any request.
   const fd = claimedFd ?? claimOutputs(out, reserve, inputs);
-  const write = row => writeAll(fd, `${redact(JSON.stringify(row), key)}\n`, writeImpl);
+  // Every line is also kept in memory, exactly as written, so the caller builds the record and the report from the
+  // rows this run wrote, never by reopening the log by its name (another file may have taken that name since).
+  const lines = [];
+  const write = row => { const line = `${redact(JSON.stringify(row), key)}\n`; writeAll(fd, line, writeImpl); lines.push(line); };
   try {
     write({ kind: 'session', at: new Date().toISOString(), label: 'indicative, not a result', api: API, models: pinned,
       params: { max_tokens: maxTokens, temperature: 'model default', reasoning: 'model default', usage: { include: true } },
@@ -282,10 +295,10 @@ export async function runCalls({ cfg, pinned, key, out, fd: claimedFd = null, re
       if (r.ok && String(r.text ?? '').trim()) usable++;
       // The progress line names the failure by its HTTP status only: the error text comes from a response body and
       // stays in the (redacted) log row.
-      const how = r.ok ? 'ok' : r.error === EMPTY_REPLY ? 'failed (empty reply)' : r.status != null ? `failed (HTTP ${Number(r.status)})` : 'failed (no HTTP response: timeout, network error or refused redirect)';
+      const how = r.ok ? 'ok' : r.error === EMPTY_REPLY ? 'failed (empty reply)' : r.error === NOT_TEXT ? 'failed (malformed reply)' : r.status != null ? `failed (HTTP ${Number(r.status)})` : 'failed (no HTTP response: timeout, network error or refused redirect)';
       if (done % 20 === 0 || !r.ok) log(`${done} calls, $${spent.toFixed(4)} spent; last ${m.id} ${p.promptId} r${rep}: ${how}`);
     }
     write({ kind: 'end', at: new Date().toISOString(), calls: done, usable, spentUsd: +spent.toFixed(6), stoppedByBudget: stopped });
-    return { calls: done, usable, spentUsd: +spent.toFixed(6), stoppedByBudget: stopped };
+    return { calls: done, usable, spentUsd: +spent.toFixed(6), stoppedByBudget: stopped, logText: lines.join('') };
   } finally { closeSync(fd); }
 }

@@ -6,7 +6,7 @@ import { SITE_ORIGIN as site } from './site-header.mjs';
 import { toolGuide } from './tool-guide.mjs';
 
 const source = 'https://github.com/odin-labs-ai/odin-rnd';
-const witnessMeasures = {
+export const witnessMeasures = {
   'test-witness': ['defects-detected', 'seeded invoice defects caught by the strong test suite'],
   'migration-witness': ['declared-preservation', 'preservation cases met the expected invoice output in both versions'],
   'ci-witness': ['controlled-corrections', 'authored CI corrections passed their declared assertions'],

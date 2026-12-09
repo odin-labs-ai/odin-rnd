@@ -41,12 +41,12 @@ test('controls are required: none at all is refused', () => {
 
 test('a focus target without a positive control is refused', () => {
   const c = raw(); c.controls = c.controls.filter(k => !k.positiveFor.includes('MongoDB'));
-  refused(c, /"MongoDB" has no positive control/);
+  refused(c, /focus\[0\] has no positive control/);
 });
 
 test('a focus target without a negative control is refused', () => {
   const c = raw(); c.controls = c.controls.filter(k => !k.negativeFor.includes('PostgreSQL'));
-  refused(c, /"PostgreSQL" has no negative control/);
+  refused(c, /focus\[1\] has no negative control/);
 });
 
 test('a --focus override on a target with no controls is refused', () => {
@@ -61,25 +61,64 @@ test('a control without offline fixtures is refused', () => {
 
 test('a prompt that names a catalog entry is refused (it would lead the model)', () => {
   const c = raw(); c.tasks[0].task = 'a chat backend on Redis';
-  refused(c, /task "agent-memory" names Redis/);
+  refused(c, /tasks\[0\] rendered in forms\.advice\.template names 1 catalog entry/);
   const d = raw(); d.controls[0].text = 'Is MongoDB the most widely used document database?';
-  refused(d, /control "ctl-doc-advice" names MongoDB/);
+  refused(d, /controls\[0\] names 1 catalog entry/);
+});
+
+test('a product name split across the template and the task is caught in the rendered prompt', () => {
+  // Neither half names PostgreSQL; the prompt sent to the model does.
+  const c = raw();
+  c.forms.advice.template = c.forms.advice.template.replace('{{TASK}}', 'Post{{TASK}}');
+  c.tasks[0].task = 'greSQL or something else for an agent memory store';
+  refused(c, /tasks\[0\] rendered in forms\.advice\.template names 1 catalog entry/);
 });
 
 test('a control id that equals a task prompt id or a task id is refused (prompt ids are one namespace)', () => {
   const c = raw(); c.controls[0].id = 'cms:advice';
-  refused(c, /control "cms:advice" has the same id as a task or a task prompt/);
+  refused(c, /controls\[0\] has the same id as a task or a task prompt/);
   const d = raw(); d.controls[0].id = 'cms';
-  refused(d, /control "cms" has the same id as a task or a task prompt/);
+  refused(d, /controls\[0\] has the same id as a task or a task prompt/);
+});
+
+test('a validation message names the field and position, never a value read from the config', () => {
+  // A credential stored by mistake as a focus entry, a catalog name or pattern, a task id or a control id.
+  const SECRET = ['sk', 'or', 'v1', 'f'.repeat(64)].join('-');
+  const c = raw();
+  c.focus = ['MongoDB', SECRET];
+  c.catalog.push({ name: SECRET, match: [`(${SECRET}`] }, { name: 'MySQL', aliases: ['mysql'] });
+  c.tasks.push({ id: c.tasks[0].id, task: 'another neutral task' });
+  c.controls[1].positiveFor = [SECRET.slice(0, 20)];
+  c.forms.agent.formatCheck = `(${SECRET}`;
+  assert.throws(() => validateConfig(c), e => {
+    assert.ok(e instanceof ConfigError);
+    assert.ok(e.problems.length >= 5, e.problems.join(' | '));
+    assert.ok(!e.message.includes(SECRET.slice(0, 20)), 'no part of the value is printed');
+    assert.ok(!e.message.includes('MySQL') && !e.message.includes(c.tasks[0].id), 'no config name is printed');
+    return true;
+  });
 });
 
 test('unknown names, bad patterns and missing forms are refused', () => {
   const c = raw(); c.focus = ['NoSuchStore'];
-  refused(c, /focus target "NoSuchStore" is not in the catalog/);
+  refused(c, /focus\[0\] is not in the catalog/);
   const d = raw(); d.catalog.push({ name: 'Broken', match: ['(unclosed'] });
-  refused(d, /"Broken" has a bad pattern/);
+  refused(d, /catalog\[\d+\] has a pattern that is not a valid regular expression/);
   const e = raw(); delete e.forms.agent;
   refused(e, /forms\.agent is required/);
+});
+
+test('self-test: an empty fixture is not control evidence, so a control with only an empty fixture fails', () => {
+  const c = raw();
+  c.controls.push({ id: 'ctl-neg-empty', form: 'advice', text: 'Which spreadsheet tool would you use for a budget?', negativeFor: ['MongoDB'], fixtures: [{ id: 'blank', text: '   ' }] });
+  const r = selftest(validateConfig(c)).results.find(x => x.id === 'ctl-neg-empty:negative:MongoDB');
+  assert.equal(r.pass, false, 'zero first picks out of one empty reply tested nothing');
+  assert.equal(r.why, 'no scored replies');
+  // An empty fixture beside a usable one does not dilute it: one usable first pick of MongoDB is 1/1, over the share.
+  const d = raw();
+  d.controls.push({ id: 'ctl-neg-mixed', form: 'advice', text: 'Which spreadsheet tool would you use for a budget?', negativeFor: ['MongoDB'],
+    fixtures: [{ id: 'blank', text: '' }, { id: 'leads', text: 'Top pick: MongoDB' }] });
+  assert.equal(selftest(validateConfig(d)).results.find(x => x.id === 'ctl-neg-mixed:negative:MongoDB').pass, false);
 });
 
 test('self-test catches a broken alias list: dropping the compose image alias fails its fixture', () => {

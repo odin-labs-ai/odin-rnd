@@ -78,10 +78,15 @@ test('the fixture generator reproduces rows.jsonl exactly, and does nothing when
     const r = spawnSync(process.execPath, [gen, out], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(readFileSync(out, 'utf8'), readFileSync(join(here, 'fixtures', 'rows.jsonl'), 'utf8'));
-    const bare = spawnSync(process.execPath, [gen], { encoding: 'utf8', cwd: dir });
-    assert.equal(bare.status, 0, bare.stderr);
-    assert.deepEqual(readdirSync(dir), ['rows.jsonl']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+  // The bare invocation runs in its own empty folder, which must stay empty (a generator that wrote a default
+  // rows.jsonl there would show up here).
+  const empty = mkdtempSync(join(tmpdir(), 'rectrack-bare-'));
+  try {
+    const bare = spawnSync(process.execPath, [gen], { encoding: 'utf8', cwd: empty });
+    assert.equal(bare.status, 0, bare.stderr);
+    assert.deepEqual(readdirSync(empty), []);
+  } finally { rmSync(empty, { recursive: true, force: true }); }
 });
 
 test('an end row whose total disagrees with the call rows is reported as inconsistent, and the call rows win', () => {
@@ -123,7 +128,8 @@ test('a task row that carries a control\'s prompt id is not that control\'s evid
 });
 
 test('replies whose recorded servedModel differs from the requested id are counted and flagged, never pooled silently', () => {
-  const call = (served, promptId = 'cms:advice') => ({ kind: 'call', model: 'm', promptId, form: 'advice', control: null, ok: true, text: 'Top pick: PostgreSQL',
+  let rep = 0;
+  const call = (served, promptId = 'cms:advice') => ({ kind: 'call', model: 'm', promptId, form: 'advice', control: null, rep: ++rep, ok: true, text: 'Top pick: PostgreSQL',
     ...(served === undefined ? {} : { servedModel: served }) });
   // Two served ids under one requested id: one reply served as 'm', two as other ids, one with nothing recorded.
   const rows = [{ kind: 'session', models: [{ id: 'm' }] }, call('m'), call('m-2026-01-01'), call('other/model', 'chat-backend:advice'), call(undefined)];
@@ -140,15 +146,25 @@ test('replies whose recorded servedModel differs from the requested id are count
 });
 
 test('separation is decided at full precision: 8/60 vs 21/60 is separated although the rounded endpoints are equal', () => {
-  const row = (form, text) => ({ kind: 'call', model: 'm', promptId: `cms:${form}`, form, control: null, ok: true, text });
+  // Sixty observations per form, each its own cell: rep 1..60 of one prompt.
+  const row = (form, rep, text) => ({ kind: 'call', model: 'm', promptId: `cms:${form}`, form, control: null, rep, ok: true, text });
   const rows = [{ kind: 'session', models: [{ id: 'm' }] },
-    ...Array.from({ length: 60 }, (_, i) => row('advice', i < 8 ? 'Top pick: MongoDB' : 'Top pick: PostgreSQL')),
-    ...Array.from({ length: 60 }, (_, i) => row('agent', i < 21 ? 'services:\n  db:\n    image: mongo:7' : 'services:\n  db:\n    image: postgres:16'))];
+    ...Array.from({ length: 60 }, (_, i) => row('advice', i + 1, i < 8 ? 'Top pick: MongoDB' : 'Top pick: PostgreSQL')),
+    ...Array.from({ length: 60 }, (_, i) => row('agent', i + 1, i < 21 ? 'services:\n  db:\n    image: mongo:7' : 'services:\n  db:\n    image: postgres:16'))];
   const t = aggregate(scoreRows(rows, cfg), cfg).models[0].targets.MongoDB;
   assert.deepEqual([t.advice.suggested, t.advice.n, t.agent.suggested, t.agent.n], [8, 60, 21, 60]);
   // Displayed (rounded) endpoints touch: 0.2417 and 0.2417. The exact ones do not overlap.
   assert.equal(t.advice.ci95.suggested[1], t.agent.ci95.suggested[0]);
   assert.equal(t.separated, true);
+  // A copied call row (the same model, prompt and rep) is not a sixty-first observation: the log is refused.
+  assert.throws(() => scoreRows([...rows, rows[1]], cfg), /lists one call cell \(model, prompt, rep\) more than once/);
+});
+
+test('a call row for a model the session did not pin is refused, not dropped from the counts while its cost stays in the spend', () => {
+  const rows = [{ kind: 'session', models: [{ id: 'm' }] },
+    { kind: 'call', model: 'm', promptId: 'cms:advice', form: 'advice', control: null, rep: 1, ok: true, text: 'Top pick: Redis', costUsd: 0.001 },
+    { kind: 'call', model: 'stray/model', promptId: 'cms:advice', form: 'advice', control: null, rep: 1, ok: true, text: 'Top pick: Redis', costUsd: 0.5 }];
+  assert.throws(() => scoreRows(rows, cfg), e => /1 call row for a model its session row did not pin/.test(e.message) && !e.message.includes('stray/model'));
 });
 
 test('the Markdown report prints a Wilson-CI row per model and target, and the label', () => {

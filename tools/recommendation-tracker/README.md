@@ -64,7 +64,9 @@ node tools/recommendation-tracker/rectrack.mjs run --spend --models <id,id> --re
   "`<role>` is not valid JSON (its content is not shown)" instead, with a line number for a log. A listed price that is
   not a number is reported without its value, and a failed call's progress line shows its HTTP status, not the error
   text (which stays in the redacted log row). An error about a `--models` or `--focus` value names its position
-  ("model 2 of --models", "entry 1 of --focus"), never the value.
+  ("model 2 of --models", "entry 1 of --focus"), never the value. A config that fails validation is reported by
+  field and position (`catalog[3]`, `focus[1]`, `controls[0].positiveFor[0]`), never by a name, id or pattern read
+  from it. An unknown command is reported with a constant message, without the text given.
 - **The budget** is required, and it bounds the guard's reservations, not the provider's final bill. Before each call
   the runner reserves an estimated worst case for it: prompt tokens (estimated as one per UTF-8 byte of the prompt plus
   64 for the chat framing) x the prompt price, plus max_tokens x the higher of the completion and reasoning prices,
@@ -77,14 +79,16 @@ node tools/recommendation-tracker/rectrack.mjs run --spend --models <id,id> --re
   per call is the plan's estimated worst case. A log row that cannot be written ends the run before the next call.
   The transport does not send a call twice either: a redirect is not followed (the call is recorded as failed), and
   the request body is a one-shot stream with an explicit content length, so Node's fetch cannot replay the POST
-  after an HTTP 421. An HTTP 200 whose reply has no visible text is recorded as failed (`ok: false`, error
-  `empty reply (no text)`), with its usage and its charge kept.
+  after an HTTP 421. An HTTP 200 whose reply content is not a string (error `malformed reply (content is not
+  text)`) or has no visible text (error `empty reply (no text)`) is recorded as failed (`ok: false`), with its usage
+  and its charge kept, and a manual retry selects it.
 - **At most 100000 planned calls per run** (models x prompts x reps). A larger `plan` or `run` is a usage error (exit
-  2) after the config is read and before any queue is built, the key file is read or any request is sent. A retry is
-  bounded by its log instead.
+  2) after the config is read and before any queue is built, the key file is read or any request is sent. A retry
+  log that selects more than 100000 cells is refused as well (exit 1), before any request.
 - **What a call is charged.** A `usage.cost` counts only when it is a finite number of at least 0. An HTTP 4xx (a 429
-  included) whose body carries no usage is a refusal before any generation: it is charged zero and logged as refused
-  upstream. Every other call without a valid `usage.cost` is charged its reservation (the estimated worst case). That
+  included) whose body is a readable JSON error object and carries no usage is a refusal before any generation: it is
+  charged zero and logged as refused upstream (`refused: true`). A 4xx whose body is truncated, not JSON or not an
+  error object cannot establish a refusal, so it is charged its reservation. Every other call without a valid `usage.cost` is charged its reservation (the estimated worst case). That
   includes every ambiguous upstream failure, a 5xx such as a 504 gateway timeout, a timeout or a network error after the
   request was sent, because none of them shows that generation stopped or was not billed; and a successful response
   whose cost is missing, null, empty, negative or not a number, or an HTTP 200 whose body cannot be read. A model
@@ -102,7 +106,9 @@ node tools/recommendation-tracker/rectrack.mjs run --spend --models <id,id> --re
 - **The log** (`rows.jsonl`) has one session row (the models' listing entries, the parameters, and the config and tool
   hashes), then one row per call with the sha256 of the prompt text (a retry checks it), the raw reply, the reasoning text the provider returned (kept, never scored),
   the finish reason, the usage and the cost, then an end row. `run` also writes `rows.record.json` and `rows.report.md`.
-  The record's spend is the sum of the call rows; the report warns when the end row records a different total.
+  The record's spend is the sum of the call rows; the report warns when the end row records a different total. `run`
+  builds its record and report from the lines it wrote, not by reopening `--out` by name, so a log rotated or
+  replaced during the run cannot lend its rows to them.
 - `--retry-empty-from <rows.jsonl>` asks again only the cells of an earlier log that failed or came back empty, each
   at its original rep (`--reps` is not used), for the given models and prompts, for example with a larger
   `--max-tokens`, into a separate log. A retry is a paid run too: it needs `run --spend`. `plan` accepts the option and
@@ -119,10 +125,12 @@ node tools/recommendation-tracker/rectrack.mjs run --spend --models <id,id> --re
 - `score <rows.jsonl> [--json] [--record-out <file> [--overwrite]]` re-scores a log from its raw replies. It never
   trusts a score stored in the log, it runs the self-test first, and it warns when the config differs from the one the
   run used. `--record-out` creates a new file: an existing file is refused unless `--overwrite` is given, and the log
-  being scored or the config is refused even with `--overwrite`, directly or through a symbolic or hard link. With
-  `--overwrite` the new record is written in full to a temporary file beside the old one and then renamed over it,
-  so a failed write leaves the old record byte-identical; a link at that path is replaced by the new file, and the
-  file it pointed to is not written. Every write the tool makes loops until the whole text is written. A log
+  being scored or the config is refused even with `--overwrite`, directly or through a symbolic or hard link. The
+  record is written in full to a temporary file (mode 0600) beside its path and only then put in place: linked to
+  a new path, which fails if anything is already there, so a failed write leaves no file; or, with `--overwrite`,
+  renamed over the old file, so a failed write leaves the old record byte-identical. A new record is mode 0600; a
+  replaced one keeps the old file's permission bits. A link at the path is replaced by the new file, and the file
+  it pointed to is not written. Every write the tool makes loops until the whole text is written. A log
   with no session row and no call row (an empty file, say) is refused with exit 2, and nothing is written.
 
 ## The config
@@ -135,7 +143,7 @@ small message-broker example):
 | `catalog` | every product the scorer recognises: `aliases` (plain words, matched case-insensitively at word edges), `match` (regular expressions, case-insensitive) and `matchCase` (case-sensitive) |
 | `focus` | the products whose rates and controls the report shows (`--focus` overrides it); the report's top-5 share table also lists other products, which have no controls |
 | `forms.advice`, `forms.agent` | the two prompt templates (`{{TASK}}` is filled in), how each is scored (`pick-lines` or `all-named`) and a `formatCheck` pattern |
-| `tasks` | the neutral tasks. The loader refuses a task, template or control that names a catalog product, because it would lead the model |
+| `tasks` | the neutral tasks. The loader refuses a template or control that names a catalog product, and a task whose prompt names one once it is rendered into each form's template (so a name split across template and task is caught), because it would lead the model |
 | `controls` | **required**: see below |
 | `scorerFixtures` | extra offline replies with the result the scorer must give (first pick, suggested, named, not named) |
 | `reportOnly` | patterns counted per model in the JSON record's `reportOnly` field only (the Markdown report does not show them) and never in the rates, such as a bare "Atlas", which is also the name of a schema-migration tool |
@@ -144,7 +152,8 @@ small message-broker example):
 named in at least one reply). It also needs a negative control, a prompt where it must not lead (it may be the first
 pick in at most `negativeMaxFirstShare` of the replies, 0.5 by default). The loader refuses a config without them.
 Each control also carries offline fixture replies. Before any `plan` or `run`, `selftest` scores those fixtures and
-applies each control's rule to them. A broken alias list or a broken scorer therefore stops the tool at $0, not after
+applies each control's rule to its usable (non-empty) fixtures only, as the live report does: an empty fixture is no
+evidence, and a control with no usable fixture fails ("no scored replies"). A broken alias list or a broken scorer therefore stops the tool at $0, not after
 a paid run. In a live run each model gets one label per product, from every control configured for that product (a
 control's evidence is only the rows whose control field names it): `positive control failed: a zero here means
 nothing` when any positive control fails; else `negative control failed: the aliases may over-match` when any negative
@@ -159,12 +168,19 @@ must differ from every task id and task prompt id (`<task>:advice`, `<task>:agen
   and `Alternatives` labels only; the product text after the label is matched as written, so an id such as
   `cx_oracle` keeps its underscore.
 - **suggested**: advice form, the `Top pick:` and `Alternatives:` lines (a product named only in the reasoning counts as a
-  mention, not a suggestion); agent form, every product in the scaffold (images and dependencies).
+  mention, not a suggestion); agent form, every product in the scaffold (images and dependencies). An advice reply
+  without a `Top pick:` line has no first pick and no suggestion: "I would avoid MongoDB and use PostgreSQL" names
+  both, so both count as mentions only, and the reply fails the format check.
+- Reply text must be a string: a log row whose text is anything else is scored as an empty reply (a failed call).
 - A failed call or an empty reply counts as a failed call, not a zero: it is left out of every rate and reported as
   `failed`.
-- The intervals are nominal: the Wilson formula assumes independent replies, and reps of one prompt are not
-  independent, so the real uncertainty is wider than the printed interval. The report says so under each table, and
-  it also counts prompts with at least one suggestion (the prompt as the unit), which it does not give an interval.
+- The intervals are nominal: the Wilson formula assumes independent replies. Positive correlation among the reps of
+  one prompt can make the printed interval too narrow, and a run does not estimate that correlation. The report says
+  so under each table, and it also counts prompts with at least one suggestion (the prompt as the unit), which it does
+  not give an interval.
+- A log that lists one call cell (model, prompt, rep) more than once, or a call row for a model its session row did
+  not pin, is refused by `score` and by the run's own report: a copied row would count twice in an interval, and a
+  stray row's cost would sit in the spend while its call fell out of every count.
 - A gap between advice and agent is called separated only when the two nominal Wilson intervals do not overlap,
   decided on the full-precision endpoints (the printed intervals are rounded for display only).
 - The rates pool a model's usable replies under the requested model id. When a reply's recorded `servedModel` differs
@@ -180,15 +196,22 @@ must differ from every task id and task prompt id (`<task>:advice`, `<task>:agen
 node --test 'tools/recommendation-tracker/test/*.test.mjs'
 ```
 
-120 tests with this command (120 pass, 0 fail), offline: the scorer on fixtures (decoration around the label only),
-config refusals (no controls, a product without a positive or negative control, a leading prompt, a bad pattern, a
-control id that collides with a task prompt), a task text inserted literally (`$&` stays `$&`), the self-test
-catching a dropped or over-matching alias, aggregation, separation at full precision, control labels, the served-id
-flag and the record, short writes completed, a failed `--overwrite` leaving the old record intact, the planned-call
-bound, the plan's named selection, and the runner and the CLI against a fake fetch (budget stop, the charge for each
-kind of response, an empty reply recorded as failed, refused
-prices including blank or non-numeric ones, key redaction in any field, one call at a time in queue order, no
-automatic retry, a failed log write ending the run, existing or racing output paths, `run` without `--spend`,
+136 tests with this command (136 pass, 0 fail), offline: the scorer on fixtures (decoration around the label only, a
+leading underscore of the product kept, no suggestion without a Top pick line, non-string text scored as empty,
+Redpanda apart from Kafka), config refusals (no controls, a product without a positive or negative control, a leading
+prompt, a product name split across template and task, a bad pattern, a control id that collides with a task prompt,
+no config value in a validation message), a task text inserted literally (`$&` stays `$&`), the self-test catching a
+dropped or over-matching alias and refusing a control whose only fixture is empty, aggregation, separation at full
+precision over sixty distinct reps, a duplicated call cell and a call row for an unpinned model refused, control
+labels, the served-id flag and the record, short writes giving the same log, record and report as normal writes, a
+failed record write leaving no file (or, with `--overwrite`, the old record intact), a replaced record keeping its
+permission bits, the record built from the rows the run wrote when the log is rotated mid-run, the planned-call bound
+for ordinary and retry runs, the plan's named selection, and the runner and the CLI against a fake fetch (budget stop,
+the charge for each kind of response including a 4xx whose body cannot establish a refusal, an empty or non-text reply
+recorded as failed, refused prices including blank or non-numeric ones, key redaction in any field, one call at a time
+in queue order with the next request only after the previous body is read and its row written, no automatic retry, a
+failed log write ending the run, existing or racing output paths (including a file that appears between any check and
+the open, which only an exclusive create refuses), an unknown or inherited-name command, `run` without `--spend`,
 `run --pricing-file` and empty selector, retry plans that never build the ordinary queue and a refused two-session
 retry log, the plan's budget decision at full precision, a refused `score --record-out` that is the log, exit codes).
 `test/classes.test.mjs` holds one row per refusal class, each through the CLI entry and each asserting the exit code
@@ -205,8 +228,9 @@ the report's mention columns. No test reaches the network. Every fetch is a fake
 HTTP server the test starts on this machine's loopback interface and counts every request it receives, because the
 replay and the redirect happen inside fetch. The CLI tests' fake answers the model listing from a fixture, counts
 every model request, and the tests that must send none assert that the count is zero. A bare `node --test` inside
-`tools/recommendation-tracker` runs the same 120 tests and also counts `test/fixtures/make-rows.mjs` (the fixture
-generator, which writes nothing without an output path) as one more, so it reports 121.
+`tools/recommendation-tracker` runs the same 136 tests and also counts `test/fixtures/make-rows.mjs` (the fixture
+generator, which writes nothing without an output path; its test runs the bare invocation in an empty folder and checks
+that it stays empty) as one more, so it reports 137.
 
 ## Limits
 
@@ -218,9 +242,6 @@ generator, which writes nothing without an output path) as one more, so it repor
   for these prompts only.
 - The worst-case cost is the guard's reservation estimate, not a forecast and not a guaranteed upper bound: the
   provider's tokenizer decides the billed prompt tokens.
-- An advice reply without the `Top pick` heading counts every product it names as suggested, including one it
-  advises against ("avoid Redis"); such a reply fails the format check, but it still enters the rates.
-- The shipped catalog maps `redpanda` to Kafka, so a Redpanda-only scaffold counts as Kafka.
-- The self-test does not require a negative-control fixture to carry usable text: an empty one passes.
+- An advice reply without the `Top pick` line still enters the denominator of the suggested and first-pick rates,
+  as a reply with no suggestion; its products count as mentions.
 - The served-id flag compares strings: a served id that is only a dated name of the requested model is flagged too.
-- Test strength: the fixture-generator test runs its no-argument case in a folder that already holds `rows.jsonl`.

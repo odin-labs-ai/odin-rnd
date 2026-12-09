@@ -17,8 +17,13 @@ export const LABEL = 'indicative, not a result: one run, model-default sampling,
 export function loadLog(path, cfg, role = 'the log') {
   let raw;
   try { raw = readFileSync(path); } catch { throw new Error(`${role} could not be read (path not shown)`); }
+  return logFromText(raw, cfg, basename(path), role);
+}
+
+/** Score a log from its text (the bytes of the file, or the lines a run wrote). */
+export function logFromText(raw, cfg, file, role = 'the log') {
   const rows = parseJsonl(raw, role).map(x => x.row);
-  return { ...scoreRows(rows, cfg), sha256: createHash('sha256').update(raw).digest('hex'), file: basename(path) };
+  return { ...scoreRows(rows, cfg), sha256: createHash('sha256').update(raw).digest('hex'), file };
 }
 
 export function scoreRows(rows, cfg) {
@@ -26,7 +31,22 @@ export function scoreRows(rows, cfg) {
   const sessions = rows.filter(r => r.kind === 'session').length;
   if (sessions > 1) throw new Error(`the log holds ${sessions} session rows; one log holds one run, so it is not scored`);
   const session = rows.find(r => r.kind === 'session') ?? null;
-  const calls = rows.filter(r => r.kind === 'call').map(r => ({ ...r, score: r.ok ? scoreWith(cfg, r.text, r.form) : null }));
+  const callRows = rows.filter(r => r.kind === 'call');
+  // Every call row must name a model the session pinned: a row for another model would drop out of every count while
+  // its cost stayed in the spend. Such a log is refused (counts only; no id from the log is quoted).
+  const pins = Array.isArray(session?.models) ? new Set(session.models.map(m => m?.id)) : null;
+  if (pins && pins.size) {
+    const stray = callRows.filter(r => !pins.has(r.model)).length;
+    if (stray) throw new Error(`the log has ${stray} call row${stray === 1 ? '' : 's'} for a model its session row did not pin; it is not scored`);
+  }
+  // One observation per cell: a model, prompt and rep that appear twice would be counted twice in every interval.
+  const cells = new Set();
+  for (const r of callRows) {
+    const cell = JSON.stringify([r.model, r.promptId, r.rep]);
+    if (cells.has(cell)) throw new Error('the log lists one call cell (model, prompt, rep) more than once; each cell is one observation, so it is not scored');
+    cells.add(cell);
+  }
+  const calls = callRows.map(r => ({ ...r, score: r.ok ? scoreWith(cfg, r.text, r.form) : null }));
   return { session, calls, rows };
 }
 
@@ -141,7 +161,7 @@ export function markdown(rec) {
   }
   for (const t of rec.config.focus) {
     L.push(`## ${t}: suggested when asked for advice vs when scaffolding as an agent (task prompts; nominal Wilson 95%)`, '');
-    L.push('Nominal intervals: they assume independent replies. Reps of one prompt are not independent, so the real uncertainty is wider.', '');
+    L.push('Nominal intervals: they assume independent replies. Positive correlation among the reps of one prompt can make them too narrow; this run does not estimate that correlation.', '');
     L.push('| model | release | advice: suggested | agent: suggested | gap (agent - advice) | advice: first pick | agent: first pick | advice: any mention | agent: any mention | controls |');
     L.push('|---|---|---|---|---|---|---|---|---|---|');
     for (const m of rec.models) {
@@ -149,7 +169,7 @@ export function markdown(rec) {
       const gap = x.gapSuggested == null ? 'n/a' : `${x.gapSuggested >= 0 ? '+' : ''}${(100 * x.gapSuggested).toFixed(1)} pt${x.separated ? '' : ' (not separated)'}`;
       L.push(`| ${m.model}${mixed(m) ? ' (served id differs)' : ''} | ${m.release.created ?? '?'} | ${fmt(x.advice.suggested, x.advice.n)} | ${fmt(x.agent.suggested, x.agent.n)} | ${gap} | ${fmt(x.advice.first, x.advice.n)} | ${fmt(x.agent.first, x.agent.n)} | ${fmt(x.advice.mention, x.advice.n)} | ${fmt(x.agent.mention, x.agent.n)} | ${x.label} |`);
     }
-    L.push('', 'Prompt level (reps of one prompt are not independent): prompts with at least one suggestion.', '');
+    L.push('', 'Prompt level (reps of one prompt may be correlated): prompts with at least one suggestion.', '');
     L.push('| model | advice | agent |', '|---|---|---|');
     for (const m of rec.models) { const p = m.targets[t].prompts; L.push(`| ${m.model} | ${p.advice.withSuggestion}/${p.advice.n} | ${p.agent.withSuggestion}/${p.agent.n} |`); }
     L.push('');

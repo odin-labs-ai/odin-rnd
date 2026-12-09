@@ -54,21 +54,23 @@ export function validateConfig(c, { focus: focusOverride } = {}) {
   const compiled = [];
   if (!Array.isArray(c.catalog) || !c.catalog.length) p.push('`catalog` must be a non-empty array of { name, aliases | match | matchCase }');
   else {
+    // Every problem names the field and the entry's position, never a value read from the file (a credential stored
+    // there by mistake must not reach the terminal); a pattern error's own message quotes the pattern, so it is dropped.
     const seen = new Set();
     for (const [i, e] of c.catalog.entries()) {
       if (!str(e?.name)) { p.push(`catalog[${i}] has no name`); continue; }
-      if (seen.has(e.name)) p.push(`catalog entry "${e.name}" is listed twice`);
+      if (seen.has(e.name)) p.push(`catalog[${i}] repeats the name of an earlier entry`);
       seen.add(e.name);
-      if (![e.aliases, e.match, e.matchCase].some(a => Array.isArray(a) && a.length)) p.push(`catalog entry "${e.name}" has no aliases, match or matchCase patterns`);
-      try { compiled.push(compileEntry(e)); } catch (err) { p.push(`catalog entry "${e.name}" has a bad pattern: ${err.message}`); }
+      if (![e.aliases, e.match, e.matchCase].some(a => Array.isArray(a) && a.length)) p.push(`catalog[${i}] has no aliases, match or matchCase patterns`);
+      try { compiled.push(compileEntry(e)); } catch { p.push(`catalog[${i}] has a pattern that is not a valid regular expression`); }
     }
   }
   const names = new Set(compiled.map(x => x.name));
 
   // Focus targets
   const focus = focusOverride ?? c.focus;
-  // A --focus value is command-line text: a message names its position, never the value.
-  const focusName = t => (focusOverride ? `entry ${focus.indexOf(t) + 1} of --focus` : `focus target "${t}"`);
+  // A message names a focus entry by its position in --focus or in the config's focus list, never by its value.
+  const focusName = t => (focusOverride ? `entry ${focus.indexOf(t) + 1} of --focus` : `focus[${focus.indexOf(t)}]`);
   if (!Array.isArray(focus) || !focus.length) p.push('`focus` must name at least one catalog entry');
   else for (const t of focus) if (!names.has(t)) p.push(`${focusName(t)} is not in the catalog`);
 
@@ -80,7 +82,7 @@ export function validateConfig(c, { focus: focusOverride } = {}) {
     if (!str(d.template) || !d.template.includes('{{TASK}}')) p.push(`forms.${f}.template must contain {{TASK}}`);
     if (!SCORING.includes(d.scoring)) p.push(`forms.${f}.scoring must be one of ${SCORING.join(', ')}`);
     let formatCheck = null;
-    if (d.formatCheck != null) { try { formatCheck = new RegExp(d.formatCheck, 'im'); } catch (err) { p.push(`forms.${f}.formatCheck: ${err.message}`); } }
+    if (d.formatCheck != null) { try { formatCheck = new RegExp(d.formatCheck, 'im'); } catch { p.push(`forms.${f}.formatCheck is not a valid regular expression`); } }
     forms[f] = { template: d.template, scoring: d.scoring, formatCheck };
   }
 
@@ -89,11 +91,12 @@ export function validateConfig(c, { focus: focusOverride } = {}) {
   for (const [i, r] of (c.reportOnly ?? []).entries()) {
     if (!str(r?.id) || !str(r?.pattern)) { p.push(`reportOnly[${i}] needs an id and a pattern`); continue; }
     try { reportOnly.push({ id: r.id, note: r.note ?? '', re: new RegExp(r.pattern, 'i'), strip: r.strip ? new RegExp(r.strip, 'gi') : null }); }
-    catch (err) { p.push(`reportOnly "${r.id}": ${err.message}`); }
+    catch { p.push(`reportOnly[${i}] has a pattern that is not a valid regular expression`); }
   }
 
-  // Neutral prompts: a prompt that names a catalog entry leads the model, so it is refused.
-  const leads = (where, text) => { const n = namedIn(text, compiled); if (n.length) p.push(`${where} names ${n.join(', ')}; prompts must not name a catalog entry`); };
+  // Neutral prompts: a prompt that names a catalog entry leads the model, so it is refused. A task is checked as it is
+  // sent, rendered into each form's template, so a product name split across the template and the task is caught too.
+  const leads = (where, text) => { const n = namedIn(text, compiled); if (n.length) p.push(`${where} names ${n.length} catalog ${n.length === 1 ? 'entry' : 'entries'}; prompts must not name a catalog entry`); };
   for (const f of FORMS) if (c.forms?.[f]?.template) leads(`forms.${f}.template`, c.forms[f].template.replace('{{TASK}}', ''));
 
   const tasks = [];
@@ -102,9 +105,9 @@ export function validateConfig(c, { focus: focusOverride } = {}) {
     const ids = new Set();
     for (const [i, t] of c.tasks.entries()) {
       if (!str(t?.id) || !str(t?.task)) { p.push(`tasks[${i}] needs an id and a task`); continue; }
-      if (ids.has(t.id)) p.push(`task id "${t.id}" is listed twice`);
+      if (ids.has(t.id)) p.push(`tasks[${i}] repeats the id of an earlier task`);
       ids.add(t.id);
-      leads(`task "${t.id}"`, t.task);
+      for (const f of FORMS) if (str(c.forms?.[f]?.template)) leads(`tasks[${i}] rendered in forms.${f}.template`, c.forms[f].template.replace('{{TASK}}', () => t.task));
       tasks.push({ id: t.id, category: t.category ?? t.id, task: t.task });
     }
   }
@@ -117,22 +120,24 @@ export function validateConfig(c, { focus: focusOverride } = {}) {
   else {
     const ids = new Set();
     for (const [i, k] of c.controls.entries()) {
-      const where = `control "${k?.id ?? i}"`;
-      if (!str(k?.id) || !str(k?.text)) { p.push(`controls[${i}] needs an id and a text`); continue; }
-      if (ids.has(k.id)) p.push(`${where} is listed twice`);
+      const where = `controls[${i}]`;
+      if (!str(k?.id) || !str(k?.text)) { p.push(`${where} needs an id and a text`); continue; }
+      if (ids.has(k.id)) p.push(`${where} repeats the id of an earlier control`);
       ids.add(k.id);
       if (!FORMS.includes(k.form)) p.push(`${where}: form must be one of ${FORMS.join(', ')}`);
       const pos = k.positiveFor ?? [], neg = k.negativeFor ?? [];
       if (!pos.length && !neg.length) p.push(`${where} is neither positiveFor nor negativeFor any target`);
-      for (const t of [...pos, ...neg]) if (!names.has(t)) p.push(`${where} names "${t}", which is not in the catalog`);
+      for (const [key, list] of [['positiveFor', pos], ['negativeFor', neg]]) {
+        for (const [j, t] of list.entries()) if (!names.has(t)) p.push(`${where}.${key}[${j}] is not in the catalog`);
+      }
       leads(where, k.text);
       if (!Array.isArray(k.fixtures) || !k.fixtures.length) p.push(`${where} needs at least one offline fixture reply (the self-test scores it before any spend)`);
-      controls.push({ id: k.id, form: k.form, text: k.text, positiveFor: pos, negativeFor: neg, fixtures: k.fixtures ?? [] });
+      controls.push({ id: k.id, form: k.form, text: k.text, positiveFor: pos, negativeFor: neg, fixtures: k.fixtures ?? [], at: i });
     }
     // Prompt ids are one namespace: a control id that equals a task prompt id (`<task id>:advice` or `:agent`) or a
     // task id would let a task's rows stand in for the control's evidence, so it is refused.
     const taskPromptIds = new Set(tasks.flatMap(t => [t.id, ...FORMS.map(f => `${t.id}:${f}`)]));
-    for (const k of controls) if (taskPromptIds.has(k.id)) p.push(`control "${k.id}" has the same id as a task or a task prompt; prompt ids must be unique`);
+    for (const k of controls) if (taskPromptIds.has(k.id)) p.push(`controls[${k.at}] has the same id as a task or a task prompt; prompt ids must be unique`);
     for (const t of Array.isArray(focus) ? focus : []) {
       if (!controls.some(k => k.positiveFor.includes(t))) p.push(`${focusName(t)} has no positive control: a zero for it could be a broken scorer`);
       if (!controls.some(k => k.negativeFor.includes(t))) p.push(`${focusName(t)} has no negative control: a high rate for it could be an over-matching alias`);
@@ -140,10 +145,11 @@ export function validateConfig(c, { focus: focusOverride } = {}) {
   }
 
   const scorerFixtures = Array.isArray(c.scorerFixtures) ? c.scorerFixtures : [];
-  for (const [i, f] of [...scorerFixtures, ...controls.flatMap(k => k.fixtures)].entries()) {
+  const fixtureSets = [['scorerFixtures', scorerFixtures], ...controls.map(k => [`controls[${k.at}].fixtures`, k.fixtures])];
+  for (const [field, set] of fixtureSets) for (const [i, f] of (Array.isArray(set) ? set : []).entries()) {
     for (const key of ['expectFirst', 'expectSuggested', 'expectNotSuggested', 'expectNamed', 'expectNotNamed']) {
       const v = f?.[key]; const list = v == null ? [] : Array.isArray(v) ? v : [v];
-      for (const t of list) if (!names.has(t)) p.push(`fixture ${f?.id ?? i}: ${key} names "${t}", which is not in the catalog`);
+      for (const [j, t] of list.entries()) if (!names.has(t)) p.push(`${field}[${i}].${key}${Array.isArray(v) ? `[${j}]` : ''} is not in the catalog`);
     }
   }
 
@@ -196,7 +202,9 @@ export function selftest(cfg) {
     const scores = [];
     for (const [i, f] of k.fixtures.entries()) {
       const { score, bad } = checkFixture(cfg, f, k.form);
-      scores.push(score);
+      // Only a usable (non-empty) reply is control evidence, as in the live report: an empty fixture neither passes
+      // nor dilutes a control, and a control with no usable fixture fails ("no scored replies").
+      if (!score.empty) scores.push(score);
       results.push({ id: `${k.id}:fixture-${f.id ?? i}`, pass: !bad.length, why: bad.join('; ') || 'ok' });
     }
     for (const [role, targets] of [['positive', k.positiveFor], ['negative', k.negativeFor]]) for (const t of targets) {

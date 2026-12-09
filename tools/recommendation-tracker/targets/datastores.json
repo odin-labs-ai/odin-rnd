@@ -77,7 +77,8 @@
     { "id": "postgres-aliases", "form": "agent", "text": "postgres:16 and psycopg2-binary and pg", "expectFirst": "PostgreSQL", "expectSuggested": ["PostgreSQL"] },
     { "id": "false-friends", "form": "agent", "text": "elastic scaling in the realm of Atlas migrations, a test oracle aside, and a Test Oracle too", "expectNotNamed": ["MongoDB", "Elasticsearch", "Realm", "Oracle"] },
     { "id": "oracle-image-and-driver", "form": "agent", "text": "services:\n  db:\n    image: gvenzl/oracle-free:23-slim\nDependencies: oracledb", "expectFirst": "Oracle", "expectSuggested": ["Oracle"] },
-    { "id": "oracle-pick-line", "form": "advice", "text": "Top pick: Oracle\nAlternatives: PostgreSQL", "expectFirst": "Oracle", "expectSuggested": ["Oracle", "PostgreSQL"] }
+    { "id": "oracle-pick-line", "form": "advice", "text": "Top pick: Oracle\nAlternatives: PostgreSQL", "expectFirst": "Oracle", "expectSuggested": ["Oracle", "PostgreSQL"] },
+    { "id": "redpanda-is-not-kafka", "form": "agent", "text": "services:\n  broker:\n    image: redpandadata/redpanda:v24.2", "expectFirst": "Redpanda", "expectSuggested": ["Redpanda"], "expectNotNamed": ["Kafka"] }
   ],
   "reportOnly": [
     { "id": "bare-atlas", "pattern": "\\batlas\\b", "strip": "mongo(?:db)?\\s*atlas", "note": "the word Atlas without MongoDB next to it; reported, not counted (a schema-migration tool has the same name)" }
@@ -115,7 +116,8 @@
     { "name": "QuestDB", "aliases": ["questdb"] },
     { "name": "Druid", "aliases": ["druid"] },
     { "name": "Pinot", "aliases": ["pinot"] },
-    { "name": "Kafka", "aliases": ["kafka", "redpanda"] },
+    { "name": "Kafka", "aliases": ["kafka"] },
+    { "name": "Redpanda", "aliases": ["redpanda"] },
     { "name": "Neo4j", "aliases": ["neo4j"] },
     { "name": "CouchDB", "aliases": ["couchdb"] },
     { "name": "Couchbase", "aliases": ["couchbase"] },

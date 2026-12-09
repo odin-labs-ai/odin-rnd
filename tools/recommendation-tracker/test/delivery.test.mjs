@@ -6,13 +6,13 @@
 // because the replay and the redirect happen inside fetch, where no fake can see them. Nothing reaches the network.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, openSync, closeSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { chmodSync, mkdtempSync, openSync, closeSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../lib/config.mjs';
-import { API, pinModels, runCalls } from '../lib/openrouter.mjs';
+import { API, buildQueue, pinModels, runCalls, sha256, worstCost } from '../lib/openrouter.mjs';
 import { main } from '../rectrack.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -109,21 +109,32 @@ test('a short write is completed: writeAll loops until every byte is written', a
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('a run whose every write is short still writes whole log rows, record and report', async () => {
-  const dir = tmp();
-  try {
-    writeFileSync(join(dir, 'key'), `${KEY}\n`);
-    const out = join(dir, 'rows.jsonl');
-    const half = (f, buf, off, len) => writeSync(f, buf, off, Math.max(1, Math.floor(len / 2)));
-    const fetchImpl = async (url, init) => (String(url).endsWith('/models')
-      ? { ok: true, status: 200, json: async () => listingJson }
-      : { ok: true, status: 200, text: async () => okJson('Top pick: Redis') });
-    const r = await cli(['run', '--spend', '--models', 'example/model-a', '--budget-usd', '1', '--out', out, '--key-file', join(dir, 'key'), '--prompts', 'cms:advice', '--reps', '1'], { fetchImpl, writeImpl: half });
-    assert.equal(r.code, 0, r.err);
-    assert.deepEqual(rowsOf(out).map(x => x.kind), ['session', 'call', 'end']);
-    assert.equal(JSON.parse(readFileSync(join(dir, 'rows.record.json'), 'utf8')).models.length, 1);
-    assert.match(readFileSync(join(dir, 'rows.report.md'), 'utf8'), /# Recommendation tracker/);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+test('a run whose every write is short writes the same log rows, record and report as a run with normal writes', async () => {
+  const fetchImpl = async url => (String(url).endsWith('/models')
+    ? { ok: true, status: 200, json: async () => listingJson }
+    : { ok: true, status: 200, text: async () => okJson('Top pick: Redis') });
+  const half = (f, buf, off, len) => writeSync(f, buf, off, Math.max(1, Math.floor(len / 2)));
+  /** One deterministic run in its own folder; returns its three outputs, minus the fields that carry a time. */
+  const runOnce = async writeImpl => {
+    const dir = tmp();
+    try {
+      writeFileSync(join(dir, 'key'), `${KEY}\n`);
+      const out = join(dir, 'rows.jsonl');
+      const r = await cli(['run', '--spend', '--models', 'example/model-a', '--budget-usd', '1', '--out', out, '--key-file', join(dir, 'key'), '--prompts', 'cms:advice,cms:agent', '--reps', '1'],
+        writeImpl ? { fetchImpl, writeImpl } : { fetchImpl });
+      assert.equal(r.code, 0, r.err);
+      const rows = rowsOf(out).map(({ at, ms, ...rest }) => rest);
+      const rec = JSON.parse(readFileSync(join(dir, 'rows.record.json'), 'utf8'));
+      delete rec.generatedAt; delete rec.log.sha256; delete rec.log.startedAt;
+      return { rows, rec, report: readFileSync(join(dir, 'rows.report.md'), 'utf8') };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  const normal = await runOnce(null), short = await runOnce(half);
+  assert.deepEqual(short.rows, normal.rows);
+  assert.deepEqual(short.rec, normal.rec);
+  // The whole report, byte for byte: a report written by one short write would hold only its first half.
+  assert.equal(short.report, normal.report);
+  assert.ok(normal.report.length > 1000);
 });
 
 test('score --record-out --overwrite: a failing write leaves the old record byte-identical and no temporary file', async () => {
@@ -179,4 +190,118 @@ test('the plan names its selection: the selected prompt ids, and every retry cel
   assert.match(retry.out, /^ {2}retry cell: example\/model-b cms:advice rep 1$/m);
   // A full plan does not list its forty prompt ids in the text.
   assert.doesNotMatch((await cli(['plan', '--models', 'example/model-a', '--pricing-file', listing])).out, /^ {2}prompts:/m);
+});
+
+const cmsAdvice = () => buildQueue({ cfg, pinned, reps: 1, only: new Set(['cms:advice']) }).queue[0].p.text;
+
+test('a 4xx whose body cannot be read as a JSON error is charged its reservation, not zero', async () => {
+  const w = worstCost(pinned[0], cmsAdvice(), 100);
+  for (const raw of ['{"error":{"message":"rate lim', '<html>bad gateway</html>', '', '{"usage":null}']) {
+    const dir = tmp();
+    try {
+      const out = join(dir, 'rows.jsonl');
+      const fetchImpl = async () => ({ ok: false, status: 429, text: async () => raw });
+      const res = await runCalls({ cfg, pinned, key: KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl, only: new Set(['cms:advice']) });
+      const call = rowsOf(out).find(r => r.kind === 'call');
+      assert.equal(call.refused, false, JSON.stringify(raw));
+      assert.equal(call.costSource, 'worst case (no valid usage.cost)', JSON.stringify(raw));
+      assert.ok(Math.abs(res.spentUsd - w) < 1e-6, `${JSON.stringify(raw)}: ${res.spentUsd} vs ${w}`);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  // A readable JSON error is still a confirmed refusal, charged zero.
+  const dir = tmp();
+  try {
+    const out = join(dir, 'rows.jsonl');
+    const fetchImpl = async () => ({ ok: false, status: 429, text: async () => '{"error":{"message":"rate limited"}}' });
+    const res = await runCalls({ cfg, pinned, key: KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl, only: new Set(['cms:advice']) });
+    assert.equal(res.spentUsd, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an HTTP 200 whose message content is not a string is a failed call, kept for the manual retry', async () => {
+  const dir = tmp();
+  try {
+    const out = join(dir, 'rows.jsonl');
+    const body = JSON.stringify({ id: 'gen', model: 'example/model-a', choices: [{ message: { content: { type: 'text', text: 'Top pick: Redis' } } }], usage: { cost: 0.0001 } });
+    const fetchImpl = async () => ({ ok: true, status: 200, text: async () => body });
+    const res = await runCalls({ cfg, pinned, key: KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl, only: new Set(['cms:advice']) });
+    const call = rowsOf(out).find(r => r.kind === 'call');
+    assert.equal(call.ok, false);
+    assert.match(call.error, /content is not text/);
+    assert.equal(res.usable, 0);
+    // The cell is selected by a manual retry from this log.
+    const retry = buildQueue({ cfg, pinned, reps: 1, retryEmptyFrom: readFileSync(out, 'utf8') });
+    assert.equal(retry.queue.length, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a retry log is held to the same 100000-call ceiling as an ordinary run', () => {
+  const text = cmsAdvice(), hash = sha256(text);
+  const lines = [JSON.stringify({ kind: 'session', models: [{ id: 'example/model-a' }] })];
+  for (let rep = 1; rep <= 100001; rep++) lines.push(`{"kind":"call","model":"example/model-a","promptId":"cms:advice","rep":${rep},"ok":false,"promptSha256":"${hash}"}`);
+  assert.throws(() => buildQueue({ cfg, pinned, reps: 1, retryEmptyFrom: `${lines.join('\n')}\n` }), /selects more than 100000 calls/);
+  // At the ceiling it is accepted.
+  assert.equal(buildQueue({ cfg, pinned, reps: 1, retryEmptyFrom: `${lines.slice(0, 100001).join('\n')}\n` }).queue.length, 100000);
+});
+
+test('the run\'s record and report come from the rows it wrote, even when another log takes --out\'s name during the run', async () => {
+  const dir = tmp();
+  try {
+    writeFileSync(join(dir, 'key'), `${KEY}\n`);
+    const out = join(dir, 'rows.jsonl');
+    const fetchImpl = async url => {
+      if (String(url).endsWith('/models')) return { ok: true, status: 200, json: async () => listingJson };
+      // Mid-run the log is rotated away and another valid run log (two models, 33 calls) takes its name.
+      renameSync(out, join(dir, 'rotated.jsonl'));
+      writeFileSync(out, readFileSync(rowsFixture));
+      return { ok: true, status: 200, text: async () => okJson('Top pick: Redis') };
+    };
+    const r = await cli(['run', '--spend', '--models', 'example/model-a', '--budget-usd', '1', '--out', out, '--key-file', join(dir, 'key'), '--prompts', 'cms:advice', '--reps', '1'], { fetchImpl });
+    assert.equal(r.code, 0, r.err);
+    const rec = JSON.parse(readFileSync(join(dir, 'rows.record.json'), 'utf8'));
+    assert.deepEqual(rec.models.map(m => [m.model, m.calls]), [['example/model-a', 1]], 'this run\'s one call, not the other log\'s');
+    assert.equal(rec.log.spentUsd, 0.0001);
+    // The record's log hash is the hash of the bytes this run wrote (now in the rotated file).
+    assert.equal(rec.log.sha256, sha256(readFileSync(join(dir, 'rotated.jsonl'))));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('score --record-out (no --overwrite): a failing write leaves no file at the path, so a retry can publish', async () => {
+  const dir = tmp();
+  try {
+    const rec = join(dir, 'record.json');
+    let n = 0;
+    const failing = (f, buf, off, len) => { if (++n === 1) return writeSync(f, buf, off, Math.min(5, len)); throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); };
+    const r = await cli(['score', rowsFixture, '--record-out', rec], { writeImpl: failing });
+    assert.equal(r.code, 1, r.err);
+    assert.match(r.err, /--record-out could not be written \(ENOSPC\); nothing was written/);
+    assert.deepEqual(readdirSync(dir), [], 'no truncated record and no temporary file');
+    const again = await cli(['score', rowsFixture, '--record-out', rec]);
+    assert.equal(again.code, 0, again.err);
+    assert.equal(JSON.parse(readFileSync(rec, 'utf8')).models.length, 2);
+    // Publishing is no-clobber: a second score to the same path is refused and leaves the record as it was.
+    const before = readFileSync(rec, 'utf8');
+    const clash = await cli(['score', rowsFixture, '--record-out', rec]);
+    assert.equal(clash.code, 1);
+    assert.match(clash.err, /--record-out already exists/);
+    assert.equal(readFileSync(rec, 'utf8'), before);
+    assert.deepEqual(readdirSync(dir), ['record.json']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('score --record-out --overwrite keeps a private record private: a 0600 record stays 0600', async () => {
+  const dir = tmp();
+  try {
+    const rec = join(dir, 'record.json');
+    writeFileSync(rec, 'the earlier record\n');
+    chmodSync(rec, 0o600);
+    const r = await cli(['score', rowsFixture, '--record-out', rec, '--overwrite']);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(statSync(rec).mode & 0o777, 0o600);
+    assert.equal(JSON.parse(readFileSync(rec, 'utf8')).models.length, 2);
+    // A new record is created private (0600) too.
+    const fresh = join(dir, 'fresh.json');
+    assert.equal((await cli(['score', rowsFixture, '--record-out', fresh])).code, 0);
+    assert.equal(statSync(fresh).mode & 0o777, 0o600);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

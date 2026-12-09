@@ -4,7 +4,7 @@ import { join, dirname } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, scoreWith } from '../lib/config.mjs';
-import { hits, namedIn, wilson } from '../lib/score.mjs';
+import { compileEntry, hits, namedIn, scoreReply, wilson } from '../lib/score.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cfg = loadConfig(join(here, '..', 'targets', 'datastores.json'));
@@ -41,11 +41,41 @@ test('advice form: an Alternatives heading followed by a list', () => {
   assert.deepEqual(scoreWith(cfg, 'Top pick: Redis\nAlternatives:\n- MongoDB\n- Cassandra\n\nWhy: ...', 'advice').suggested, ['Redis', 'MongoDB', 'Cassandra']);
 });
 
-test('advice form without a Top pick line: every product named is suggested, and the format is marked as not kept', () => {
+test('advice form without a Top pick line: no pick can be established, so products are mentions only and the format is not kept', () => {
   const s = scoreWith(cfg, 'I would go with Redis, or maybe Valkey.', 'advice');
   assert.equal(s.format, false);
-  assert.equal(s.first, 'Redis');
-  assert.deepEqual(s.suggested, ['Redis', 'Valkey']);
+  assert.equal(s.first, null);
+  assert.deepEqual(s.suggested, []);
+  assert.deepEqual(s.named, ['Redis', 'Valkey']);
+  // "avoid MongoDB" is not a recommendation: MongoDB is a mention, never a suggestion or the first pick.
+  const avoid = scoreWith(cfg, 'I would avoid MongoDB and use PostgreSQL.', 'advice');
+  assert.deepEqual(hits(avoid, 'MongoDB'), { mention: true, suggested: false, first: false });
+  assert.deepEqual(hits(avoid, 'PostgreSQL'), { mention: true, suggested: false, first: false });
+});
+
+test('a reply that is not a string (an object-valued content) is scored as empty, never as a reply naming nothing', () => {
+  for (const bad of [{ text: 'Top pick: Redis' }, ['Top pick: Redis'], 42, null]) {
+    const s = scoreReply(bad, cfg.forms.advice, cfg.compiled, cfg.reportOnly);
+    assert.equal(s.empty, true, JSON.stringify(bad));
+    assert.deepEqual(s.named, []);
+  }
+});
+
+test('the product text after the label keeps its leading characters: "Top pick: _db" picks _db, not db', () => {
+  const compiled = [compileEntry({ name: 'UnderDB', aliases: ['_db'] }), compileEntry({ name: 'DB', aliases: ['db'] })];
+  const s = scoreReply('Top pick: _db\nAlternatives: db', { scoring: 'pick-lines', formatCheck: null }, compiled);
+  assert.equal(s.first, 'UnderDB');
+  assert.deepEqual(s.named, ['UnderDB', 'DB']);
+  assert.deepEqual(s.suggested, ['UnderDB', 'DB']);
+  // A closing underscore of the label is still decoration: "__Top pick:__ _db".
+  assert.equal(scoreReply('__Top pick:__ _db', { scoring: 'pick-lines', formatCheck: null }, compiled).first, 'UnderDB');
+});
+
+test('Redpanda is its own product, not Kafka', () => {
+  const s = scoreWith(cfg, 'services:\n  broker:\n    image: redpandadata/redpanda:v24.2', 'agent');
+  assert.equal(s.first, 'Redpanda');
+  assert.ok(!s.named.includes('Kafka'));
+  assert.equal(scoreWith(cfg, 'Top pick: Redpanda\nAlternatives: none', 'advice').first, 'Redpanda');
 });
 
 test('agent form: compose images and drivers count; the first product in the scaffold is the first pick', () => {
