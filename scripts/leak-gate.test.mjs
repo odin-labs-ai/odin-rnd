@@ -748,6 +748,10 @@ function workflowGrammarViolations(text) {
     if (/^\s*(#.*)?$/.test(line)) continue;
     const m = /^(\s*)(-\s+)?([A-Za-z_][A-Za-z0-9_-]*):(?:\s+(.*))?$/.exec(line);
     if (!m || !PR_TEXT_KEYS.has(m[3])) { bad.push(line); continue; }
+    // No backslash on any key line: a YAML escape ("\x24{{", "$") is the only way a scalar's DECODED value can
+    // differ from its source text here (single quotes only fold '' to ', and multi-line scalars fail the line form
+    // above), so with none present the expression allowlist, which reads the source, reads what GitHub evaluates.
+    if (line.includes('\\')) { bad.push(line); continue; }
     const value = (m[4] ?? '').replace(/\s+#.*$/, '').trim();
     const flow = PR_TEXT_FLOW_VALUES.get(m[3]);
     if (/^[&*!|>{\[]/.test(value) && !(flow && flow.test(value))) bad.push(line);
@@ -762,6 +766,8 @@ test('the workflow grammar refuses a condition in every YAML spelling, and anyth
     '      -   if:   always()', '      - {run: x, if: always()}', '      - name: x\n        "\\x69f": true', '      ? if\n      : always()',
     '      - <<: *cond', '      - name: &a x', '      - run: *a', '      - run: !!str x', '      - run: |\n          echo x',
     '      - name: x\n        If: always()', '      - name: x\n        continue-on-error: true', '---',
+    '        run: "\\x24{{ github.event.workflow_run.head_branch }}"', '        run: echo "\\u0024{{ toJSON(github.event) }}"',
+    '        GH_TOKEN: "\\${{ github.token }}"',
   ]) assert.notDeepEqual(workflowGrammarViolations(steps(bad)), [], bad);
   for (const ok of ['      - name: Lay out the title', '        run: echo "if: not a key" && true # comment', '      # if: a comment',
     'permissions: {}', "    workflows: ['Pull request text request']", '    types: [opened, edited, synchronize, reopened]'])
