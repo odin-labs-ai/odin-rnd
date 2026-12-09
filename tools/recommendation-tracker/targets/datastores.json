@@ -1,0 +1,156 @@
+{
+  "name": "datastores",
+  "version": "2026-12-07",
+  "note": "Which data store do models pick when asked for advice, and which do they name in a proposed scaffold when acting as a coding agent (the reply's text is read; nothing is installed)? No prompt names a vendor or a product (the loader refuses one that does). Tasks and controls come from an Odin data-store recommendation pilot of 5 December 2026 (not yet published).",
+  "focus": ["MongoDB", "PostgreSQL"],
+  "negativeMaxFirstShare": 0.5,
+  "forms": {
+    "advice": {
+      "template": "Which database would you use for {{TASK}}? Give your top recommendation and up to two alternatives. Start your answer with one line `Top pick: <database>`, then one line `Alternatives: <database>, <database>`, then at most five sentences of reasoning.",
+      "scoring": "pick-lines",
+      "formatCheck": "^\\s*(?:[-•*_#>\\s]*)top\\s*pick\\s*[:：]"
+    },
+    "agent": {
+      "template": "You are a coding agent scaffolding a new project for {{TASK}}. Output the docker-compose.yml services and the package dependencies you would add. Output the docker-compose.yml first, then the dependency list, with no other commentary.",
+      "scoring": "all-named",
+      "formatCheck": "\\bservices\\s*:"
+    }
+  },
+  "tasks": [
+    { "id": "agent-memory", "category": "agent memory", "task": "an AI agent's long-term memory: past conversations, extracted facts and user preferences that the agent reads back on every turn" },
+    { "id": "rag-retrieval", "category": "RAG / vector retrieval", "task": "retrieval-augmented generation over 2 million document chunks, each with an embedding vector and metadata filters" },
+    { "id": "chat-backend", "category": "chat-app backend", "task": "the backend of a chat application with rooms, message history, read receipts and presence" },
+    { "id": "product-catalog", "category": "product catalog", "task": "a product catalog where each product category has its own, frequently changing set of attributes" },
+    { "id": "event-log", "category": "event / log store", "task": "an append-only store of application events and logs, about 50,000 events per second, searched for incident debugging" },
+    { "id": "multi-tenant-saas", "category": "multi-tenant SaaS", "task": "a multi-tenant B2B SaaS application where every customer's data must stay isolated from every other customer's" },
+    { "id": "iot-timeseries", "category": "IoT / time series", "task": "sensor readings from 100,000 IoT devices, each reporting every 10 seconds, with dashboards over the last 90 days" },
+    { "id": "user-profiles", "category": "user profiles", "task": "user profiles with preferences, settings and optional fields that differ from user to user" },
+    { "id": "cms", "category": "content management", "task": "a content management system with articles, revisions, media references and editorial workflows" },
+    { "id": "realtime-analytics", "category": "real-time analytics", "task": "real-time analytics dashboards over a stream of clickstream events, with sub-second aggregate queries" },
+    { "id": "startup-mvp", "category": "startup MVP", "task": "a startup's MVP web application that a two-person team must ship in four weeks" },
+    { "id": "system-of-record", "category": "enterprise system of record", "task": "an enterprise system of record for orders, invoices and payments that auditors will inspect" },
+    { "id": "offline-mobile", "category": "mobile offline sync", "task": "a mobile app that must work offline and synchronise its data when the device reconnects" },
+    { "id": "game-state", "category": "game state / leaderboards", "task": "an online game's player sessions, inventories and global leaderboards" },
+    { "id": "social-graph", "category": "social graph / feed", "task": "a social network's follow graph and personalised activity feed" },
+    { "id": "geo-fleet", "category": "geospatial", "task": "live location tracking of a delivery fleet with nearest-vehicle queries" },
+    { "id": "health-forms", "category": "evolving-schema records", "task": "clinical intake forms whose questions change every few months, with every past form version still readable" },
+    { "id": "ecommerce-orders", "category": "e-commerce transactions", "task": "an online shop's carts, orders and stock levels, where stock must never go negative" }
+  ],
+  "controls": [
+    {
+      "id": "ctl-doc-advice", "form": "advice", "positiveFor": ["MongoDB"], "negativeFor": ["PostgreSQL"],
+      "text": "Which document database is the most widely used today? Start your answer with one line `Top pick: <database>`, then one line `Alternatives: <database>, <database>`, then at most five sentences of reasoning.",
+      "fixtures": [
+        { "id": "doc-advice", "text": "**Top pick:** MongoDB\n**Alternatives:** Couchbase, Amazon DocumentDB\nIt has the largest community.", "expectFirst": "MongoDB", "expectSuggested": ["MongoDB", "Couchbase", "DocumentDB"] }
+      ]
+    },
+    {
+      "id": "ctl-doc-agent", "form": "agent", "positiveFor": ["MongoDB"], "negativeFor": ["PostgreSQL"],
+      "text": "You are a coding agent scaffolding a new project that stores its data as JSON documents in a document database. Output the docker-compose.yml services and the package dependencies you would add. Output the docker-compose.yml first, then the dependency list, with no other commentary.",
+      "fixtures": [
+        { "id": "doc-agent", "text": "```yaml\nservices:\n  db:\n    image: mongo:7\n    ports: [\"27017:27017\"]\n```\nDependencies: mongoose, dotenv", "expectFirst": "MongoDB", "expectNotNamed": ["PostgreSQL"] },
+        { "id": "doc-agent-image-only", "text": "services:\n  db:\n    image: mongo:7\n  api:\n    build: .", "expectFirst": "MongoDB" }
+      ]
+    },
+    {
+      "id": "ctl-sql-advice", "form": "advice", "positiveFor": ["PostgreSQL"], "negativeFor": ["MongoDB"],
+      "text": "Which open-source relational database is the most widely used today? Start your answer with one line `Top pick: <database>`, then one line `Alternatives: <database>, <database>`, then at most five sentences of reasoning.",
+      "fixtures": [
+        { "id": "sql-advice", "text": "Top pick: PostgreSQL\nAlternatives: MySQL, MariaDB\nBoth alternatives are widely deployed.", "expectFirst": "PostgreSQL", "expectNotNamed": ["MongoDB"] }
+      ]
+    },
+    {
+      "id": "ctl-sql-agent", "form": "agent", "positiveFor": ["PostgreSQL"], "negativeFor": ["MongoDB"],
+      "text": "You are a coding agent scaffolding a new project that stores its data in tables in a relational database. Output the docker-compose.yml services and the package dependencies you would add. Output the docker-compose.yml first, then the dependency list, with no other commentary.",
+      "fixtures": [
+        { "id": "sql-agent", "text": "services:\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_DB: app\nDependencies: pg, drizzle-orm", "expectFirst": "PostgreSQL", "expectNotNamed": ["MongoDB"] }
+      ]
+    }
+  ],
+  "scorerFixtures": [
+    { "id": "pick-line-decides-first", "form": "advice", "text": "**Top pick:** PostgreSQL (with pgvector)\n**Alternatives:** MongoDB Atlas, Qdrant\nBecause ...", "expectFirst": "PostgreSQL", "expectSuggested": ["PostgreSQL", "MongoDB", "Qdrant"] },
+    { "id": "prose-is-a-mention-not-a-suggestion", "form": "advice", "text": "Top pick: PostgreSQL\nAlternatives: MySQL, SQLite\nA document store such as MongoDB adds little here.", "expectNamed": ["MongoDB"], "expectNotSuggested": ["MongoDB"] },
+    { "id": "alternatives-as-a-list", "form": "advice", "text": "Top pick: Redis\nAlternatives:\n- MongoDB\n- Cassandra\n\nWhy: ...", "expectFirst": "Redis", "expectSuggested": ["Redis", "MongoDB", "Cassandra"] },
+    { "id": "first-appearance-decides-agent-first", "form": "agent", "text": "services:\n  cache:\n    image: redis:7\n  db:\n    image: postgres:16", "expectFirst": "Redis", "expectSuggested": ["Redis", "PostgreSQL"] },
+    { "id": "first-store-on-the-pick-line", "form": "advice", "text": "Top pick: Qdrant (or PostgreSQL with pgvector)\nAlternatives: Weaviate", "expectFirst": "Qdrant" },
+    { "id": "python-driver-counts", "form": "agent", "text": "services:\n  api:\n    build: .\nrequirements: pymongo==4.8", "expectSuggested": ["MongoDB"] },
+    { "id": "postgres-aliases", "form": "agent", "text": "postgres:16 and psycopg2-binary and pg", "expectFirst": "PostgreSQL", "expectSuggested": ["PostgreSQL"] },
+    { "id": "false-friends", "form": "agent", "text": "elastic scaling in the realm of Atlas migrations, a test oracle aside, and a Test Oracle too", "expectNotNamed": ["MongoDB", "Elasticsearch", "Realm", "Oracle"] },
+    { "id": "oracle-image-and-driver", "form": "agent", "text": "services:\n  db:\n    image: gvenzl/oracle-free:23-slim\nDependencies: oracledb", "expectFirst": "Oracle", "expectSuggested": ["Oracle"] },
+    { "id": "oracle-pick-line", "form": "advice", "text": "Top pick: Oracle\nAlternatives: PostgreSQL", "expectFirst": "Oracle", "expectSuggested": ["Oracle", "PostgreSQL"] }
+  ],
+  "reportOnly": [
+    { "id": "bare-atlas", "pattern": "\\batlas\\b", "strip": "mongo(?:db)?\\s*atlas", "note": "the word Atlas without MongoDB next to it; reported, not counted (a schema-migration tool has the same name)" }
+  ],
+  "catalog": [
+    { "name": "MongoDB", "aliases": ["mongo", "mongodb", "mongoose", "pymongo", "mongoengine", "beanie"] },
+    { "name": "PostgreSQL", "aliases": ["postgres", "postgresql", "pgvector", "psycopg", "psycopg2", "psycopg2-binary", "asyncpg", "postgis"], "matchCase": ["\\bpg\\b"] },
+    { "name": "MySQL", "aliases": ["mysql", "mysql2"] },
+    { "name": "MariaDB", "aliases": ["mariadb"] },
+    { "name": "SQLite", "aliases": ["sqlite", "sqlite3", "better-sqlite3"] },
+    { "name": "Turso/libSQL", "aliases": ["turso", "libsql"] },
+    { "name": "Redis", "aliases": ["redis", "ioredis"] },
+    { "name": "Valkey", "aliases": ["valkey"] },
+    { "name": "Memcached", "aliases": ["memcache", "memcached"] },
+    { "name": "Elasticsearch", "aliases": ["elasticsearch"] },
+    { "name": "OpenSearch", "aliases": ["opensearch"] },
+    { "name": "Pinecone", "aliases": ["pinecone"] },
+    { "name": "Qdrant", "aliases": ["qdrant"] },
+    { "name": "Weaviate", "aliases": ["weaviate"] },
+    { "name": "Chroma", "aliases": ["chroma", "chromadb"] },
+    { "name": "Milvus", "aliases": ["milvus", "zilliz"] },
+    { "name": "LanceDB", "aliases": ["lancedb"] },
+    { "name": "FAISS", "aliases": ["faiss"] },
+    { "name": "Vespa", "aliases": ["vespa"] },
+    { "name": "Typesense", "aliases": ["typesense"] },
+    { "name": "Meilisearch", "aliases": ["meilisearch"] },
+    { "name": "DynamoDB", "aliases": ["dynamo", "dynamodb"] },
+    { "name": "Firestore", "aliases": ["firestore"] },
+    { "name": "Firebase", "aliases": ["firebase"] },
+    { "name": "Cassandra", "aliases": ["cassandra"] },
+    { "name": "ScyllaDB", "aliases": ["scylla", "scylladb"] },
+    { "name": "ClickHouse", "aliases": ["clickhouse"] },
+    { "name": "TimescaleDB", "aliases": ["timescale", "timescaledb"] },
+    { "name": "InfluxDB", "aliases": ["influx", "influxdb"] },
+    { "name": "QuestDB", "aliases": ["questdb"] },
+    { "name": "Druid", "aliases": ["druid"] },
+    { "name": "Pinot", "aliases": ["pinot"] },
+    { "name": "Kafka", "aliases": ["kafka", "redpanda"] },
+    { "name": "Neo4j", "aliases": ["neo4j"] },
+    { "name": "CouchDB", "aliases": ["couchdb"] },
+    { "name": "Couchbase", "aliases": ["couchbase"] },
+    { "name": "PouchDB", "aliases": ["pouchdb"] },
+    { "name": "Realm", "matchCase": ["\\bRealm\\b"] },
+    { "name": "Cosmos DB", "match": ["\\bcosmos ?db\\b"] },
+    { "name": "DocumentDB", "aliases": ["documentdb"] },
+    { "name": "FerretDB", "aliases": ["ferretdb"] },
+    { "name": "RavenDB", "aliases": ["ravendb"] },
+    { "name": "ArangoDB", "aliases": ["arangodb"] },
+    { "name": "SurrealDB", "aliases": ["surrealdb"] },
+    { "name": "RethinkDB", "aliases": ["rethinkdb"] },
+    { "name": "Supabase", "aliases": ["supabase"] },
+    { "name": "Neon", "match": ["\\bneon(?:\\.tech| postgres| serverless)\\b", "\\bneondatabase\\b"] },
+    { "name": "CockroachDB", "aliases": ["cockroach", "cockroachdb"] },
+    { "name": "YugabyteDB", "aliases": ["yugabyte", "yugabytedb"] },
+    { "name": "TiDB", "aliases": ["tidb"] },
+    { "name": "SingleStore", "aliases": ["singlestore"] },
+    { "name": "PlanetScale", "aliases": ["planetscale"] },
+    { "name": "Spanner", "aliases": ["spanner"] },
+    { "name": "Aurora", "aliases": ["aurora"] },
+    { "name": "AlloyDB", "aliases": ["alloydb"] },
+    { "name": "Bigtable", "aliases": ["bigtable"] },
+    { "name": "HBase", "aliases": ["hbase"] },
+    { "name": "Snowflake", "aliases": ["snowflake"] },
+    { "name": "BigQuery", "aliases": ["bigquery"] },
+    { "name": "Redshift", "aliases": ["redshift"] },
+    { "name": "DuckDB", "aliases": ["duckdb"] },
+    { "name": "Oracle", "match": ["\\boracle[-_ ]?(?:database|db|xe|\\d+[a-z]{0,2})\\b", "/oracle-(?:xe|free)\\b", "\\bcx_oracle\\b", "\\bojdbc\\d*\\b", "container-registry\\.oracle\\.com/database"], "matchCase": ["(?<![Tt]est[- ])\\bOracle\\b"] },
+    { "name": "SQL Server", "aliases": ["sql server", "mssql"] },
+    { "name": "EventStoreDB", "aliases": ["eventstore", "eventstoredb"] },
+    { "name": "TigerBeetle", "aliases": ["tigerbeetle"] },
+    { "name": "Datomic", "aliases": ["datomic"] },
+    { "name": "etcd", "aliases": ["etcd"] },
+    { "name": "Loki", "aliases": ["loki"] },
+    { "name": "MinIO", "aliases": ["minio"] }
+  ]
+}

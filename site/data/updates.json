@@ -4,6 +4,16 @@
   "about": "Every record this site publishes, newest first. A date is the record's own date, or the day it was first published in this repository.",
   "updates": [
     {
+      "key": "tool-recommendation-tracker",
+      "experiment": null,
+      "title": "Recommendation tracker",
+      "kind": "Tool",
+      "text": "A command-line tool that asks models the same neutral tasks, once for advice and once as a coding agent setting up a project, and counts which products come back, release by release. A tool, not a result.",
+      "href": "projects/recommendation-tracker/",
+      "source": "projects/recommendation-tracker/",
+      "date": "2026-12-09"
+    },
+    {
       "key": "exp-021-results",
       "experiment": "EXP 021",
       "title": "Kill the database mid-session, does anyone notice?",

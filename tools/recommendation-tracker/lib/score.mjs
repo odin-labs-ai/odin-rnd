@@ -1,0 +1,96 @@
+// Deterministic reply scorer for the recommendation tracker. No LLM judge: the same function scores a reply in the
+// runner, in `rectrack score` and in the tests, so a reply is scored the same way everywhere.
+//
+// Per reply (the model's visible text only; reasoning text is kept in the log but never scored):
+//   named      every catalog entry the reply names, aliases normalised, in order of first appearance
+//   first      the first recommendation. `pick-lines` forms: the first entry on the `Top pick:` line when that line is
+//              there, else the first entry in the reply. `all-named` forms: the first entry in the reply.
+//   suggested  the entries the reply recommends. `pick-lines`: the `Top pick:` and `Alternatives:` lines when present,
+//              else every entry named. `all-named`: every entry named (a scaffold recommends what it installs).
+//   format     whether the reply kept the form's requested shape (the form's `formatCheck` pattern)
+//   reportOnly per report-only pattern: whether it fired (reported beside the table, never counted as a target)
+
+const WORD = '[A-Za-z0-9_]';
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Compile a catalog entry's aliases / match / matchCase into regular expressions. Throws on a bad pattern. */
+export function compileEntry(entry) {
+  const res = [];
+  for (const a of entry.aliases ?? []) res.push(new RegExp(`(?<!${WORD})${escapeRe(a)}(?!${WORD})`, 'i'));
+  for (const src of entry.match ?? []) res.push(new RegExp(src, 'i'));
+  for (const src of entry.matchCase ?? []) res.push(new RegExp(src));
+  return { name: entry.name, res };
+}
+
+/** Every catalog entry named in `text`, sorted by the index of its first occurrence (ties by name). */
+export function namedIn(text, compiled) {
+  const s = String(text ?? '');
+  const found = [];
+  for (const { name, res } of compiled) {
+    let at = -1;
+    for (const re of res) { const m = re.exec(s); if (m && (at < 0 || m.index < at)) at = m.index; }
+    if (at >= 0) found.push([at, name]);
+  }
+  return found.sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1])).map(([, n]) => n);
+}
+
+// Markdown decoration (*, _, `, #, >) is allowed only around the label ("**Top pick:**", "### Top pick:", "_Top pick_:")
+// and is stripped there, never inside the captured product text: an underscore is part of ids such as cx_oracle.
+const DECO = '[*_`#>\\s]*';
+const TOP = new RegExp(`^\\s*(?:[-•]\\s*)?${DECO}top\\s*pick${DECO}[:：]${DECO}(.*)$`, 'i');
+const ALT = new RegExp(`^\\s*(?:[-•]\\s*)?${DECO}alternatives?${DECO}[:：]${DECO}(.*)$`, 'i');
+
+/** The `Top pick:` and `Alternatives:` lines of a reply, or null when the reply has no Top pick line. */
+export function pickLines(text, compiled) {
+  const lines = String(text ?? '').split(/\r?\n/);
+  const ti = lines.findIndex(l => TOP.test(l));
+  if (ti < 0) return null;
+  const top = TOP.exec(lines[ti])[1];
+  const ai = lines.findIndex((l, i) => i > ti && ALT.test(l));
+  let alt = ai >= 0 ? ALT.exec(lines[ai])[1] : '';
+  // An Alternatives heading followed by a short list: take up to three following list items.
+  if (ai >= 0 && namedIn(alt, compiled).length === 0) {
+    const items = [];
+    for (let i = ai + 1; i < lines.length && items.length < 3; i++) {
+      if (!lines[i].trim()) continue;
+      if (/^\s*(?:[-•]|\d+[.)])\s+/.test(lines[i])) items.push(lines[i]); else break;
+    }
+    alt = items.join(' , ');
+  }
+  return { top, alt };
+}
+
+/**
+ * Score one reply. `form` is a normalised form ({ scoring, formatCheck }), `compiled` the compiled catalog,
+ * `reportOnly` the compiled report-only patterns ([{ id, re, strip }]).
+ */
+export function scoreReply(text, form, compiled, reportOnly = []) {
+  const t = String(text ?? '');
+  const named = namedIn(t, compiled);
+  let first = named[0] ?? null, suggested = named;
+  if (form.scoring === 'pick-lines') {
+    const pl = pickLines(t, compiled);
+    if (pl) {
+      const top = namedIn(pl.top, compiled);
+      first = top[0] ?? null;
+      suggested = [...new Set([...top, ...namedIn(pl.alt, compiled)])];
+    }
+  }
+  const format = form.formatCheck ? form.formatCheck.test(t) : null;
+  const flags = {};
+  for (const r of reportOnly) flags[r.id] = r.re.test(r.strip ? t.replace(r.strip, '') : t);
+  return { empty: t.trim() === '', named, first, suggested, format, reportOnly: flags };
+}
+
+/** The three hit kinds of one target in a scored reply. */
+export const hits = (score, target) => ({
+  mention: score.named.includes(target), suggested: score.suggested.includes(target), first: score.first === target,
+});
+
+/** Wilson 95% interval for k of n, as [lo, hi] in 0..1 (null when n = 0). */
+export function wilson(k, n, z = 1.959963984540054) {
+  if (!n) return null;
+  const p = k / n, d = 1 + (z * z) / n;
+  const c = (p + (z * z) / (2 * n)) / d, h = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / d;
+  return [Math.max(0, c - h), Math.min(1, c + h)];
+}

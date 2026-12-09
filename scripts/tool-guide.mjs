@@ -53,6 +53,16 @@ export const toolGuide = {
     sourceLabel: 'Runner source',
     sourceHref: researchRepo + '/blob/main/scripts/run-experiments.mjs',
   },
+  'recommendation-tracker': {
+    title: 'Recommendation tracker',
+    group: 'Odin tools',
+    what: 'A command-line tool that counts which products models suggest, and which they name when asked to set up a project.',
+    use: 'Compare a model’s advice with what its setup reply names, release by release.',
+    startLabel: 'Try it with no key',
+    startHref: 'projects/recommendation-tracker/#first-step',
+    sourceLabel: 'Tracker source',
+    sourceHref: researchRepo + '/tree/main/tools/recommendation-tracker',
+  },
   '002': {
     title: 'Laya',
     group: 'Tools we tested',

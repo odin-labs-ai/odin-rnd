@@ -82,6 +82,7 @@
   "ci-witness": ["infrastructure", "evaluation"],
   "laya-browser": ["models"],
   "migration-witness": ["evaluation", "architecture"],
+  "recommendation-tracker": ["models", "agents", "databases"],
   "test-witness": ["evaluation", "infrastructure"]
  }
 }
