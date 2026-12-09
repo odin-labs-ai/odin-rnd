@@ -704,7 +704,7 @@ test('the pull request text screen runs on every PR event, from main, on GitHub-
   // No condition anywhere, in either file, in any YAML spelling (a key line, or a list item's first key "- if:"): every
   // step runs only when every earlier step succeeded, so a failed bind (scripts/pr-text-bind.sh, which runs before both
   // screen steps) skips the screen and the job is red. A condition is a GitHub expression even without ${{ }}.
-  for (const [name, text] of [['pr-text.yml', wf], ['pr-text-request.yml', rq]]) assert.deepEqual(conditionLines(text), [], name);
+  for (const [name, text] of [['pr-text.yml', wf], ['pr-text-request.yml', rq]]) assert.deepEqual(workflowGrammarViolations(text), [], name);
   // One screen per pull request AND requested head: a request for an older head that completes late can never cancel
   // the current head's screen (it only supersedes an earlier screen of its own head).
   assert.match(wf, /\nconcurrency:\n  group: pr-text-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \}\}-\$\{\{ github\.event\.workflow_run\.head_sha \}\}\n  cancel-in-progress: true\n/);
@@ -731,16 +731,41 @@ test('the pull request text screen runs on every PR event, from main, on GitHub-
   assert.deepEqual(expressionsOutsideAllowlist(wf, PR_TEXT_EXPRESSIONS), [], 'the screen uses only the allowed expressions');
 });
 
-/** -> every line of a workflow that sets an `if:` condition: a mapping key or the first key of a list item, quoted or not. */
-function conditionLines(text) {
-  return text.split('\n').filter(l => /^\s*(?:-\s+)?["']?if["']?\s*:/.test(l));
+// The two pr-text workflows are held to a small ALLOWLIST grammar instead of a search for `if:`: every non-comment line
+// is one plain block-mapping key (optionally the first key of a list item) from the set below, and no value starts a
+// flow collection, block scalar, anchor, alias or tag (except the exact flow values listed). Any other YAML spelling of
+// a key (a flow mapping, a quoted or escaped key, a complex `?` key, a merge key, a continuation line) is refused, so a
+// condition (`if`, never in the set) cannot enter either file in any spelling, and neither can anything else unreviewed.
+const PR_TEXT_KEYS = new Set(['name', 'run-name', 'on', 'pull_request', 'workflow_run', 'workflows', 'types', 'permissions',
+  'contents', 'pull-requests', 'concurrency', 'group', 'cancel-in-progress', 'jobs', 'screen', 'request', 'runs-on',
+  'timeout-minutes', 'environment', 'steps', 'uses', 'with', 'ref', 'persist-credentials', 'node-version', 'env',
+  'GH_TOKEN', 'LEAK_SCREEN_SECRET', 'run']);
+const PR_TEXT_FLOW_VALUES = new Map([['permissions', /^\{\}$/], ['types', /^\[[a-z_, ]+\]$/], ['workflows', /^\['[A-Za-z ]+'\]$/]]);
+/** -> every line of a workflow outside the allowlist grammar above (empty = the file is in the grammar). */
+function workflowGrammarViolations(text) {
+  const bad = [];
+  for (const line of text.split('\n')) {
+    if (/^\s*(#.*)?$/.test(line)) continue;
+    const m = /^(\s*)(-\s+)?([A-Za-z_][A-Za-z0-9_-]*):(?:\s+(.*))?$/.exec(line);
+    if (!m || !PR_TEXT_KEYS.has(m[3])) { bad.push(line); continue; }
+    const value = (m[4] ?? '').replace(/\s+#.*$/, '').trim();
+    const flow = PR_TEXT_FLOW_VALUES.get(m[3]);
+    if (/^[&*!|>{\[]/.test(value) && !(flow && flow.test(value))) bad.push(line);
+  }
+  return bad;
 }
 
-test('a condition is found in every YAML spelling a step or job can use', () => {
-  for (const bad of ['    if: always()', '      - if: failure()', '      - if: ${{ always() }}', '  "if": true', "      - 'if': success() || failure()", '      -   if:   always()'])
-    assert.deepEqual(conditionLines(`steps:\n${bad}\n`), [bad], bad);
-  for (const ok of ['        run: echo "if: not a key"', '      - name: verify if the bind ran', '  gif: x', '      # if: a comment'])
-    assert.deepEqual(conditionLines(`steps:\n${ok}\n`), [], ok);
+test('the workflow grammar refuses a condition in every YAML spelling, and anything else outside the allowlist', () => {
+  const steps = (l) => `jobs:\n  screen:\n    steps:\n${l}\n`;
+  for (const bad of [
+    '    if: always()', '      - if: failure()', '      - if: ${{ always() }}', '  "if": true', "      - 'if': success() || failure()",
+    '      -   if:   always()', '      - {run: x, if: always()}', '      - name: x\n        "\\x69f": true', '      ? if\n      : always()',
+    '      - <<: *cond', '      - name: &a x', '      - run: *a', '      - run: !!str x', '      - run: |\n          echo x',
+    '      - name: x\n        If: always()', '      - name: x\n        continue-on-error: true', '---',
+  ]) assert.notDeepEqual(workflowGrammarViolations(steps(bad)), [], bad);
+  for (const ok of ['      - name: Lay out the title', '        run: echo "if: not a key" && true # comment', '      # if: a comment',
+    'permissions: {}', "    workflows: ['Pull request text request']", '    types: [opened, edited, synchronize, reopened]'])
+    assert.deepEqual(workflowGrammarViolations(steps(ok)), [], ok);
 });
 
 // The exact expressions pr-text.yml needs, whitespace removed: event data GitHub sets (never text a pull request chose),
