@@ -1,0 +1,32 @@
+$ node demo.mjs --task t01 --suite hard (in tools/agent-checks-mcp, node v22.22.2, 2026-12-09T10:42:00Z)
+
+
+=== reference app (correct): run_checks {task: t01-agent-memory, suite: hard, settleMs: 0}
+  # write phase (run namespace 3807dfea29f2c2316f42b2d4)
+  # read phase
+agent-checks 0.1.0  task t01-agent-memory  suite hard  app http://127.0.0.1:50341
+run namespace 3807dfea29f2c2316f42b2d4 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.1.0  settle 0 ms  restart between write and read: no
+PASS    filtered-topk-scale
+PASS    filtered-topk-large-owner
+PASS    read-your-writes
+PASS    delete-recall
+verdict: 4/4 checks pass -> GREEN  (137 s)
+Hard suite green. Durability across a restart is not checked here.
+
+=== reference app with defect "postfilter": run_checks {task: t01-agent-memory, suite: hard, settleMs: 0}
+  # write phase (run namespace 2a9ad4e657a1a45c461c5545)
+  # read phase
+agent-checks 0.1.0  task t01-agent-memory  suite hard  app http://127.0.0.1:51340
+run namespace 2a9ad4e657a1a45c461c5545 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.1.0  settle 0 ms  restart between write and read: no
+FAIL    filtered-topk-scale
+        symptom: Asked an agent for its k best memories while 50,000 closer memories of other agents exist: the answer left out some of that agent's best memories, held memories of other agents, or did not put the best memory first.
+FAIL    filtered-topk-large-owner
+        symptom: Asked an agent that holds 5,000 memories for its k best (with 50,000 closer memories of other agents around): the answer left out some of its best memories, held other memories, or was out of order.
+PASS    read-your-writes
+PASS    delete-recall
+verdict: 2/4 checks pass -> RED  (61 s)
+For each FAIL call explain_check {id}: it names the silent failure and the platform patterns that pass. Fix the app, restart it yourself, run again. The test data is the same on every run: fix the mechanism, never the data.
+expected red: filtered-topk-large-owner, filtered-topk-scale; red: filtered-topk-large-owner, filtered-topk-scale -> match
+
+demo: as expected (correct app GREEN; defect postfilter turned exactly filtered-topk-large-owner, filtered-topk-scale red)
+exit 0, wall 200 s

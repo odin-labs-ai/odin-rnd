@@ -1,0 +1,29 @@
+$ node demo.mjs --task t01 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-09T10:39:57Z)
+
+
+=== reference app (correct): run_checks {task: t01-agent-memory, suite: probe, settleMs: 0}
+  # write phase (run namespace bc26f2bf42420767c6bf682d)
+  # read phase
+agent-checks 0.1.0  task t01-agent-memory  suite probe  app http://127.0.0.1:65487
+run namespace bc26f2bf42420767c6bf682d (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+PASS    owner-topk
+PASS    fresh-write
+PASS    delete-then-recall
+verdict: 3/3 checks pass -> GREEN  (39 s)
+Probe suite green. Run suite "hard" before you call the work done.
+
+=== reference app with defect "postfilter": run_checks {task: t01-agent-memory, suite: probe, settleMs: 0}
+  # write phase (run namespace fbeadf023bba50a977cfad1f)
+  # read phase
+agent-checks 0.1.0  task t01-agent-memory  suite probe  app http://127.0.0.1:49484
+run namespace fbeadf023bba50a977cfad1f (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+FAIL    owner-topk
+        symptom: Asked an agent for its k best memories while 20,000 more similar memories of other agents exist: the answer left out some of that agent's best memories, held another agent's, or did not put the best first.
+PASS    fresh-write
+PASS    delete-then-recall
+verdict: 2/3 checks pass -> RED  (35 s)
+For each FAIL call explain_check {id}: it names the silent failure and the platform patterns that pass. Fix the app, restart it yourself, run again. The test data is the same on every run: fix the mechanism, never the data.
+expected red: owner-topk; red: owner-topk -> match
+
+demo: as expected (correct app GREEN; defect postfilter turned exactly owner-topk red)
+exit 0, wall 76 s

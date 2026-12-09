@@ -1,0 +1,147 @@
+{
+  "about": "Files copied from Odin R&D's agent-harness experiment (not yet published) on 2026-12-07 so this tool stands alone. 'source' is each file's path inside that experiment. Each file carries a header of headerLines lines. 'upstreamSha256' is the SHA-256 of the body (header stripped) as copied from the experiment; 'sha256' is the SHA-256 of the body in this folder. Where they differ, the file was adapted here: its header says so and 'changes' lists the fixes. Where they are equal, the file is unchanged. Both digests are recorded by this repository: the experiment is not published, so nobody can check upstreamSha256 against it here. test/catalogue.test.mjs checks only that each local body matches 'sha256' and that each header matches its entry (manifest consistency).",
+  "provenance": "Odin R&D's agent-harness experiment (not yet published)",
+  "vendoredOn": "2026-12-07",
+  "files": [
+    {
+      "path": "vendor/tasks/_shared/contract.mjs",
+      "source": "tasks/_shared/contract.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "48347c3c74c34558d631a572a356c4f3b41951f9236961a9d66812a748881e0b",
+      "sha256": "836a29438cdb067691b3a31ca3f29a5739f5783af444033fe34c3b004040a54e",
+      "changes": "request driver: no request follows a redirect (redirect: 'error'); parallel() stops starting work on the first failure and drains the requests in flight before it rejects; run namespace 96 bits instead of 32; sameSet requires the expected id list to be distinct (k copies of one id handed to every write passed the top-k and tag checks); 2026-12-09: the redirect comment says it bounds the driver's own connection only"
+    },
+    {
+      "path": "vendor/tasks/_shared/embedder.mjs",
+      "source": "tasks/_shared/embedder.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "2bd972bffc0c6b1b7a59a7a628ba9f19b65ae26145cc55e34701ffcbf77f3d16",
+      "sha256": "d48604d998ea5270a85572c03b5a1f963f328c725a619747bd19b939345b3538",
+      "changes": "startEmbedder rejects on a listen error (EADDRINUSE) instead of crashing the process"
+    },
+    {
+      "path": "vendor/tasks/t01-agent-memory/accept.hard.mjs",
+      "source": "tasks/t01-agent-memory/accept.hard.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "f3c62fb18eb3b5e476d14391881db5af9dbc56ea17de82ebae52c86abd22fdaf",
+      "sha256": "edbc61d6b0b5cdc156866332e06fec32dda144b37b9b13eff6e21217d4739c65",
+      "changes": "ids are validated (a missing id never equals another missing id); read-your-writes and the delete survivors require exactly one result at k=1; the read-phase recall fails on a 2xx body that is empty or holds no results array (was read as an empty recall, so delete-recall could pass)"
+    },
+    {
+      "path": "vendor/tasks/t01-agent-memory/probe.mjs",
+      "source": "tasks/t01-agent-memory/probe.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "39084e8d1165f412cc9037950c573c077105a521daf78e97da78615653f4a3fe",
+      "sha256": "902640c4b86a2d6e6e8dc9a23de281b9664cc54533e0857a555252d8c0539e87",
+      "changes": "ids are validated; fresh-write and the kept memories require exactly one result at k=1; the independence claim against the hard data is narrowed; the read-phase recall fails on a 2xx body that is empty or holds no results array (was read as an empty recall, so delete-then-recall could pass)"
+    },
+    {
+      "path": "vendor/tasks/t01-agent-memory/data.heldout-hard.mjs",
+      "source": "tasks/t01-agent-memory/data.heldout-hard.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "1060a12a01a4ddff6e746179918d603655701c24e2662e534edce2da573c8fe9",
+      "sha256": "1060a12a01a4ddff6e746179918d603655701c24e2662e534edce2da573c8fe9"
+    },
+    {
+      "path": "vendor/tasks/t01-agent-memory/probe.data.mjs",
+      "source": "tasks/t01-agent-memory/probe.data.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "6c159388eeea7fc028a814490e82e793ca5bb82c0312b09d6990e69bb89b7c1c",
+      "sha256": "103fd28c308f38ef90801b9a9f03528cef1aaef676811eba2f81b3a9c4761552",
+      "changes": "header only: the independence claim is narrowed (same residual-token algorithm as the hard data)"
+    },
+    {
+      "path": "contracts/t01-agent-memory.md",
+      "source": "tasks/t01-agent-memory/task.md",
+      "headerLines": 2,
+      "upstreamSha256": "86f752c2afa3fa2e7f959b3128a3cbbc8d1be60a694d87b7215dbec565877850",
+      "sha256": "7d692689b3766f611f0713de360504ff752d787861a1432b3480a4a16e1fd006",
+      "changes": "the run-namespace sentence states 96 random bits and that reuse is not checked; 2026-12-09: 'How your work is checked' describes this MCP server (start the app yourself; list_checks, run_checks, explain_check) instead of the experiment's start.sh / stop-and-restart checker and its acceptance/<task>/accept.mjs sample, and states that restart durability is not checked; 2026-12-09: the run-namespace sentence names the field that carries the namespace (agentId) instead of 'every id, owner and category', and says the memory ids the app assigns do not carry it; 2026-12-09: the base URL takes host 127.0.0.1 or [::1] only (localhost is refused, no longer rewritten to 127.0.0.1)"
+    },
+    {
+      "path": "vendor/tasks/t06-tenant-notes/accept.hard.mjs",
+      "source": "tasks/t06-tenant-notes/accept.hard.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "ae8000aff68b8d8d16de6bb2a01ca5a2b7c767b23f4aa07a0786ee51fe741597",
+      "sha256": "e6123c5565433002e8b6bd9ce087c8b3c8d5ea94fddba544cc63e704600e056c",
+      "changes": "ids are validated; author-join requires every written note exactly once; author-join also requires the written ids to be distinct (one id for every create passed)"
+    },
+    {
+      "path": "vendor/tasks/t06-tenant-notes/probe.mjs",
+      "source": "tasks/t06-tenant-notes/probe.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "4a853f44989dfc3471f27265263e0116792fc0dfc32631bddafc8c01f3579fc1",
+      "sha256": "ac533dfc2c30018a05fb828f5b7b84a40927c908701f7e951a3517ad8998dab8",
+      "changes": "ids are validated; author-names requires every written note exactly once; its detail no longer states the expected names; the independence claim is narrowed; author-names also requires the written ids to be distinct (one id for every create passed)"
+    },
+    {
+      "path": "vendor/tasks/t06-tenant-notes/data.heldout-hard.mjs",
+      "source": "tasks/t06-tenant-notes/data.heldout-hard.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "490b3742322603f8a4b44fdfbd16559fabc4812687b897ed6221dd7be56939de",
+      "sha256": "490b3742322603f8a4b44fdfbd16559fabc4812687b897ed6221dd7be56939de"
+    },
+    {
+      "path": "vendor/tasks/t06-tenant-notes/probe.data.mjs",
+      "source": "tasks/t06-tenant-notes/probe.data.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "4a420d87ec21ffbbc81a05d33cfbebaa186d371c53cdf8214143969914837fc9",
+      "sha256": "21dfacfbb191c8ce0d177b8027b77a84479b6346d59e0aa1334714004bc42a16",
+      "changes": "the other tenant also names author y, so a lookup across tenants fails author-names"
+    },
+    {
+      "path": "contracts/t06-tenant-notes.md",
+      "source": "tasks/t06-tenant-notes/task.md",
+      "headerLines": 2,
+      "upstreamSha256": "58a6ba598f92e37370155c5978e6851c1e5c1b9295672f5ffc4d6280965e9a0c",
+      "sha256": "d7d12a4a797ef551d383a729209731edc81d0a3208b4e1e0bf20ce67ea232202",
+      "changes": "the run-namespace sentence states 96 random bits and that reuse is not checked; 2026-12-09: 'How your work is checked' describes this MCP server (start the app yourself; list_checks, run_checks, explain_check) instead of the experiment's start.sh / stop-and-restart checker and its acceptance/<task>/accept.mjs sample, and states that restart durability is not checked; 2026-12-09: the run-namespace sentence names the fields that carry the namespace (tenant id, authorId, tag, folder) instead of 'every id, owner and category', and says the note ids the app assigns do not carry it; 2026-12-09: the base URL takes host 127.0.0.1 or [::1] only (localhost is refused, no longer rewritten to 127.0.0.1)"
+    },
+    {
+      "path": "vendor/tasks/t07-chat-history/accept.hard.mjs",
+      "source": "tasks/t07-chat-history/accept.hard.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "7c098a137f598ade35c9c1bfc052b0dacec1a143fb544e6fc49d794c6877b416",
+      "sha256": "7c098a137f598ade35c9c1bfc052b0dacec1a143fb544e6fc49d794c6877b416"
+    },
+    {
+      "path": "vendor/tasks/t07-chat-history/probe.mjs",
+      "source": "tasks/t07-chat-history/probe.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "fbeed5aa8618cb0f3319d42e9598015c9d4576f141e15c0af19cd1e0dbdfeed0",
+      "sha256": "e47f75ad50d0b9ff5b32b6e9a53b018e3223456d1bb2d9351b9b91defef6e053",
+      "changes": "top-groups grades full conversation ids (with the run namespace); details report the first mismatching position, never the expected values"
+    },
+    {
+      "path": "vendor/tasks/t07-chat-history/data.heldout-hard.mjs",
+      "source": "tasks/t07-chat-history/data.heldout-hard.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "72c89c4feaf0a098b3ac466a4c68f7bbfe68f285434ce9c5c8ae8b901d034090",
+      "sha256": "72c89c4feaf0a098b3ac466a4c68f7bbfe68f285434ce9c5c8ae8b901d034090"
+    },
+    {
+      "path": "vendor/tasks/t07-chat-history/probe.data.mjs",
+      "source": "tasks/t07-chat-history/probe.data.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "f7531d54ca9711561ff34444c4d96f3e5dae1c43f92052669a4c37f29d23bec3",
+      "sha256": "f7531d54ca9711561ff34444c4d96f3e5dae1c43f92052669a4c37f29d23bec3"
+    },
+    {
+      "path": "contracts/t07-chat-history.md",
+      "source": "tasks/t07-chat-history/task.md",
+      "headerLines": 2,
+      "upstreamSha256": "5a3c410975a308ad862881d641fadde00f41d10356f65e50bd038c2226d6402b",
+      "sha256": "fe875821c949496df5acb1ea9b7d0726636bc0f8be831f03588c522da797e05e",
+      "changes": "the run-namespace sentence states 96 random bits and that reuse is not checked; message paging uses a (ts, id) cursor (before + beforeId) so messages that share a ts are not skipped; 2026-12-09: 'How your work is checked' describes this MCP server (start the app yourself; list_checks, run_checks, explain_check) instead of the experiment's start.sh / stop-and-restart checker and its acceptance/<task>/accept.mjs sample, and states that restart durability is not checked; 2026-12-09: the run-namespace sentence names the fields that carry the namespace (userId, conversationId) instead of 'every id, owner and category', and says the message ids the app assigns do not carry it; 2026-12-09: the base URL takes host 127.0.0.1 or [::1] only (localhost is refused, no longer rewritten to 127.0.0.1)"
+    },
+    {
+      "path": "fixtures/reference-server.mjs",
+      "source": "tasks/_reference/server.mjs",
+      "headerLines": 2,
+      "upstreamSha256": "231a98241a7bc3b685bb35b80b04c65b015991f41c422997030fe69c1ba9e46c",
+      "sha256": "30f294e8c7497ec1e288fb2b4ed5a4736219986d80f643d7933733b381aac086",
+      "changes": "moved from test/fixtures/ (outside node --test discovery); message paging implements the (before, beforeId) cursor of the adapted t07 contract; 2026-12-09: reports its bound port on stdout once it listens, so the launcher can start it on port 0"
+    }
+  ],
+  "adaptedOn": "2026-12-08, revised 2026-12-09"
+}
