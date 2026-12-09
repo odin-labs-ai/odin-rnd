@@ -28,11 +28,12 @@ const withDir = async (fn) => {
 };
 const quiet = () => { const out = []; return { out, log: (s) => out.push(s), err: (s) => out.push(s) }; };
 const PG_REFUSAL = 'the PG_URI from env PG_URI must name a host, a port and a database (postgresql://user:password@host:port/db), each once';
-const refusesPg = (uri) => {
+const PG_PARAMS_REFUSAL = 'the PG_URI from env PG_URI carries a query parameter other than host, port or sslmode; remove it';
+const refusesPg = (uri, message = PG_REFUSAL) => {
   let caught;
   try { resolveUri('pgvector', { env: { PG_URI: uri } }); } catch (e) { caught = e; }
   assert.ok(caught, `${uri} was accepted`);
-  assert.equal(caught.message, PG_REFUSAL, uri);
+  assert.equal(caught.message, message, uri);
   assert.deepEqual(leaks(caught.message), []);
 };
 
@@ -43,9 +44,9 @@ test('R2-1: a repeated host, port, dbname or database parameter is refused, so t
     'postgresql:///db?host=&host=x&port=5432',
     cred('postgresql') + 'h:5432/db?host=x&host=',
     cred('postgresql') + 'h:5432/db?port=5432&port=5433',
-    cred('postgresql') + 'h:5432/db?dbname=a&dbname=b',
-    cred('postgresql') + 'h:5432/db?database=a&database=b',
   ]) refusesPg(uri);
+  // dbname / database are outside the parameter allowlist (host, port, sslmode), so they are refused even once
+  for (const uri of [cred('postgresql') + 'h:5432/db?dbname=a&dbname=b', cred('postgresql') + 'h:5432/db?database=a&database=b']) refusesPg(uri, PG_PARAMS_REFUSAL);
   assert.equal(resolveUri('pgvector', { env: { PG_URI: 'postgresql:///db?host=x&port=5432' } }).source, 'env PG_URI');
 });
 
@@ -90,12 +91,19 @@ test('R2-4: a fractional --give-up-ms on the simulated clock ends (no hang)', ()
 });
 
 // ---- R2-7 -------------------------------------------------------------------------------------------------------
-for (const target of ['atlas', 'pgvector']) test(`R2-7: a ${target} connection string the driver rejects at construction exits 2 before an existing report is replaced`, () => withDir(async (dir) => {
+// pgvector: every query parameter that could make the pg client constructor fail (sslcert= and the like) is now
+// refused earlier by the parameter allowlist, so its row drives the adapter's init() with a constructor that throws.
+test('R2-7: a pgvector client constructor that throws makes init() fail with class and code only', async () => {
+  const loadDriver = async () => ({ Client: class { constructor() { throw Object.assign(new Error(`cannot open ${USER}`), { code: 'ENOENT' }); } } });
+  const a = pgvectorAdapter({ uri: 'postgresql://h:5432/d', dims: 4, schema: 'settle_meter_r7', loadDriver });
+  assert.equal(typeof a.init, 'function', 'the adapter has no init() the CLI can call before claiming the report');
+  await assert.rejects(a.init(), (e) => /^pgvector connection-string parse failed \(ENOENT\)/.test(e.message) && !e.message.includes(USER));
+});
+
+for (const target of ['atlas']) test(`R2-7: a ${target} connection string the driver rejects at construction exits 2 before an existing report is replaced`, () => withDir(async (dir) => {
   const previous = '{"previous":"report"}\n';
   {
-    const env = target === 'atlas'
-      ? { ATLAS_URI: 'mongodb://localhost:bad/' }
-      : { PG_URI: cred('postgresql') + 'h:5432/db?sslcert=' + encodeURIComponent(join(dir, 'missing', 'cert.pem')) };
+    const env = { ATLAS_URI: 'mongodb://localhost:bad/' };
     writeFileSync(join(dir, 'previous.json'), previous);
     const r = spawnSync(process.execPath, [BIN, '--target', target, '--n', '1', '--json', 'previous.json', '--overwrite'], { cwd: dir, env: { PATH: process.env.PATH, ...env }, encoding: 'utf8', timeout: 30000 });
     assert.equal(r.status, 2, `${target}: exit ${r.status}\n${r.stdout}${r.stderr}`);
@@ -116,7 +124,7 @@ function fakePg({ regtype, queries = [] }) {
       const sql = typeof q === 'string' ? q : q.text;
       queries.push(sql);
       if (sql.startsWith('SELECT extversion')) return { rows: [{ extversion: '0.8.0' }] };
-      if (sql.startsWith('SELECT to_regtype')) return { rows: [{ t: regtype }] };
+      if (sql.startsWith('SELECT to_regtype')) return { rows: [{ resolved: regtype ? 16385 : null, owned: regtype === 'vector' }] };
       if (sql.startsWith('SELECT current_setting')) return { rows: [{ pg: '17', vector: '0.8.0' }] };
       if (sql.startsWith('SELECT probe')) return { rows: [{ probe: params[0] }] };
       return { rows: [] };

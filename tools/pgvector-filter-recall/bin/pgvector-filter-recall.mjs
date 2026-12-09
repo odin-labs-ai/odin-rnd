@@ -14,13 +14,14 @@
 //   --arms list            forced,planner [forced,planner]
 //   --iterative list       off,relaxed_order,strict_order [all three]
 //   --ef list              hnsw.ef_search values [40,100,200]
-//   --m M / --ef-construction E   HNSW build parameters [16 / 64]
+//   --m M / --ef-construction E   HNSW build parameters [16 / 64]; E must be at least 2 x M (pgvector's rule)
 //   --seed S --topics T --noise X  fixture shape [1 / 50 / 0.35]
 //   --schema NAME          scratch schema to CREATE (refused if it exists) [pgfr_<time>_<random>]
 //   --include-postfilter   also run the KNOWN-RED 'top-k first, filter after' form (proves the probe sees under-fill)
 //   --connection-file F    KEY=VALUE file with PG_URI= (else PG_CONNECTION_FILE env; or PG_URI env alone)
 //                          PG_URI together with a connection file is refused (exit 2): two connection sources
-//   --json FILE            full report (every cell, every build) as JSON; a NEW file, created before connecting.
+//   --json FILE            full report (every cell, every build) as JSON; a NEW file, created after the client is
+//                          constructed (nothing opened yet) and before connecting.
 //                          An existing file, or the connection file (also through a symlink or hard link), is refused (exit 2)
 //   --fail-on-underfill    gate: exit 4 when any index-form cell under-fills in any build
 //   --min-recall X         gate: exit 4 when any index-form cell's minimum recall across builds is below X
@@ -137,6 +138,8 @@ export function parseArgs(argv, { now = Date.now(), rand = Math.random } = {}) {
     for (const it of cfg.iterative) if (!ITERATIVE.includes(it)) throw new Error(`--iterative: unknown mode; use ${ITERATIVE.join(', ')}`);
     // a repeated grid value would record the same cell twice and count the second as another build
     for (const [flag, list] of [['--arms', cfg.arms], ['--iterative', cfg.iterative], ['--ef', cfg.efSearch]]) noRepeats(flag, list);
+    // pgvector refuses an HNSW index whose ef_construction is below twice m; refused here, before any database work
+    if (cfg.efConstruction < 2 * cfg.m) throw new Error('--ef-construction must be at least twice --m (pgvector refuses a smaller one)');
     if (!(cfg.noise > 0 && cfg.noise < 10)) throw new Error('--noise must be in (0, 10)');
     if (cfg.scopeSizes.reduce((a, b) => a + b, 0) > cfg.rows) throw new Error('--scopes add up to more than --rows');
     const minRecall = values['min-recall'] === undefined ? null : decimalValue('--min-recall', values['min-recall']);
@@ -154,6 +157,9 @@ export const CONNECT_TIMEOUT_MS = 10_000;
 // minute later if the server stops answering. lock_timeout and statement_timeout travel as startup parameters, so
 // they are the session defaults and the probe's own RESET ALL (between cells and at the end) keeps them.
 export const SESSION_TIMEOUTS = { lock_timeout: 30_000, statement_timeout: 3_600_000, query_timeout: 3_660_000 };
+// The one client configuration (the CLI and the live test). resolvePgUri admits only host, port and sslmode as
+// query parameters, so the connection string cannot override these timeouts (node-postgres lets its settings win).
+export const clientConfig = (uri) => ({ connectionString: uri, connectionTimeoutMillis: CONNECT_TIMEOUT_MS, ...SESSION_TIMEOUTS });
 
 export async function main(argv, { env = process.env, log = console.log, err = console.error, makeClient } = {}) {
   const p = parseArgs(argv);
@@ -164,6 +170,18 @@ export async function main(argv, { env = process.env, log = console.log, err = c
   // the report names its connection source only: the host a URI shows is not always the one the driver uses
   // (a host= query parameter wins), so the probe does not claim one
   const target = { source: r.source };
+  // Construct the client first: the driver parses the URI here and opens nothing, so a URI it refuses costs no
+  // report file name (exit 1, nothing written). A server that accepts TCP and stalls during startup fails the
+  // connect after CONNECT_TIMEOUT_MS instead of hanging the command.
+  let client;
+  try {
+    const config = clientConfig(r.uri);
+    client = makeClient ? makeClient(config) : new (await import('pg')).default.Client(config);
+  } catch (e) { err(`could not set up a client from ${r.source}${safeCode(e)}`); return 1; }
+  // A connection that dies mid-run makes the driver emit 'error' on the client; unhandled, that ends Node before
+  // the report is written. Recorded here with the code only (the driver's message can carry the host).
+  let lost = null;
+  client.on('error', (e) => { lost ??= `lost the connection from ${r.source}${safeCode(e)}`; });
   // claim the report file before any database work: a refused target costs nothing and touches nothing
   let out = null;
   if (p.json) {
@@ -174,21 +192,17 @@ export async function main(argv, { env = process.env, log = console.log, err = c
     if (out) out.write(JSON.stringify({ tool: 'pgvector-filter-recall', at: new Date().toISOString(), target, error: msg }) + '\n');
     return 1;
   };
-  let client;
-  // a server that accepts TCP and then stalls during startup fails the connect instead of hanging the command
-  const config = { connectionString: r.uri, connectionTimeoutMillis: CONNECT_TIMEOUT_MS, ...SESSION_TIMEOUTS };
-  try {
-    client = makeClient ? makeClient(config) : new (await import('pg')).default.Client(config);
-  } catch (e) { return fail(`could not set up a client from ${r.source}${safeCode(e)}`); }
-  // A connection that dies mid-run makes the driver emit 'error' on the client; unhandled, that ends Node before
-  // the report is written. Recorded here with the code only (the driver's message can carry the host).
-  let lost = null;
-  client.on('error', (e) => { lost ??= `lost the connection from ${r.source}${safeCode(e)}`; });
   try { await client.connect(); } catch (e) { return fail(`could not connect using ${r.source}${safeCode(e)}`); }
   let report;
-  try { report = await runProbe(client, p.cfg, { log: (s) => err(s) }); } finally { await client.end().catch(() => {}); }
-  // the driver rejects the pending query with the same error it emits, so the run's own error text is replaced
+  let closeError = null;
+  try { report = await runProbe(client, p.cfg, { log: (s) => err(s) }); } finally {
+    try { await client.end(); } catch (e) { closeError = `could not close the connection from ${r.source}${safeCode(e)}`; }
+  }
+  // the driver rejects the pending query with the same error it emits, so the run's own error text is replaced.
+  // A close that fails after a clean run is the run's error (exit 1): the measured cells stay in the report, but
+  // the session's end was not confirmed, so the gate does not pass.
   if (lost) report.error = lost;
+  else if (closeError && !report.error) report.error = closeError;
   report.target = target;
   report.gateFailures = report.error ? [] : gate(report.rows, p.gate);
   log(renderText(report));

@@ -19,9 +19,10 @@ export function assertInt(name, v, lo, hi) {
   return v;
 }
 
-// The DDL and every query name `vector` unqualified, so the type must resolve on THIS connection's search_path,
-// not only exist somewhere in the database. Checked before the scratch schema is created.
-export const VECTOR_TYPE_CHECK = "SELECT to_regtype('vector') IS NOT NULL AS ok";
+// The DDL and every query name `vector` unqualified, so on THIS connection's search_path that name must resolve
+// to the type the vector extension installed (in the extension's own schema), not merely to some type named
+// vector: a same-named type earlier on the path would shadow it. Checked before the scratch schema is created.
+export const VECTOR_TYPE_CHECK = "SELECT COALESCE(to_regtype('vector')::oid = (SELECT t.oid FROM pg_type t JOIN pg_extension e ON t.typnamespace = e.extnamespace WHERE e.extname = 'vector' AND t.typname = 'vector'), false) AS ok";
 
 // A per-run scratch schema name: prefix + base-36 timestamp + random suffix, so two runs never share one.
 export function scratchSchemaName(now = Date.now(), rand = Math.random) {

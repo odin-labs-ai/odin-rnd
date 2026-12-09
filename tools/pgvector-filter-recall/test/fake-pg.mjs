@@ -7,7 +7,9 @@
 // probe's create-only statement shapes (test/create-only.mjs: anchored, so a trailing second statement or any
 // trailing text is refused) throws, so a passing run also proves which statements the probe issues.
 //
-// Plans: a build table's query uses its HNSW index only when the plan would really be pushed there. With the
+// Plans: a table has an HNSW index only once a `CREATE INDEX <name> ON <table> USING hnsw` statement ran against
+// it (the fake records the name per table; a table without one never shows an HNSW plan). A query on such a table
+// uses its HNSW index only when the plan would really be pushed there. With the
 // forcing settings on (enable_seqscan, enable_bitmapscan, enable_sort all off) that is `forcedUsesHnsw`
 // (default true); without them it is `plannerUsesHnsw` (default false: the free planner takes the exact
 // path). A query whose plan is not HNSW returns the exact answer, as PostgreSQL's fallback plan would, and its
@@ -23,14 +25,16 @@ function cosineDistance(a, b) {
   return 1 - dot / (Math.sqrt(na) * Math.sqrt(nb));
 }
 
-export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSchemas = [], forcedUsesHnsw = true, plannerUsesHnsw = false, vectorOnPath = true } = {}) {
+export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSchemas = [], forcedUsesHnsw = true, plannerUsesHnsw = false, vectorOnPath = true, vectorShadowed = false } = {}) {
   const tables = new Map(); // "schema.table" -> rows [{ id, scope, vec }]
   const schemas = new Set(existingSchemas);
   let settings = {};
   const statements = [];
 
+  const hnswIndexes = new Map(); // "schema.table" -> the name of the HNSW index a CREATE INDEX made on it
+
   const forcing = () => ['enable_seqscan', 'enable_bitmapscan', 'enable_sort'].every((g) => settings[g] === 'off');
-  const usesHnsw = (table) => /_b\d+$/.test(table) && (forcing() ? forcedUsesHnsw : plannerUsesHnsw);
+  const usesHnsw = (table) => hnswIndexes.has(table) && (forcing() ? forcedUsesHnsw : plannerUsesHnsw);
   const ranked = (rows, qv) => rows.map((r) => ({ id: r.id, scope: r.scope, d: cosineDistance(r.vec, qv) })).sort((a, b) => a.d - b.d || a.id - b.id);
 
   function search(text, params) {
@@ -44,7 +48,7 @@ export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSch
     const scoped = /WHERE scope = \$2/.test(text);
     const k = Number(scoped ? params[2] : params[1]);
     const all = ranked(rows, qv);
-    const isIndexForm = /ORDER BY embedding <=>/.test(text) && usesHnsw(from.split('.')[1]);
+    const isIndexForm = /ORDER BY embedding <=>/.test(text) && usesHnsw(from);
     if (scoped && isIndexForm && (settings['hnsw.iterative_scan'] ?? 'off') === 'off') {
       const ef = Number(settings['hnsw.ef_search'] ?? 40);
       return all.slice(0, Math.max(ef, k)).filter((r) => r.scope === params[1]).slice(0, k);
@@ -68,10 +72,15 @@ export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSch
       if (t.startsWith("SELECT current_setting('server_version')")) return { rows: [{ v: server }] };
       if (t.startsWith('SELECT 1 FROM pg_namespace')) return { rows: schemas.has(params[0]) ? [{ '?column?': 1 }] : [] };
       if (t.startsWith('SELECT extversion')) return { rows: pgvector ? [{ extversion: pgvector }] : [] };
-      if (t.startsWith('SELECT to_regtype')) return { rows: [{ ok: Boolean(pgvector) && vectorOnPath }] };
+      if (t.startsWith("SELECT COALESCE(to_regtype('vector')")) return { rows: [{ ok: Boolean(pgvector) && vectorOnPath && !vectorShadowed }] };
       let m;
       if ((m = t.match(/^CREATE SCHEMA (\w+)$/))) { if (schemas.has(m[1])) throw new Error(`schema ${m[1]} exists`); schemas.add(m[1]); return { rows: [] }; }
       if ((m = t.match(/^CREATE TABLE (\w+\.\w+)/))) { if (tables.has(m[1])) throw new Error(`table ${m[1]} exists`); tables.set(m[1], []); return { rows: [] }; }
+      if ((m = t.match(/^CREATE INDEX (\w+) ON (\w+\.\w+) USING hnsw /))) {
+        if (!tables.has(m[2])) throw new Error(`relation ${m[2]} does not exist`);
+        hnswIndexes.set(m[2], m[1]);
+        return { rows: [] };
+      }
       if (t.startsWith('CREATE INDEX') || t.startsWith('ANALYZE')) return { rows: [] };
       if ((m = t.match(/^INSERT INTO (\w+\.\w+) SELECT \* FROM (\w+\.\w+)/))) { tables.set(m[1], tables.get(m[2]).map((r) => ({ ...r }))); return { rows: [] }; }
       if ((m = t.match(/^INSERT INTO (\w+\.\w+) \(id, scope, embedding\) VALUES/))) {
@@ -81,10 +90,10 @@ export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSch
       }
       if (t === 'RESET ALL') { settings = {}; return { rows: [] }; }
       if ((m = t.match(/^SET ([\w.]+) = (\w+)$/))) { settings[m[1]] = m[2]; return { rows: [] }; }
-      if ((m = t.match(/^EXPLAIN \(FORMAT JSON\) SELECT .* FROM \w+\.(\w+)/))) {
+      if ((m = t.match(/^EXPLAIN \(FORMAT JSON\) SELECT .* FROM (\w+\.\w+)/))) {
         const table = m[1];
         const plan = usesHnsw(table)
-          ? { 'Node Type': 'Limit', Plans: [{ 'Node Type': 'Index Scan', 'Index Name': `${table}_hnsw` }] }
+          ? { 'Node Type': 'Limit', Plans: [{ 'Node Type': 'Index Scan', 'Index Name': hnswIndexes.get(table) }] }
           : { 'Node Type': 'Limit', Plans: [{ 'Node Type': 'Sort', Plans: [{ 'Node Type': 'Seq Scan' }] }] };
         return { rows: [{ 'QUERY PLAN': [{ Plan: plan }] }] };
       }

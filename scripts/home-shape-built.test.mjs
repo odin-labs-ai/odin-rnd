@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { agentGuide, renderLlms, unrecordedTools } from './agent-guide.mjs';
+import { agentGuide, renderLlms, unrecordedTools, witnessMeasures } from './agent-guide.mjs';
 import { projects } from './witness-records.mjs';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -397,14 +397,24 @@ test('both agent guides cite the dated measurements in the published data, in di
   assert.deepEqual([...unrecordedTools].sort(),
     ['pgvector-filter-recall', 'search-settle-meter']);
   for (const key of unrecordedTools) assert.equal(toolGuide[key]?.group, 'Odin tools', key);
-  // The exclusion holds only while no witness record names the tool: a record makes it listed, and its result required.
+  // The exclusion holds only while no witness record names the tool. With a record and its measure the tool is listed
+  // with its dated result; with a record and no measure the build stops.
   const experiments = JSON.parse(read('data/experiments.json'));
   const witnesses = projects.map(key => JSON.parse(read(`data/witnesses/${key}.json`)));
   for (const key of unrecordedTools) {
     assert.throws(() => agentGuide(experiments, [...witnesses, { project: key, metrics: [] }], guide.generatedAt),
       new RegExp(`the witness measure for tool '${key}' is missing`), key);
+    const record = { project: key, completedAt: '2026-12-09T00:00:00Z', metrics: [{ id: 'transition-check', numerator: 1, denominator: 2 }] };
+    witnessMeasures[key] = ['transition-check', 'transition checks passed'];
+    try {
+      const listed = agentGuide(experiments, [...witnesses, record], guide.generatedAt).tools.find(tool => tool.name === toolGuide[key].title);
+      assert.equal(listed?.latestResult.recordedAt, record.completedAt, key);
+      assert.equal(listed?.latestResult.text, '1 of 2 transition checks passed.', key);
+    } finally { delete witnessMeasures[key]; }
   }
-  const tools = Object.entries(toolGuide).filter(([key, tool]) => tool.group === 'Odin tools' && !unrecordedTools.has(key))
+  // The expected list follows the same rule as the guide, from the loaded witness records.
+  const tools = Object.entries(toolGuide)
+    .filter(([key, tool]) => tool.group === 'Odin tools' && !(unrecordedTools.has(key) && !witnesses.some(record => record.project === key)))
     .map(([, tool]) => tool);
   assert.deepEqual(guide.tools.map(tool => tool.name), tools.map(tool => tool.title));
   assert.ok(markdown.startsWith('# Odin Labs R&D\n\n> ' + guide.summary));

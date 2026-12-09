@@ -2,7 +2,20 @@
 // KEY=VALUE file read inside the program, NEVER from the command line (argv is visible to every local
 // process and lands in shell history). describe() is the only form that reaches a log or a receipt.
 // Nothing here opens a network connection: resolveUri reads at most the one connection file.
-import { readFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
+
+// Reads a connection file through ONE descriptor: opened non-blocking (a named pipe with no writer would otherwise
+// wait forever), refused unless it is a regular file, and read from that same descriptor. Returns the text and the
+// file's device + inode, so the report guard can protect the file that was actually read, even if its pathname is
+// replaced afterwards.
+export function readConnectionFile(p) {
+  const fd = openSync(p, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) throw Object.assign(new Error('not a regular file'), { notRegular: true });
+    return { text: readFileSync(fd, 'utf8'), dev: st.dev, ino: st.ino };
+  } finally { closeSync(fd); }
+}
 
 export const TARGET_KEYS = {
   atlas: { key: 'ATLAS_URI', fileVar: 'ATLAS_CONNECTION_FILE' },
@@ -34,7 +47,9 @@ const blank = (v) => typeof v === 'string' && v.trim() === '';
 // Every refusal below is exit 2 in the CLI and uses a constant message that names the setting, never its value or
 // the path it holds. A setting that was given but cannot be used is refused; it never falls back to another source,
 // and a URI that names no host (pgvector: no host, port or database) is refused before any client exists.
-export function resolveUri(target, { env = process.env, readFile = (p) => readFileSync(p, 'utf8'), connectionFile = null } = {}) {
+// Returns { uri, source, fileId }: fileId is the { dev, ino } of the connection file that was read (null for a URI
+// variable, or when an injected readFile returns plain text).
+export function resolveUri(target, { env = process.env, readFile = readConnectionFile, connectionFile = null } = {}) {
   const spec = TARGET_KEYS[target];
   if (!spec) throw new Error(`unknown target (known: ${Object.keys(TARGET_KEYS).join(', ')})`);
   const fromFlag = connectionFile !== null && connectionFile !== undefined;
@@ -50,6 +65,7 @@ export function resolveUri(target, { env = process.env, readFile = (p) => readFi
   }
   let uri;
   let source;
+  let fileId = null;
   if (env[spec.key] !== undefined) {
     uri = env[spec.key];
     source = `env ${spec.key}`;
@@ -58,7 +74,14 @@ export function resolveUri(target, { env = process.env, readFile = (p) => readFi
     let text;
     // Constant message, no cause: a URI put into the file variable by mistake would otherwise reach stderr inside
     // the filesystem error (which names the path it tried to open).
-    try { text = readFile(file); } catch { throw new Error(`could not read the file named by ${from}`); }
+    try {
+      const got = readFile(file);
+      if (typeof got === 'string') text = got;
+      else { text = got.text; fileId = { dev: got.dev, ino: got.ino }; }
+    } catch (e) {
+      if (e?.notRegular) throw new Error(`refused: the file named by ${from} is not a regular file`);
+      throw new Error(`could not read the file named by ${from}`);
+    }
     let vals;
     try { vals = parseEnvFile(String(text)); } catch { throw new Error(`could not parse the file named by ${from}`); }
     if (!vals[spec.key]?.trim()) throw new Error(`the file named by ${from} has no ${spec.key}= line with a value`);
@@ -72,12 +95,14 @@ export function resolveUri(target, { env = process.env, readFile = (p) => readFi
   // is accepted by both tools or refused by both with the same text (test/cross-tool-pg.test.mjs).
   if (target === 'pgvector') {
     if (!schemeFits(target, uri)) throw new Error(`the PG_URI from ${source} is not a postgres:// or postgresql:// URI`);
-    if (!namesExplicitPgTarget(uri)) throw new Error(`the PG_URI from ${source} must name a host, a port and a database (postgresql://user:password@host:port/db), each once`);
-    return { uri, source };
+    const problem = pgTargetProblem(uri);
+    if (problem === 'params') throw new Error(`the PG_URI from ${source} carries a query parameter other than host, port or sslmode; remove it`);
+    if (problem === 'target') throw new Error(`the PG_URI from ${source} must name a host, a port and a database (postgresql://user:password@host:port/db), each once`);
+    return { uri, source, fileId };
   }
   if (!schemeFits(target, uri)) throw new Error(`refused: the ${target} connection string from ${source} does not start with ${SCHEMES[target]}`);
   if (!MONGO_HOSTS.exec(String(uri))?.[1]?.trim()) throw new Error(`refused: the ${target} connection string from ${source} names no host; write the host into the connection string`);
-  return { uri, source };
+  return { uri, source, fileId };
 }
 
 // MongoDB: the driver's host list between `//` (or the `@`) and the next `/` or `?` must not be empty.
@@ -87,16 +112,32 @@ const MONGO_HOSTS = /^[^/]+:\/\/(?:[^:@]*(?::[^@]*)?@)?((?!:)[^/?@]*)/;
 // defaults), so a truncated URI (`postgresql://`, `postgresql://host/db`) could write into another database or
 // server. All three must be in the URI itself, read the way the pinned driver (pg-connection-string 2.14.1) reads
 // them: the host is a host= query parameter, else the URI's host; the port a port= parameter, else the URI's
-// port; the database the URI's path. The driver takes the LAST of repeated parameters, so a URI repeating
-// host, port, dbname or database is refused rather than guessed. A URI that does not parse is refused too.
-// (The same function as in tools/pgvector-filter-recall/src/connection.mjs; each tool stays installable on its own.)
-function namesExplicitPgTarget(uri) {
+// port; the database the URI's path. Each of host and port appears ONCE across the authority and the query (a
+// host= parameter would silently win over the authority's host), the port is a decimal 1-65535, and no query
+// parameter appears twice (the driver takes the last). A URI that does not parse is refused too.
+// The only query parameters passed on to the driver are host, port and sslmode. Any other (options=,
+// statement_timeout=, sslrootcert=, application_name=, dbname= ...) is refused: node-postgres lets
+// connection-string settings override the client's own, so a parameter could switch off the session timeouts.
+// (The same function and messages as tools/pgvector-filter-recall/src/connection.mjs; each tool stays installable
+// on its own, and test/cross-tool-pg.test.mjs feeds both the same URIs.)
+const PG_PARAMS = ['host', 'port', 'sslmode'];
+// null when the URI names one host, one port (1-65535) and a database, else 'params' or 'target'.
+function pgTargetProblem(uri) {
   let u;
-  try { u = new URL(uri); } catch { return false; }
-  if (['host', 'port', 'dbname', 'database'].some((k) => u.searchParams.getAll(k).length > 1)) return false;
-  const host = u.searchParams.get('host') || u.hostname;
-  const port = u.searchParams.get('port') || u.port;
-  return host !== '' && port !== '' && u.pathname.slice(1) !== '';
+  try { u = new URL(uri); } catch { return 'target'; }
+  // The RAW keys, as written: the driver re-encodes a URI holding a space or a malformed `%` before parsing it, so
+  // an encoded key (`p%6Frt`) would be `port` here but not for the driver, which would then take PGPORT.
+  const keys = u.search.length > 1 ? u.search.slice(1).split('&').map((p) => p.split('=')[0]) : [];
+  if (keys.some((k) => !PG_PARAMS.includes(k))) return 'params';
+  if (keys.length !== new Set(keys).size) return 'target';
+  const hostParam = u.searchParams.get('host');
+  const portParam = u.searchParams.get('port');
+  if ((hostParam !== null && u.hostname !== '') || (portParam !== null && u.port !== '')) return 'target';
+  const host = hostParam ?? u.hostname;
+  const port = portParam ?? u.port;
+  if (host === '' || u.pathname.slice(1) === '') return 'target';
+  if (!/^[0-9]{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) return 'target';
+  return null;
 }
 
 // The connection files this run could read, for the output guard (a report must never overwrite one of them).

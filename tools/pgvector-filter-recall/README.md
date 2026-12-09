@@ -26,18 +26,19 @@ What it runs, on seeded synthetic data (clustered unit vectors, rows assigned to
 ## First step
 
 ```
-cd tools/pgvector-filter-recall && pnpm install --frozen-lockfile
-(umask 077 && set -C && : > pg.env)
+cd tools/pgvector-filter-recall && pnpm install --frozen-lockfile && node -e "require('fs').closeSync(require('fs').openSync('pg.env', 'wx', 0o600))"
 ```
 
-That creates pg.env owner-only from the start, and stops with an error if pg.env already exists, so rerunning it
-never empties a saved file (check an existing one with `ls -l pg.env`). Open pg.env in an editor and add one line
+The last step runs only when the `cd` and the install succeeded, so pg.env is created inside this folder (whose
+`.gitignore` keeps `*.env` out of git). It is an exclusive create (`wx`), owner-only (mode 0600): any path named
+pg.env that already exists, a FIFO or a link included, makes it stop with an `EEXIST` error and nothing changed,
+so rerunning it never empties a saved file (check an existing one with `ls -l pg.env`). Open pg.env in an editor and add one line
 `PG_URI=postgresql://<user>:<password>@localhost:5432/db`, with your scratch server's port in place of 5432 (the
-host, the port and the database must all be in it). Point it at a THROWAWAY database with pgvector >= 0.8 already
-installed: run `CREATE EXTENSION vector;` yourself. The probe checks that the extension is installed and that the
-`vector` type resolves on the connection's `search_path` (the extension's schema must be on it). It exits 1
-before creating anything when either check fails, and it never installs the extension. The password then never
-appears on a command line or in shell history. Then:
+host, the port and the database must all be in it, each once). Point it at a THROWAWAY database with pgvector >= 0.8 already
+installed: run `CREATE EXTENSION vector;` yourself. The probe checks that the extension is installed and that
+`vector` on the connection's `search_path` is the extension's own type (the extension's schema must be on the
+path, ahead of any other type named vector). It exits 1 before creating anything when either check fails, and it
+never installs the extension. The password then never appears on a command line or in shell history. Then:
 
 ```
 PG_CONNECTION_FILE=./pg.env node bin/pgvector-filter-recall.mjs --fail-on-underfill
@@ -48,10 +49,12 @@ k 10, 3 builds) the run took 80 s on a laptop. **Expect exit 4 on the defaults**
 iterative scan off, which under-fills the small scopes, so the gate lists failing cells. That is the probe
 working; read which cells fail and which settings hold. This folder's `.gitignore` keeps `*.env` files out of
 git. Use `--rows`, `--scopes`, `--nq`, `--builds`, `--ef`,
-`--iterative`, `--arms` to match your own table, and `--json FILE` for every cell and build. `--json` names a NEW
-file: the probe creates it before connecting and refuses (exit 2) a file that already exists, or the connection
-file itself (also through a symlink or a hard link). It never overwrites a file. If the connection then fails, the
-file holds a one-line error record. A run interrupted before it finishes (Ctrl-C) leaves the file empty, and the next
+`--iterative`, `--arms` to match your own table (`--ef-construction` must be at least twice `--m`, as pgvector
+requires; a smaller pair exits 2 before any database work), and `--json FILE` for every cell and build. `--json`
+names a NEW file. The probe first constructs the driver's client (the driver parses the URI and opens nothing; a
+URI it cannot use exits 1 and claims no file), then creates the report file before connecting, and refuses (exit 2)
+a file that already exists, or the connection file itself (also through a symlink or a hard link). It never
+overwrites a file. If the connection then fails, the file holds a one-line error record. A run interrupted before it finishes (Ctrl-C) leaves the file empty, and the next
 run refuses that name too: pick a new one.
 
 Connection: a connection string on the command line is refused (exit 2). Use exactly one source: `PG_URI`, or a
@@ -61,16 +64,20 @@ the file you named. A setting that is set but empty (`--connection-file ""`, `PG
 refused (exit 2), so an unset shell variable never falls through to another source. So are a connection file that
 cannot be read, a file with no `PG_URI=` line, a URI whose scheme is not `postgres://` or `postgresql://`, and a
 URI that names no host, no port or no database (`postgresql://`, `postgresql://host/db`), because the driver
-would take the missing part from `PGHOST`, `PGPORT` or `PGDATABASE` (exit 2). The host may be the URI's host or a
-`host=` query parameter, the port the URI's port or a `port=` parameter; the database is the URI's path. A URI
-that repeats a `host`, `port`, `dbname` or `database` parameter is refused too: the driver uses the last one, so
-`?host=a&host=` would leave it an empty host. These messages name the setting, never its value or the file's path, so a URI
+would take the missing part from `PGHOST`, `PGPORT` or `PGDATABASE` (exit 2). The host is either the URI's host or
+a `host=` query parameter, never both (a `host=` parameter would silently win); the port likewise the URI's port
+or a `port=` parameter, never both, and a decimal from 1 to 65535; the database is the URI's path. The only query
+parameters accepted are `host`, `port` and `sslmode`, each at most once and spelled literally (a
+percent-encoded name such as `p%6Frt` is refused: the driver may not decode it). Any other (`options=`,
+`statement_timeout=`, `dbname=`, `sslrootcert=` ...) is refused with exit 2: node-postgres lets connection-string
+settings override the client's own, so one could switch off the session timeouts below. These messages name the setting, never its value or the file's path, so a URI
 pasted into the wrong setting does not reach the terminal. A failed connection prints the source and the driver's
 error code (for example `ECONNREFUSED`), not the driver's message. A connection attempt that has not completed
 PostgreSQL startup after 10 seconds is abandoned and prints `could not connect using <source>` (exit 1). A connection lost during the run ends it with
 exit 1 and the error `lost the connection from <source>` plus the driver's error code; the report (and the
-`--json` file) is still written and names the scratch schema. The report names the connection source, not a host: the
-host a URI shows is not always the one the driver uses (a `host=` query parameter wins).
+`--json` file) is still written and names the scratch schema. A close of the connection that fails after the run
+is an error too: exit 1 with `could not close the connection from <source>` plus the code; the measured cells stay
+in the report and the gate is not evaluated. The report names the connection source, not a host.
 
 Timeouts: the session starts with `lock_timeout` 30 s (a statement waiting on another session's lock, such as a
 `CREATE SCHEMA` behind an open transaction, fails) and `statement_timeout` 1 hour (the defaults take about 80 s
@@ -101,7 +108,9 @@ postfilter form is gated like the other index forms, so on the default scopes `-
 `--fail-on-underfill` exits 4. That is intended: the form exists to prove the gate can go red. A scope as large as
 the table, or `--min-recall 0` alone, lets it pass, as long as every forced cell used HNSW in every plan.
 
-Recall scoring: a returned row is a hit when it is in the exact top-k. When the exact answer is a full k rows, a
+Recall scoring: the exact scan for each shape must return min(k, rows in that shape) rows, which the loaded
+fixture guarantees; fewer (rows the probe loaded are not visible) ends the run with exit 1 before anything is
+scored, so an empty ground truth can never pass a gate. A returned row is a hit when it is in the exact top-k. When the exact answer is a full k rows, a
 returned row outside it at the k-th distance (within 1e-6) is an equal-distance swap and counts as a hit only in
 place of a missing exact row that is itself at the k-th distance; it never covers a strictly closer missed row.
 
@@ -146,15 +155,17 @@ sizes before relying on it.
 - Input handling: `test/classes.test.mjs` runs the CLI entry once per case of each input class (typo option,
   empty value, option-shaped value, blank number, repeated value or option, `--json` naming an existing file or the
   connection file directly or through a link, an unreadable connection file whose URI must not reach the terminal,
-  a connect error, blank or unusable connection settings, a URI with a `host=` parameter): 42 cases. Each refused
-  case asserts exit 2, that no client was made, that no file was created or changed, and that the output carries no
-  path or password. On the code before this change 32 of the 42 fail; the other 10 were already refused.
+  a connect error, blank or unusable connection settings, a URI with both an authority host and a `host=`
+  parameter): 43 cases. Each refused case asserts exit 2, that no client was made (for an output-path refusal,
+  which comes after the client is constructed: that no connection was attempted), that no file was created or
+  changed, and that the output carries no path or password. On the code before this change 32 of the first 42
+  fail; the other 10 were already refused.
 - Connection target, timeout, lost connection and gate counting: `test/connection-and-gate.test.mjs` refuses
   seven URIs that name no host or no database (exit 2, no client made, even with `PGHOST` and `PGDATABASE` set),
   checks that the client is created with a finite connect timeout, drops the connection mid-run with a stub
   client that emits `error` the way node-postgres does (exit 1, a sanitized error, the scratch schema named), and
   checks that a cell failing two gates is counted and listed once. Its 13 refusal rows include a repeated `host=`
-  (the last one empty), a repeated `port=` or `dbname=`, and URIs without a port, run with `PGPORT` set.
+  (the last one empty), a repeated `port=` or `sslmode=`, and URIs without a port, run with `PGPORT` set.
 - Run safety: `test/run-safety.test.mjs` runs 12 argument rows (a `mongodb://` or `mongodb+srv://` URI in an
   option, and bad values in `--schema`, `--arms`, `--iterative`, `--rows`, `--ef`, `--min-recall`, `--noise`,
   `--json`), each asserting exit 2, no client made, and that the output does not carry the value. It checks that
@@ -162,14 +173,28 @@ sizes before relying on it.
   `statement_timeout` at startup. With the fake client, it checks that a lock timeout on `CREATE SCHEMA` fills the
   `--json` report, that a failure at the start of build two keeps build one's six cells, and that a `vector`
   type missing from the `search_path` stops the run before anything is created (exit 1).
+- Preflight and close: `test/preflight-and-close.test.mjs` (28 tests) refuses a host or port given in both the
+  authority and the query, a port outside 1-65535, query parameters that could override the timeouts
+  (`statement_timeout`, `lock_timeout`, `query_timeout`, `options`, `sslrootcert`, `application_name`, `dbname`),
+  and percent-encoded or empty parameter names, each with exit 2 and no client made. It checks, with the real
+  driver and `PGHOST`, `PGPORT` and `PGDATABASE` set, that accepted URIs reach their own host, port and database,
+  and checks the driver's effective startup settings for an accepted URI.
+  It checks that a failed close exits 1 with the cells kept, that a client constructor failure claims no report
+  file (a retry with the same `--json` works), that a shadowing `vector` type stops the run before `CREATE SCHEMA`,
+  that `--m 40 --ef-construction 64` exits 2 with no client made, that an exact scan returning no rows exits 1
+  instead of passing the gates, that a `CREATE SCHEMA` whose reply was lost is reported as unknown with the schema
+  name, and that the fake shows no HNSW plan for a build whose HNSW index was not created. It also runs the live
+  test against a local server that accepts the socket and never answers: the live test must fail within the
+  10-second connect timeout (on the code before this change it hung).
 - Live: the default run above exited 4 with 18 failing cells (6 forced/off, 3 planner/off, 9 postfilter),
   measured before a forced cell could fail on its HNSW plan count. The live test asserts that iterative off and postfilter
   under-fill a 20-row scope while relaxed_order fills it, across 2 builds, and that every forced cell used the
-  HNSW index in every plan.
-- Limits of the offline proof: the fake models plans and HNSW candidate sets coarsely (its forced plan follows
-  the table name and session settings, not a recorded `CREATE INDEX`, and its non-iterative candidate cap is not
-  applied to every query form), and the create-only check matches statement shapes, not which schema a write
-  lands in. The live test is the authority on plans and recall.
+  HNSW index in every plan. It uses the CLI's client configuration (connect timeout and session timeouts) and
+  connects inside its cleanup block.
+- Limits of the offline proof: the fake models plans and HNSW candidate sets coarsely (an HNSW plan needs an
+  HNSW index the run created on that table, then follows the session settings, not a cost model; its
+  non-iterative candidate cap is not applied to every query form), and the create-only check matches statement
+  shapes, not which schema a write lands in. The live test is the authority on plans and recall.
 
 ## Tests
 
@@ -177,7 +202,7 @@ sizes before relying on it.
 node --test test/*.test.mjs
 ```
 
-That runs 90 tests; the live one skips unless `PGFR_LIVE=1`. To run it against the throwaway database in pg.env:
+That runs 119 tests (about 10 s: one of them waits out the 10-second connect timeout); the live one skips unless `PGFR_LIVE=1`. To run it against the throwaway database in pg.env:
 
 ```
 PGFR_LIVE=1 PG_CONNECTION_FILE=./pg.env node --test test/*.test.mjs
@@ -190,6 +215,9 @@ With `PGFR_LIVE=1` a missing or double connection fails the live test instead of
 The probe only creates. Each run makes a new scratch schema (`pgfr_<time>_<random>`, refused if it already
 exists) holding a base table plus one table copy per build, and the report names it. The report tells you to
 remove the schema only when this run's `CREATE SCHEMA` succeeded (`schemaCreated: true` in the JSON). A run
-refused because the schema already exists says it created no scratch schema, and that schema is not the probe's. The probe never removes
+refused because the schema already exists says it created no scratch schema, and that schema is not the probe's.
+When the `CREATE SCHEMA` itself got no reply (the connection failed while it ran; `schemaCreated: null` in the
+JSON), the server may have created it: the report names the schema and says to check whether it exists and remove
+it if so. A refusal from the server (an error PostgreSQL returned) means nothing was created. The probe never removes
 anything. The live test names the scratch schema it created in a test diagnostic. The simplest cleanup is to run against a throwaway container and stop it. On a shared database, have
 its owner remove the named scratch schema with their usual admin tooling.

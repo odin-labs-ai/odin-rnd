@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { clientConfig } from '../bin/pgvector-filter-recall.mjs';
 import { resolvePgUri } from '../src/connection.mjs';
 import { scratchSchemaName } from '../src/sql.mjs';
 import { runProbe } from '../src/run.mjs';
@@ -13,11 +14,13 @@ const live = process.env.PGFR_LIVE === '1';
 
 test('live pgvector: iterative scan fills a 20-row scope; KNOWN-RED: iterative off and the post-filter form under-fill it', { skip: !live, timeout: 600000 }, async (t) => {
   const pg = (await import('pg')).default;
-  const client = new pg.Client({ connectionString: resolvePgUri().uri });
-  await client.connect();
+  // the CLI's own client configuration: a finite connect timeout and the session timeouts
+  const client = new pg.Client(clientConfig(resolvePgUri().uri));
   const schema = scratchSchemaName();
   let r;
   try {
+    // connect inside the try, so a failed or timed-out connect still reaches client.end()
+    await client.connect();
     r = await runProbe(client, {
       schema, rows: 20000, dims: 32, scopeSizes: [20, 2000], broad: true, nq: 20, k: 10, builds: 2,
       arms: ['forced'], iterative: ['off', 'relaxed_order'], efSearch: [40], m: 16, efConstruction: 64,
@@ -25,7 +28,7 @@ test('live pgvector: iterative scan fills a 20-row scope; KNOWN-RED: iterative o
     });
     // name the scratch schema this run created before any assertion can fail, so its owner can remove it
     if (r.schemaCreated) t.diagnostic(`scratch schema left in place: ${schema} (README section Cleanup)`);
-  } finally { await client.end(); }
+  } finally { await client.end().catch(() => {}); }
   assert.equal(r.error, undefined, r.error);
   const c = (arm, it, shape) => r.rows.find((x) => x.arm === arm && x.iterative_scan === it && x.shape === shape);
   assert.equal(c('forced', 'relaxed_order', 's0_20').spread.underFill.max, 0, 'iterative scan should fill the 20-row scope');

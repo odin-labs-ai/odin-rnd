@@ -6,7 +6,7 @@
 // Lag is timed from the server's acknowledgement of each insert, so an unacknowledged write concern (w=0) is
 // refused at setup and every insert result must carry acknowledged: true.
 // A driver error is reported by class and code only (src/errors.mjs): its message can quote the host or user.
-// Setup deadlines: the scratch check, the claim insert and each index-status read carry the driver's maxTimeMS (a
+// Setup deadlines: the scratch check, the claiming createCollection and each index-status read carry the driver's maxTimeMS (a
 // SERVER-side limit; the pinned driver 7.9.1 marks the client-side timeoutMS "has no effect", and createSearchIndex
 // takes no options). A server that stops answering altogether is cut off by the meter's setup deadline
 // (src/meter.mjs, 11 minutes), after which teardown closes the client.
@@ -14,13 +14,16 @@
 import { MeterError, driverFailure } from '../errors.mjs';
 
 const ACK = 'the server did not acknowledge the insert; the meter times lag from the acknowledgement, so it needs an acknowledged write concern (w=1 or majority)';
+// The most dimensions Atlas Vector Search documents for a `vector` field's numDimensions.
+export const MAX_DIMS = 8192;
 export function atlasVectorAdapter({ uri, dims, indexReadyTimeoutMs = 600000, dbName = `settle_meter_${Date.now().toString(36)}_${Math.floor(Math.random() * 36 ** 4).toString(36)}`, loadDriver = () => import('mongodb'), setupStepTimeoutMs = 30000 }) {
   if (!/^[A-Za-z0-9_]{1,63}$/.test(dbName)) throw new Error('scratch database name must be [A-Za-z0-9_]');
+  if (!Number.isInteger(dims) || dims < 1 || dims > MAX_DIMS) throw new Error(`--dims for atlas must be an integer from 1 to ${MAX_DIMS} (the most Atlas Vector Search documents for numDimensions)`);
   let client;
   let coll;
-  let created = null; // set only once THIS run's claim insert (fixed _id, below) was acknowledged
+  let created = null; // set only once THIS run's createCollection of the probes collection succeeded
   const INDEX = 'settle_meter_idx';
-  const CLAIM_ID = 'settle_meter_claim';
+  const CLAIM_FIELD = `settle_meter_run_${dbName}`;
   async function init() {
     if (client) return;
     let MongoClient;
@@ -40,20 +43,21 @@ export function atlasVectorAdapter({ uri, dims, indexReadyTimeoutMs = 600000, db
         await client.connect();
         const existing = await client.db(dbName).listCollections({}, { nameOnly: true, maxTimeMS: setupStepTimeoutMs }).toArray();
         if (existing.length) throw new MeterError(`database ${dbName} already has collections; the meter only writes into a new scratch database`);
-        coll = client.db(dbName).collection('probes');
-        const w = coll.writeConcern?.w;
+        const w = client.db(dbName).collection('probes').writeConcern?.w;
         if (w === 0 || w === '0') throw new MeterError(`refused: the connection asks for unacknowledged writes (w=0). ${ACK}`);
-        // The claim: the seed carries a fixed _id, so of two runs that both saw an empty database only the first
-        // insert succeeds (the _id index is unique on every server version); the other gets a duplicate-key error.
-        let seeded;
+        // The claim: an explicit create of the probes collection, which the server refuses (NamespaceExists, code 48)
+        // when the collection already exists, e.g. created by another client after the check above. The options carry
+        // this run's own validator (with validation off, so it checks nothing), so they can never be identical to an
+        // existing collection's: a server that accepts a repeated create with identical options still refuses this one.
         try {
-          seeded = await coll.insertOne({ _id: CLAIM_ID, probe: -1, embedding: Array.from({ length: dims }, (_, i) => (i === 0 ? 1 : 0)) }, { maxTimeMS: setupStepTimeoutMs });
+          coll = await client.db(dbName).createCollection('probes', {
+            validator: { [CLAIM_FIELD]: { $exists: false } }, validationLevel: 'off', maxTimeMS: setupStepTimeoutMs,
+          });
         } catch (e) {
-          if (e?.code === 11000) throw new MeterError(`database ${dbName} is already in use by another run; the meter only writes into a new scratch database`);
+          if (e?.code === 48) throw new MeterError(`collection ${dbName}.probes already exists (another client or run created it); the meter only writes into a new scratch collection`);
           throw e;
         }
-        if (seeded?.acknowledged !== true) throw new MeterError(ACK);
-        created = { collection: `${dbName}.probes` }; // this run's acknowledged claim: the probes collection is its own
+        created = { collection: `${dbName}.probes` }; // only after the create succeeded: the probes collection is this run's
         const t0 = Date.now();
         await coll.createSearchIndex({
           name: INDEX,

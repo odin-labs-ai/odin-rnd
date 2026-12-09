@@ -202,7 +202,7 @@ test('the probe refuses a schema that already exists and an old pgvector with it
   // a CREATE SCHEMA that itself fails (created concurrently after the check) is not this run's schema either
   const racing = fakePg();
   const raceQuery = racing.query;
-  racing.query = (text, params) => (text === 'CREATE SCHEMA pgfr_test' ? Promise.reject(new Error('schema "pgfr_test" already exists')) : raceQuery(text, params));
+  racing.query = (text, params) => (text === 'CREATE SCHEMA pgfr_test' ? Promise.reject(Object.assign(new Error('schema "pgfr_test" already exists'), { severity: 'ERROR', code: '42P06' })) : raceQuery(text, params));
   const r0 = await runProbe(racing, small());
   assert.equal(r0.schemaCreated, false);
   assert.doesNotMatch(renderText(r0), /remove it/);

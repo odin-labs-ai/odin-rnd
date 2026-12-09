@@ -43,7 +43,9 @@ export function randomVector(rng, dims) {
 }
 
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const realNow = () => Number(process.hrtime.bigint() / 1000000n);
+// Fractional milliseconds: the CLI accepts a fractional --give-up-ms, so the deadline comparison keeps sub-millisecond
+// precision; values are rounded only when the text report prints them.
+const realNow = () => performance.now();
 
 // Resolves to LATE when `promise` has not settled within `ms` real milliseconds. The timer is always cleared,
 // so a fast promise never keeps the process alive. A late rejection of the abandoned promise is swallowed.
@@ -96,10 +98,14 @@ export async function measureSettle(adapter, {
         const dt = t - t0;
         if (found === LATE) {
           timeouts.push(i); onProbe({ i, timeout: true });
-          const settled = Promise.resolve(pending).then(() => true, () => true);
-          if ((await within(settled, stuckSearchMs)) === LATE) {
+          // The timeout sample stays; a search that then FAILS (rather than answering late) stops the run with the
+          // adapter's sanitized error, instead of being read as one more visibility timeout.
+          const settled = Promise.resolve(pending).then(() => null, (e) => e ?? new Error(`probe ${i}: the search failed`));
+          const late = await within(settled, stuckSearchMs);
+          if (late === LATE) {
             throw new Error(`probe ${i}: the search was still running ${stuckSearchMs} ms after --give-up-ms ${giveUpMs} ran out, so the run stopped`);
           }
+          if (late !== null) throw late;
           break;
         }
         if (found && t <= deadline) {
@@ -111,6 +117,8 @@ export async function measureSettle(adapter, {
         first = false;
         if (t >= deadline) { timeouts.push(i); onProbe({ i, timeout: true }); break; }
         await sleep(Math.min(pollMs, deadline - t));
+        // A late wakeup must not start a search outside the window (one exactly at the deadline still runs).
+        if (now() > deadline) { timeouts.push(i); onProbe({ i, timeout: true }); break; }
       }
     }
   } catch (e) {
@@ -152,7 +160,8 @@ export function renderText(r) {
     `  probes ${r.n}, poll ${r.pollMs} ms, give-up ${r.giveUpMs} ms, dims ${r.dims}`,
   ];
   if (r.indexReadyMs !== undefined) lines.push(`  index create -> queryable: ${r.indexReadyMs} ms (paid once per index build)`);
-  if (s) lines.push(`  write -> searchable lag: p50 ${s.p50} ms, p95 ${s.p95} ms, p99 ${s.p99} ms, max ${s.max} ms (min ${s.min}; includes the round-trip of the search that found it)`);
+  const ms = (x) => Math.round(x * 10) / 10; // display only: one decimal
+  if (s) lines.push(`  write -> searchable lag: p50 ${ms(s.p50)} ms, p95 ${ms(s.p95)} ms, p99 ${ms(s.p99)} ms, max ${ms(s.max)} ms (min ${ms(s.min)}; includes the round-trip of the search that found it)`);
   // Printed whenever a probe was searched, also when every search timed out (no latency summary then). The count is
   // out of the first searches actually issued, which is fewer than --n when the run stopped early.
   const issued = r.firstSearches ?? (r.latenciesMs?.length ?? 0) + r.timeouts.length;

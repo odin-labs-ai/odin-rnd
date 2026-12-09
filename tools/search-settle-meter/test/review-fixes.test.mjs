@@ -47,7 +47,7 @@ function fakePg({ log = [], configs = [], delayNonSelectMs = 0, delayVersionMs =
       if (this.dead) throw new Error('Client has encountered a connection error and is not queryable');
       if (!sql.startsWith('SELECT') && delayNonSelectMs) await wait(delayNonSelectMs);
       if (sql.startsWith('SELECT extversion')) return { rows: [{ extversion: '0.8.0' }] };
-      if (sql.startsWith('SELECT to_regtype')) return { rows: [{ t: regtype }] };
+      if (sql.startsWith('SELECT to_regtype')) return { rows: [{ resolved: regtype ? 16385 : null, owned: regtype === 'vector' }] };
       if (sql.startsWith('SELECT current_setting')) { if (delayVersionMs) await wait(delayVersionMs); return { rows: [{ pg: '17', vector: '0.8.0' }] }; }
       if (sql.startsWith('SELECT probe')) {
         // The connection dies right after this search answered (emitted at once, so the fake needs no timing).
@@ -62,7 +62,7 @@ function fakePg({ log = [], configs = [], delayNonSelectMs = 0, delayVersionMs =
 
 function fakeMongo({ delayBuildInfoMs = 0, closeRejects = false, opts = [] } = {}) {
   const coll = {
-    async insertOne(doc, o) { if (doc._id !== undefined) opts.push(['claim insert', o]); return { acknowledged: true }; },
+    async insertOne() { return { acknowledged: true }; },
     async createSearchIndex() {},
     listSearchIndexes(name, o) { opts.push(['index status', o]); return { toArray: async () => [{ queryable: true }] }; },
     aggregate(p) { return { toArray: async () => [{ probe: p[0].$vectorSearch.filter.probe.$eq }] }; },
@@ -73,6 +73,7 @@ function fakeMongo({ delayBuildInfoMs = 0, closeRejects = false, opts = [] } = {
       return {
         listCollections: (f, o) => { opts.push(['scratch check', o]); return { toArray: async () => [] }; },
         collection: () => coll,
+        async createCollection(c, o) { opts.push(['claim create', o]); return coll; },
         command: async () => { if (delayBuildInfoMs) await wait(delayBuildInfoMs); return { version: 'fake' }; },
       };
     }
@@ -94,6 +95,11 @@ test('#6: a connection string without an explicit host (pgvector: or database) i
     ['pgvector', 'postgresql://h', false],
     ['pgvector', 'postgresql://h/', false],
     ['pgvector', 'postgresql://?host=h', false],
+    // each missing exactly one part, with an explicit valid port: a port-only check cannot pass these
+    ['pgvector', cred('postgresql') + ':5432/db', false],
+    ['pgvector', 'postgresql:///db?port=5432', false],
+    ['pgvector', cred('postgresql') + 'h:5432', false],
+    ['pgvector', cred('postgresql') + 'h:5432/', false],
     ['pgvector', cred('postgresql') + 'h:5432/db', true],
     ['pgvector', cred('postgresql') + encodeURIComponent('/tmp/' + SOCK) + ':5432/db', true],
     ['pgvector', 'postgresql:///db?host=%2Ftmp&port=5432', true],
@@ -183,30 +189,38 @@ test('#15: a setup that never finishes ends in a reported failure and a teardown
 });
 
 test('#15: the report names scratch that a cut-off setup step created, read after teardown', async () => {
+  // setup stays pending through the deadline; teardown (closing the client) releases it, and the abandoned step
+  // then assigns the scratch name, as a CREATE whose reply arrives while the connection closes would
   let created = null;
+  let release;
+  const gate = new Promise((r) => { release = r; });
   const a = {
     name: 'late-claim', teardownAlways: true, get createdScratch() { return created; },
-    async setup() { throw new Error('setup step failed'); }, async write() {}, async probe() { return true; },
-    async teardown() { created = { schema: 'settle_meter_late' }; }, // the abandoned step landed while closing
+    async setup() { await gate; created = { schema: 'settle_meter_late' }; }, async write() {}, async probe() { return true; },
+    async teardown() { release(); await new Promise((r) => setImmediate(r)); },
   };
-  const r = await orHung(measureSettle(a, { n: 1 }));
+  const r = await orHung(measureSettle(a, { n: 1, setupTimeoutMs: 40 }));
   assert.notEqual(r, 'HUNG');
+  assert.match(r.error, /setup did not finish within 40 ms/);
   assert.deepEqual(r.scratch, { schema: 'settle_meter_late' });
 });
 
 test('#15: every pgvector setup statement carries a client-side query_timeout', async () => {
   const log = [];
-  await measureSettle(pgA({ log }), { n: 1 });
-  const setup = log.slice(0, log.findIndex((q) => q.sql.startsWith('INSERT')));
+  const run = await measureSettle(pgA({ log }), { n: 1 });
+  assert.equal(run.verdict, 'OK', run.reason); // setup completed, so every setup statement was issued
+  const firstInsert = log.findIndex((q) => q.sql.startsWith('INSERT'));
+  assert.ok(firstInsert > 0, 'no INSERT was recorded');
+  const setup = log.slice(0, firstInsert);
   assert.ok(setup.length >= 5);
   for (const q of setup) assert.ok(Number.isFinite(q.queryTimeout) && q.queryTimeout > 0, `no query_timeout on: ${q.sql}`);
 });
 
-test('#15: the Atlas scratch check, claim insert and index-status reads carry maxTimeMS', async () => {
+test('#15: the Atlas scratch check, claiming create and index-status reads carry maxTimeMS', async () => {
   const opts = [];
   const r = await measureSettle(atlasVectorAdapter({ uri: 'mongodb://h', dims: 4, dbName: 'settle_meter_f', loadDriver: fakeMongo({ opts }) }), { n: 1 });
   assert.equal(r.verdict, 'OK', r.reason);
-  assert.deepEqual(opts.map(([step]) => step), ['scratch check', 'claim insert', 'index status']);
+  assert.deepEqual(opts.map(([step]) => step), ['scratch check', 'claim create', 'index status']);
   for (const [step, o] of opts) assert.ok(Number.isFinite(o?.maxTimeMS) && o.maxTimeMS > 0, `no maxTimeMS on the ${step}`);
 });
 
@@ -251,6 +265,7 @@ for (const label of ['pgvector', 'atlas']) {
   test(`#33: ${label} index create -> queryable excludes the version query that follows it`, async () => {
     const r = await measureSettle(label === 'atlas' ? atlasA({ delayBuildInfoMs: 1000 }) : pgA({ delayVersionMs: 1000 }), { n: 1 });
     assert.equal(r.verdict, 'OK', r.reason);
+    assert.ok(Number.isFinite(r.indexReadyMs) && r.indexReadyMs >= 0, `indexReadyMs is ${r.indexReadyMs}, not a duration`);
     assert.ok(r.indexReadyMs < 500, `indexReadyMs ${r.indexReadyMs} includes the 1000 ms version query`);
   });
 }

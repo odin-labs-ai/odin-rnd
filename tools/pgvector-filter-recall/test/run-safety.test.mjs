@@ -70,7 +70,7 @@ test('#5 timeouts: the client config bounds lock waits, statements and reads, an
   try {
     const blocked = fakePg();
     const orig = blocked.query;
-    blocked.query = (text, params) => (text === 'CREATE SCHEMA pgfr_locked' ? Promise.reject(Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' })) : orig(text, params));
+    blocked.query = (text, params) => (text === 'CREATE SCHEMA pgfr_locked' ? Promise.reject(Object.assign(new Error('canceling statement due to lock timeout'), { severity: 'ERROR', code: '55P03' })) : orig(text, params));
     const o = quiet();
     assert.equal(await main([...SMALL, '--schema', 'pgfr_locked', '--json', join(d, 'r.json')], { ...o, env: { PG_URI: goodUri() }, makeClient: () => blocked }), 1);
     const report = JSON.parse(readFileSync(join(d, 'r.json'), 'utf8'));
@@ -97,11 +97,11 @@ test('#8 partial run: a failure at the start of build two keeps build one\'s cel
 test('#9 search_path: the vector type not resolving stops the run before the scratch schema, exit 1', async () => {
   const pg = fakePg({ vectorOnPath: false });
   const r = await runProbe(pg, small());
-  assert.match(r.error ?? '', /the vector type does not resolve on this connection's search_path/);
+  assert.match(r.error ?? '', /the type `vector` on this connection's search_path is not the vector extension's type/);
   assert.equal(r.schemaCreated, false);
   assert.ok(!pg.statements.some((s) => /^CREATE /.test(s)), 'nothing was created');
   const o = quiet();
   assert.equal(await main([...SMALL, '--schema', 'pgfr_nopath'], { ...o, env: { PG_URI: goodUri() }, makeClient: () => fakePg({ vectorOnPath: false }) }), 1);
-  assert.match(o.out.join('\n'), /does not resolve on this connection's search_path/);
+  assert.match(o.out.join('\n'), /is not the vector extension's type/);
   assert.match(o.out.join('\n'), /this run created no scratch schema/);
 });

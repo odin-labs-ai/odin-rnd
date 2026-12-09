@@ -1,6 +1,7 @@
 // One test per case of each input-handling class (argument parsing, output writes, error text, connection
 // resolution), each run through the real CLI entry (main, with injected env and client factory), so every case
-// reports on its own. Every refused case asserts exit 2, that no database client was made, that no file was
+// reports on its own. Every refused case asserts exit 2, that no database client was made (for an output-path
+// refusal, which comes after the client is constructed: that no connection was attempted), that no file was
 // created or changed in its own fresh temporary directory, and that the output carries no path or secret.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,17 +27,17 @@ const SMALL = ['--rows', '1500', '--dims', '16', '--scopes', '15,300', '--nq', '
 
 // Runs main; every client made is counted. refuse: the made client refuses to connect (default true).
 async function run(argv, env, { refuse = true, connectError } = {}) {
-  const out = []; const s = { made: 0 };
+  const out = []; const s = { made: 0, connects: 0 };
   const makeClient = () => {
     s.made++;
-    if (!refuse) return fakePg();
-    return { on() {}, async connect() { throw connectError ?? new Error('refused in test'); }, async end() {}, async query() { throw new Error('not connected'); } };
+    if (!refuse) { const c = fakePg(); const connect = c.connect; c.connect = () => { s.connects++; return connect(); }; return c; }
+    return { on() {}, async connect() { s.connects++; throw connectError ?? new Error('refused in test'); }, async end() {}, async query() { throw new Error('not connected'); } };
   };
   const code = await main(argv, { env, log: (x) => out.push(String(x)), err: (x) => out.push(String(x)), makeClient });
-  return { code, made: s.made, text: out.join('\n') };
+  return { code, made: s.made, connects: s.connects, text: out.join('\n') };
 }
 
-// setup(d) -> { argv, env?, refuse?, keep?: [files whose bytes must not change], notIn?: [strings], match? }
+// setup(d) -> { argv, env?, refuse?, clientBuilt?, keep?: [files whose bytes must not change], notIn?: [strings], match? }
 function refused(row, label, setup) {
   test(`${row}: ${label}`, async () => {
     const d = fresh();
@@ -45,7 +46,10 @@ function refused(row, label, setup) {
     const keep = (c.keep ?? []).map((f) => [f, readFileSync(f, 'utf8')]);
     const r = await run(c.argv, c.env ?? { PG_URI: goodUri() }, { refuse: c.refuse ?? true });
     assert.equal(r.code, 2, `exit 2, got ${r.code}: ${r.text.slice(0, 160)}`);
-    assert.equal(r.made, 0, 'no client was made');
+    // An output-path refusal comes after the client is constructed (the driver parses the URI first, opening
+    // nothing; row 4c2e4e15 #8), so for those rows the check is that no connection was attempted.
+    if (c.clientBuilt) assert.equal(r.connects, 0, 'no connection was attempted');
+    else assert.equal(r.made, 0, 'no client was made');
     assert.deepEqual(readdirSync(d).sort(), before, 'no file was created');
     for (const [f, bytes] of keep) assert.equal(readFileSync(f, 'utf8'), bytes, `${f.slice(d.length)} is unchanged`);
     for (const s of [SECRET, d, ...(c.notIn ?? [])]) assert.ok(!r.text.includes(s), `the output carries no ${s === SECRET ? 'secret' : s === d ? 'path' : JSON.stringify(s)}: ${r.text.slice(0, 160)}`);
@@ -86,6 +90,7 @@ const outputCase = (label, pick) => refused('class 2 output path', label, (d) =>
     argv: [...SMALL, ...(viaEnv ? [] : ['--connection-file', f]), '--json', target],
     env: viaEnv ? { PG_CONNECTION_FILE: f } : {},
     refuse: false,
+    clientBuilt: true,
     keep: [f, join(d, 'earlier.json')],
   };
 });
@@ -127,13 +132,16 @@ conn5('a file without a PG_URI line', (d) => ({ env: { PG_CONNECTION_FILE: connF
 conn5('a mongodb:// URI in PG_URI', () => ({ env: { PG_URI: mongoUri() } }));
 conn5('a mongodb:// URI in the connection file', (d) => ({ env: {}, argv: ['--connection-file', connFile(d, `PG_URI=${mongoUri()}\n`)] }));
 
-test('#5 host: the report never names a host the driver may not use (a host= query parameter wins in node-postgres)', async () => {
+// A host= parameter would win over the authority's host in node-postgres, so a URI naming both is refused
+// (row 4c2e4e15 #5); the report of an accepted run names the connection source, never a host.
+refused('#5 host', 'a host in the authority and a different host= parameter', () => ({ argv: SMALL, env: { PG_URI: cred('postgresql', 'u', SECRET) + 'scratch.example:5432/d?host=other.example' }, refuse: false, notIn: ['scratch.example', 'other.example'], match: /must name a host, a port and a database .*each once/ }));
+test('#5 host: the report names the connection source, never the host', async () => {
   const d = fresh();
   const out = join(d, 'r.json');
-  const r = await run([...SMALL, '--json', out], { PG_URI: cred('postgresql', 'u', SECRET) + 'scratch.example:5432/d?host=other.example' }, { refuse: false });
+  const r = await run([...SMALL, '--json', out], { PG_URI: cred('postgresql', 'u', SECRET) + 'scratch.example:5432/d' }, { refuse: false });
   assert.equal(r.code, 0, r.text);
   const report = JSON.parse(readFileSync(out, 'utf8'));
   assert.deepEqual(report.target, { source: 'env PG_URI' });
   const all = r.text + readFileSync(out, 'utf8');
-  assert.ok(!all.includes('scratch.example') && !all.includes('other.example') && !all.includes(SECRET));
+  assert.ok(!all.includes('scratch.example') && !all.includes(SECRET));
 });

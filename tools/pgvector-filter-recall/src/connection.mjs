@@ -56,7 +56,9 @@ export function resolvePgUri({ env = process.env, connectionFile = null, readFil
     throw new Error('no connection: set PG_URI, or PG_CONNECTION_FILE (a KEY=VALUE file holding PG_URI=...), or pass --connection-file');
   }
   if (!PG_SCHEME.test(uri)) throw new Error(`the PG_URI from ${source} is not a postgres:// or postgresql:// URI`);
-  if (!namesExplicitTarget(uri)) throw new Error(`the PG_URI from ${source} must name a host, a port and a database (postgresql://user:password@host:port/db), each once`);
+  const problem = pgTargetProblem(uri);
+  if (problem === 'params') throw new Error(`the PG_URI from ${source} carries a query parameter other than host, port or sslmode; remove it`);
+  if (problem === 'target') throw new Error(`the PG_URI from ${source} must name a host, a port and a database (postgresql://user:password@host:port/db), each once`);
   return { uri, source, file };
 }
 
@@ -64,13 +66,31 @@ export function resolvePgUri({ env = process.env, connectionFile = null, readFil
 // defaults), so a truncated URI (`postgresql://`, `postgresql://host/db`) could write into another database or
 // server. All three must be in the URI itself, read the way the pinned driver (pg-connection-string 2.14.1) reads
 // them: the host is a host= query parameter, else the URI's host; the port a port= parameter, else the URI's
-// port; the database the URI's path. The driver takes the LAST of repeated parameters, so a URI repeating
-// host, port, dbname or database is refused rather than guessed. A URI that does not parse is refused too.
-function namesExplicitTarget(uri) {
+// port; the database the URI's path. Each of host and port appears ONCE across the authority and the query (a
+// host= parameter would silently win over the authority's host), the port is a decimal 1-65535, and no query
+// parameter appears twice (the driver takes the last). A URI that does not parse is refused too.
+// The only query parameters passed on to the driver are host, port and sslmode, spelled literally (a
+// percent-encoded name is refused). Any other (options=,
+// statement_timeout=, sslrootcert=, application_name=, dbname= ...) is refused: node-postgres lets
+// connection-string settings override the client's own, so a parameter could switch off the session timeouts.
+// (The same function and messages as tools/search-settle-meter/src/connection.mjs; each tool stays installable
+// on its own, and that tool's test/cross-tool-pg.test.mjs feeds both the same URIs.)
+const PG_PARAMS = ['host', 'port', 'sslmode'];
+// null when the URI names one host, one port (1-65535) and a database, else 'params' or 'target'.
+function pgTargetProblem(uri) {
   let u;
-  try { u = new URL(uri); } catch { return false; }
-  if (['host', 'port', 'dbname', 'database'].some((k) => u.searchParams.getAll(k).length > 1)) return false;
-  const host = u.searchParams.get('host') || u.hostname;
-  const port = u.searchParams.get('port') || u.port;
-  return host !== '' && port !== '' && u.pathname.slice(1) !== '';
+  try { u = new URL(uri); } catch { return 'target'; }
+  // The RAW keys, as written: the driver re-encodes a URI holding a space or a malformed `%` before parsing it, so
+  // an encoded key (`p%6Frt`) would be `port` here but not for the driver, which would then take PGPORT.
+  const keys = u.search.length > 1 ? u.search.slice(1).split('&').map((p) => p.split('=')[0]) : [];
+  if (keys.some((k) => !PG_PARAMS.includes(k))) return 'params';
+  if (keys.length !== new Set(keys).size) return 'target';
+  const hostParam = u.searchParams.get('host');
+  const portParam = u.searchParams.get('port');
+  if ((hostParam !== null && u.hostname !== '') || (portParam !== null && u.port !== '')) return 'target';
+  const host = hostParam ?? u.hostname;
+  const port = portParam ?? u.port;
+  if (host === '' || u.pathname.slice(1) === '') return 'target';
+  if (!/^[0-9]{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) return 'target';
+  return null;
 }

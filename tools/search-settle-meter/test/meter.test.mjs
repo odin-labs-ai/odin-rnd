@@ -143,19 +143,14 @@ test('CLI: simulated target end to end, with a JSON report and the gate', async 
 });
 
 // ---- fakes of the two drivers (no database, no network) -------------------------------------------------
-// One fakeMongo() loader is one server: adapters that share it share the collection, and its _id index is unique
-// (a repeated _id is refused with code 11000, as the server does).
+// One fakeMongo() loader is one server: adapters that share it share the collection, and a second create of the
+// same collection is refused with code 48 (NamespaceExists), as the server does for differing options.
 function fakeMongo({ existing = [], writeConcern, ack = () => true, failIndex = false, log = [] } = {}) {
   let inserts = 0;
-  const ids = new Set();
+  const collections = new Set();
   const coll = {
     writeConcern,
     async insertOne(doc) {
-      if (doc._id !== undefined) {
-        if (ids.has(doc._id)) throw Object.assign(new Error('E11000 duplicate key error'), { code: 11000 });
-        ids.add(doc._id);
-      }
-      log.push(`insert ${doc.probe}`);
       return { acknowledged: ack(inserts++), insertedId: inserts };
     },
     async createSearchIndex() { if (failIndex) throw new Error('index refused'); },
@@ -164,7 +159,18 @@ function fakeMongo({ existing = [], writeConcern, ack = () => true, failIndex = 
   };
   class MongoClient {
     async connect() {}
-    db() { return { listCollections: () => ({ toArray: async () => existing }), collection: () => coll, command: async () => ({ version: 'fake' }) }; }
+    db(name) {
+      return {
+        listCollections: () => ({ toArray: async () => existing }),
+        collection: () => coll,
+        async createCollection(c) {
+          if (collections.has(`${name}.${c}`)) throw Object.assign(new Error(`Collection ${name}.${c} already exists.`), { code: 48 });
+          collections.add(`${name}.${c}`);
+          return coll;
+        },
+        command: async () => ({ version: 'fake' }),
+      };
+    }
     async close() {}
   }
   return async () => ({ MongoClient });
@@ -178,7 +184,7 @@ function fakePg({ ext = '0.8.0', schemaExists = false, queries = [] } = {}) {
       const sql = typeof q === 'string' ? q : q.text; // setup statements are query configs carrying query_timeout
       queries.push(sql);
       if (sql.startsWith('SELECT extversion')) return { rows: ext ? [{ extversion: ext }] : [] };
-      if (sql.startsWith('SELECT to_regtype')) return { rows: [{ t: 'vector' }] };
+      if (sql.startsWith('SELECT to_regtype')) return { rows: [{ resolved: 16385, owned: true }] };
       if (sql.startsWith('CREATE SCHEMA') && schemaExists) throw Object.assign(new Error('schema "existing_schema" already exists'), { code: '42P06' }); // as pg reports it
       if (sql.startsWith('SELECT current_setting')) return { rows: [{ pg: '17', vector: ext }] };
       if (sql.startsWith('SELECT probe')) return { rows: [{ probe: params[0] }] };
@@ -265,7 +271,7 @@ test('KNOWN-RED: two runs on the same Atlas database name both see it empty; onl
   assert.equal(first.verdict, 'OK', first.reason);
   assert.equal(second.scratch, undefined, 'the second run claimed scratch it did not acquire');
   assert.deepEqual(first.scratch, { collection: 'settle_meter_race.probes' });
-  assert.match(second.error, /already in use by another run/);
+  assert.match(second.error, /already exists \(another client or run created it\)/);
   assert.equal(second.exitCode, 1);
   assert.doesNotMatch(renderText(second), /left in place|remove it/);
   assert.doesNotMatch(renderText(first), /database settle_meter_race/); // the guidance names the collection, not the database
@@ -295,7 +301,7 @@ test('KNOWN-RED: Atlas refuses w=0 and an unacknowledged insert before any lag i
   assert.match(w0.error, /unacknowledged writes \(w=0\)/);
   assert.deepEqual(log, []);
   assert.equal(w0.scratch, undefined);
-  const unack = await measureSettle(atlasVectorAdapter({ uri: 'mongodb://h', dims: 4, dbName: 'settle_meter_na', loadDriver: fakeMongo({ ack: (k) => k === 0 }) }), { n: 2 });
+  const unack = await measureSettle(atlasVectorAdapter({ uri: 'mongodb://h', dims: 4, dbName: 'settle_meter_na', loadDriver: fakeMongo({ ack: () => false }) }), { n: 2 });
   assert.match(unack.error, /did not acknowledge the insert/);
   assert.deepEqual(unack.latenciesMs, []);
   assert.equal(unack.exitCode, 1);

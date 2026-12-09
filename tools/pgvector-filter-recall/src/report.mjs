@@ -6,7 +6,7 @@ const ms = (x) => (x === null || x === undefined ? 'n/a' : x < 10 ? x.toFixed(1)
 export function renderText(r) {
   const c = r.config;
   const out = [
-    `pgvector-filter-recall: PostgreSQL ${r.server ?? '?'}, pgvector ${r.pgvector ?? '?'}, ${r.schemaCreated ? `scratch schema ${r.scratchSchema}` : `schema ${r.scratchSchema} (not created by this run)`}`,
+    `pgvector-filter-recall: PostgreSQL ${r.server ?? '?'}, pgvector ${r.pgvector ?? '?'}, ${r.schemaCreated ? `scratch schema ${r.scratchSchema}` : r.schemaCreated === null ? `scratch schema ${r.scratchSchema} (CREATE SCHEMA got no reply)` : `schema ${r.scratchSchema} (not created by this run)`}`,
     `  ${c.rows} synthetic rows, dims ${c.dims}, k ${c.k}, ${c.nq} queries per shape, ${c.builds} HNSW build(s) m=${c.m} ef_construction=${c.efConstruction}`,
     `  ${r.label}`,
   ];
@@ -33,6 +33,7 @@ export function renderText(r) {
   }
   if (r.error) out.push('', `  ERROR: ${r.error}`);
   if (r.schemaCreated) out.push('', `  scratch schema ${r.scratchSchema} was created by this run and is left in place: remove it when done (README §Cleanup).`);
+  else if (r.schemaCreated === null) out.push('', `  scratch schema ${r.scratchSchema}: this run's CREATE SCHEMA got no reply (the connection failed), so the server may have created it. Check whether it exists and remove it if so (README §Cleanup).`);
   else out.push('', `  this run created no scratch schema; schema ${r.scratchSchema} is not the probe's to remove.`);
   return out.join('\n');
 }

@@ -11,7 +11,8 @@
 //   --n N                 probes, a positive integer (default 50)
 //   --poll-ms MS          search poll interval, 1 to 2147483647 (default 25)
 //   --give-up-ms MS       per-probe timeout, 0 to 2147483647 (default 120000)
-//   --dims D              vector dimensions, a positive integer (default 64; pgvector: at most 2000, the HNSW limit)
+//   --dims D              vector dimensions, a positive integer (default 64; pgvector: at most 2000, the HNSW limit;
+//                         atlas: at most 8192, the documented numDimensions limit)
 //   --seed S              vector seed, a non-negative integer (default 1)
 //   --expect-max-ms MS    gate: exit 3 when p95 lag exceeds MS
 //   --connection-file F   KEY=VALUE file with ATLAS_URI= or PG_URI= (else the env vars, see README; set exactly
@@ -20,13 +21,15 @@
 //                         starts and must not exist yet; it is never a connection file of the run
 //   --overwrite           let --json replace an existing file (never a connection file of the run)
 //   --sim-lag-ms MS       simulated target only: lag of every write
+//   --help, -h            pointer to the README; exit 0 only when every other value given passes the checks
 //
-// Exit: 0 OK · 1 incomplete/error (including a setup or a write that did not finish in time and a teardown that
-// failed or did not finish) · 2 usage (including --dims above the pgvector limit), output file or connection
-// configuration (a connection string on argv, two connection sources, no connection, an empty or unusable connection
-// setting, a scheme the target does not support, a URI that names no host, or for pgvector no port or database or a
-// repeated host/port/dbname/database parameter, or a string the driver rejects when its client is constructed) ·
-// 3 over --expect-max-ms
+// Exit: 0 OK · 1 incomplete/error (including a setup or a write that did not finish in time, a search that failed
+// after its give-up time, and a teardown that failed or did not finish) · 2 usage (including --dims above the
+// target's limit), output file (an existing one without --overwrite, a connection file, a non-regular file) or
+// connection configuration (a connection string on argv, two connection sources, no connection, an empty, unusable
+// or non-regular connection setting, a scheme the target does not support, a URI that names no host, for pgvector
+// a URI without exactly one host, port and database or with a query parameter other than host/port/sslmode, or a
+// string the driver rejects when its client is constructed) · 3 over --expect-max-ms
 import { parseArgs as parseArgv } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { argvCarriesSecret, connectionFiles, describe, resolveUri } from '../src/connection.mjs';
@@ -81,7 +84,6 @@ export function parseArgs(argv) {
     seen.add(t.name);
   }
   const v = parsed.values;
-  if (v.help) return { help: true };
   const o = {};
   for (const k of [...STR, ...Object.keys(NUM)]) {
     if (v[k] === undefined) continue;
@@ -98,7 +100,11 @@ export function parseArgs(argv) {
     } else o[camel(k)] = raw;
   }
   if (v.overwrite) o.overwrite = true;
-  if (!['atlas', 'pgvector', 'simulated'].includes(o.target)) return { error: '--target must be atlas, pgvector or simulated' };
+  const TARGETS = ['atlas', 'pgvector', 'simulated'];
+  if (o.target !== undefined && !TARGETS.includes(o.target)) return { error: '--target must be atlas, pgvector or simulated' };
+  // --help is honoured only after every supplied value passed the checks above: `--help --n=invalid` is exit 2.
+  if (v.help) return { help: true };
+  if (!TARGETS.includes(o.target)) return { error: '--target must be atlas, pgvector or simulated' };
   if (o.simLagMs !== undefined && o.target !== 'simulated') return { error: '--sim-lag-ms applies to --target simulated only' };
   if (o.connectionFile !== undefined && o.target === 'simulated') return { error: '--connection-file does not apply to --target simulated' };
   if (o.overwrite && o.json === undefined) return { error: '--overwrite applies to --json only' };
@@ -137,7 +143,7 @@ export async function main(argv, { env = process.env, log = console.log, err = c
   let out = null;
   if (o.json !== undefined) {
     try {
-      out = claimOutput(o.json, { overwrite: o.overwrite, protect: connectionFiles({ env, connectionFile: o.connectionFile ?? null }) });
+      out = claimOutput(o.json, { overwrite: o.overwrite, protect: connectionFiles({ env, connectionFile: o.connectionFile ?? null }), protectIds: r?.fileId ? [r.fileId] : [] });
     } catch (e) { err(e.message); return 2; }
   }
   try {

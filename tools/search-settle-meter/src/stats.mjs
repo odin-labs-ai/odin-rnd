@@ -43,7 +43,7 @@ export function verdict({ latencies, timeouts, n, expectMaxMs = null }) {
   if (!complete) return { status: 'INCOMPLETE', exitCode: 1, reason: `${timeouts.length} of ${n} probes never became searchable inside the give-up window` };
   if (expectMaxMs !== null) {
     const p95 = pct(latencies, 95);
-    if (p95 > expectMaxMs) return { status: 'OVER-EXPECTATION', exitCode: 3, reason: `p95 ${p95} ms > --expect-max-ms ${expectMaxMs}` };
+    if (p95 > expectMaxMs) return { status: 'OVER-EXPECTATION', exitCode: 3, reason: `p95 ${Math.round(p95 * 10) / 10} ms > --expect-max-ms ${expectMaxMs}` }; // rounded for display only
   }
   return { status: 'OK', exitCode: 0, reason: expectMaxMs === null ? 'all probes searchable' : `p95 within --expect-max-ms ${expectMaxMs}` };
 }

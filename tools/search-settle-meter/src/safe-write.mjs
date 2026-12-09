@@ -25,7 +25,9 @@ function sameFile(a, b) {
   return a.ino !== undefined && b.ino !== undefined && a.dev === b.dev && a.ino === b.ino;
 }
 
-export function claimOutput(path, { overwrite = false, protect = [], role = '--json' } = {}) {
+// protect: connection-file paths; protectIds: { dev, ino } of the connection file the run actually read (taken from
+// the descriptor it was read through), so a pathname replaced in between cannot hide it.
+export function claimOutput(path, { overwrite = false, protect = [], protectIds = [], role = '--json' } = {}) {
   const refuse = () => new Error(`refused: ${role} names a connection file of this run; choose another report file`);
   const out = identity(path);
   for (const p of protect) {
@@ -33,19 +35,21 @@ export function claimOutput(path, { overwrite = false, protect = [], role = '--j
   }
   let fd;
   try {
-    // overwrite: create when missing, but never truncate before the descriptor has been checked below
-    fd = openSync(path, overwrite ? constants.O_WRONLY | constants.O_CREAT : 'wx', 0o666);
+    // overwrite: create when missing, but never truncate before the descriptor has been checked below. Non-blocking,
+    // so an existing named pipe with no reader fails at once instead of waiting forever.
+    fd = openSync(path, overwrite ? constants.O_WRONLY | constants.O_CREAT | constants.O_NONBLOCK : 'wx', 0o666);
   } catch (e) {
     if (e?.code === 'EEXIST') throw new Error(`refused: the file named by ${role} already exists; choose a new file or pass --overwrite`);
     throw new Error(`could not create the file named by ${role}`);
   }
   try {
     const st = fstatSync(fd);
+    if (!st.isFile()) throw new Error(`refused: the file named by ${role} is not a regular file`);
+    const ids = [...protectIds];
     for (const p of protect) {
-      let ps = null;
-      try { ps = statSync(p); } catch { /* a missing connection file cannot be the opened one */ }
-      if (ps && ps.dev === st.dev && ps.ino === st.ino) throw refuse();
+      try { const ps = statSync(p); ids.push({ dev: ps.dev, ino: ps.ino }); } catch { /* a missing connection file cannot be the opened one */ }
     }
+    if (ids.some((id) => id.dev === st.dev && id.ino === st.ino)) throw refuse();
     if (overwrite) ftruncateSync(fd, 0);
   } catch (e) {
     closeSync(fd);

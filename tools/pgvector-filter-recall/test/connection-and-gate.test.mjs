@@ -32,7 +32,7 @@ const NO_TARGET = [
   ['round 2: host= given twice, the last one empty', () => 'postgresql:///d?host=scratch.example&host=&port=5432'],
   ['round 2: host= given twice, both set', () => 'postgresql://scratch.example:5432/d?host=a.example&host=b.example'],
   ['round 2: port= given twice, the last one empty', () => 'postgresql://scratch.example:5432/d?port=5432&port='],
-  ['round 2: dbname= given twice', () => 'postgresql://scratch.example:5432/d?dbname=a&dbname=b'],
+  ['round 2: sslmode= given twice (dbname= is no longer an accepted parameter at all)', () => 'postgresql://scratch.example:5432/d?sslmode=require&sslmode=disable'],
   ['round 2: host and database, no port', () => cred('postgresql', 'u', SECRET) + 'scratch.example/d'],
   ['round 2: host= parameter and database, no port', () => 'postgresql:///d?host=scratch.example'],
 ];

@@ -6,7 +6,8 @@
 // 4. fold: per build, then the spread across builds
 // Nothing is ever removed: the report names the scratch schema so its owner can clean it up (README §Cleanup).
 // report.schemaCreated is true only once THIS run's CREATE SCHEMA has succeeded; a refused run (the schema
-// already exists) never marks someone else's schema as the probe's.
+// already exists) never marks someone else's schema as the probe's. It is null when the CREATE SCHEMA got no
+// reply (the connection failed while it ran): the schema may or may not exist, and the report says so.
 // A forced cell is HNSW evidence only when every query's EXPLAIN names the build's HNSW index: each row
 // carries hnswEveryPlan, and gate() fails a forced row without it (README §Gates).
 import { aggregateCell, scoreQuery, spreadAcrossBuilds } from './metrics.mjs';
@@ -27,10 +28,17 @@ export async function runProbe(client, cfg, { log = () => {} } = {}) {
     const ext = (await q("SELECT extversion FROM pg_extension WHERE extname = 'vector'")).rows[0];
     if (!ext) throw new Error('the vector extension is not installed in this database; install it yourself on a throwaway database you own (CREATE EXTENSION vector;). The probe never installs it.');
     report.pgvector = ext.extversion;
-    if (!(await q(VECTOR_TYPE_CHECK)).rows[0]?.ok) throw new Error("the vector type does not resolve on this connection's search_path (the extension lives in a schema that is not on it); put that schema on the search_path of the role or database you connect as. Nothing was created.");
+    if (!(await q(VECTOR_TYPE_CHECK)).rows[0]?.ok) throw new Error("the type `vector` on this connection's search_path is not the vector extension's type (the extension's schema is not on the search_path, or another type named vector comes first); put the extension's schema first on the search_path of the role or database you connect as. Nothing was created.");
     for (const s of ddl({ schema, dims })) {
-      await q(s);
-      if (s === `CREATE SCHEMA ${schema}`) report.schemaCreated = true;
+      if (s !== `CREATE SCHEMA ${schema}`) { await q(s); continue; }
+      try { await q(s); } catch (e) {
+        // A server reply (an error carrying a severity) means PostgreSQL refused the statement and nothing was
+        // created. Anything else (a lost connection, the driver's read timeout) leaves the outcome unknown: the
+        // server may have committed the schema before the reply was lost.
+        if (typeof e?.severity !== 'string') report.schemaCreated = null;
+        throw e;
+      }
+      report.schemaCreated = true;
     }
     const iterativeSupported = supportsIterative(report.pgvector);
     if (iterative.some((it) => it !== 'off') && !iterativeSupported) throw new Error(`pgvector ${report.pgvector} has no hnsw.iterative_scan; run with --iterative off`);
@@ -65,6 +73,10 @@ export async function runProbe(client, cfg, { log = () => {} } = {}) {
       for (const v of qs) {
         const t0 = hr();
         const res = (await q(text, sh.scoped ? [v, sh.scope, k] : [v, k])).rows.map((x) => ({ id: Number(x.id), d: Number(x.d) }));
+        // The fixture holds rowsInFilter rows for this shape, so the exact scan must return min(k, rowsInFilter).
+        // Fewer means loaded rows are not visible; scoring against that would count empty answers as filled.
+        const want = Math.min(k, sh.rowsInFilter);
+        if (res.length !== want) throw new Error(`the exact scan for shape ${sh.id} returned ${res.length} rows, expected ${want} from the loaded fixture; the rows are not all visible, so nothing is scored`);
         ms.push(hr() - t0); answers.push(res);
       }
       truth[sh.id] = { qs, answers };
