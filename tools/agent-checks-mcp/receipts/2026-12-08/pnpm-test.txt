@@ -1,4 +1,4 @@
-$ pnpm test (in tools/agent-checks-mcp, node v22.22.2, 2026-12-08T20:32:54Z)
+$ pnpm test (in tools/agent-checks-mcp, node v22.22.2, 2026-12-08T22:50:58Z)
 
 
 > agent-checks-mcp@0.1.0 test <clone>/tools/agent-checks-mcp
@@ -8,196 +8,220 @@ TAP version 13
 # Subtest: catalogue check ids equal the vendored task modules' check lists, in order, and are unique
 ok 1 - catalogue check ids equal the vendored task modules' check lists, in order, and are unique
   ---
-  duration_ms: 56.207959
+  duration_ms: 49.447917
   type: 'test'
   ...
 # Subtest: every known-red name is a DEFECTS key of the reference fixture; no restart-only defect is listed; exercised pairings match the catalogue
 ok 2 - every known-red name is a DEFECTS key of the reference fixture; no restart-only defect is listed; exercised pairings match the catalogue
   ---
-  duration_ms: 0.97025
+  duration_ms: 5.056042
   type: 'test'
   ...
 # Subtest: no symptom quotes an answer: no rank list, ids, held-out dates or expected result counts (digits or number words)
 ok 3 - no symptom quotes an answer: no rank list, ids, held-out dates or expected result counts (digits or number words)
   ---
-  duration_ms: 1.124125
+  duration_ms: 0.7455
   type: 'test'
   ...
 # Subtest: vendored files match vendor/MANIFEST.json (manifest consistency; adapted files say so and keep their upstream digest)
 ok 4 - vendored files match vendor/MANIFEST.json (manifest consistency; adapted files say so and keep their upstream digest)
   ---
-  duration_ms: 2.789708
+  duration_ms: 10.311542
   type: 'test'
   ...
 # Subtest: sanitizeError keeps method, first path segment and status; drops query, ids and response body; names a redirect
 ok 5 - sanitizeError keeps method, first path segment and status; drops query, ids and response body; names a redirect
   ---
-  duration_ms: 0.434042
+  duration_ms: 0.513792
   type: 'test'
   ...
 # Subtest: parseRunArgs: defaults, own aliases only, loopback only (no allowNonLocal), no query, fragment or credentials
 ok 6 - parseRunArgs: defaults, own aliases only, loopback only (no allowNonLocal), no query, fragment or credentials
   ---
-  duration_ms: 0.765
+  duration_ms: 0.666916
   type: 'test'
   ...
 # Subtest: --embedder-port N: list_checks reports this server's own EMBED_URL on N, and an app on it goes GREEN
 ok 7 - --embedder-port N: list_checks reports this server's own EMBED_URL on N, and an app on it goes GREEN
   ---
-  duration_ms: 649.804125
+  duration_ms: 551.286084
   type: 'test'
   ...
 # Subtest: two servers started together on the same --embedder-port each own a working embedder; closing the first leaves the second working
 ok 8 - two servers started together on the same --embedder-port each own a working embedder; closing the first leaves the second working
   ---
-  duration_ms: 962.901291
+  duration_ms: 1157.891084
   type: 'test'
   ...
 # Subtest: --embedder-port on a port held by something else: the server binds its own embedder on a free port and reports it
 ok 9 - --embedder-port on a port held by something else: the server binds its own embedder on a free port and reports it
   ---
-  duration_ms: 191.363125
+  duration_ms: 116.890958
   type: 'test'
   ...
 # Subtest: closing stdin ends the process and frees the embedder port (no lingering listener)
 ok 10 - closing stdin ends the process and frees the embedder port (no lingering listener)
   ---
-  duration_ms: 213.226333
+  duration_ms: 159.471875
   type: 'test'
   ...
 # Subtest: a /health redirect to another port is not followed: NOT COMPLETE, the other port receives no request
 ok 11 - a /health redirect to another port is not followed: NOT COMPLETE, the other port receives no request
   ---
-  duration_ms: 25.443292
+  duration_ms: 20.573791
   type: 'test'
   ...
 # Subtest: a check request redirected (307, method-preserving) to another port is not followed: no write reaches it
 ok 12 - a check request redirected (307, method-preserving) to another port is not followed: no write reaches it
   ---
-  duration_ms: 9.728125
+  duration_ms: 7.088167
   type: 'test'
   ...
 # Subtest: parallel(): after the first failure no new item starts, and it rejects only once nothing is in flight
 ok 13 - parallel(): after the first failure no new item starts, and it rejects only once nothing is in flight
   ---
-  duration_ms: 74.577333
+  duration_ms: 73.045375
   type: 'test'
   ...
 # Subtest: t01 probe fresh-write: a create and a recall that both lack an id do not compare equal (fails)
 ok 14 - t01 probe fresh-write: a create and a recall that both lack an id do not compare equal (fails)
   ---
-  duration_ms: 5274.020959
+  duration_ms: 5193.683541
   type: 'test'
   ...
 # Subtest: t01 hard read-your-writes: k=1 must return exactly the one memory, and ids must be present
 ok 15 - t01 hard read-your-writes: k=1 must return exactly the one memory, and ids must be present
   ---
-  duration_ms: 1038.788042
+  duration_ms: 1017.640667
   type: 'test'
   ...
 # Subtest: t01 delete checks: a 2xx recall with an empty or non-JSON body fails, it is not read as an empty recall
 ok 16 - t01 delete checks: a 2xx recall with an empty or non-JSON body fails, it is not read as an empty recall
   ---
-  duration_ms: 6330.015834
+  duration_ms: 6101.185625
   type: 'test'
   ...
 # Subtest: t06 hard author-join: k copies of one correctly named note fail; each written note must come back once
 ok 17 - t06 hard author-join: k copies of one correctly named note fail; each written note must come back once
   ---
-  duration_ms: 164.593
+  duration_ms: 131.6565
   type: 'test'
   ...
 # Subtest: t06 probe author-names: copies of one note fail; a global author table fails (the other tenant names y)
 ok 18 - t06 probe author-names: copies of one note fail; a global author table fails (the other tenant names y)
   ---
-  duration_ms: 45.87475
+  duration_ms: 37.972291
   type: 'test'
   ...
 # Subtest: t06 author checks: a server that hands every create the same id fails, hard and probe
 ok 19 - t06 author checks: a server that hands every create the same id fails, hard and probe
   ---
-  duration_ms: 104.095583
+  duration_ms: 72.264833
   type: 'test'
   ...
 # Subtest: t07 probe top-groups grades full ids: bare fixture ids fail, the written ids pass
 ok 20 - t07 probe top-groups grades full ids: bare fixture ids fail, the written ids pass
   ---
-  duration_ms: 2.065417
+  duration_ms: 1.442541
   type: 'test'
   ...
 # Subtest: t07 probe feedback never carries the expected values (daily counts, running totals, ranked rows)
 ok 21 - t07 probe feedback never carries the expected values (daily counts, running totals, ranked rows)
   ---
-  duration_ms: 0.52875
+  duration_ms: 0.478125
   type: 'test'
   ...
 # Subtest: reference app pages with (before, beforeId): messages that share a ts are not skipped at limit=1
 ok 22 - reference app pages with (before, beforeId): messages that share a ts are not skipped at limit=1
   ---
-  duration_ms: 302.757625
+  duration_ms: 446.766
+  type: 'test'
+  ...
+# Subtest: t01 probe: k copies of one id handed to every write fail the top-k and tag checks (owner-topk)
+ok 23 - t01 probe: k copies of one id handed to every write fail the top-k and tag checks (owner-topk)
+  ---
+  duration_ms: 2569.27175
+  type: 'test'
+  ...
+# Subtest: t01 hard: k copies of one id handed to every write fail the top-k and tag checks (filtered-topk-scale, filtered-topk-large-owner)
+ok 24 - t01 hard: k copies of one id handed to every write fail the top-k and tag checks (filtered-topk-scale, filtered-topk-large-owner)
+  ---
+  duration_ms: 164.088167
+  type: 'test'
+  ...
+# Subtest: t06 probe: k copies of one id handed to every write fail the top-k and tag checks (tagged-search, unfiled-search)
+ok 25 - t06 probe: k copies of one id handed to every write fail the top-k and tag checks (tagged-search, unfiled-search)
+  ---
+  duration_ms: 13.05575
+  type: 'test'
+  ...
+# Subtest: t06 hard: k copies of one id handed to every write fail the top-k and tag checks (tag-topk-large-tenant, folder-null-or-absent)
+ok 26 - t06 hard: k copies of one id handed to every write fail the top-k and tag checks (tag-topk-large-tenant, folder-null-or-absent)
+  ---
+  duration_ms: 46.221583
   type: 'test'
   ...
 # Subtest: tools/list: exactly list_checks, run_checks, explain_check, each with an input schema
-ok 23 - tools/list: exactly list_checks, run_checks, explain_check, each with an input schema
+ok 27 - tools/list: exactly list_checks, run_checks, explain_check, each with an input schema
   ---
-  duration_ms: 186.040917
+  duration_ms: 125.391625
   type: 'test'
   ...
 # Subtest: list_checks: 19 checks over 3 tasks and 2 suites; the contract comes inline for one task; no path to the data
-ok 24 - list_checks: 19 checks over 3 tasks and 2 suites; the contract comes inline for one task; no path to the data
+ok 28 - list_checks: 19 checks over 3 tasks and 2 suites; the contract comes inline for one task; no path to the data
   ---
-  duration_ms: 5.873417
+  duration_ms: 3.325375
   type: 'test'
   ...
 # Subtest: explain_check: names the silent failure and both platform shapes; unknown id is an error
-ok 25 - explain_check: names the silent failure and both platform shapes; unknown id is an error
+ok 29 - explain_check: names the silent failure and both platform shapes; unknown id is an error
   ---
-  duration_ms: 3.934042
+  duration_ms: 3.055125
   type: 'test'
   ...
 # Subtest: run_checks t07 probe: the correct reference app is GREEN
-ok 26 - run_checks t07 probe: the correct reference app is GREEN
+ok 30 - run_checks t07 probe: the correct reference app is GREEN
   ---
-  duration_ms: 438.353875
+  duration_ms: 397.918375
   type: 'test'
   ...
 # Subtest: KNOWN-RED run_checks t07 probe: defect rownumber turns exactly top-groups RED, symptom only
-ok 27 - KNOWN-RED run_checks t07 probe: defect rownumber turns exactly top-groups RED, symptom only
+ok 31 - KNOWN-RED run_checks t07 probe: defect rownumber turns exactly top-groups RED, symptom only
   ---
-  duration_ms: 402.57675
+  duration_ms: 534.935083
   type: 'test'
   ...
 # Subtest: KNOWN-RED run_checks t07 hard: defect denserank turns exactly top-conversations-ties RED (its detail quotes the answer; the result does not)
-ok 28 - KNOWN-RED run_checks t07 hard: defect denserank turns exactly top-conversations-ties RED (its detail quotes the answer; the result does not)
+ok 32 - KNOWN-RED run_checks t07 hard: defect denserank turns exactly top-conversations-ties RED (its detail quotes the answer; the result does not)
   ---
-  duration_ms: 545.954833
+  duration_ms: 732.963209
   type: 'test'
   ...
 # Subtest: run_checks: unreachable app is NOT COMPLETE with a plain error; misuse is a tool error
-ok 29 - run_checks: unreachable app is NOT COMPLETE with a plain error; misuse is a tool error
+ok 33 - run_checks: unreachable app is NOT COMPLETE with a plain error; misuse is a tool error
   ---
-  duration_ms: 6.686792
+  duration_ms: 4.563709
   type: 'test'
   ...
 # Subtest: the leak search fails when an expected row is planted in the payload or in the human text
-ok 30 - the leak search fails when an expected row is planted in the payload or in the human text
+ok 34 - the leak search fails when an expected row is planted in the payload or in the human text
   ---
-  duration_ms: 412.516166
+  duration_ms: 585.440417
   type: 'test'
   ...
 # Subtest: stdout stays the transport: the server logged its stages to stderr; the run namespace has 96 bits
-ok 31 - stdout stays the transport: the server logged its stages to stderr; the run namespace has 96 bits
+ok 35 - stdout stays the transport: the server logged its stages to stderr; the run namespace has 96 bits
   ---
-  duration_ms: 0.599834
+  duration_ms: 0.435833
   type: 'test'
   ...
-1..31
-# tests 31
+1..35
+# tests 35
 # suites 0
-# pass 31
+# pass 35
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 18486.632958
-exit 0, wall 19 s
+# duration_ms 18095.508416
+exit 0, wall 18 s

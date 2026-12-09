@@ -54,8 +54,8 @@ node tools/recommendation-tracker/rectrack.mjs run --models <id,id> --reps 3 --m
   error (a status outside 2xx) whose body carries no usage is charged zero and logged as refused upstream. Every other
   attempt without a valid `usage.cost` is charged its reservation (the estimated worst case), for example a successful
   response whose cost is missing, null, empty, negative or not a number, an HTTP 200 whose body cannot be read, a timeout or a
-  network error. Every attempt of a retried call is charged, and a retry that would pass the
-  budget is not sent. A model whose listed price is missing, not a number or negative (router ids list `-1`) is
+  network error. Every attempt of a retried call is charged, and a retry is sent only when its own
+  worst case fits the budget on top of everything spent and every reservation still held, including its own call's. A model whose listed price is missing, not a number or negative (router ids list `-1`) is
   refused before the run starts. A full run's calls go rep-major, so when the budget stops it, no model is more than
   one rep ahead of another.
 - **One log per run.** Before any model request, `run` claims the `--out` log, `rows.record.json` and `rows.report.md` with
@@ -119,7 +119,7 @@ must differ from every task id and task prompt id (`<task>:advice`, `<task>:agen
 node --test 'tools/recommendation-tracker/test/*.test.mjs'
 ```
 
-72 tests with this command, offline: the scorer on fixtures, config refusals (no controls, a product without a
+73 tests with this command, offline: the scorer on fixtures, config refusals (no controls, a product without a
 positive or negative control, a leading prompt, a bad pattern, a control id that collides with a task prompt), the
 self-test catching a dropped or over-matching alias, aggregation, control labels and the record, and the runner and
 the CLI against a fake fetch (budget stop, the charge for each kind of response, refused prices, key redaction in any

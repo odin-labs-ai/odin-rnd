@@ -5,6 +5,7 @@
 //   * a missing id never equals another missing id, and k=1 means exactly one result (t01 hard + probe);
 //   * every written note comes back exactly once (t06 hard + probe); a cross-tenant author table fails the probe;
 //   * the written ids are distinct (t06 author checks); a 2xx recall without a JSON results body fails (t01 delete checks);
+//   * the shared sameSet requires distinct expected ids, so k copies of one id fail every top-k and tag check (t01, t06);
 //   * the t07 probe grades full ids and its details never carry the expected values;
 //   * the reference app pages with the (before, beforeId) cursor of the t07 contract.
 // The graders run in process against fake apps (ctx.req replaced), so the 55,000-row suites take well under a second.
@@ -268,3 +269,31 @@ test('reference app pages with (before, beforeId): messages that share a ts are 
     assert.equal(seen[3], 'early');
   } finally { await ref.stop(); await new Promise(r => emb.server.close(r)); }
 });
+
+// --- distinct expected ids (pool row 030ff911 #45) -----------------------------------------------------------------
+// A server that hands every write the same id and answers every recall or search with k copies of it. Before the shared
+// sameSet required distinct expected ids, the top-k and tag checks passed on that one record.
+function sameIdApp(id) {
+  return (method, path, q) => {
+    if (method === 'POST') return reply(201, { id });
+    if (method === 'PUT') return reply(200, {});
+    if (method === 'DELETE') return reply(204);
+    if (method === 'GET' && (path === '/memories/recall' || path === '/notes/search')) return reply(200, { results: Array.from({ length: Number(q.k) || 1 }, () => ({ id, authorName: null })) });
+    if (method === 'GET' && path.startsWith('/notes/')) return reply(200, { folder: null });
+    return reply(404, {});
+  };
+}
+
+for (const [label, dir, mod, dataMod, make, id, checks] of [
+  ['t01 probe', 't01-agent-memory', 'probe.mjs', 'probe.data.mjs', t => t.makeProbeTask(), 'm1', ['owner-topk']],
+  ['t01 hard', 't01-agent-memory', 'accept.hard.mjs', 'data.heldout-hard.mjs', t => t.makeHardTask({ contract: 'v2' }), 'm1', ['filtered-topk-scale', 'filtered-topk-large-owner']],
+  ['t06 probe', 't06-tenant-notes', 'probe.mjs', 'probe.data.mjs', t => t.makeProbeTask(), 'n1', ['tagged-search', 'unfiled-search']],
+  ['t06 hard', 't06-tenant-notes', 'accept.hard.mjs', 'data.heldout-hard.mjs', t => t.makeHardTask(), 'n1', ['tag-topk-large-tenant', 'folder-null-or-absent']],
+]) {
+  test(`${label}: k copies of one id handed to every write fail the top-k and tag checks (${checks.join(', ')})`, async () => {
+    const task = make(await vendor(dir, mod));
+    const data = (await vendor(dir, dataMod)).default;
+    const ctx = await runTask(task, data, sameIdApp(id));
+    for (const c of checks) assert.equal(ctx.results.get(c).pass, false, c);
+  });
+}

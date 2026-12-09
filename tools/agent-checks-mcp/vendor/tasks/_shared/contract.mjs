@@ -99,7 +99,9 @@ export function makeCtx({ base, data, embedUrl, ns }) {
 
 // Helpers the task modules share.
 export const qs = obj => '?' + Object.entries(obj).filter(([, v]) => v !== undefined).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
-export const sameSet = (a, b) => a.length === b.length && [...a].sort().join('\u0000') === [...b].sort().join('\u0000');
+// The expected list must hold distinct ids: a server that hands every write the same id would otherwise make k
+// copies of that id equal k copies of it, and a top-k or each-once check would pass on one record.
+export const sameSet = (a, b) => a.length === b.length && new Set(b).size === b.length && [...a].sort().join('\u0000') === [...b].sort().join('\u0000');
 // Run fn over items with at most `limit` in flight. On the first failure no new item is started, the requests
 // already in flight are awaited, and only then does it reject with that first error: a failed run never returns
 // while writes are still reaching the app.

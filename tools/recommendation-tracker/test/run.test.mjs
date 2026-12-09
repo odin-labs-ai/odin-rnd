@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { loadConfig } from '../lib/config.mjs';
+import { loadConfig, promptList } from '../lib/config.mjs';
 import { buildPlan, pinModels, promptTokens, runCalls, worstCost } from '../lib/openrouter.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -234,6 +234,22 @@ test('retryable statuses are retried up to three attempts', async () => {
     const call = rowsOf(out).find(r => r.kind === 'call');
     assert.equal(call.attempts, 3);
     assert.equal(call.ok, true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a retry must fit its own reservation on top of the one still held: a budget between w and 2w sends no retry', async () => {
+  const dir = tmp();
+  try {
+    const out = join(dir, 'rows.jsonl');
+    const prompt = promptList(cfg).find(p => p.promptId === 'cms:advice');
+    const w = worstCost(pinned[0], prompt.text, 100);
+    let chats = 0;
+    // The first attempt is a 503 with no usage (charged zero), so only the reservation rule decides the retry.
+    const fetchImpl = fakeFetch((_, n) => { chats = n; return n < 2 ? { status: 503, json: { error: { message: 'busy' } } } : ok('Top pick: Redis')(); });
+    await runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1.5 * w, fetchImpl, only: new Set(['cms:advice']), sleep: async () => {} });
+    const call = rowsOf(out).find(r => r.kind === 'call');
+    assert.equal(call.attempts, 1, 'no retry: spent 0 + held w + retry w is over a budget of 1.5 w');
+    assert.equal(call.retryStoppedByBudget, true);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

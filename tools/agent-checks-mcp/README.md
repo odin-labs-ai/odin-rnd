@@ -26,7 +26,7 @@ back GREEN, and with one named defect, which must turn exactly the checks that l
 compares the failed check ids, and exits 1 on any other outcome). `pnpm demo -- --task t01` does the same for agent
 memory; add `--suite hard` for the hard suite. Receipts of all six runs (three tasks, both suites) and of `pnpm test`:
 `receipts/2026-12-08/`, recorded on 8 December 2026 with the command at the top of each file (the clone's absolute
-path is shown as `<clone>`; on one laptop the t01 probe demo took 25 s and the t01 hard demo 111 s).
+path is shown as `<clone>`; on one laptop the t01 probe demo took 15 s and the t01 hard demo 54 s).
 
 ## Add it to Claude Code
 
@@ -111,10 +111,10 @@ expected row in a result and checks that the search fails. Turning `detail` back
 ## Tests
 
 ```bash
-pnpm test     # node --test test/*.test.mjs: 31 tests, about 20 s on one laptop; no database, no network beyond 127.0.0.1, no model calls
+pnpm test     # node --test test/*.test.mjs: 35 tests, about 20 s on one laptop; no database, no network beyond 127.0.0.1, no model calls
 ```
 
-A bare `node --test` in this folder runs the same 31 tests: the reference app and its launcher sit in `fixtures/`,
+A bare `node --test` in this folder runs the same 35 tests: the reference app and its launcher sit in `fixtures/`,
 outside the test discovery tree.
 
 - `test/mcp-smoke.test.mjs` is the MCP client over stdio. The correct reference is GREEN. Known red: defect

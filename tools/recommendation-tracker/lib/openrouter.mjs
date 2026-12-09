@@ -237,8 +237,9 @@ export async function runCalls({ cfg, pinned, key, out, reps, maxTokens, budgetU
           sources.push(c.source);
           cost += c.cost; spent += c.cost;
           if (r.ok || ![429, 500, 502, 503, 504, null].includes(r.status) || attempt >= 3) break;
-          // A retry is a new call: it must fit the budget like any other (this call's reservation still counts as held).
-          if (spent + reserved > budgetUsd) { retryStoppedByBudget = true; break; }
+          // A retry is a new call: it must fit the budget like any other. This call's reservation stays held, and the
+          // retry reserves its own worst case on top of it.
+          if (spent + reserved + w > budgetUsd) { retryStoppedByBudget = true; break; }
           await sleep(4000 * attempt);
         }
         reserved -= w;

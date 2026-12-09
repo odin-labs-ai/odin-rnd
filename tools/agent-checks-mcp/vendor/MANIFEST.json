@@ -8,8 +8,8 @@
       "source": "tasks/_shared/contract.mjs",
       "headerLines": 2,
       "upstreamSha256": "48347c3c74c34558d631a572a356c4f3b41951f9236961a9d66812a748881e0b",
-      "sha256": "77c248a53445dc2995c7f8b46679f7fd90bc58d9f7fba2471d66705f4cee218d",
-      "changes": "request driver: no request follows a redirect (redirect: 'error'); parallel() stops starting work on the first failure and drains the requests in flight before it rejects; run namespace 96 bits instead of 32"
+      "sha256": "7f6f147ae80aa4a5c6436bed254732946f3ff5943af22a21a94afc10fc0f11a8",
+      "changes": "request driver: no request follows a redirect (redirect: 'error'); parallel() stops starting work on the first failure and drains the requests in flight before it rejects; run namespace 96 bits instead of 32; sameSet requires the expected id list to be distinct (k copies of one id handed to every write passed the top-k and tag checks)"
     },
     {
       "path": "vendor/tasks/_shared/embedder.mjs",
