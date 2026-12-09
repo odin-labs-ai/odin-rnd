@@ -1,0 +1,241 @@
+# search-settle-meter
+
+How long after a write does the store's **search path** return the document? Some search indexes are
+updated asynchronously from the primary store, so a document you just wrote can be missing from search for a
+while even though a primary-key read finds it at once. An app (or an agent's verify step) that writes and
+then searches straight away sees an empty or stale answer. This tool measures that lag on your own store and
+suggests a settle time for a test or verify step to wait or poll for. A pause in the test does not fix the app:
+an app that must find a fresh write should not answer from the search index alone.
+
+Adapters:
+
+| `--target` | Store | What a probe runs |
+|---|---|---|
+| `atlas` | MongoDB Atlas, or Atlas Local in a container | `$vectorSearch` with `exact: true`, filtered on the probe id (goes through the search index, not the primary) |
+| `pgvector` | PostgreSQL + pgvector | an id-filtered nearest-neighbour query on a table with one HNSW index, with planner settings that favour that index. The settings are made once during setup, for the session of the run's own connection, so each probe times the `SELECT` alone. The plan is not checked, so a hit shows the query returned the row, not which plan served it: this is a lag meter, not an index tester. pgvector documents that it maintains its indexes inside the writing transaction; this target is the baseline to compare an asynchronous store against. HNSW is approximate: iterative scan (pgvector 0.8 and later) lets the scan go on past rows the id filter drops, but it guarantees nothing, so on this target a missed id can also be a recall miss, not only lag. Needs the `vector` extension already installed, with its type resolving on the connection's `search_path` (see below) |
+| `simulated` | in memory, fake clock | shows the report shape; never a measurement |
+
+## First step
+
+The second command runs the simulated store, so it needs no database:
+
+```
+cd tools/search-settle-meter && pnpm install --frozen-lockfile
+node bin/search-settle-meter.mjs --target simulated --sim-lag-ms 400 --n 20
+```
+
+Against a store you own. Point the meter at a throwaway store, not at production. Create each connection file
+private first, then type the connection string into it with an editor, so the secret never appears in a shell
+command or in shell history. For example, Atlas Local in a container on loopback:
+
+```
+(umask 077 && set -C && : > conn.env)
+```
+
+This creates `conn.env` empty and readable by you only. It stops with an error if the file already exists, so
+rerunning it never empties a file you already filled. Open `conn.env` in an editor and add one line `ATLAS_URI=mongodb://127.0.0.1:27017/?directConnection=true`
+(with `<user>:<password>@` after `mongodb://` if the container has auth). Then:
+
+```
+ATLAS_CONNECTION_FILE=./conn.env node bin/search-settle-meter.mjs --target atlas --n 50
+```
+
+For pgvector, use a THROWAWAY database in which the `vector` extension is already installed. The meter checks for
+it and stops with exit 1 and a clear message when it is missing; it never installs it, because an extension is
+database-wide and outside the scratch schema the meter creates. On a throwaway database you own, run
+`CREATE EXTENSION vector;` once yourself. The meter names the type unqualified, so it also checks
+`to_regtype('vector')` and stops with exit 1, before creating any scratch, when the type does not resolve on the
+connection's `search_path` (an extension installed into a schema outside it).
+
+```
+(umask 077 && set -C && : > pg.env)
+```
+
+This creates `pg.env` empty and readable by you only. It stops with an error if the file already exists, so
+rerunning it never empties a file you already filled. Open `pg.env` in an editor and add one line
+`PG_URI=postgresql://<user>:<password>@localhost:5432/db` (with the port your scratch server listens on). Then:
+
+```
+PG_CONNECTION_FILE=./pg.env node bin/search-settle-meter.mjs --target pgvector --n 50
+```
+
+The parentheses run the step in a subshell, so `umask 077` and `set -C` (refuse to overwrite an existing file
+with `>`) do not stay in effect in your shell afterwards.
+
+This folder's `.gitignore` keeps `*.env` files out of git, so a connection file written here is not committed by
+accident.
+
+A connection string is never accepted on the command line, because argv is visible to every local process and
+ends up in shell history. The CLI exits 2 if it sees one. Use `ATLAS_URI` / `PG_URI`, a KEY=VALUE file named by
+`ATLAS_CONNECTION_FILE` / `PG_CONNECTION_FILE`, or `--connection-file`, and set exactly one source per target:
+when `ATLAS_URI` / `PG_URI` is set together with a connection file (the variable or the flag), the CLI exits 2
+with `two connection sources (...); unset one` before connecting. A setting that is given but cannot be used is
+refused with exit 2 and never replaced by another source: an empty `--connection-file`, an `ATLAS_URI` / `PG_URI` /
+`ATLAS_CONNECTION_FILE` / `PG_CONNECTION_FILE` that is set but empty (`PG_URI is set but empty; unset it or give it
+a value`), a connection file that cannot be read (`could not read the file named by PG_CONNECTION_FILE`, never the
+path, in case a URI was put there by mistake), a file without a `PG_URI=` / `ATLAS_URI=` line with a value, a
+URI that does not start with a scheme the target supports (`mongodb://` or `mongodb+srv://` for `atlas`,
+`postgresql://` or `postgres://` for `pgvector`), and a URI that names no host. For `pgvector` the URI must name a
+host, a port and a database, as the `pg` driver reads them, and a repeated `host`, `port`, `dbname` or `database`
+query parameter is refused: otherwise the driver takes the missing part from `PGHOST` / `PGPORT` / `PGDATABASE`
+(a bare `postgresql://`, a URI without a port, or `?host=x&host=`, where the driver reads the last, empty value);
+a URI that does not parse is refused too. These `pgvector` rules and their messages (`the PG_URI from env PG_URI
+must name a host, a port and a database (postgresql://user:password@host:port/db), each once`) are the same as in
+`tools/pgvector-filter-recall`, so one `pg.env` is accepted by both tools or refused by both with the same text.
+Every one of these messages is fixed text naming the setting, never its value. The driver's client is then
+constructed (it parses the string; nothing connects) before the `--json` file is claimed, so a string the driver
+itself rejects, such as `mongodb://localhost:bad/`, exits 2 with `atlas connection-string parse failed (...)` and
+leaves an existing report untouched.
+
+Reports print only the scheme and a kind label, never the host: the driver decides which host it connects to
+(`pg`, for one, honours a `host=` query parameter over the host after `@`), so a host parsed by the meter could name
+the wrong server. A driver error (a refused connection, a failed login) is reported by its class and code only,
+for example `pgvector setup failed (ENOENT)`, because the driver's own message can quote the host, the user or a
+socket path from the connection string.
+
+Options: `--target atlas|pgvector|simulated` (required), `--n` probes (50), `--poll-ms` (25), `--give-up-ms` per
+probe (120000), `--dims` (64; at most 2000 for `pgvector`, the most an HNSW index on the `vector` type takes,
+refused with exit 2 before the `--json` file is touched), `--seed` (1), `--connection-file FILE`, `--json FILE` (every sample), `--overwrite`
+(let `--json` replace an existing file), `--expect-max-ms MS` (gate), `--sim-lag-ms MS` (simulated target only: the
+lag of every write, default 0).
+
+The command line is parsed strictly, before any file or database work, and anything doubtful is refused with
+exit 2: an unknown option or a typo (`-dry-run`), a positional argument, an option given twice, an empty value, a
+value that looks like an option (`--json --help` does not write a file named `--help`), and a number that is blank
+or not written in plain digits (`--expect-max-ms ""` is refused, never read as 0). `--n` and `--dims` are positive
+integers, `--seed` a non-negative integer. `--poll-ms` and `--give-up-ms` are at most 2147483647, the largest
+delay a Node timer takes (above it Node fires after 1 ms).
+
+`--json FILE` is created before the run starts, exclusively: an existing file is refused with exit 2 unless you
+pass `--overwrite`. A report file that is the run's connection file (the same path, through a symlink, or a hard
+link) is always refused, even with `--overwrite`. With `--overwrite` the file is opened without truncating it, the
+opened file's device and inode are compared with each connection file, and only then is it truncated, so a path
+such as `linkdir/../conn.env` (where `linkdir` is a symlink to a directory) cannot empty a connection file.
+
+`--give-up-ms` bounds each search and each poll sleep by the time left for that probe: a hit after it, or a
+search still running when it runs out, is a timeout. The meter then waits up to 10 s for that search to finish
+before the next write, and stops the run with exit 1 only if it is still running. A write that the store does not
+acknowledge within 30 s stops the run with exit 1, and so does a teardown (closing the connection) that fails or
+does not finish within 10 s: such a run is reported as an error with the reason, never OK, and suggests no settle
+time. Setup (connect, scratch creation, index build) that does not finish within 11 minutes stops the run the same
+way, after which the connection is closed and the report is written; that is above the 10 minutes `atlas` waits for
+its search index to become queryable. On `pgvector` each setup statement also carries a 30 s client-side
+`query_timeout` and the connect a 15 s `connectionTimeoutMillis`. On `atlas` the scratch check, the claim insert
+and each index-status read carry a 30 s `maxTimeMS`, a server-side limit: a server that stops answering is cut
+off by the 11-minute setup deadline only. A PostgreSQL connection that drops during the run
+is reported by class and code (for example `pgvector connection failed (ECONNRESET)`) and the run exits 1. Exit: 0 OK, 1 a probe was not returned by a search within `--give-up-ms`, or an error, 2 usage, report file
+or connection configuration, 3 p95 over `--expect-max-ms`.
+
+## Reading the report
+
+- **returned by the first search after the write, within the give-up window: X of N**: the headline, a
+  measurement. N is the number of first searches the run actually issued (fewer than `--n` when the run stopped
+  early). It reads as observed: X of N writes were returned by the first search after them, within `--give-up-ms`.
+  A miss means the search path had not returned that write yet (on `pgvector` it can also be a recall miss of the
+  approximate index). A hit does not show the store is searchable at commit: an index that updates after the write
+  can still catch up before the first search runs, so N of N is compatible with an asynchronous index. 0 of N
+  means no write in the run was returned by the first search after it.
+- **write -> searchable lag p50/p95/p99/max**: from write acknowledged to the first search that returns the
+  document within `--give-up-ms`. Each value includes that search's own round trip; its resolution is the poll
+  interval plus one round trip. On `atlas` the write must be acknowledged by the server: an unacknowledged write
+  concern (`w=0`) is refused at setup and every insert result is checked before the timer starts.
+- **suggested settle**: 2 x p99, rounded up to the poll interval. This is a rule of thumb for one host at one
+  load level, not a guarantee. Re-measure on the host that serves your users. An INCOMPLETE or errored run
+  suggests none (`suggested settle: none`): the searches that succeeded say nothing about a write that never appeared.
+  The text report prints this line, and the first-search count once any probe was searched, also when every search
+  timed out.
+- **index create -> queryable**: paid once per index build, timed from the index create until the index is
+  queryable (the server-version query after it is not included). It is reported separately and not mixed into the
+  per-write lag.
+- A probe that never becomes searchable within `--give-up-ms` counts as a **timeout** and the run is INCOMPLETE.
+  It is never silently dropped.
+
+## Measured (2026-12-07, one laptop, Docker, loopback, no other load)
+
+| Store | Command | n | First search | Lag p50 / p95 / max | Suggested settle |
+|---|---|---|---|---|---|
+| Atlas Local 9.0.8 (`mongodb/mongodb-atlas-local@sha256:3e9c43ab…`) | `--target atlas --n 50` | 50 | 0 of 50 | 903 / 1018 / 1033 ms | 2075 ms |
+| PostgreSQL 17.12 + pgvector 0.8.7 (`pgvector/pgvector@sha256:b513c485…`) | `--target pgvector --n 50` | 50 | 50 of 50 | 2 / 3 / 5 ms (the first search's round trip) | 25 ms (one poll) |
+
+These are one run each on one host. They are indicative, not a benchmark. Atlas cloud tiers can differ, so measure yours.
+The first-search column is an observation (see "Reading the report"), not proof of visibility at commit. The
+pgvector run was taken with a version of the meter that installed the `vector` extension itself (the current
+meter needs it installed first) and that ran each search inside its own transaction with its planner settings, so
+the timed window held those extra statements; the current meter makes the settings once during setup and times
+the search alone.
+
+## Known-red proof
+
+- Unit tests (no database; the two drivers are replaced by in-process fakes): a simulated store slower than
+  `--expect-max-ms` exits 3; a write that never becomes searchable is reported as a timeout with exit 1, not
+  dropped; a hit after the give-up deadline (lag 20 ms, poll 25 ms, give-up 10 ms) exits 1; a slow search cut off
+  at the deadline is a timeout and the run goes on; a search that never returns stops the run; a URI variable plus a connection file exits 2; a
+  pgvector database without the extension exits 1 having created nothing; `w=0` or an unacknowledged insert on
+  `atlas` is refused; a malformed connection setting is never echoed; a scratch name the store refused is never
+  reported as scratch to remove; of two runs that both find the same Atlas database empty, only the first claims
+  the scratch; a URI put in `ATLAS_CONNECTION_FILE` or `PG_CONNECTION_FILE` never reaches stderr; an incomplete or
+  errored run suggests no settle time; the live tests name their scratch before any assertion; a summary of 200,000
+  lag samples still gets its min and max.
+- `test/classes.test.mjs` (12 rows, each red on the previous version of the meter; the CLI rows run the real CLI in
+  a child process, with PostgreSQL URIs that name a unix socket directory that does not exist, so nothing is ever
+  sent): a typo after `--help` or a stray positional argument exits 2; an empty `--connection-file` exits 2 instead
+  of falling back to `PG_URI`; `--json --help` exits 2 instead of writing a file named `--help`; a blank
+  `--expect-max-ms` exits 2 instead of gating at 0; a repeated option exits 2; a `--json` file that is the
+  connection file (directly, through a symlink, a hard link or `PG_CONNECTION_FILE`) or an existing file is refused
+  and left unchanged; an unreachable URI in a connection file never reaches the output; an empty-but-set or
+  wrong-scheme setting exits 2 with fixed text; the report names no host; a write that is never acknowledged stops
+  the run instead of hanging; a failed or stuck teardown is an error with no suggested settle; a driver error that
+  quotes the host or user is reported by class and code only.
+- `test/review-fixes.test.mjs` (14 rows, no database; 13 are red on the previous version of the meter, and one pins
+  the finite PostgreSQL `connectionTimeoutMillis` that version already set): a URI without a host (`pgvector`: or a
+  database) exits 2 with fixed text; `--dims 2001` or `16001` on `pgvector` exits 2 and leaves an existing `--json`
+  file byte-identical; a PostgreSQL connection that drops mid-run is reported by class and code instead of ending
+  the process; a setup that never finishes ends in a reported error and a teardown, scratch that a cut-off setup
+  step created is still named, every `pgvector` setup statement carries a `query_timeout` and the `atlas` scratch
+  check, claim insert and index-status reads carry `maxTimeMS`; a connection close that fails makes the run an
+  error on both live adapters;
+  slow statements around the search no longer turn an on-time `pgvector` hit into a timeout; a run whose every search
+  timed out still prints the first-search count and `suggested settle: none`; index create -> queryable leaves out
+  the version query after it.
+- `test/review-fixes-2.test.mjs` (10 rows, no database, each red on the previous version of the meter): a repeated
+  `host` / `port` / `dbname` / `database` parameter and a `pgvector` URI without a port exit 2; `--overwrite`
+  through `linkdir/../conn.env` does not truncate the connection file; `--give-up-ms 0.1` on the simulated target
+  ends instead of hanging; `mongodb://localhost:bad/` and a `pgvector` URI whose `sslcert` file is missing exit 2
+  with an existing `--json` report byte-identical; a `vector` type that does not resolve on `search_path` stops
+  setup with exit 1 before any scratch; `--give-up-ms` or `--poll-ms` above 2147483647 exits 2 with no report file;
+  the first-search line counts the first searches actually issued and carries the give-up-window label.
+- `test/cross-tool-pg.test.mjs` (28 rows, no database): the same PostgreSQL URIs (valid ones, and ones with no
+  host, no database, no port, a repeated host, port, dbname or database parameter, a port that does not parse, a
+  foreign scheme) go to this tool's resolver and to `tools/pgvector-filter-recall/src/connection.mjs`, imported
+  from that folder, as `PG_URI` and as a `pg.env` line. Each row expects the same verdict and the same message from
+  both. Both tools also refuse a `postgres` or `mongodb` connection string on the command line. The test therefore
+  needs that folder next to this one.
+- Live, against Atlas Local: `--target atlas --n 10 --expect-max-ms 500` gives
+  `verdict: OVER-EXPECTATION: p95 1009 ms > --expect-max-ms 500`, exit 3.
+- The live tests assert that every probe is returned by the store's search path within the give-up window, and
+  record (never assert) the observed first-search count, because a healthy asynchronous index can read N of N.
+  Each names the scratch it left in a diagnostic before any assertion, so a failed run still says what to remove.
+  With `SETTLE_LIVE=1`, a target is skipped only when nothing is configured for it; a configured target whose
+  connection does not resolve fails its test (a variable set to an empty value counts as configured, and fails).
+
+## Tests
+
+The first command runs all 101 tests; the 2 live ones skip without `SETTLE_LIVE=1` and a configured store. The
+second runs the live ones too; replace each `...` with the path of your connection file.
+
+```
+node --test test/*.test.mjs
+SETTLE_LIVE=1 ATLAS_CONNECTION_FILE=... PG_CONNECTION_FILE=... node --test test/*.test.mjs
+```
+
+## Cleanup
+
+The meter only creates, and only inside its scratch object: it never installs an extension. Each run writes into
+a new, uniquely named scratch database (Atlas) or scratch schema (pgvector), and the report names what this run
+acquired exclusively, and only that (`scratch left in place: ...`). On pgvector that is the schema: `CREATE SCHEMA`
+fails when it already exists. On Atlas it is the `probes` collection in the scratch database: the run claims it
+with a fixed-id insert that the store refuses for a second run, so of two runs that both found the database empty
+only the first lists it. A name the store refused (an Atlas database that already holds collections or was claimed
+by another run, a pgvector schema that already exists) is never listed. The meter never removes anything. The
+simplest cleanup is to run against a throwaway container and stop it when you are done. On a shared store, have
+the store's owner remove the named scratch collection or schema with their usual admin tooling.

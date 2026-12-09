@@ -1,0 +1,39 @@
+// The probe's complete statement vocabulary, one anchored pattern per statement shape. A statement is allowed
+// only when one pattern matches it WHOLE (^...$), so an allowed statement followed by a second statement
+// (`...; <anything>`) or any other trailing text is rejected. fake-pg.mjs refuses anything outside this list,
+// and probe.test.mjs runs every statement of a full run through it. Nothing here removes data.
+const I = '[a-z_][a-z0-9_]{0,62}';
+const T = `${I}\\.${I}`; // schema.table
+const VECQ = '\\(embedding <=> \\$1::vector\\)';
+const VALUES_TUPLE = '\\(\\$\\d+, \\$\\d+, \\$\\d+::vector\\)';
+
+export const CREATE_ONLY = [
+  // catalog reads
+  /^SELECT current_setting\('server_version'\) AS v$/,
+  /^SELECT 1 FROM pg_namespace WHERE nspname = \$1$/,
+  /^SELECT extversion FROM pg_extension WHERE extname = 'vector'$/,
+  /^SELECT to_regtype\('vector'\) IS NOT NULL AS ok$/,
+  // ddl()
+  new RegExp(`^CREATE SCHEMA ${I}$`),
+  new RegExp(`^CREATE TABLE ${T} \\(id integer PRIMARY KEY, scope text NOT NULL, embedding vector\\(\\d+\\) NOT NULL\\)$`),
+  new RegExp(`^CREATE INDEX ON ${T} \\(scope\\)$`),
+  // load
+  new RegExp(`^INSERT INTO ${T} \\(id, scope, embedding\\) VALUES ${VALUES_TUPLE}(,${VALUES_TUPLE})*$`),
+  new RegExp(`^ANALYZE ${T}$`),
+  // buildIndexSql()
+  new RegExp(`^CREATE TABLE ${T} \\(LIKE ${T} INCLUDING ALL\\)$`),
+  new RegExp(`^INSERT INTO ${T} SELECT \\* FROM ${T} ORDER BY id$`),
+  new RegExp(`^CREATE INDEX ${I}_hnsw ON ${T} USING hnsw \\(embedding vector_cosine_ops\\) WITH \\(m = \\d+, ef_construction = \\d+\\)$`),
+  // session settings, by name
+  /^RESET ALL$/,
+  /^SET hnsw\.ef_search = \d+$/,
+  /^SET hnsw\.iterative_scan = (off|relaxed_order|strict_order)$/,
+  /^SET enable_(seqscan|bitmapscan|sort|incremental_sort|indexscan|indexonlyscan) = off$/,
+  // query() exact / index form, postFilterQuery(), each optionally under EXPLAIN (FORMAT JSON)
+  new RegExp(`^(EXPLAIN \\(FORMAT JSON\\) )?SELECT id, ${VECQ} AS d FROM ${T} (WHERE scope = \\$2 )?ORDER BY (d, id|embedding <=> \\$1::vector) LIMIT \\$[23]$`),
+  new RegExp(`^(EXPLAIN \\(FORMAT JSON\\) )?SELECT id, d FROM \\(SELECT id, scope, ${VECQ} AS d FROM ${T} ORDER BY embedding <=> \\$1::vector LIMIT \\$3\\) top WHERE scope = \\$2 ORDER BY d$`),
+];
+
+// A statement separator or any line break anywhere is refused before the patterns run, so no statement can carry a
+// second one, whatever a regular-expression engine does with a line terminator at `$`.
+export const isCreateOnly = (stmt) => typeof stmt === 'string' && !/[;\r\n\u2028\u2029]/.test(stmt) && CREATE_ONLY.some((re) => re.test(stmt));
