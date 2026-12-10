@@ -32,13 +32,18 @@ export function makeCtx({ base, data, embedUrl, ns }) {
       if (!expect.includes(r.status)) throw new Error(`${method} ${path} -> ${r.status}`);
       return r.json;
     },
-    // Run one check. fn returns { pass, detail } or throws (a throw is a failed check with the message as detail).
+    // Run one check. fn returns { pass, detail } or throws (a throw is a failed check). A thrown message is kept only in
+    // the failed-request shape ok() builds (`METHOD path -> status`, which checks.mjs parses); any other message (a
+    // TypeError over a returned value, for example) may quote what the app returned, so a constant stands in for it.
     async check(id, fn) {
       if (results.has(id)) throw new Error(`check ${id} ran twice`);
       try {
         const out = await fn();
         results.set(id, { id, pass: Boolean(out && out.pass), detail: out && out.detail !== undefined ? out.detail : null });
-      } catch (e) { results.set(id, { id, pass: false, detail: `error: ${String(e && e.message || e).slice(0, 400)}` }); }
+      } catch (e) {
+        const msg = String(e && e.message || e);
+        results.set(id, { id, pass: false, detail: /^[A-Z]+ \S+ -> \d{3}$/.test(msg) ? `error: ${msg}` : 'error: unexpected response shape' });
+      }
     },
     results,
   };

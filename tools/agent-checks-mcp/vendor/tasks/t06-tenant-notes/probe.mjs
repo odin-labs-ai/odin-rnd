@@ -23,6 +23,8 @@
 //                   how many rows had a wrong or missing name, never a name.
 import { distinctValid, parallel, qs, sameSet } from '../_shared/contract.mjs';
 const distinct = a => new Set(a).size === a.length;
+// An object (not null, not a primitive): `in` is only ever applied to one, so no returned value can reach an error.
+const isObj = v => v !== null && typeof v === 'object';
 
 export const PROBE_CHECKS = ['tagged-search', 'unfiled-search', 'author-names'];
 const WRITE_PARALLEL = 16;
@@ -109,13 +111,13 @@ export function makeProbeTask() {
         for (const r of rs) {
           const who = whoOf.get(idOf(r?.id)) || 'another tenant';
           returned[who] = (returned[who] || 0) + 1;
-          if (!(r && 'authorName' in r && whoOf.has(idOf(r?.id)) && r.authorName === A.expect[who])) mismatch[who] = (mismatch[who] || 0) + 1;
+          if (!(isObj(r) && 'authorName' in r && whoOf.has(idOf(r?.id)) && r.authorName === A.expect[who])) mismatch[who] = (mismatch[who] || 0) + 1;
         }
         // Every written note exactly once: six copies of one correctly named note must not pass.
         const written = S.notes.map(x => x.id);
         // The written ids must be distinct too: a server that hands every create the same id cannot pass as 'each once'.
         const eachOnce = allValid(written) && distinct(written) && allValid(ids(rs)) && sameSet(ids(rs), written);
-        const pass = eachOnce && rs.length === A.notes.length && rs.every(r => whoOf.has(idOf(r?.id)) && 'authorName' in r && r.authorName === A.expect[whoOf.get(idOf(r?.id))]);
+        const pass = eachOnce && rs.length === A.notes.length && rs.every(r => whoOf.has(idOf(r?.id)) && isObj(r) && 'authorName' in r && r.authorName === A.expect[whoOf.get(idOf(r?.id))]);
         const label = { x: 'by the author this tenant named, then renamed (another tenant named the same author id first)', y: 'by an author id this tenant never named (another tenant named it)', 'none-null': 'with authorId null', 'none-absent': 'sent without authorId', 'another tenant': 'not written by this tenant' };
         return { pass, detail: `search with k=${A.notes.length} for a tenant with ${A.notes.length} notes: ${rs.length} returned${eachOnce ? '' : ', not each written note exactly once'}. Rows with a wrong or missing authorName, per kind of note: ${Object.entries(label).map(([k, l]) => `${l}: ${mismatch[k] || 0}/${returned[k] || 0}`).join('; ')}` };
       });

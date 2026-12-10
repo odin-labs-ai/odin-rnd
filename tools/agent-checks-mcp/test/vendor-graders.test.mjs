@@ -361,6 +361,38 @@ test('no detail prints a value the app returned (ids, names, folder values, resp
   assert.ok(failedRequests > 0, 'the 500 reads (t07) left failed-request details');
 });
 
+test('a returned primitive where an object is expected leaves no returned value in any detail (all six suites)', async () => {
+  // Results entries, a whole results field and a GET body that are primitives: a TypeError over one of them quotes it.
+  const variants = {
+    stringEntry: { results: { results: ['SECRET-NAME-Alice'] }, get: { folder: 'SECRET-FOLDER' } },
+    numberEntry: { results: { results: [424242] }, get: { folder: null } },
+    resultsString: { results: { results: 'SECRET-RESULTS-STRING' }, get: 'SECRET-GET-STRING' },
+    getNumber: { results: { results: [] }, get: 987654 },
+  };
+  for (const [name, v] of Object.entries(variants)) {
+    let n = 0;
+    const app = (method, path) => {
+      if (method === 'POST') return reply(201, { id: `ok${++n}` });
+      if (method === 'PUT') return reply(200, {});
+      if (method === 'DELETE') return reply(204);
+      if (method === 'GET' && /\/(recall|search)$/.test(path)) return reply(200, v.results);
+      if (method === 'GET' && path.startsWith('/notes/')) return reply(200, v.get);
+      return reply(200, v.results);
+    };
+    for (const make of [t01Hard, t01Probe, t06Hard, t06Probe, t07Hard, t07Probe]) {
+      const { task, data } = await make();
+      // A write-phase read that cannot use the answer ends the run (the runner reports a sanitised run error, no
+      // detail); only the details of runs that reach the read phase are inspected.
+      let ctx; try { ctx = await runTask(task, data, app); } catch { continue; }
+      for (const r of ctx.results.values()) {
+        const d = String(r.detail);
+        assert.doesNotMatch(d, /SECRET|424242|987654/, `${name} ${r.id}: ${d}`);
+        if (d.startsWith('error:')) assert.match(d, /^error: ((GET|POST|PUT|DELETE) \/\S* -> \d{3}|unexpected response shape)$/, `${name} ${r.id}: ${d}`);
+      }
+    }
+  }
+});
+
 test('sameSet compares ids element by element: ids that contain NUL do not collide', () => {
   assert.equal(contract.sameSet(['a\u0000b', 'c'], ['a', 'b\u0000c']), false);
   assert.equal(contract.sameSet(['x', 'y'], ['y', 'x']), true);
@@ -432,7 +464,8 @@ test('t06 unfiled searches: unfiled notes returned in creation order, unranked, 
 // conversations strictly ahead and ties by id. Options: applyTo false (ignores `to`), inclusiveTo (counts ts == `to`),
 // dedup (a message with the same conversation, user and ts as an earlier one is merged into it and answered with its
 // id), idMode 'none' (creates answer without an id) or 'same' (every message is stored, every create answers one id).
-function t07App({ applyTo = true, inclusiveTo = false, dedup = false, idMode = 'own' } = {}) {
+// lag1: the read index runs one acknowledged write behind (a read never sees the most recent write).
+function t07App({ applyTo = true, inclusiveTo = false, dedup = false, idMode = 'own', lag1 = false } = {}) {
   const msgs = new Map(); let n = 0;
   return (method, path, q, body) => {
     if (method === 'POST') {
@@ -447,7 +480,8 @@ function t07App({ applyTo = true, inclusiveTo = false, dedup = false, idMode = '
     }
     const user = decodeURIComponent(path.split('/')[2]);
     const from = Date.parse(q.from), to = Date.parse(q.to);
-    const inRange = m => m.userId === user && m.ts >= from && (!applyTo || (inclusiveTo ? m.ts <= to : m.ts < to));
+    const last = [...msgs.values()].at(-1);
+    const inRange = m => !(lag1 && m === last) && m.userId === user && m.ts >= from && (!applyTo || (inclusiveTo ? m.ts <= to : m.ts < to));
     if (path.endsWith('/top-conversations')) {
       const counts = {};
       for (const m of msgs.values()) if (inRange(m)) counts[m.conv] = (counts[m.conv] || 0) + 1;
@@ -472,6 +506,16 @@ test('t07 top checks: deduplicated messages plus an inclusive `to` fail; a corre
     const ok = await runTask(task, data, t07App());
     assert.equal(ok.results.get(check).pass, true, `control ${check}: ${ok.results.get(check).detail}`);
     const bad = await runTask(task, data, t07App({ inclusiveTo: true, dedup: true }));
+    assert.equal(bad.results.get(check).pass, false, check);
+  }
+});
+
+test('t07 top checks: an inclusive `to` behind an index that runs one write behind fails; a correct app passes (hard and probe)', async () => {
+  for (const [make, check] of [[t07Hard, 'top-conversations-ties'], [t07Probe, 'top-groups']]) {
+    const { task, data } = await make();
+    const ok = await runTask(task, data, t07App());
+    assert.equal(ok.results.get(check).pass, true, `control ${check}: ${ok.results.get(check).detail}`);
+    const bad = await runTask(task, data, t07App({ inclusiveTo: true, lag1: true }));
     assert.equal(bad.results.get(check).pass, false, check);
   }
 });

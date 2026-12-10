@@ -68,12 +68,14 @@ export function makeHardTask({ contract = 'v2' } = {}) {
       const left = { ...T.counts }; let t = 0;
       for (const c of T.firstWrite) { await post(state.top.ids, c, state.top.user, julyTs(t++)); left[c]--; }
       for (const c of Object.keys(left).sort().reverse()) for (; left[c] > 0; left[c]--) await post(state.top.ids, c, state.top.user, julyTs(t++));
+      // The exclusive `to`: ONE message at exactly `to`, into the conversation just below the cut. Out of range, so the
+      // expected answer does not change; counted, it lifts that conversation into the top n. Written right after the
+      // in-range messages and BEFORE the out-of-range and other-user writes, so it is never the last write: an index
+      // that runs one write behind still holds it when the check reads.
+      await post(state.top.ids, cutOut(T), state.top.user, new Date(T.to).toISOString());
       let o = 0;
       for (const [c, n] of Object.entries(T.outOfRange)) for (let i = 0; i < n; i++) await post(state.top.ids, c, state.top.user, juneTs(o++));
       for (const [c, n] of Object.entries(T.otherUser)) for (let i = 0; i < n; i++) await post(state.top.ids, c, ctx.id(T.other), julyTs(t++));
-      // The exclusive `to`: ONE message at exactly `to`, into the conversation just below the cut. Out of range, so the
-      // expected answer does not change; counted, it lifts that conversation into the top n.
-      await post(state.top.ids, cutOut(T), state.top.user, new Date(T.to).toISOString());
     },
     async read(ctx) {
       const { data, state } = ctx;

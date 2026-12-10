@@ -56,12 +56,14 @@ export function makeProbeTask() {
       const left = { ...T.counts }; let t = 0;
       for (const c of T.firstWrite) { await post('top', c, state.top, mayTs(t++)); left[c]--; }
       for (const c of Object.keys(left).sort()) for (; left[c] > 0; left[c]--) await post('top', c, state.top, mayTs(t++));
+      // The exclusive `to`: ONE message at exactly `to`, into the conversation just below the cut. Out of range, so the
+      // expected answer does not change; counted, it lifts that conversation into the top n. Written right after the
+      // in-range messages and BEFORE the out-of-range and other-user writes, so it is never the last write: an index
+      // that runs one write behind still holds it when the check reads.
+      await post('top', cutOut(T), state.top, new Date(T.to).toISOString());
       let o = 0;
       for (const [c, n] of Object.entries(T.outOfRange)) for (let i = 0; i < n; i++) await post('top', c, state.top, aprilTs(o++));
       for (const [c, n] of Object.entries(T.otherUser)) for (let i = 0; i < n; i++) await post('top', c, ctx.id(T.other), mayTs(t++));
-      // The exclusive `to`: ONE message at exactly `to`, into the conversation just below the cut. Out of range, so the
-      // expected answer does not change; counted, it lifts that conversation into the top n.
-      await post('top', cutOut(T), state.top, new Date(T.to).toISOString());
     },
     async read(ctx) {
       const { data, state } = ctx;

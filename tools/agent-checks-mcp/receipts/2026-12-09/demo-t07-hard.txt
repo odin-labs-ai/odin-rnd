@@ -1,11 +1,11 @@
-$ node demo.mjs --task t07 --suite hard (in tools/agent-checks-mcp, node v22.22.2, 2026-12-10T17:09:21Z)
+$ node demo.mjs --task t07 --suite hard (in tools/agent-checks-mcp, node v22.22.2, 2026-12-10T19:53:43Z)
 
 
 === reference app (correct): run_checks {task: t07-chat-history, suite: hard, settleMs: 0}
-  # write phase (run namespace ff7108294a28778abc295568)
+  # write phase (run namespace c3b7a4c56c622bcdd1515570)
   # read phase
-agent-checks 0.1.0  task t07-chat-history  suite hard  app http://127.0.0.1:63731
-run namespace ff7108294a28778abc295568 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t07-chat-history  suite hard  app http://127.0.0.1:50474
+run namespace c3b7a4c56c622bcdd1515570 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    activity-dst-zone
 PASS    running-total-backfill
 PASS    top-conversations-ties
@@ -13,10 +13,10 @@ verdict: 3/3 checks pass -> GREEN  (0 s)
 Hard suite green. Durability across a restart is not checked here.
 
 === reference app with defect "rownumber": run_checks {task: t07-chat-history, suite: hard, settleMs: 0}
-  # write phase (run namespace b8fe1b46bfac1b65832370dc)
+  # write phase (run namespace 3a3dc1838945fd6eb4c1a5a2)
   # read phase
-agent-checks 0.1.0  task t07-chat-history  suite hard  app http://127.0.0.1:63735
-run namespace b8fe1b46bfac1b65832370dc (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t07-chat-history  suite hard  app http://127.0.0.1:50479
+run namespace 3a3dc1838945fd6eb4c1a5a2 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    activity-dst-zone
 PASS    running-total-backfill
 FAIL    top-conversations-ties

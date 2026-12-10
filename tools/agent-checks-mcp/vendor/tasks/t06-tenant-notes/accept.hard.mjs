@@ -23,6 +23,8 @@
 import { distinctValid, parallel, qs, sameSet } from '../_shared/contract.mjs';
 import { splitNote } from './data.heldout-hard.mjs';
 const distinct = a => new Set(a).size === a.length;
+// An object (not null, not a primitive): `in` is only ever applied to one, so no returned value can reach an error.
+const isObj = v => v !== null && typeof v === 'object';
 
 export const HARD_CHECKS = ['tag-topk-large-tenant', 'folder-null-or-absent', 'author-join'];
 const WRITE_PARALLEL = 16;
@@ -115,7 +117,7 @@ export function makeHardTask({ contract = 'v2' } = {}) {
           const id = byKind(kind)[0];
           // No request is built from an invalid id; that GET counts as failed.
           const r = id === null ? null : await ctx.req('GET', `/notes/${encodeURIComponent(id)}`, as(S.tenant));
-          gets.push({ ok: Boolean(r && r.status === 200 && r.json && 'folder' in r.json && r.json.folder === null) });
+          gets.push({ ok: Boolean(r && r.status === 200 && isObj(r.json) && 'folder' in r.json && r.json.folder === null) });
         }
         const getOk = gets.every(g => g.ok);
         // Every create of this check (first folder, second folder, unfiled) must be its own record: one distinct-id
@@ -137,7 +139,7 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         for (const r of rs) {
           const who = whoOf.get(idOf(r?.id));
           if (!who) { foreign++; continue; }
-          if (!('authorName' in r)) { missingKey++; continue; }
+          if (!(isObj(r) && 'authorName' in r)) { missingKey++; continue; }
           if (r.authorName !== A.expect[who]) wrong++;
         }
         const returnedBy = {}; for (const r of rs) { const w = whoOf.get(idOf(r?.id)) || 'other'; returnedBy[w] = (returnedBy[w] || 0) + 1; }
