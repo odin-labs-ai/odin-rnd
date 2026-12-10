@@ -10,6 +10,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative } from 'node:path';
 import { builtCopy } from './test-build.mjs';
 import { toolGuide } from './tool-guide.mjs';
+import { SITE_ORIGIN } from './site-header.mjs';
 import { stripBlocks, stripTags } from './test-html-text.mjs';
 import { checkSite } from './number-provenance.mjs';
 import { FOLDS, FURTHER, HOME_CSS, HOME_JS, OPEN_ORDER } from './home-shape.mjs';
@@ -365,7 +366,7 @@ test('the agent handoff is readable before JavaScript and discoverable without r
   const panel = /<dialog open id="agent-panel"[^>]*>([\s\S]*?)<\/dialog>/.exec(home)[1];
   assert.match(home, /<button class="agent-open"[^>]*aria-controls="agent-panel" hidden>Send to your agent<\/button>/);
   assert.match(panel, /<label for="agent-prompt">Paste this into Claude, Codex or Cursor:<\/label>/);
-  assert.match(panel, /<textarea id="agent-prompt"[^>]* readonly>Read https:\/\/odin-labs-ai\.github\.io\/odin-rnd\/llms\.txt and tell me which Odin tool fits my repo\.<\/textarea>/);
+  assert.match(panel, /<textarea id="agent-prompt"[^>]* readonly>Read https:\/\/research\.odin-labs\.ai\/llms\.txt and tell me which Odin tool fits my repo\.<\/textarea>/);
   assert.match(panel, /<div class="agent-controls" hidden>/);
   assert.match(panel, /<span role="status" aria-live="polite">/);
   assert.match(panel, /For agents: <a href="llms\.txt">llms\.txt<\/a> · <a href="agents\.json">agents\.json<\/a>/);
@@ -420,7 +421,11 @@ test('both agent guides cite the dated measurements in the published data, in di
     assert.ok(markdown.includes(`](${url}):`));
   }
   assert.match(read('robots.txt'), /User-agent: \*\s+Allow: \/\s/);
-  for (const file of ['agents.json', 'llms.txt']) assert.ok(read('sitemap.xml').includes(guide.site + file + '</loc>'));
+  // The guide names the research host in every build; the sitemap names the build's own origin (the branded build
+  // moves it to the research host as well).
+  assert.equal(guide.site, 'https://research.odin-labs.ai/');
+  assert.doesNotMatch(markdown + read('agents.json'), /odin-labs-ai\.github\.io/);
+  for (const file of ['agents.json', 'llms.txt']) assert.ok(read('sitemap.xml').includes(SITE_ORIGIN + file + '</loc>'));
 });
 
 test('the source edition describes the historical recordings in the checkout', () => {
