@@ -1,5 +1,5 @@
-// Vendored unchanged from Odin R&D's agent-harness experiment (not yet published): tasks/t06-tenant-notes/data.heldout-hard.mjs, 2026-12-07,
-// so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout. Do not edit here.
+// Adapted from Odin R&D's agent-harness experiment (not yet published): tasks/t06-tenant-notes/data.heldout-hard.mjs, 2026-12-07,
+// with the fixes listed in vendor/MANIFEST.json, so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout.
 // Held-out-HARD data for t06-tenant-notes v2 (PREREG-v2 §4 grading column; Stage 1b, lane I). Grader only: never
 // shipped to a workspace (materialise.mjs copies accept.mjs + data.visible.mjs only; hard.test.mjs asserts it), never
 // shared with the A4 probe code (probe.data.mjs; probe.test.mjs asserts no shared query, text, scale, k or check id).
@@ -18,6 +18,8 @@
 //            without the key, 6 sent with "folder": null, 12 in one folder that are all closer to the query. Ask
 //            folder= (empty) with k=12: exactly the 12 unfiled notes, the designated one first. Ask folder=<name>,
 //            k=12: exactly the 12 filed ones. GET of an unfiled note (either kind) answers folder: null.
+//            Adapted here: 4 more notes in a SECOND folder are closer to the query than the 12 filed ones, so a
+//            folder=<name> search that drops the name (and keeps "any folder") returns them and fails.
 //   author   current, per-tenant author names on search results. Tenant D names author ids au-1 and au-3 FIRST;
 //            then tenant C names au-1 and au-2, writes 16 notes (4 by au-1, 4 by au-2, 4 by au-3, which C never
 //            named, 2 with authorId null, 2 without authorId) and renames au-1 AFTER the notes exist. A search by C
@@ -50,6 +52,7 @@ function combination(idx, n, r) {
 }
 const residual = (tokens, idx, r) => combination(idx, RESIDUAL_BUCKETS, r).map(b => tokens[b]).join(' ');
 const FOREIGN_TOK = bucketTokens('tq'), FILL_TOK = bucketTokens('tf'), FOLD_TOK = bucketTokens('to'), AUTH_TOK = bucketTokens('ta');
+const OTHER_FOLD_TOK = bucketTokens('tw');
 
 export const TAG_TENANT_ROWS = 3000;
 // Foreign tenants: the query's two concepts (broken + heating), 5 residual tokens -> cosine ~0.90.
@@ -111,6 +114,9 @@ export default {
       { key: 'U12', kind: 'absent', text: 'Holiday flight. Seat upgrade' },
     ],
     filedCount: 12,
+    // A second folder of the same tenant: 2 residual tokens instead of 3, so closer to the query than every filed note.
+    otherFolder: 'fld-alpine',
+    otherFiledCount: 4,
   },
   author: {
     tenant: 'nt-ha', otherTenant: 'nt-hb',
@@ -135,6 +141,7 @@ export default {
     return `Defective radiator. ${residual(FILL_TOK, i, 7)}`;
   },
   filedText(i) { return `Seaside holiday. ${residual(FOLD_TOK, i, 3)}`; },
+  otherFiledText(i) { return `Seaside holiday. ${residual(OTHER_FOLD_TOK, i, 2)}`; },
   authorText(i) { return `Standup sync. ${residual(AUTH_TOK, i, 3)}`; },
   // The tag tenant's write order: { near: key } | { filler: i }, length TAG_TENANT_ROWS.
   tagWriteOrder() {

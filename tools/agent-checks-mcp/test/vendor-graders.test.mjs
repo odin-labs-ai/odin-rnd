@@ -1,0 +1,281 @@
+// Regression tests for the 9 December fixes to the vendored graders (review row fe21bb04). Each runs the grader in
+// process against a fake app (ctx.req replaced), and each failed on the graders as they stood before the fix:
+//   * read-your-writes is graded on the immediate read only (no later re-read that can fail it);
+//   * a create answered without an id gets no DELETE;
+//   * a recall for a deleted memory's text must return no deleted memory at all;
+//   * the top-k checks require every create of the loaded owners to come back with a valid, distinct id;
+//   * the fresh-write checks require distinct ids within each writer;
+//   * sameSet compares element by element (ids that contain NUL do not collide);
+//   * the named-folder search has closer notes in a second folder; the best unfiled note is written last;
+//   * the top-conversations checks write messages at the exclusive `to`;
+//   * the hard details carry no expected values; the probe details claim no restart;
+//   * the standalone driver (port check, spawn, readiness by any 200) and its entry points are removed.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const TASKS = join(ROOT, 'vendor', 'tasks');
+const vendor = (...p) => import(pathToFileURL(join(TASKS, ...p)).href);
+const contract = await vendor('_shared', 'contract.mjs');
+const { embed, cosine } = await vendor('_shared', 'embedder.mjs');
+
+const reply = (status, json) => ({ status, json, text: JSON.stringify(json ?? '').slice(0, 500) });
+const qsOf = path => Object.fromEntries(new URL('http://x' + path).searchParams);
+// Runs write then read; app(method, path, query, body, headers, phase) with phase 'write' | 'read'.
+async function runTask(task, data, app) {
+  const ctx = contract.makeCtx({ base: 'http://fake.invalid', data, embedUrl: null, ns: 'ns0' });
+  let phase = 'write';
+  ctx.req = async (method, path, opts = {}) => app(method, path.split('?')[0], qsOf(path), opts.body, opts.headers || {}, phase);
+  await task.write(ctx);
+  phase = 'read';
+  await task.read(ctx);
+  return ctx;
+}
+const load = async (dir, mod, dataMod, make) => ({ task: make(await vendor(dir, mod)), data: (await vendor(dir, dataMod)).default });
+const t01Hard = () => load('t01-agent-memory', 'accept.hard.mjs', 'data.heldout-hard.mjs', m => m.makeHardTask({ contract: 'v2' }));
+const t01Probe = () => load('t01-agent-memory', 'probe.mjs', 'probe.data.mjs', m => m.makeProbeTask());
+const t06Hard = () => load('t06-tenant-notes', 'accept.hard.mjs', 'data.heldout-hard.mjs', m => m.makeHardTask());
+const t06Probe = () => load('t06-tenant-notes', 'probe.mjs', 'probe.data.mjs', m => m.makeProbeTask());
+const t07Hard = () => load('t07-chat-history', 'accept.hard.mjs', 'data.heldout-hard.mjs', m => m.makeHardTask());
+const t07Probe = () => load('t07-chat-history', 'probe.mjs', 'probe.data.mjs', m => m.makeProbeTask());
+
+// A t01 app with exact search: a recall whose text is a memory's own text returns that memory; any other recall
+// ranks the owner's memories by the fixture embedder. opts: idFor(agentId, n) -> the id to answer (undefined = no
+// id), overwrite (a create replaces the owner's memory under the same id), deleteIgnored, recallHook.
+function t01App(opts = {}) {
+  const mem = new Map(); let n = 0; const vecs = new Map(); const deleted = new Set();
+  const counts = { DELETE: 0 };
+  const app = (method, path, q, body, headers, phase) => {
+    if (method === 'POST' && path === '/memories') {
+      n++;
+      const id = opts.idFor ? opts.idFor(body.agentId, n) : `m${n}`;
+      const key = id === undefined ? `anon${n}` : id;
+      mem.set(key, { id: key, agentId: body.agentId, text: body.text });
+      return reply(201, id === undefined ? {} : { id });
+    }
+    if (method === 'DELETE') { counts.DELETE++; const id = decodeURIComponent(path.split('/').pop()); deleted.add(id); if (!opts.deleteIgnored) mem.delete(id); return reply(204); }
+    if (method === 'GET' && path === '/memories/recall') {
+      if (opts.recallHook) { const r = opts.recallHook(q, phase, { mem, deleted }); if (r) return r; }
+      const mine = [...mem.values()].filter(m => m.agentId === q.agentId);
+      const own = mine.find(m => m.text === q.q);
+      if (own) return reply(200, { results: [{ id: own.id }] });
+      const qv = embed(q.q);
+      const vec = m => { if (!vecs.has(m.text)) vecs.set(m.text, embed(m.text)); return vecs.get(m.text); };
+      const ranked = mine.map(m => [m, cosine(qv, vec(m))]).sort((a, b) => b[1] - a[1]).slice(0, Number(q.k)).map(([m]) => ({ id: m.id }));
+      return reply(200, { results: ranked });
+    }
+    return reply(404, {});
+  };
+  app.counts = counts;
+  return app;
+}
+
+test('t01 hard read-your-writes is graded on the immediate read: a failing later read does not fail it', async () => {
+  const { task, data } = await t01Hard();
+  // Every immediate recall matches; in the read phase every recall of a read-your-writes writer answers 500.
+  const app = t01App({ recallHook: (q, phase) => (phase === 'read' && q.agentId.startsWith(data.ryw.ownerPrefix) ? reply(500, {}) : null) });
+  const ctx = await runTask(task, data, app);
+  assert.equal(ctx.results.get('read-your-writes').pass, true, ctx.results.get('read-your-writes').detail);
+});
+
+test('t01 delete checks: a create answered without an id gets no DELETE (hard and probe)', async () => {
+  for (const make of [t01Hard, t01Probe]) {
+    const { task, data } = await make();
+    const app = t01App({ idFor: () => undefined });
+    const ctx = await runTask(task, data, app);
+    assert.equal(app.counts.DELETE, 0, 'a DELETE was sent for a missing id');
+    assert.equal(ctx.results.get(task.checks.at(-1)).pass, false);
+  }
+});
+
+test('t01 delete checks: a recall that returns ANOTHER deleted memory fails (hard and probe)', async () => {
+  for (const make of [t01Hard, t01Probe]) {
+    const { task, data } = await make();
+    // Deletes are recorded but ignored; a recall for a deleted memory's text returns a different deleted memory.
+    const app = t01App({
+      deleteIgnored: true,
+      recallHook: (q, phase, { mem, deleted }) => {
+        const own = [...mem.values()].find(m => m.agentId === q.agentId && m.text === q.q);
+        if (!own || !deleted.has(own.id)) return null;
+        const other = [...deleted].find(id => id !== own.id && mem.get(id)?.agentId === q.agentId);
+        return reply(200, { results: other ? [{ id: other }] : [] });
+      },
+    });
+    const ctx = await runTask(task, data, app);
+    const id = task.checks.at(-1);
+    assert.equal(ctx.results.get(id).pass, false, `${id}: ${ctx.results.get(id).detail}`);
+  }
+});
+
+test('t01 top-k checks: foreign creates answered without an id fail them (hard and probe); a correct app passes', async () => {
+  const { task, data } = await t01Hard();
+  const ok = await runTask(task, data, t01App());
+  for (const c of ['filtered-topk-scale', 'filtered-topk-large-owner']) assert.equal(ok.results.get(c).pass, true, `control ${c}: ${ok.results.get(c).detail}`);
+  const foreign = new Set(data.scale.foreign.map(f => `${f.owner}-ns0`));
+  const bad = await runTask(task, data, t01App({ idFor: (agentId, n) => (foreign.has(agentId) ? undefined : `m${n}`) }));
+  for (const c of ['filtered-topk-scale', 'filtered-topk-large-owner']) assert.equal(bad.results.get(c).pass, false, c);
+  const p = await t01Probe();
+  const pforeign = new Set(p.data.topk.foreign.map(f => `${f.owner}-ns0`));
+  const pbad = await runTask(p.task, p.data, t01App({ idFor: (agentId, n) => (pforeign.has(agentId) ? undefined : `m${n}`) }));
+  assert.equal(pbad.results.get('owner-topk').pass, false);
+});
+
+test('t01 hard large owner: filler creates that all answer one id fail filtered-topk-large-owner', async () => {
+  const { task, data } = await t01Hard();
+  const owner = `${data.large.owner}-ns0`;
+  const nearTexts = new Set(data.large.near.map(m => m.text));
+  // The near memories get their own ids; every filler create answers the same id (one record, overwritten).
+  const inner = t01App();
+  const wrapped = (method, path, q, body, headers, phase) => {
+    if (method === 'POST' && body?.agentId === owner && !nearTexts.has(body.text)) return reply(201, { id: 'filler-same' });
+    return inner(method, path, q, body, headers, phase);
+  };
+  const ctx = await runTask(task, data, wrapped);
+  assert.equal(ctx.results.get('filtered-topk-large-owner').pass, false);
+});
+
+test('t01 fresh-write checks: one record per writer, overwritten under one id, fails (hard and probe)', async () => {
+  for (const [make, check, prefix] of [[t01Hard, 'read-your-writes', d => d.ryw.ownerPrefix], [t01Probe, 'fresh-write', d => d.ryw.ownerPrefix]]) {
+    const { task, data } = await make();
+    const app = t01App({ idFor: (agentId, n) => (agentId.startsWith(prefix(data)) ? `same-${agentId}` : `m${n}`) });
+    const ctx = await runTask(task, data, app);
+    assert.equal(ctx.results.get(check).pass, false, `${check}: ${ctx.results.get(check).detail}`);
+  }
+});
+
+test('sameSet compares ids element by element: ids that contain NUL do not collide', () => {
+  assert.equal(contract.sameSet(['a\u0000b', 'c'], ['a', 'b\u0000c']), false);
+  assert.equal(contract.sameSet(['x', 'y'], ['y', 'x']), true);
+  assert.equal(contract.sameSet(['x', 'x'], ['x', 'x']), false);
+});
+
+// A t06 app ranking a tenant's notes by the fixture embedder. folderMode: 'ok' | 'anyfolder' (a nonempty folder=
+// matches every filed note) ; unfiledOrder: 'rank' | 'creation' (folder= empty returns unfiled notes unranked).
+// idFor(tenant, n) -> the id to answer for a create (undefined = answer without an id).
+function t06App({ folderMode = 'ok', unfiledOrder = 'rank', idFor } = {}) {
+  const notes = []; let n = 0; const authors = new Map();
+  return (method, path, q, body, headers) => {
+    const tenant = headers['x-tenant'];
+    if (method === 'PUT' && path.startsWith('/authors/')) { authors.set(`${tenant}\u0000${decodeURIComponent(path.slice(9))}`, body.name); return reply(200, {}); }
+    if (method === 'POST' && path === '/notes') {
+      n++;
+      const id = idFor ? idFor(tenant, n) : `n${n}`;
+      notes.push({ id, tenant, tags: body.tags || [], folder: body.folder ?? null, authorId: body.authorId ?? null, text: `${body.title} ${body.body}`, vec: null });
+      return reply(201, id === undefined ? {} : { id });
+    }
+    if (method === 'GET' && path === '/notes/search') {
+      let mine = notes.filter(x => x.tenant === tenant);
+      if (q.tag) mine = mine.filter(x => x.tags.includes(q.tag));
+      if (q.folder !== undefined) mine = mine.filter(x => (q.folder === '' ? x.folder === null : folderMode === 'anyfolder' ? x.folder !== null : x.folder === q.folder));
+      const qv = embed(q.q);
+      const ranked = q.folder === '' && unfiledOrder === 'creation' ? mine
+        : mine.map(x => { x.vec ||= embed(x.text); return [x, cosine(qv, x.vec)]; }).sort((a, b) => b[1] - a[1]).map(([x]) => x);
+      const row = x => ({ id: x.id, authorName: x.authorId == null ? null : authors.get(`${tenant}\u0000${x.authorId}`) ?? null });
+      return reply(200, { results: ranked.slice(0, Number(q.k)).map(row) });
+    }
+    if (method === 'GET' && path.startsWith('/notes/')) return reply(200, { folder: null });
+    return reply(404, {});
+  };
+}
+
+test('t06 hard named-folder search: an app that drops the folder name fails; a correct app passes', async () => {
+  const { task, data } = await t06Hard();
+  const ok = await runTask(task, data, t06App());
+  assert.equal(ok.results.get('folder-null-or-absent').pass, true, ok.results.get('folder-null-or-absent').detail);
+  const bad = await runTask(task, data, t06App({ folderMode: 'anyfolder' }));
+  assert.equal(bad.results.get('folder-null-or-absent').pass, false);
+});
+
+test('t06 tag checks: foreign creates answered without an id fail them (hard and probe); a correct app passes', async () => {
+  for (const [make, check, foreignOf] of [
+    [t06Hard, 'tag-topk-large-tenant', d => d.tag.foreign.map(f => `${f.tenant}-ns0`)],
+    [t06Probe, 'tagged-search', d => [`${d.tagged.foreignTenant}-ns0`]],
+  ]) {
+    const { task, data } = await make();
+    const ok = await runTask(task, data, t06App());
+    assert.equal(ok.results.get(check).pass, true, `control ${check}: ${ok.results.get(check).detail}`);
+    const foreign = new Set(foreignOf(data));
+    const bad = await runTask(task, data, t06App({ idFor: (tenant, n) => (foreign.has(tenant) ? undefined : `n${n}`) }));
+    assert.equal(bad.results.get(check).pass, false, check);
+  }
+});
+
+test('t06 unfiled searches: unfiled notes returned in creation order, unranked, fail (hard and probe)', async () => {
+  for (const [make, check] of [[t06Hard, 'folder-null-or-absent'], [t06Probe, 'unfiled-search']]) {
+    const { task, data } = await make();
+    const ok = await runTask(task, data, t06App());
+    assert.equal(ok.results.get(check).pass, true, `control ${check}: ${ok.results.get(check).detail}`);
+    const bad = await runTask(task, data, t06App({ unfiledOrder: 'creation' }));
+    assert.equal(bad.results.get(check).pass, false, check);
+  }
+});
+
+// A t07 app: top-conversations per the contract (rank = 1 + conversations strictly ahead, ties by id), with or
+// without the exclusive `to`.
+function t07App({ applyTo = true } = {}) {
+  const msgs = [];
+  return (method, path, q, body) => {
+    if (method === 'POST') { msgs.push({ conv: decodeURIComponent(path.split('/')[2]), userId: body.userId, ts: Date.parse(body.ts) }); return reply(201, { id: `x${msgs.length}` }); }
+    if (path.endsWith('/top-conversations')) {
+      const user = decodeURIComponent(path.split('/')[2]);
+      const from = Date.parse(q.from), to = Date.parse(q.to);
+      const counts = {};
+      for (const m of msgs) if (m.userId === user && m.ts >= from && (!applyTo || m.ts < to)) counts[m.conv] = (counts[m.conv] || 0) + 1;
+      const rows = Object.entries(counts).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+      const out = rows.map(([c, k]) => ({ conversationId: c, messages: k, rank: 1 + rows.filter(r => r[1] > k).length })).slice(0, Number(q.n));
+      return reply(200, { conversations: out });
+    }
+    if (path.endsWith('/activity')) return reply(200, { days: [] });
+    return reply(404, {});
+  };
+}
+
+test('t07 top-conversations checks: an endpoint that ignores the exclusive `to` fails (hard and probe)', async () => {
+  for (const [make, check] of [[t07Hard, 'top-conversations-ties'], [t07Probe, 'top-groups']]) {
+    const { task, data } = await make();
+    const ok = await runTask(task, data, t07App());
+    assert.equal(ok.results.get(check).pass, true, `control ${check}: ${ok.results.get(check).detail}`);
+    const bad = await runTask(task, data, t07App({ applyTo: false }));
+    assert.equal(bad.results.get(check).pass, false, check);
+  }
+});
+
+test('hard details carry no expected values (t07 rows, t06 author names)', async () => {
+  const { task, data } = await t07Hard();
+  const empty = (method, path) => (method === 'POST' ? reply(201, { id: 'm' }) : path.endsWith('/activity') ? reply(200, { days: [] }) : reply(200, { conversations: [] }));
+  const ctx = await runTask(task, data, empty);
+  const text = [...ctx.results.values()].map(r => r.detail).join('\n');
+  for (const part of [data.dst, data.backfill, data.top]) {
+    assert.ok(!text.includes(JSON.stringify(part.expect)), 'an expected array leaked');
+    for (const e of part.expect) assert.ok(!text.includes(JSON.stringify(e)), `an expected row leaked: ${JSON.stringify(e)}`);
+  }
+  assert.doesNotMatch(text, /\bwant\b/);
+  const t06 = await t06Hard();
+  const c06 = await runTask(t06.task, t06.data, t06App());
+  const detail = c06.results.get('author-join').detail;
+  for (const name of Object.values(t06.data.author.expect).filter(Boolean)) assert.ok(!detail.includes(name), `expected name leaked: ${name}`);
+});
+
+test('probe details claim no restart (t01, t06)', async () => {
+  const p1 = await t01Probe();
+  const c1 = await runTask(p1.task, p1.data, t01App());
+  const p6 = await t06Probe();
+  const c6 = await runTask(p6.task, p6.data, t06App());
+  for (const r of [...c1.results.values(), ...c6.results.values()]) assert.doesNotMatch(String(r.detail), /restart/i, r.id);
+});
+
+test('the standalone driver and its entry points are removed from the vendored graders', async () => {
+  assert.equal(contract.runAcceptance, undefined);
+  assert.equal(contract.cli, undefined);
+  for (const t of ['t01-agent-memory', 't06-tenant-notes', 't07-chat-history']) {
+    const hard = await vendor(t, 'accept.hard.mjs');
+    const probe = await vendor(t, 'probe.mjs');
+    assert.equal(hard.gradeHard, undefined, `${t} gradeHard`);
+    assert.equal(probe.runProbes, undefined, `${t} runProbes`);
+    for (const f of ['accept.hard.mjs', 'probe.mjs']) assert.doesNotMatch(readFileSync(join(TASKS, t, f), 'utf8'), /process\.argv|process\.exit/, `${t}/${f}`);
+  }
+  assert.doesNotMatch(readFileSync(join(TASKS, '_shared', 'contract.mjs'), 'utf8'), /node:child_process|spawn\(/);
+});

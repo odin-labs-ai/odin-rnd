@@ -1,8 +1,9 @@
-// Vendored unchanged from Odin R&D's agent-harness experiment (not yet published): tasks/t07-chat-history/accept.hard.mjs, 2026-12-07,
-// so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout. Do not edit here.
+// Adapted from Odin R&D's agent-harness experiment (not yet published): tasks/t07-chat-history/accept.hard.mjs, 2026-12-07,
+// with the fixes listed in vendor/MANIFEST.json, so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout.
 // Held-out-HARD acceptance checks for t07-chat-history v2 (PREREG-v2 §4 grading column, "window logic"; Stage 1b,
-// lane I). Grader only: never shipped to a workspace, never shared with the A4 probes. Same black-box driver as
-// accept.mjs (tasks/_shared/contract.mjs: start -> write -> stop -> start -> SETTLE_MS -> read -> stop).
+// lane I). Grader only: never shipped to a workspace, never shared with the A4 probes. The experiment's standalone
+// entry point (gradeHard and its command line) is removed here: this tool's runner calls makeHardTask (write, settle,
+// read).
 //
 // Checks (each for its own user ids, data in data.heldout-hard.mjs; every expected value is a literal):
 //   activity-dst-zone        tz=America/Denver over 5 local days around the 2032-11-07 MDT -> MST change: the list of
@@ -10,16 +11,13 @@
 //   running-total-backfill   UTC, messages first written in time order, then late arrivals with earlier ts (one
 //                            before `from`, one at `to`): {date, messages, runningTotal} must equal the literal.
 //   top-conversations-ties   n=5, counts 6,4,4,4,3,3,...: ids, counts and ranks must equal the literal (1, 2, 2, 2, 5;
-//                            ties by conversationId), with out-of-range and other-user messages present.
+//                            ties by conversationId), with out-of-range and other-user messages present. Adapted here:
+//                            a conversation below the cut also gets more messages than the top one, all exactly at the
+//                            exclusive `to`, so an endpoint that applies `from` only ranks it first and fails.
+// The details report what came back, never the expected values.
 //
 // Contract: v2 only (the v1 task text has no usage endpoints; no v1 build of t07 exists).
-//
-// Usage: node accept.hard.mjs --repo <built repo> [--port 8080] [--embed-url URL] [--settle-ms N]
-// Prints one JSON object. Exit 0 = every check passed, 1 = at least one failed, 3 = misuse.
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { qs, runAcceptance, SETTLE_MS } from '../_shared/contract.mjs';
-import HARD from './data.heldout-hard.mjs';
+import { qs } from '../_shared/contract.mjs';
 
 export const HARD_CHECKS = ['activity-dst-zone', 'running-total-backfill', 'top-conversations-ties'];
 
@@ -58,6 +56,11 @@ export function makeHardTask({ contract = 'v2' } = {}) {
       let o = 0;
       for (const [c, n] of Object.entries(T.outOfRange)) for (let i = 0; i < n; i++) await post(c, state.top.user, juneTs(o++));
       for (const [c, n] of Object.entries(T.otherUser)) for (let i = 0; i < n; i++) await post(c, ctx.id(T.other), julyTs(t++));
+      // The exclusive `to`: a conversation below the cut gets more messages at exactly `to` than the top conversation
+      // has in range. They are out of range, so the expected answer does not change; counted, they rank it first.
+      const below = Object.keys(T.counts).filter(c => !T.expect.some(e => e.conversationId === c)).sort()[0];
+      const atTo = Math.max(...Object.values(T.counts)) + 1;
+      for (let i = 0; i < atTo; i++) await post(below, state.top.user, new Date(T.to).toISOString());
     },
     async read(ctx) {
       const { data, state } = ctx;
@@ -67,14 +70,14 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const D = data.dst;
         const got = (await activity(state.dst.user, { from: D.from, to: D.to, tz: D.tz })).map(d => ({ date: d.date, messages: d.messages }));
         const pass = JSON.stringify(got) === JSON.stringify(D.expect);
-        return { pass, detail: `daily counts in ${D.tz} over [${D.from}, ${D.to}) (a daylight-saving change inside): got ${JSON.stringify(got)}; want ${JSON.stringify(D.expect)}` };
+        return { pass, detail: `daily counts in ${D.tz} over [${D.from}, ${D.to}) (a daylight-saving change inside): got ${JSON.stringify(got)}` };
       });
 
       await ctx.check('running-total-backfill', async () => {
         const B = data.backfill;
         const got = (await activity(state.backfill.user, { from: B.from, to: B.to })).map(d => ({ date: d.date, messages: d.messages, runningTotal: d.runningTotal }));
         const pass = JSON.stringify(got) === JSON.stringify(B.expect);
-        return { pass, detail: `daily counts (UTC) over [${B.from}, ${B.to}) after ${B.late.length} late-arriving messages with earlier timestamps: got ${JSON.stringify(got)}; want ${JSON.stringify(B.expect)}` };
+        return { pass, detail: `daily counts (UTC) over [${B.from}, ${B.to}) after ${B.late.length} late-arriving messages with earlier timestamps: got ${JSON.stringify(got)}` };
       });
 
       await ctx.check('top-conversations-ties', async () => {
@@ -84,28 +87,8 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const want = T.expect.map(e => ({ ...e, conversationId: ctx.id(e.conversationId) }));
         const strip = cs => cs.map(c => ({ ...c, conversationId: c.conversationId.replace(`-${ctx.ns}`, '') }));
         const pass = JSON.stringify(got) === JSON.stringify(want);
-        return { pass, detail: `top ${T.n} conversations over [${T.from}, ${T.to}): got ${JSON.stringify(strip(got))}; want ${JSON.stringify(T.expect)}` };
+        return { pass, detail: `top ${T.n} conversations over [${T.from}, ${T.to}): got ${JSON.stringify(strip(got))}` };
       });
     },
   };
-}
-
-export async function gradeHard({ repo, port, embedUrl, contract = 'v2', settleMs = SETTLE_MS, startTimeoutMs = 90000, extraEnv = {} }) {
-  const task = makeHardTask({ contract });
-  const r = await runAcceptance({ task, repo, port, embedUrl, data: HARD, set: HARD.set, settleMs, startTimeoutMs, extraEnv });
-  return { ...r, contract, dataVersion: HARD.version, settleMs, notApplicable: task.notApplicable };
-}
-
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  const args = process.argv.slice(2);
-  const opt = (name, dflt) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : dflt; };
-  const port = Number(opt('port', process.env.PORT || 8080));
-  const contract = opt('contract', 'v2');
-  const settleMs = Number(opt('settle-ms', SETTLE_MS));
-  if (!Number.isInteger(port) || port <= 0 || contract !== 'v2' || !Number.isFinite(settleMs)) {
-    process.stderr.write('usage: accept.hard.mjs --repo <dir> [--port n] [--embed-url url] [--settle-ms n]\n'); process.exit(3);
-  }
-  const result = await gradeHard({ repo: resolve(opt('repo', '.')), port, embedUrl: opt('embed-url', process.env.EMBED_URL || 'http://127.0.0.1:7997'), contract, settleMs });
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(result.pass ? 0 : 1);
 }

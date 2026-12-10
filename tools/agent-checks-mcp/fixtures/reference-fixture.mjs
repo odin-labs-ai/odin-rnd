@@ -46,7 +46,8 @@ export async function startReference({ task, defect = '', embedUrl }) {
   const exit = new Promise(r => child.once('exit', () => { exited = true; r(); }));
   child.stdout.on('data', d => {
     out = (out + d).slice(-4000);
-    const m = out.match(/^reference app listening on 127\.0\.0\.1:(\d+)$/m);
+    // Only a complete, newline-ended line counts: a chunk can end partway through the port digits.
+    const m = out.match(/^reference app listening on 127\.0\.0\.1:(\d+)\n/m);
     if (m) reportPort(Number(m[1]));
   });
   child.stderr.resume();

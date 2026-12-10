@@ -5,9 +5,13 @@
 //     JSON object cannot repeat a key, so that row is N/A there), stray positional. Each row asserts the refusal and
 //     that nothing happened: a refused server command line binds no embedder, a refused demo starts no app, a refused
 //     run_checks sends no request to the app.
-//   class 3 (error text): no tool result names a path into this folder, echoes the given id or host, carries an app's
-//     response body, or carries the value of an environment proxy setting.
-//   pre-review item 1: a run refuses to start while Node's environment proxy is switched on (the proxy sees nothing).
+//   class 3 (error text): no tool result names a path into this folder, echoes the given id, tool name or host,
+//     carries an app's response body, or carries the value of an environment proxy setting.
+//   pre-review item 1: a run refuses to start while Node's environment proxy is switched on, with or without a proxy
+//     variable, also when NODE_OPTIONS spells the option partly quoted (the proxy sees nothing).
+//   review row items: appUrl must spell the loopback address literally (127.1 and the like are refused, nothing sent);
+//     a cancel or an unanswered request stops all later dispatch, keeps the finished checks and leaves the others NOT
+//     RUN, never FAIL; the demo's match needs exactly the expected FAILs and a PASS for every other check.
 // Classes 2, 4 and 5 do not apply: this tool writes no file on request, makes no paid call and reads no connection
 // setting. No database, no network beyond 127.0.0.1, no model calls.
 import { test, before, after } from 'node:test';
@@ -18,12 +22,13 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { ROOT } from '../fixtures/reference-fixture.mjs';
+import { ROOT, startFixtureEmbedder, startReference } from '../fixtures/reference-fixture.mjs';
 
 const SERVER = join(ROOT, 'server.mjs');
 const DEMO = join(ROOT, 'demo.mjs');
 
 // Run a command line to its end (stdin closed, so a server that did start exits once it has bound its embedder).
+// Resolves on 'close', not 'exit': 'exit' can come before the last stdout or stderr data.
 function runCli(file, args, { timeoutMs = 180000 } = {}) {
   return new Promise(res => {
     const child = spawn(process.execPath, [file, ...args], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -31,7 +36,7 @@ function runCli(file, args, { timeoutMs = 180000 } = {}) {
     child.stdout.on('data', d => { stdout += d; });
     child.stderr.on('data', d => { stderr += d; });
     const t = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-    child.on('exit', (code, signal) => { clearTimeout(t); res({ code, signal, stdout, stderr }); });
+    child.on('close', (code, signal) => { clearTimeout(t); res({ code, signal, stdout, stderr }); });
   });
 }
 
@@ -176,6 +181,43 @@ test('class 3, run_checks: a non-local host is refused without echoing it', asyn
   assert.ok(!text(r).includes(host), 'the host is echoed');
 });
 
+test('class 3, an unknown tool name is not echoed (here: a path into this folder)', async () => {
+  const r = await call(join(ROOT, 'vendor'), {});
+  assert.equal(r.isError, true);
+  assert.match(text(r), /unknown tool/);
+});
+
+// Spellings the URL parser turns into a loopback address: only the literal 127.0.0.1 or [::1] is accepted.
+const HOST_SPELLINGS = [
+  ['127.1', p => `http://127.1:${p}`],
+  ['hex 0x7f.1', p => `http://0x7f.1:${p}`],
+  ['one number 2130706433', p => `http://2130706433:${p}`],
+  ['octal 0177.0.0.1', p => `http://0177.0.0.1:${p}`],
+  ['padded 127.000.000.001', p => `http://127.000.000.001:${p}`],
+  ['trailing dot', p => `http://127.0.0.1.:${p}`],
+  ['percent-encoded digit', p => `http://127.0.0.%31:${p}`],
+  ['no slashes after the scheme', p => `http:127.0.0.1:${p}`],
+  ['one slash after the scheme', p => `http:/127.0.0.1:${p}`],
+  ['long IPv6 form', p => `http://[0:0:0:0:0:0:0:1]:${p}`],
+];
+for (const [row, url] of HOST_SPELLINGS) {
+  test(`review row, run_checks, appUrl host ${row}: refused, nothing sent to the app`, async () => {
+    const before = hits;
+    const r = await call('run_checks', run({ appUrl: url(new URL(appUrl).port) }));
+    assert.equal(r.isError, true, text(r).slice(0, 300));
+    assert.match(text(r), /not this machine/);
+    assert.equal(hits, before, `${hits - before} request(s) reached the app`);
+  });
+}
+
+test('review row, run_checks: the literal loopback spellings are still accepted and kept as written', async () => {
+  const { parseRunArgs } = await import('../checks.mjs');
+  for (const u of ['http://127.0.0.1:8080', 'HTTP://127.0.0.1:8080/api/', 'http://[::1]:8080', 'https://127.0.0.1']) {
+    const host = parseRunArgs({ appUrl: u, task: 't07', suite: 'probe' }).appUrl.split('/')[2].replace(/:\d+$/, '');
+    assert.ok(['127.0.0.1', '[::1]'].includes(host), u);
+  }
+});
+
 test('class 3, run_checks: the app\'s response body never reaches the result', async () => {
   const r = await call('run_checks', run());
   assert.ok(!text(r).includes(BODY_MARKER), 'the app body reached the result');
@@ -183,7 +225,7 @@ test('class 3, run_checks: the app\'s response body never reaches the result', a
 });
 
 // --- pre-review item 1: Node's environment proxy ------------------------------------------------------------------
-test('item 1: envProxyApplies reads the switch (env var, flag, NODE_OPTIONS) and the four proxy variables', async () => {
+test('item 1: envProxyApplies reads the switch (env var, flag, NODE_OPTIONS); the switch alone refuses, a proxy variable alone does not', async () => {
   const { envProxyApplies } = await import('../checks.mjs');
   assert.equal(typeof envProxyApplies, 'function', 'checks.mjs exports envProxyApplies');
   const proxy = 'http://127.0.0.1:9';
@@ -201,12 +243,30 @@ test('item 1: envProxyApplies reads the switch (env var, flag, NODE_OPTIONS) and
     assert.equal(envProxyApplies({ NODE_OPTIONS: '--use_env_proxy', [k]: proxy }, []), true, `${k} + NODE_OPTIONS with underscores`);
     assert.equal(envProxyApplies({ NODE_OPTIONS: '--use-env_proxy', [k]: proxy }, []), true, `${k} + NODE_OPTIONS mixed`);
     assert.equal(envProxyApplies({ [k]: proxy }, []), false, `${k} without the switch`);
-    assert.equal(envProxyApplies({ NODE_USE_ENV_PROXY: '1', [k]: '' }, []), false, `${k} empty`);
+    assert.equal(envProxyApplies({ NODE_USE_ENV_PROXY: '1', [k]: '' }, []), true, `${k} empty, switch on`);
   }
-  assert.equal(envProxyApplies({ NODE_USE_ENV_PROXY: '1' }, []), false, 'switch without a proxy');
+  // The switch alone refuses: no proxy variable needs to be set.
+  assert.equal(envProxyApplies({ NODE_USE_ENV_PROXY: '1' }, []), true, 'switch without a proxy');
+  assert.equal(envProxyApplies({}, ['--use-env-proxy']), true, 'flag without a proxy');
+  assert.equal(envProxyApplies({ NODE_OPTIONS: '--use-env-proxy' }, []), true, 'NODE_OPTIONS without a proxy');
+  assert.equal(envProxyApplies({ NODE_OPTIONS: '--max-old-space-size=4096' }, []), false, 'no switch');
 });
 
-test('item 1: with NODE_USE_ENV_PROXY and HTTP_PROXY set, run_checks refuses; neither the proxy nor the app sees a request', async () => {
+test('review row: envProxyApplies reads a partly quoted option name the way Node does', async () => {
+  const { envProxyApplies } = await import('../checks.mjs');
+  const proxy = 'http://127.0.0.1:9';
+  // Node 22 drops the quotes when it parses NODE_OPTIONS: each of these switches the proxy on (measured on 22.22).
+  for (const o of ['--use-"env"-proxy', '--use_"env"_proxy', '"--use"-env-proxy', '--max-old-space-size=4096 --use-"env-pr"oxy']) {
+    assert.equal(envProxyApplies({ NODE_OPTIONS: o, HTTP_PROXY: proxy }, []), true, o);
+  }
+  // Node refuses single quotes inside an option name; the guard still errs towards refusing.
+  assert.equal(envProxyApplies({ NODE_OPTIONS: '--use-\'env\'-proxy', HTTP_PROXY: proxy }, []), true, 'single quotes');
+  assert.equal(envProxyApplies({ HTTP_PROXY: proxy }, ['--use-"env"-proxy']), true, 'execArgv partly quoted');
+});
+
+// Start a server with `env` (a child process: Node reads NODE_OPTIONS itself at startup), then call run_checks: it
+// must refuse, and neither the proxy nor the app may see a request.
+async function proxyRefusal(env) {
   let proxyHits = 0;
   const proxy = createServer((req, res) => { proxyHits++; res.writeHead(502); res.end(); });
   proxy.on('connect', (req, sock) => { proxyHits++; sock.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); });
@@ -215,7 +275,7 @@ test('item 1: with NODE_USE_ENV_PROXY and HTTP_PROXY set, run_checks refuses; ne
     // A proxy URL with credentials, assembled here: neither part may appear in the result.
     const user = `u${randomBytes(4).toString('hex')}`, pass = `p${randomBytes(8).toString('hex')}`;
     const proxyUrl = `http://${user}:${pass}@127.0.0.1:${proxy.address().port}`;
-    const c = await connect({ PATH: process.env.PATH, NODE_USE_ENV_PROXY: '1', HTTP_PROXY: proxyUrl, HTTPS_PROXY: proxyUrl });
+    const c = await connect({ PATH: process.env.PATH, ...env(proxyUrl) });
     const before = hits;
     const r = await call('run_checks', run(), c);
     assert.equal(r.isError, true, text(r).slice(0, 300));
@@ -224,4 +284,72 @@ test('item 1: with NODE_USE_ENV_PROXY and HTTP_PROXY set, run_checks refuses; ne
     assert.equal(proxyHits, 0, 'the proxy received a request');
     assert.equal(hits, before, 'the app received a request');
   } finally { await new Promise(r => proxy.close(r)); }
+}
+
+test('item 1: with NODE_USE_ENV_PROXY and HTTP_PROXY set, run_checks refuses; neither the proxy nor the app sees a request', async () => {
+  await proxyRefusal(p => ({ NODE_USE_ENV_PROXY: '1', HTTP_PROXY: p, HTTPS_PROXY: p }));
+});
+
+test('review row: a server started with NODE_OPTIONS=--use-"env"-proxy and HTTP_PROXY refuses; the proxy sees nothing', async () => {
+  await proxyRefusal(p => ({ NODE_OPTIONS: '--use-"env"-proxy', HTTP_PROXY: p, HTTPS_PROXY: p }));
+});
+
+test('review row: a server started with NODE_USE_ENV_PROXY and no proxy variable refuses', async () => {
+  await proxyRefusal(() => ({ NODE_USE_ENV_PROXY: '1' }));
+});
+
+// --- review row: a cancel or an unanswered request stops the run -------------------------------------------------
+test('review row: a cancel in the read phase keeps the finished checks and leaves the others NOT RUN, never FAIL', async () => {
+  const { runChecks } = await import('../checks.mjs');
+  const emb = await startFixtureEmbedder();
+  const ref = await startReference({ task: 't07-chat-history', embedUrl: emb.url });
+  const realFetch = globalThis.fetch;
+  const ac = new AbortController();
+  let reading = false, reads = 0;
+  // The second read request (running-sum) is dispatched, then the run is cancelled while it is in flight.
+  globalThis.fetch = (...a) => { if (reading && ++reads === 2) ac.abort(); return realFetch(...a); };
+  try {
+    const r = await runChecks({ appUrl: ref.url, task: 't07', suite: 'probe', settleMs: 0 },
+      { signal: ac.signal, env: {}, execArgv: [], progress: m => { if (m === 'read phase') reading = true; } });
+    const status = Object.fromEntries(r.checks.map(c => [c.id, c.status]));
+    assert.equal(r.verdict, 'NOT COMPLETE');
+    assert.match(r.error, /cancelled/);
+    assert.deepEqual(status, { 'daily-counts': 'PASS', 'running-sum': 'PASS', 'top-groups': 'NOT RUN' });
+  } finally { globalThis.fetch = realFetch; await ref.stop(); await new Promise(r => emb.server.close(r)); }
+});
+
+test('review row: after the first unanswered read no new request is dispatched; every check is NOT RUN', async () => {
+  const { runChecks } = await import('../checks.mjs');
+  let gets = 0, afterDrop = 0;
+  const stub = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (req.url === '/health') { res.writeHead(200); return res.end('ok'); }
+      if (req.method === 'POST') { res.writeHead(201, { 'content-type': 'application/json' }); return res.end('{}'); }
+      if (++gets === 1) return req.socket.destroy();
+      afterDrop++; res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}');
+    });
+  });
+  await new Promise(r => stub.listen(0, '127.0.0.1', r));
+  try {
+    const r = await runChecks({ appUrl: `http://127.0.0.1:${stub.address().port}`, task: 't07', suite: 'probe', settleMs: 0 }, { env: {}, execArgv: [] });
+    assert.equal(afterDrop, 0, `${afterDrop} request(s) dispatched after the unanswered one`);
+    assert.equal(r.verdict, 'NOT COMPLETE');
+    assert.match(r.error, /stopped answering/);
+    assert.ok(r.checks.every(c => c.status === 'NOT RUN'), JSON.stringify(r.checks.map(c => c.status)));
+  } finally { await new Promise(r => stub.close(r)); }
+});
+
+test('review row: the demo match needs exactly the expected FAILs and a PASS for every other check', async () => {
+  const catalogue = await import('../catalogue.mjs');
+  assert.equal(typeof catalogue.matchesExpectedRed, 'function', 'catalogue.mjs exports matchesExpectedRed (the demo uses it)');
+  const res = (verdict, ...st) => ({ verdict, checks: st.map(([id, status]) => ({ id, status })) });
+  const want = ['top-groups'];
+  assert.equal(catalogue.matchesExpectedRed(res('RED', ['daily-counts', 'PASS'], ['top-groups', 'FAIL']), want), true);
+  // A missing result (NOT RUN, no run error) is not the expected FAIL.
+  assert.equal(catalogue.matchesExpectedRed(res('RED', ['daily-counts', 'PASS'], ['top-groups', 'NOT RUN']), want), false, 'expected check NOT RUN');
+  assert.equal(catalogue.matchesExpectedRed(res('RED', ['daily-counts', 'NOT RUN'], ['top-groups', 'FAIL']), want), false, 'other check NOT RUN');
+  assert.equal(catalogue.matchesExpectedRed(res('RED', ['daily-counts', 'FAIL'], ['top-groups', 'FAIL']), want), false, 'other check FAIL');
+  assert.equal(catalogue.matchesExpectedRed(res('RED', ['daily-counts', 'PASS']), want), false, 'expected check absent');
+  assert.equal(catalogue.matchesExpectedRed(res('NOT COMPLETE', ['daily-counts', 'PASS'], ['top-groups', 'FAIL']), want), false, 'not RED');
 });

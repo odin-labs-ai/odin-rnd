@@ -6,14 +6,15 @@ import { SITE_ORIGIN as site } from './site-header.mjs';
 import { toolGuide } from './tool-guide.mjs';
 
 const source = 'https://github.com/odin-labs-ai/odin-rnd';
-const witnessMeasures = {
+export const witnessMeasures = {
   'test-witness': ['defects-detected', 'seeded invoice defects caught by the strong test suite'],
   'migration-witness': ['declared-preservation', 'preservation cases met the expected invoice output in both versions'],
   'ci-witness': ['controlled-corrections', 'authored CI corrections passed their declared assertions'],
 };
 
 // Pilot tools that have no dated data file on this site yet. The agent guide lists only tools whose latest result it
-// can cite, so these are left out by name. Any other tool without a recorded result still stops the build.
+// can cite, so these are left out by name, but only while no witness record names them: once one does, the tool is
+// listed and its result is required. Any other tool without a recorded result still stops the build.
 export const unrecordedTools = new Set([
   'agent-checks-mcp',
 ]);
@@ -42,7 +43,8 @@ function latestResult(key, experiments, witnesses) {
 }
 
 export function agentGuide(experiments, witnesses, generatedAt) {
-  const tools = Object.entries(toolGuide).filter(([key, tool]) => tool.group === 'Odin tools' && !unrecordedTools.has(key))
+  const tools = Object.entries(toolGuide).filter(([key, tool]) => tool.group === 'Odin tools'
+    && !(unrecordedTools.has(key) && !witnesses.some(record => record.project === key)))
     .map(([key, tool]) => ({
       name: tool.title,
       url: site + (key === '001' ? 'experiments/' : key === '000' ? 'projects/#odin-tools' : tool.startHref),

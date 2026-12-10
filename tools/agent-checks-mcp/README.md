@@ -22,8 +22,9 @@ pnpm demo
 
 `pnpm demo` starts the fixture embedder and a reference app (a JSON-file test fixture, no database), connects a real
 MCP client to `server.mjs` over stdio and calls `run_checks` twice: against the correct reference, which must come
-back GREEN, and with one named defect, which must turn exactly the checks that list it as known-red RED (the demo
-compares the failed check ids, and exits 1 on any other outcome). `pnpm demo -- --task t01` does the same for agent
+back GREEN, and with one named defect, which must come back RED with exactly the checks that list it as known-red
+FAIL and every other check PASS (a check that is NOT RUN never counts as the expected failure; the demo exits 1 on
+any other outcome). `pnpm demo -- --task t01` does the same for agent
 memory; add `--suite hard` for the hard suite. The demo's options are `--task`, `--suite`, `--defect` and
 `--settle-ms` (a whole number of milliseconds, default 0). Defect `indexlag` hides each write from search for 14 s,
 so with the default pause the t01 delete check misses kept memories as well and the demo reports a mismatch; give it a
@@ -34,7 +35,7 @@ on 9 December 2026 at this revision. There are six demo runs, `demo-<task>-<suit
 recorded with `node demo.mjs --task <t> [--suite hard]` (the `pnpm demo` script run directly, so pnpm's banner line and its
 leading `--` are absent). There is
 also the test suite, `pnpm-test.txt`, recorded with `node --test test/*.test.mjs` (what `pnpm test` runs; its first
-line lists the six files the glob expanded to): 93 tests, 92 pass, 1 skipped. Each file starts with the exact command,
+line lists the seven files the glob expanded to): 131 tests, 130 pass, 1 skipped. Each file starts with the exact command,
 the Node version and the UTC start time, and ends with the exit code and the wall time. The output is unedited.
 
 ## Add it to Claude Code
@@ -76,7 +77,7 @@ Other MCP clients use the same command over stdio: `node server.mjs [--embedder-
 
 The arguments are checked strictly: an unknown key (a typo such as `settleMS`), an empty or padded string, and a
 number sent as a string, as `null` or as a fraction are refused before any request is sent. Error text names the
-argument or setting at fault (an unknown key by its name) and never repeats a given id or host, the app's response
+argument or setting at fault (an unknown key by its name) and never repeats a given id, tool name or host, the app's response
 body or the value of an environment setting.
 
 The loop for an agent: read the contract (`list_checks {task}`; the same text is in `contracts/<task>.md`), implement it, start the app, `run_checks` with suite
@@ -92,12 +93,13 @@ DELETE answer, so a delete that the search catches up on within that time still 
 stops the run: no new request is sent to the app, the runner waits until its requests in flight have settled
 (answered, failed or timed out), and then the server takes a new run. A write that timed out on the runner's side may
 still be committed by the app. A request that fails without a usable answer (connection refused or reset, a timeout, a redirect), in
-the write or the read phase, makes the run NOT COMPLETE: the checks that had not finished by then are NOT RUN, never
-FAIL.
+the write or the read phase, makes the run NOT COMPLETE, and no new request is sent after it. After such a failure or
+a cancel, the checks that had finished keep their result and the others are NOT RUN, never FAIL.
 
 ## What it keeps from the agent
 
-- A check's `detail` string is never returned. Several quote the expected answer.
+- A check's `detail` string is never returned. It describes the held-out data (sizes, ranges, the values the app
+  returned); the graders no longer build expected values into it.
 - A run error is reduced to the method, the first path segment and the status code. The request carries held-out
   question text, and the app's response body is not echoed.
 - No tool result names a path into this folder. The contract comes back as text with its attribution header
@@ -108,7 +110,8 @@ FAIL.
 those: the correct reference, defect `rownumber` on the probe suite and defect `denserank` on the hard suite. It searches
 each result's text as sent, and its parsed payload, for `detail`, `want`, the held-out dates and every expected row
 and value of the t07 data; a test plants an expected row in a result and checks that the search fails. Turning
-`detail` back on makes tests fail. Every tool result in that file is also checked for the path of this folder.
+`detail` back on makes tests fail. Every tool result in that file is also checked for the path of this folder and
+must carry no `structuredContent` key at all.
 
 ## Limits
 
@@ -120,8 +123,10 @@ and value of the t07 data; a test plants an expected row in a result and checks 
   (`author-names`, `author-join`), day buckets in the wrong time zone (`daily-counts`, `activity-dst-zone`), running
   totals that break on late messages (`running-sum`, `running-total-backfill`), and ranks computed as row numbers or
   dense ranks (`top-groups`, `top-conversations-ties`). They are not hardened against a hostile or malformed server:
-  reused ids, wrong JSON types, ids that contain NUL, malformed result entries, swapped success codes, cross-tenant
-  upserts and other shapes a deliberately broken app could use to pass. The reference fixtures are minimal examples,
+  reused ids beyond the ones the checks compare (the t01 checks require the creates of each owner to come back with
+  distinct ids, the t06 tag checks the creates of each tenant they load, the t06 author checks the creates of the
+  tenant), wrong JSON types, malformed result entries, swapped
+  success codes, cross-tenant upserts and other shapes a deliberately broken app could use to pass. The reference fixtures are minimal examples,
   not hardened services. Restart durability is not checked.
 - **The fixture embedder, for the ordering checks.** The app must embed with this server's fixture embedder. Seven
   checks expect the order the check data has under that deterministic, offline embedder: `owner-topk`,
@@ -138,17 +143,20 @@ and value of the t07 data; a test plants an expected row in a result and checks 
 - **No restart.** The server never builds, starts, stops or restarts your app. A mistake that only shows after a
   restart is invisible here: a delete or a write kept in memory only (reference defects `deletevolatile`, `memory`).
   The contracts still ask for data that survives a restart; check that yourself.
-- **This machine only, for the runner's own connection.** `appUrl` must name the loopback address itself,
-  `127.0.0.1` or `[::1]`, with no query, fragment or credentials. No host name is accepted, `localhost` included: a
+- **This machine only, for the runner's own connection.** `appUrl` must name the loopback address itself, written
+  exactly `127.0.0.1` or `[::1]`, with no query, fragment or credentials. Other spellings the URL parser would turn
+  into a loopback address (`127.1`, `0x7f.1`, `2130706433`, a trailing dot, `http:127.0.0.1` without the slashes)
+  are refused. No host name is accepted, `localhost` included: a
   name reaches the app as the `Host` header, and a local reverse proxy that routes by it could send the run to another
   site. The host you give is never rewritten. There is no argument to widen this. No request follows a redirect (the health request and every check
   request use `redirect: 'error'`). That bounds the connection the runner makes, nothing more: an app on this machine
   can still forward what it receives (a local proxy in front of a remote app, a remote database behind a local app).
   Check that the store your app writes to is a scratch store before a run. Node's environment proxy would hand even a
   numeric loopback request to the proxy, so `run_checks` refuses to start while it is switched on for the server
-  process (`NODE_USE_ENV_PROXY` set, or the text `use-env-proxy` anywhere in the server's command-line options or in
-  `NODE_OPTIONS`, in any form: quoted, with a value, with `_` for `-` (`--use_env_proxy`), at any position; with `HTTP_PROXY` or `HTTPS_PROXY` set, either
-  case); it does not read `NO_PROXY`, so the refusal holds whatever that says. Start the server without them.
+  process: `NODE_USE_ENV_PROXY` set, or the text `use-env-proxy` anywhere in the server's command-line options or in
+  `NODE_OPTIONS` once every quote and backslash is removed and `_` is read as `-` (so also quoted, partly quoted as in
+  `--use-"env"-proxy`, with a value, as `--use_env_proxy`, at any position). The switch alone refuses, whether or not
+  `HTTP_PROXY`, `HTTPS_PROXY` or `NO_PROXY` is set. Start the server without it.
 - **Data stays behind.** The values the checks choose carry the printed run namespace, 96 random bits per run (reuse
   is not checked): the owner (t01), the tenant, tag, folder and author ids (t06), and the user and conversation ids
   (t07). The memory, note and message ids your app assigns do not, so find a run's data by those fields.
@@ -170,12 +178,9 @@ and value of the t07 data; a test plants an expected row in a result and checks 
   switch quoted in `explain_check` is a single pilot observation from the experiment, and 20× numCandidates is a
   working value from one pilot app. The vendor's `$vectorSearch` page, as read on 7 December 2026, sets a maximum of
   10,000 and says to experiment with the value until recall is good enough. This tool does not measure any of them.
-- **Known rough edges, accepted for a pilot.** The vendored standalone driver code (not used by this server) does
-  not escalate a stop when only the shell leader exits. In the t01 hard suite a failing later read inside `read-your-writes` fails that check
-  even though the later read is diagnostic. The tests pin the listed fixes and are not mutation-complete: the
+- **Known rough edges, accepted for a pilot.** The tests pin the listed fixes and are not mutation-complete: the
   manifest test hashes the body below each attribution header and checks the header's wording but not that it is
-  comment-only, the t06 feedback test looks for a phrase rather than the absent expected name, and the t01 recall
-  test covers an empty body but not a parsed `{}`.
+  comment-only, and the t01 recall test covers an empty body but not a parsed `{}`.
 - One run at a time per server process.
 
 ## Tests
@@ -184,11 +189,11 @@ and value of the t07 data; a test plants an expected row in a result and checks 
 pnpm test
 ```
 
-`pnpm test` runs `node --test test/*.test.mjs`: 93 tests (92 pass, 1 marked N/A and skipped), about 20 s on one
-laptop; no database, no network beyond 127.0.0.1, no model calls. A bare `node --test` in this folder runs the same 93 tests: the reference app and its launcher sit in `fixtures/`,
+`pnpm test` runs `node --test test/*.test.mjs`: 131 tests (130 pass, 1 marked N/A and skipped), about 25 s on one
+laptop; no database, no network beyond 127.0.0.1, no model calls. A bare `node --test` in this folder runs the same 131 tests: the reference app and its launcher sit in `fixtures/`,
 outside the test discovery tree.
 
-- `test/classes.test.mjs` (49 tests, 1 of them the N/A row) is table-driven, one row per input class, each through
+- `test/classes.test.mjs` (67 tests, 1 of them the N/A row) is table-driven, one row per input class, each through
   the real entry point.
   - The command line of `server.mjs` (11 rows, child processes): a typo option (double or single dash), an empty
     value (also `--embedder-port=`), an option-shaped value (also in the `=` form), a blank number, a number not in
@@ -199,11 +204,21 @@ outside the test discovery tree.
   - The tool arguments (20 rows, a real MCP client): a typo key, empty and padded strings, numbers sent as strings,
     `null`, a fraction and an id that is not a string are refused with no request sent to the app. The
     duplicate-list row is marked N/A and skipped (no tool argument is a list).
-  - Error text (3 tests): an unknown id is not echoed, a non-local host is not echoed, and an app's response body
-    never reaches a result. Every tool result in the file is also checked for a path into this folder.
-  - The environment proxy (2 tests): `envProxyApplies` reads `NODE_USE_ENV_PROXY`, the flag on the command line
-    and in `NODE_OPTIONS` (also quoted, with a value, or spelled with underscores), and the four proxy variables. With `NODE_USE_ENV_PROXY`
-    and a proxy variable set, `run_checks` refuses and neither the proxy nor the app sees a request.
+  - Error text (4 tests): an unknown id and an unknown tool name are not echoed, a non-local host is not echoed, and
+    an app's response body never reaches a result. Every tool result in the file is also checked for a path into
+    this folder.
+  - The loopback spelling (11 tests): ten other spellings the URL parser turns into a loopback address (`127.1`,
+    hex, octal, one number, padded, a trailing dot, a percent-encoded digit, no or one slash after the scheme, the
+    long IPv6 form) are refused with no request sent to the app; the literal spellings are kept as written.
+  - The environment proxy (5 tests): `envProxyApplies` reads `NODE_USE_ENV_PROXY` and the flag on the command line
+    and in `NODE_OPTIONS` (also quoted, partly quoted, with a value, or spelled with underscores), and the switch
+    alone counts. Three servers started as child processes (`NODE_USE_ENV_PROXY` with a proxy variable,
+    `NODE_OPTIONS=--use-"env"-proxy` with a proxy variable, `NODE_USE_ENV_PROXY` with none) refuse `run_checks`,
+    and neither the proxy nor the app sees a request.
+  - A stopped run (2 tests): a cancel in the read phase keeps the checks that finished and leaves the rest NOT RUN,
+    never FAIL; after the first unanswered read no further request reaches the app and every check is NOT RUN.
+  - The demo's match (1 test): it needs exactly the expected FAILs and a PASS for every other check; a NOT RUN
+    check never counts.
   - Output files, paid calls and connection settings (the other input classes of this fix pass) do not apply: this
     tool writes no file on request, makes no paid call and reads no connection setting.
 - `test/mcp-smoke.test.mjs` (9 tests) is the MCP client over stdio.
@@ -221,22 +236,31 @@ outside the test discovery tree.
     fragment URL, an inherited task name, `ftp:`, an unknown task, an unknown suite, a negative `settleMs` and an
     unknown key.
   - The leak search described above runs on the three named `run_checks` results. A further test plants an
-    expected row in the payload and in the human text and checks that the search fails.
+    expected row in the payload and in the human text and checks that the search fails each time.
+  - Every tool result must carry no `structuredContent` key; a result planted with one (an expected row beside clean
+    text) is rejected.
   - The server logs its stages to stderr, never stdout, and the run namespace has 96 bits.
 - `test/embedder-flag.test.mjs` (4 tests) runs the Claude Code line as written (`--embedder-port`). A reference app
-  on the server's own embedder goes GREEN. Two servers started together on one port each bind their own embedder,
-  and the second keeps working after the first exits. A port held by something else makes the server take a free
+  on the server's own embedder goes GREEN on the t01 probe (its `owner-topk` check ranks by the embedder's vectors),
+  and a relay in front of the reported `EMBED_URL` counts that the app's embedding requests reached it. Two servers
+  started together on one port each bind their own embedder, and the second keeps working (the same GREEN run and
+  count) after the first exits. A port held by something else makes the server take a free
   port. Closing stdin ends the process and frees the port.
-- `test/guards.test.mjs` (17 tests) pins the review fixes.
+- `test/guards.test.mjs` (22 tests) pins the review fixes.
   - The runner: a `/health` redirect and a 307 check redirect to another port reach nothing there (2). Reads whose
-    connection drops make the run NOT COMPLETE with every check NOT RUN (1). `parallel()` starts nothing new after a
-    failure and rejects only when nothing is in flight (1).
+    connection drops make the run NOT COMPLETE with every check NOT RUN; when one check completed before the next
+    read dropped, that check keeps its result, the unfinished ones are NOT RUN and the run is NOT COMPLETE (2).
+    `parallel()` starts nothing new after a failure and rejects only when nothing is in flight (1).
   - t01: a create and a recall that both lack an id do not compare equal; k=1 must return exactly the one memory; a
     2xx recall with an empty or non-JSON body fails the delete checks (3).
-  - t06: copies of one note fail `author-join` and `author-names`, and a global author table fails the probe; a
-    server that hands every create the same id fails (3).
+  - t06: copies of one note fail `author-join` and `author-names`, and a global author table fails the probe; when
+    no returned row carries the expected author name, the probe's feedback does not carry it either; a server that
+    hands every create the same id fails (3).
   - t07: the probe grades full ids, and its feedback carries no expected values (2).
-  - The reference app pages with the t07 `(before, beforeId)` cursor (1).
+  - The reference app pages with the t07 `(before, beforeId)` cursor (1). It refuses an inherited defect name such
+    as `constructor` before it listens; it stores a UTF-8 character split across two body chunks as sent; a client
+    that disconnects mid-upload leaves it running; and a write whose log append fails is never returned by recall
+    (4).
   - k copies of one id handed to every write fail the top-k and tag checks, in four rows: t01 probe and hard, t06
     probe and hard (4).
 - `test/catalogue.test.mjs` (6 tests):
@@ -244,16 +268,19 @@ outside the test discovery tree.
   - every known-red name is a defect of the reference fixture, no restart-only defect is listed, and the exercised
     pairings match the catalogue;
   - no symptom quotes an answer (a rank list, ids, held-out dates or an expected count in digits or words);
-  - the copied files match `vendor/MANIFEST.json` (manifest consistency, see Source);
+  - the copied files match `vendor/MANIFEST.json` (manifest consistency, see Source): the manifest lists each copied
+    file exactly once (no duplicate path, and its paths equal the files under `vendor/`, the contracts and the
+    reference app), and each body and header matches its entry;
   - `sanitizeError` keeps only the method, the first path segment and the status;
   - `parseRunArgs` applies the defaults and the task aliases, takes loopback hosts only (no `allowNonLocal`), and
     refuses a query, a fragment, credentials and inherited task names.
-- `test/review-fixes.test.mjs` (8 tests) pins the earlier 9 December fixes:
-  - a cancelled `run_checks` sends no request after the cancel, stays busy while requests are in flight, and then
-    takes a new run;
+- `test/review-fixes.test.mjs` (9 tests) pins the earlier 9 December fixes:
+  - a cancelled `run_checks` sends no request after the cancel (counted just before it), stays busy while requests
+    are in flight, and then takes a new run;
   - an appUrl with host `localhost` is refused and no request reaches the app, and the loopback addresses are kept
     as given;
-  - the reference launcher uses the port its child reports, never a port another process holds;
+  - the reference launcher uses the port its child reports, never a port another process holds, and only from a
+    complete, newline-ended report line (a line cut partway through the digits is not read as a port);
   - its `stop()` returns when the child has already died by a signal;
   - the embedder caveat names exactly the seven fixture-ordered checks;
   - `settleMs: 0` is not claimed to search right after a delete, and the four memory checks are qualified on a
@@ -261,6 +288,20 @@ outside the test discovery tree.
   - the contracts carry no restart claim and no pointer to the experiment's sample check;
   - this README bounds the loopback guarantee to the runner's own connection, and neither the README nor the
     catalogue carries a pilot cloud figure.
+- `test/vendor-graders.test.mjs` (14 tests) pins the later 9 December fixes to the copied graders, each against a
+  fake app in process:
+  - t01: `read-your-writes` stays green when only a read after the write phase fails; a create without an id gets
+    no DELETE; a recall that returns a different deleted memory fails the delete checks; foreign creates without an
+    id, or filler creates that all answer one id, fail the top-k checks; one record per writer, overwritten under
+    one id, fails `read-your-writes` and `fresh-write` (6);
+  - `sameSet` does not let ids that contain NUL collide (1);
+  - t06: a named-folder search that drops the folder name fails `folder-null-or-absent`; foreign creates without an
+    id fail `tag-topk-large-tenant` and `tagged-search`; unfiled notes returned in creation order fail
+    `folder-null-or-absent` and `unfiled-search` (3);
+  - t07: an endpoint that ignores the exclusive `to` fails `top-conversations-ties` and `top-groups` (1);
+  - the hard details carry no expected values, and the t01 and t06 probe details claim no restart (2);
+  - the standalone driver, `gradeHard`, `runProbes` and the graders' command lines are gone (1).
+  - Each of the 14 tests failed on the graders as they stood before these fixes (run against an untouched copy).
 
 The repository's root `pnpm test` does not reach this folder. Run it here.
 
@@ -268,12 +309,15 @@ The repository's root `pnpm test` does not reach this folder. Run it here.
 
 The checks, their data, the request driver, the task contracts and the reference app are copied from Odin R&D's
 agent-harness experiment (not yet published), dated 7 December 2026. The experiment is not in this repository, so its
-paths are not links; paths and names inside the copied files refer to that experiment's layout. The comments and the
-internal detail strings of the copied graders describe that experiment's checker, which restarted the app between
-the write and the read phase; this tool does not (its runner never returns a detail string). Five files are copied
-unchanged; thirteen were adapted here on 8 and 9 December 2026 to fix review findings (redirects, bulk-write drain, id
-validation, grading gaps, answer-free probe feedback, the namespace size, the t07 paging cursor, the contracts'
-checking section, the reference app's port report). Each file carries a
+paths are not links; paths and names inside the copied files refer to that experiment's layout. The experiment's
+checker restarted the app between the write and the read phase; this tool does not, and the copied graders and data
+comments no longer claim a restart. The experiment's standalone driver (it spawned the app, took any 200 on the port as
+readiness and restarted it) and the graders' own command lines are removed from the copies: only this server's runner
+drives a run. Two files are copied unchanged; sixteen were adapted here on 8 and 9 December 2026 to fix review
+findings (redirects, bulk-write drain, id validation, grading gaps, answer-free feedback, the namespace size, the t07
+paging cursor, the contracts' checking section, the reference app's port report, defect-name check, request-body
+read and log-before-publish order, the removed standalone driver, a
+second folder in the t06 hard data and messages at the exclusive `to` in both t07 top-conversation checks). Each file carries a
 two-line header that says which of the two it is. `vendor/MANIFEST.json` records for each file its path inside the
 experiment, `upstreamSha256` (the SHA-256 of the body as copied) and `sha256` (the body here), and for an adapted
 file the list of changes. A test holds every body and header to the manifest. That is manifest consistency only: the

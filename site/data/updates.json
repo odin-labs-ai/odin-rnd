@@ -8,7 +8,7 @@
       "experiment": null,
       "title": "Agent Checks MCP server",
       "kind": "Tool",
-      "text": "An MCP server that lets a coding agent run held-back checks against its own running app before it says done. It returns pass or fail and a plain symptom, never the expected answers. Pilot tooling.",
+      "text": "An MCP server that lets a coding agent run held-back checks against its own running app before it says done. It returns pass or fail with a plain symptom, never the expected answers; a run whose requests go unanswered is reported NOT COMPLETE, with the unfinished checks NOT RUN. Pilot tooling.",
       "href": "projects/agent-checks-mcp/",
       "source": "projects/agent-checks-mcp/",
       "date": "2026-12-09"

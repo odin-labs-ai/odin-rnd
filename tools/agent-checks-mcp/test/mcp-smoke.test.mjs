@@ -1,7 +1,8 @@
 // MCP smoke over stdio: a real MCP client spawns server.mjs and calls its three tools against the reference app.
 // The correct reference is green; a known-red defect turns exactly its own check red; none of three t07 run_checks results
-// (the correct reference, rownumber probe, denserank hard) carries a check's detail, the word "want" or any expected value of the held-out data (assertNoLeak); and no
-// tool result names the install folder (call). No database, no network beyond 127.0.0.1, no model calls.
+// (the correct reference, rownumber probe, denserank hard) carries a check's detail, the word "want" or any expected value of the held-out data
+// (assertNoLeak); no tool result names the install folder or carries a structuredContent key at all (call). No
+// database, no network beyond 127.0.0.1, no model calls.
 //   node --test test/*.test.mjs
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,10 +23,13 @@ before(async () => {
 });
 after(async () => { await client?.close(); await new Promise(r => emb.server.close(r)); });
 
-// Every tool result is checked: none may name the install folder (the contract text comes inline; the folder holds the data).
+// Every tool result is checked: none may name the install folder (the contract text comes inline; the folder holds the
+// data), and none may carry structuredContent: the leak search reads only the text, so any structured result fails.
+const assertNoStructured = (r, name) => assert.ok(!Object.hasOwn(r, 'structuredContent'), `${name} result carries structuredContent`);
 const call = async (name, args, opts = {}) => {
   const r = await client.callTool({ name, arguments: args }, undefined, { timeout: 120000, ...opts });
   assert.ok(!JSON.stringify(r).includes(ROOT), `${name} result names the install folder`);
+  assertNoStructured(r, name);
   return r;
 };
 const payload = r => JSON.parse(r.content[0].text.slice(r.content[0].text.indexOf('\n{') + 1));
@@ -44,7 +48,8 @@ async function expectedRows() {
 const canon = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
 function* walk(v) { yield v; if (v && typeof v === 'object') for (const x of Object.values(v)) yield* walk(x); }
 // The leak search reads each content text as sent (not an outer JSON.stringify, which escapes its quotes) and the
-// parsed payload: no check detail, no `want`, no held-out date, no expected row, list or string value.
+// parsed payload: no check detail, no `want`, no held-out date, no expected row, list or string value. (A
+// structuredContent key fails every result in call, so there is no structured result to search.)
 async function assertNoLeak(result) {
   const rows = await expectedRows();
   const wanted = new Set(rows.map(canon));
@@ -159,7 +164,7 @@ test('run_checks: unreachable app is NOT COMPLETE with a plain error; misuse is 
   }
 });
 
-test('the leak search fails when an expected row is planted in the payload or in the human text', async () => {
+test('the leak search fails when an expected row is planted in the payload or in the human text; a structuredContent key fails any result', async () => {
   const ref = await startReference({ task: T07, embedUrl: emb.url });
   try {
     const r = await call('run_checks', { appUrl: ref.url, task: 't07', suite: 'probe', settleMs: 0 });
@@ -174,6 +179,11 @@ test('the leak search fails when an expected row is planted in the payload or in
     const inHuman = { content: [{ type: 'text', text: `note ${JSON.stringify(row)}\n` + text }] };
     assert.ok(!JSON.stringify(inHuman).includes(JSON.stringify(row)), 'the outer serialisation hides the row (the old search)');
     await assert.rejects(assertNoLeak(inHuman), /expected row/);
+    // A row only in a structured result, next to clean text: the leak search does not read it, the absence assertion
+    // that call applies to every tool result rejects it (and the unchanged result passes it).
+    assertNoStructured(r, 'run_checks');
+    const inStructured = { ...r, structuredContent: { checks: [{ id: 'top-groups', planted: { rank: row.rank, messages: row.messages, conversationId: row.conversationId } }] } };
+    assert.throws(() => assertNoStructured(inStructured, 'run_checks'), /run_checks result carries structuredContent/);
   } finally { await ref.stop(); }
 });
 

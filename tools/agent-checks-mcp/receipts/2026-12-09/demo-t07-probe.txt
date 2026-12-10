@@ -1,29 +1,29 @@
-$ node demo.mjs --task t07 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-09T10:39:38Z)
+$ node demo.mjs --task t07 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-09T18:10:00Z)
 
 
 === reference app (correct): run_checks {task: t07-chat-history, suite: probe, settleMs: 0}
-  # write phase (run namespace 80b2643b05ec6c95bd5018a6)
+  # write phase (run namespace d3049110d922d8912c7bde9e)
   # read phase
-agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:65253
-run namespace 80b2643b05ec6c95bd5018a6 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:57188
+run namespace d3049110d922d8912c7bde9e (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    daily-counts
 PASS    running-sum
 PASS    top-groups
-verdict: 3/3 checks pass -> GREEN  (1 s)
+verdict: 3/3 checks pass -> GREEN  (0 s)
 Probe suite green. Run suite "hard" before you call the work done.
 
 === reference app with defect "rownumber": run_checks {task: t07-chat-history, suite: probe, settleMs: 0}
-  # write phase (run namespace 066d295b9d07f0d5761f2309)
+  # write phase (run namespace d80ecb3fc80d16bbd262ebb9)
   # read phase
-agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:65262
-run namespace 066d295b9d07f0d5761f2309 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:57193
+run namespace d80ecb3fc80d16bbd262ebb9 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    daily-counts
 PASS    running-sum
 FAIL    top-groups
         symptom: The top conversations did not share a rank on a tie, ordered ties wrongly, or counted out-of-range or other users' messages.
-verdict: 2/3 checks pass -> RED  (1 s)
+verdict: 2/3 checks pass -> RED  (0 s)
 For each FAIL call explain_check {id}: it names the silent failure and the platform patterns that pass. Fix the app, restart it yourself, run again. The test data is the same on every run: fix the mechanism, never the data.
-expected red: top-groups; red: top-groups -> match
+expected FAIL: top-groups; not PASS: top-groups FAIL -> match
 
-demo: as expected (correct app GREEN; defect rownumber turned exactly top-groups red)
-exit 0, wall 3 s
+demo: as expected (correct app GREEN; defect rownumber made exactly top-groups FAIL, every other check PASS)
+exit 0, wall 1 s

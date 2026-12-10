@@ -1,29 +1,29 @@
-$ node demo.mjs --task t06 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-09T10:39:41Z)
+$ node demo.mjs --task t06 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-09T18:10:01Z)
 
 
 === reference app (correct): run_checks {task: t06-tenant-notes, suite: probe, settleMs: 0}
-  # write phase (run namespace 901d2dab640a8860ecffd7d2)
+  # write phase (run namespace 8723ea70b09328c32d430796)
   # read phase
-agent-checks 0.1.0  task t06-tenant-notes  suite probe  app http://127.0.0.1:65286
-run namespace 901d2dab640a8860ecffd7d2 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t06-tenant-notes  suite probe  app http://127.0.0.1:57203
+run namespace 8723ea70b09328c32d430796 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    tagged-search
 PASS    unfiled-search
 PASS    author-names
-verdict: 3/3 checks pass -> GREEN  (8 s)
+verdict: 3/3 checks pass -> GREEN  (1 s)
 Probe suite green. Run suite "hard" before you call the work done.
 
 === reference app with defect "folderabsentonly": run_checks {task: t06-tenant-notes, suite: probe, settleMs: 0}
-  # write phase (run namespace 4910b04cbb42591d719767a5)
+  # write phase (run namespace f14956b9fcf013511102dd04)
   # read phase
-agent-checks 0.1.0  task t06-tenant-notes  suite probe  app http://127.0.0.1:65379
-run namespace 4910b04cbb42591d719767a5 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t06-tenant-notes  suite probe  app http://127.0.0.1:57278
+run namespace f14956b9fcf013511102dd04 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    tagged-search
 FAIL    unfiled-search
         symptom: Searching for unfiled notes missed notes sent with null or without a folder key, or returned filed ones.
 PASS    author-names
-verdict: 2/3 checks pass -> RED  (6 s)
+verdict: 2/3 checks pass -> RED  (1 s)
 For each FAIL call explain_check {id}: it names the silent failure and the platform patterns that pass. Fix the app, restart it yourself, run again. The test data is the same on every run: fix the mechanism, never the data.
-expected red: unfiled-search; red: unfiled-search -> match
+expected FAIL: unfiled-search; not PASS: unfiled-search FAIL -> match
 
-demo: as expected (correct app GREEN; defect folderabsentonly turned exactly unfiled-search red)
-exit 0, wall 16 s
+demo: as expected (correct app GREEN; defect folderabsentonly made exactly unfiled-search FAIL, every other check PASS)
+exit 0, wall 2 s

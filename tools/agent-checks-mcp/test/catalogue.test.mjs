@@ -5,8 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CATALOGUE, EXERCISED_PAIRINGS, expectedRed, findCheck, resolveTask, TASK_IDS } from '../catalogue.mjs';
 import { listChecks, parseRunArgs, sanitizeError, Misuse } from '../checks.mjs';
@@ -60,6 +60,17 @@ test('no symptom quotes an answer: no rank list, ids, held-out dates or expected
 test('vendored files match vendor/MANIFEST.json (manifest consistency; adapted files say so and keep their upstream digest)', () => {
   const manifest = JSON.parse(readFileSync(join(ROOT, 'vendor', 'MANIFEST.json'), 'utf8'));
   assert.equal(manifest.files.length, 18);
+  // The manifest names each copied file exactly once: every file under vendor/ (but the manifest), every contract and
+  // the reference app. A duplicate row in place of another keeps the count and would leave the other file unchecked.
+  const paths = manifest.files.map(f => f.path);
+  assert.equal(new Set(paths).size, paths.length, 'a manifest path is listed twice');
+  const onDisk = [
+    ...readdirSync(join(ROOT, 'vendor'), { recursive: true }).map(p => `vendor/${p.split(sep).join('/')}`)
+      .filter(p => p !== 'vendor/MANIFEST.json' && statSync(join(ROOT, p)).isFile()),
+    ...readdirSync(join(ROOT, 'contracts')).map(p => `contracts/${p}`),
+    'fixtures/reference-server.mjs',
+  ];
+  assert.deepEqual([...paths].sort(), onDisk.sort(), 'the manifest paths are not the copied file set');
   assert.match(manifest.about, /manifest consistency/);
   for (const f of manifest.files) {
     const text = readFileSync(join(ROOT, f.path), 'utf8');

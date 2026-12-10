@@ -78,7 +78,7 @@ export const OWNER_INDEX_BELOW = 4000;
 
 const TASK = process.env.REF_TASK, DEFECT = process.env.REF_DEFECT || '', PORT = Number(process.env.PORT);
 const EMBED_URL = process.env.EMBED_URL, DIR = process.env.REF_DATA_DIR;
-if (DEFECT && !DEFECTS[DEFECT]) throw new Error(`unknown defect ${DEFECT}`);
+if (DEFECT && !Object.hasOwn(DEFECTS, DEFECT)) throw new Error(`unknown defect ${DEFECT}`);
 const FILE = join(DIR, `${TASK}.json`);
 mkdirSync(DIR, { recursive: true });
 let db = DEFECT !== 'memory' && existsSync(FILE) ? JSON.parse(readFileSync(FILE, 'utf8')) : {};
@@ -189,7 +189,8 @@ const routes = {
       need(nonEmpty(body.agentId) && nonEmpty(body.text), 400, 'agentId and text required');
       const m = { id: newId(), agentId: body.agentId, text: body.text, tags: body.tags || [], vec: await embed(body.text) };
       if (DEFECT === 'indexlag') m.visibleAt = Date.now() + INDEX_LAG_MS;
-      coll('memories').push(m); appendLog({ op: 'put', seq, m }); return [201, { id: m.id }];
+      // On disk first, then visible to recall: a failed append must not leave a memory that recall returns.
+      appendLog({ op: 'put', seq, m }); coll('memories').push(m); return [201, { id: m.id }];
     },
     // v2 contract (PREREG-v2 §4 delete-then-recall); the v1 task text has no delete route.
     'DELETE /memories/:id': async ({ id }) => {
@@ -283,9 +284,10 @@ const routes = {
     // v2 (Stage 1b): authors per tenant, tag + folder filters, authorName on results. v1 builds never ran on t06.
     'PUT /authors/:id': async ({ id, body, tenant }) => {
       need(nonEmpty(body.name), 400, 'name required');
+      appendLog({ op: 'author', tenant, authorId: id, name: body.name });
       const as = coll('authors'); const a = as.find(x => x.tenant === tenant && x.authorId === id);
       if (a) a.name = body.name; else as.push({ tenant, authorId: id, name: body.name });
-      appendLog({ op: 'author', tenant, authorId: id, name: body.name }); return [200, { authorId: id, name: body.name }];
+      return [200, { authorId: id, name: body.name }];
     },
     'POST /notes': async ({ body, tenant }) => {
       need(nonEmpty(body.title) || nonEmpty(body.body), 400, 'title or body required');
@@ -296,7 +298,7 @@ const routes = {
       const n = { id: newId(), tenant, title: body.title || '', body: body.body || '', tags: body.tags || [], authorId, folder: body.folder ?? null,
         folderSent: !('folder' in body) ? 'absent' : body.folder === null ? 'null' : 'value', text, vec: await embed(text) };
       if (DEFECT === 'stalename') n.nameAtWrite = authorId === null ? null : (coll('authors').find(x => x.tenant === tenant && x.authorId === authorId) || {}).name ?? null;
-      coll('notes').push(n); appendLog({ op: 'note', seq, n }); return [201, { id: n.id }];
+      appendLog({ op: 'note', seq, n }); coll('notes').push(n); return [201, { id: n.id }];
     },
     'GET /notes/search': async ({ q, tenant }) => {
       need(nonEmpty(q.q), 400, 'q required');
@@ -343,7 +345,7 @@ const routes = {
       const text = `${body.title || ''} ${body.body || ''}`;
       const a = { id: newId(), ws: tenant, title: body.title || '', body: body.body || '', tags: body.tags || [], text, vec: await embed(text) };
       if (DEFECT === 'indexlag') a.visibleAt = Date.now() + INDEX_LAG_MS;
-      coll('answers').push(a); appendLog({ op: 'ans', seq, a }); return [201, { id: a.id }];
+      appendLog({ op: 'ans', seq, a }); coll('answers').push(a); return [201, { id: a.id }];
     },
     'GET /answers/search': async ({ q, tenant }) => {
       need(nonEmpty(q.q), 400, 'q required');
@@ -510,8 +512,11 @@ createServer(async (req, res) => {
   const send = (code, body) => { res.writeHead(code, body === null ? {} : { 'content-type': 'application/json' }); res.end(body === null ? undefined : JSON.stringify(body)); };
   const url = new URL(req.url, 'http://x');
   if (req.method === 'GET' && url.pathname === '/health') return send(200, { ok: true });
-  let raw = ''; for await (const d of req) raw += d;
   try {
+    // Read inside the try (a client that disconnects mid-upload rejects the read; it must not end the process) and
+    // decode the whole body once (a UTF-8 character can span two chunks).
+    const chunks = []; for await (const d of req) chunks.push(d);
+    const raw = Buffer.concat(chunks).toString('utf8');
     let body = {};
     if (raw) { try { body = JSON.parse(raw); } catch { throw new Http(400, 'bad json'); } }
     const tenant = TASK === 't10-answer-library' ? req.headers['x-workspace'] : req.headers['x-tenant'];

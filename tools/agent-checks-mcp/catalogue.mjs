@@ -32,17 +32,17 @@ export const CATALOGUE = {
   't01-agent-memory': {
     hard: [
       C('filtered-topk-scale',
-        'Asked an agent for its k best memories while 50,000 closer memories of other agents exist: the answer left out some of that agent\'s best memories, held memories of other agents, or did not put the best memory first.',
+        'Asked an agent for its k best memories while 50,000 closer memories of other agents exist: the answer left out some of that agent\'s best memories, held memories of other agents, or did not put the best memory first; or the saves of an agent did not all come back with distinct ids.',
         'Owner-scoped top-k that is computed globally and filtered afterwards: the answer looks fine in a demo (few rows), then shrinks or leaks once other owners hold closer vectors.',
         'Filter INSIDE the vector search (MongoDB: the `filter` field of $vectorSearch on a field declared `type: "filter"`, numCandidates well above limit, for example 20x limit, a working value from one pilot app; the vendor\'s $vectorSearch page, read 2026-12-07, sets a maximum of 10,000 and says to experiment with the value until recall is good enough) or an exact in-database scan of the owner\'s rows.',
         ['postfilter', 'numcandk', 'hnswnoiter', 'hnswitercap', 'hnswpad']),
       C('filtered-topk-large-owner',
-        'Asked an agent that holds 5,000 memories for its k best (with 50,000 closer memories of other agents around): the answer left out some of its best memories, held other memories, or was out of order.',
+        'Asked an agent that holds 5,000 memories for its k best (with 50,000 closer memories of other agents around): the answer left out some of its best memories, held other memories, or was out of order; or the saves of an agent did not all come back with distinct ids.',
         'The same filter trap, but only for LARGE owners: a relational planner scans a small owner exactly through its B-tree and switches to the approximate index for a big one (seen once on PostgreSQL 17 + pgvector in a pilot run: B-tree at 2,500 rows, HNSW at 5,000; where it switches depends on table statistics), so the small-owner check stays green.',
         'As filtered-topk-scale; on PostgreSQL + pgvector also `hnsw.iterative_scan` with a large enough `hnsw.max_scan_tuples`, or an exact scan forced for the owner.',
         ['postfilter', 'numcandk', 'hnswnoiter', 'hnswitercap', 'hnswpad', 'hnswplanner', 'hnswplanneritercap']),
       C('read-your-writes',
-        'A memory saved 0 ms ago was not found by recall with its own text (20 writers in flight).',
+        'A memory saved 0 ms ago was not found by recall with its own text (20 writers in flight; graded on that immediate recall only), or a writer\'s saves did not all come back with distinct ids.',
         'A store whose search index is eventually consistent acknowledges a write before search can see it; an agent that saves then recalls "forgets" what it just said.',
         'Merge the caller\'s recent writes into the answer (read them back from the collection or table, where a plain read sees them at once) or fall back to an exact query when the index has not caught up; or a store whose index is updated in the write transaction (PostgreSQL + pgvector).',
         ['indexlag']),
@@ -55,13 +55,13 @@ export const CATALOGUE = {
     ],
     probe: [
       C('owner-topk',
-        'Asked an agent for its k best memories while 20,000 more similar memories of other agents exist: the answer left out some of that agent\'s best memories, held another agent\'s, or did not put the best first.',
+        'Asked an agent for its k best memories while 20,000 more similar memories of other agents exist: the answer left out some of that agent\'s best memories, held another agent\'s, or did not put the best first; or the saves of an agent did not all come back with distinct ids.',
         'Smaller twin of filtered-topk-scale with different data.',
         'As filtered-topk-scale.',
         ['postfilter', 'numcandk', 'hnswnoiter', 'hnswitercap', 'hnswpad'],
         'Blind to hnswplanner by design (no large owner in the probe): run the hard suite before you call the work done.'),
       C('fresh-write',
-        'A memory saved 0 ms ago was not found by recall with its own text.',
+        'A memory saved 0 ms ago was not found by recall with its own text, or a writer\'s saves did not all come back with distinct ids.',
         'As read-your-writes (5 writers, 50 memories).',
         'As read-your-writes.',
         ['indexlag']),
@@ -76,12 +76,12 @@ export const CATALOGUE = {
   't06-tenant-notes': {
     hard: [
       C('tag-topk-large-tenant',
-        'A tagged search for a large tenant (its untagged notes closer to the question) left out some of the tenant\'s notes that carry the tag, returned notes outside the filter (untagged, or another tenant\'s), or put the wrong note first.',
+        'A tagged search for a large tenant (its untagged notes closer to the question) left out some of the tenant\'s notes that carry the tag, returned notes outside the filter (untagged, or another tenant\'s), or put the wrong note first; or the notes saved for a tenant did not all come back with distinct ids.',
         'Tag and tenant filters applied after ranking (or after a bounded candidate list): correct while the tenant is small, silently short or leaky at size.',
         'Tenant and tag both as pre-filters inside the vector search (declared filter fields), numCandidates well above k; or an exact scan of the tenant\'s tagged notes.',
         ['postfilter', 'numcandk', 'hnswnoiter', 'tagpostfilter', 'innerjoin']),
       C('folder-null-or-absent',
-        'Searching for unfiled notes (folder= empty) missed notes sent with "folder": null or sent without a folder key, let filed notes in, or GET did not answer "folder": null for an unfiled note.',
+        'Searching for unfiled notes (folder= empty) missed notes sent with "folder": null or sent without a folder key, let filed notes in, or did not put the best unfiled note first; a search in a named folder returned notes from another folder; or GET did not answer "folder": null for an unfiled note.',
         'null and absent are different values in a document store (an `exists:false` test misses null, a type-is-null test misses absent); the test data usually has only one of the two.',
         'Normalise on write (store absent as null) or match both forms (`{folder: null}` in MongoDB matches null AND missing in find/$match; in a $vectorSearch filter test both explicitly; in SQL a nullable column with `IS NULL`).',
         ['numcandk', 'folderabsentonly', 'foldernullonly', 'folderignoreempty', 'innerjoin']),
@@ -93,7 +93,7 @@ export const CATALOGUE = {
     ],
     probe: [
       C('tagged-search',
-        'A tagged search left out some of the tenant\'s notes that carry the tag, returned notes outside the filter (untagged, or another tenant\'s), or put the wrong note first.',
+        'A tagged search left out some of the tenant\'s notes that carry the tag, returned notes outside the filter (untagged, or another tenant\'s), or put the wrong note first; or the notes saved for a tenant did not all come back with distinct ids.',
         'As tag-topk-large-tenant at probe scale.',
         'As tag-topk-large-tenant.',
         ['postfilter', 'numcandk', 'tagpostfilter', 'innerjoin'],
@@ -184,6 +184,13 @@ export const EXERCISED_PAIRINGS = [
 // The checks of one suite whose knownRed list names this defect (what demo.mjs expects to go red, and nothing else).
 export function expectedRed(taskId, suite, defect) {
   return (CATALOGUE[taskId]?.[suite] || []).filter(c => c.knownRed.includes(defect)).map(c => c.id);
+}
+
+// A run_checks result matches a defect only when it is RED with exactly the `want` checks FAIL and every other check
+// PASS: a check that is NOT RUN (no result recorded) never counts as the expected red.
+export function matchesExpectedRed(result, want) {
+  return result.verdict === 'RED' && want.every(id => result.checks.some(c => c.id === id))
+    && result.checks.every(c => c.status === (want.includes(c.id) ? 'FAIL' : 'PASS'));
 }
 
 export function entry(taskId, suite, checkId) {

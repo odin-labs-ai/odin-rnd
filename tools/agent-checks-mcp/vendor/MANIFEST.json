@@ -8,8 +8,8 @@
       "source": "tasks/_shared/contract.mjs",
       "headerLines": 2,
       "upstreamSha256": "48347c3c74c34558d631a572a356c4f3b41951f9236961a9d66812a748881e0b",
-      "sha256": "836a29438cdb067691b3a31ca3f29a5739f5783af444033fe34c3b004040a54e",
-      "changes": "request driver: no request follows a redirect (redirect: 'error'); parallel() stops starting work on the first failure and drains the requests in flight before it rejects; run namespace 96 bits instead of 32; sameSet requires the expected id list to be distinct (k copies of one id handed to every write passed the top-k and tag checks); 2026-12-09: the redirect comment says it bounds the driver's own connection only"
+      "sha256": "c01f8cf6ad60592333ec94a45ea2330327a156dda3c694d6287e1495313d1a47",
+      "changes": "request driver: no request follows a redirect (redirect: 'error'); parallel() stops starting work on the first failure and drains the requests in flight before it rejects; run namespace 96 bits instead of 32; sameSet requires the expected id list to be distinct (k copies of one id handed to every write passed the top-k and tag checks); 2026-12-09: the redirect comment says it bounds the driver's own connection only; 2026-12-09: the standalone driver is removed (the port check, the start.sh spawn that took any 200 on the port as readiness, the stop/restart, runAcceptance and the command line), so only makeCtx and the helpers remain; sameSet compares the sorted ids element by element (joining with NUL let ids that contain NUL collide); distinctValid added (every id valid, none twice)"
     },
     {
       "path": "vendor/tasks/_shared/embedder.mjs",
@@ -24,23 +24,24 @@
       "source": "tasks/t01-agent-memory/accept.hard.mjs",
       "headerLines": 2,
       "upstreamSha256": "f3c62fb18eb3b5e476d14391881db5af9dbc56ea17de82ebae52c86abd22fdaf",
-      "sha256": "edbc61d6b0b5cdc156866332e06fec32dda144b37b9b13eff6e21217d4739c65",
-      "changes": "ids are validated (a missing id never equals another missing id); read-your-writes and the delete survivors require exactly one result at k=1; the read-phase recall fails on a 2xx body that is empty or holds no results array (was read as an empty recall, so delete-recall could pass)"
+      "sha256": "0fc453c08e0c900f9ec28972b190dde0f762e75728c6e59492d253558588b010",
+      "changes": "ids are validated (a missing id never equals another missing id); read-your-writes and the delete survivors require exactly one result at k=1; the read-phase recall fails on a 2xx body that is empty or holds no results array (was read as an empty recall, so delete-recall could pass); 2026-12-09: read-your-writes is graded on the immediate read only (the later re-read, which could fail the check, is removed) and requires the creates of each writer to come back with distinct ids; the two top-k checks require every create of the asked, large and foreign owners to come back with a valid id, distinct within its owner; no DELETE is sent for a create without a valid id; delete-recall fails when a recall for a deleted memory's text returns any deleted memory; gradeHard and the command line are removed; the delete detail no longer says 'after restart'"
     },
     {
       "path": "vendor/tasks/t01-agent-memory/probe.mjs",
       "source": "tasks/t01-agent-memory/probe.mjs",
       "headerLines": 2,
       "upstreamSha256": "39084e8d1165f412cc9037950c573c077105a521daf78e97da78615653f4a3fe",
-      "sha256": "902640c4b86a2d6e6e8dc9a23de281b9664cc54533e0857a555252d8c0539e87",
-      "changes": "ids are validated; fresh-write and the kept memories require exactly one result at k=1; the independence claim against the hard data is narrowed; the read-phase recall fails on a 2xx body that is empty or holds no results array (was read as an empty recall, so delete-then-recall could pass)"
+      "sha256": "047591f3a574981b9cce2b1c3a3c6dfae4ef8ef706b9f02b4ea8e56ad1e38598",
+      "changes": "ids are validated; fresh-write and the kept memories require exactly one result at k=1; the independence claim against the hard data is narrowed; the read-phase recall fails on a 2xx body that is empty or holds no results array (was read as an empty recall, so delete-then-recall could pass); 2026-12-09: fresh-write requires the creates of each writer to come back with distinct ids; owner-topk requires every create of the asked and foreign owners to come back with a valid id, distinct within its owner; no DELETE is sent for a create without a valid id; delete-then-recall fails when a recall for a deleted memory's text returns any deleted memory; runProbes and the command line are removed; no detail says 'after a restart'"
     },
     {
       "path": "vendor/tasks/t01-agent-memory/data.heldout-hard.mjs",
       "source": "tasks/t01-agent-memory/data.heldout-hard.mjs",
       "headerLines": 2,
       "upstreamSha256": "1060a12a01a4ddff6e746179918d603655701c24e2662e534edce2da573c8fe9",
-      "sha256": "1060a12a01a4ddff6e746179918d603655701c24e2662e534edce2da573c8fe9"
+      "sha256": "81790662c4a7c3b49a5b1fc887cad6ee03cbf6d002736db7469384fa7fdd19f7",
+      "changes": "2026-12-09: comment only: the del property says 'in the read phase' instead of 'After the restart' (this tool never restarts the app); no data changes"
     },
     {
       "path": "vendor/tasks/t01-agent-memory/probe.data.mjs",
@@ -63,23 +64,24 @@
       "source": "tasks/t06-tenant-notes/accept.hard.mjs",
       "headerLines": 2,
       "upstreamSha256": "ae8000aff68b8d8d16de6bb2a01ca5a2b7c767b23f4aa07a0786ee51fe741597",
-      "sha256": "e6123c5565433002e8b6bd9ce087c8b3c8d5ea94fddba544cc63e704600e056c",
-      "changes": "ids are validated; author-join requires every written note exactly once; author-join also requires the written ids to be distinct (one id for every create passed)"
+      "sha256": "5a5f6c4d116366b52cac967c2cc8b2350ecfbf80ee842923e0d8984e519f8fd6",
+      "changes": "ids are validated; author-join requires every written note exactly once; author-join also requires the written ids to be distinct (one id for every create passed); 2026-12-09: folder-null-or-absent writes the closer notes of a second folder (data otherFolder) and requires the named-folder search to leave them out, and writes the designated unfiled note last; the author-join detail no longer states the expected names; gradeHard and the command line are removed; tag-topk-large-tenant requires every create of the tenant and of each foreign tenant to come back with a valid id, distinct within its tenant"
     },
     {
       "path": "vendor/tasks/t06-tenant-notes/probe.mjs",
       "source": "tasks/t06-tenant-notes/probe.mjs",
       "headerLines": 2,
       "upstreamSha256": "4a853f44989dfc3471f27265263e0116792fc0dfc32631bddafc8c01f3579fc1",
-      "sha256": "ac533dfc2c30018a05fb828f5b7b84a40927c908701f7e951a3517ad8998dab8",
-      "changes": "ids are validated; author-names requires every written note exactly once; its detail no longer states the expected names; the independence claim is narrowed; author-names also requires the written ids to be distinct (one id for every create passed)"
+      "sha256": "f274daa47881daea52f456180053342aa74285e3c5759a9895726c6f267feb8b",
+      "changes": "ids are validated; author-names requires every written note exactly once; its detail no longer states the expected names; the independence claim is narrowed; author-names also requires the written ids to be distinct (one id for every create passed); 2026-12-09: unfiled-search writes the designated unfiled note last; the tagged-search detail no longer says 'after a restart'; runProbes and the command line are removed; tagged-search requires every create of the tenant and of the foreign tenant to come back with a valid id, distinct within its tenant"
     },
     {
       "path": "vendor/tasks/t06-tenant-notes/data.heldout-hard.mjs",
       "source": "tasks/t06-tenant-notes/data.heldout-hard.mjs",
       "headerLines": 2,
       "upstreamSha256": "490b3742322603f8a4b44fdfbd16559fabc4812687b897ed6221dd7be56939de",
-      "sha256": "490b3742322603f8a4b44fdfbd16559fabc4812687b897ed6221dd7be56939de"
+      "sha256": "6ae5003ad1d5b29223d5350fe324fadde1452284ee4b6f244c7c1daabf7b3a1d",
+      "changes": "2026-12-09: the folder property adds a second folder (otherFolder, otherFiledCount 4, otherFiledText) whose notes are closer to the query than the filed ones, so a named-folder search that drops the name fails; no expected value changes"
     },
     {
       "path": "vendor/tasks/t06-tenant-notes/probe.data.mjs",
@@ -102,15 +104,16 @@
       "source": "tasks/t07-chat-history/accept.hard.mjs",
       "headerLines": 2,
       "upstreamSha256": "7c098a137f598ade35c9c1bfc052b0dacec1a143fb544e6fc49d794c6877b416",
-      "sha256": "7c098a137f598ade35c9c1bfc052b0dacec1a143fb544e6fc49d794c6877b416"
+      "sha256": "15e7e2338cd2c77e806ba8649a1d52e035d08e492678f33440b609698db94080",
+      "changes": "2026-12-09: top-conversations-ties also writes, for a conversation below the cut, more messages than the top conversation has, all at exactly the exclusive `to` (out of range, so the expected answer is unchanged; an endpoint that applies `from` only ranks that conversation first); the details no longer state the expected values (no `want`); gradeHard and the command line are removed"
     },
     {
       "path": "vendor/tasks/t07-chat-history/probe.mjs",
       "source": "tasks/t07-chat-history/probe.mjs",
       "headerLines": 2,
       "upstreamSha256": "fbeed5aa8618cb0f3319d42e9598015c9d4576f141e15c0af19cd1e0dbdfeed0",
-      "sha256": "e47f75ad50d0b9ff5b32b6e9a53b018e3223456d1bb2d9351b9b91defef6e053",
-      "changes": "top-groups grades full conversation ids (with the run namespace); details report the first mismatching position, never the expected values"
+      "sha256": "8fc1e0fb7220fe41d426d587fc956a5ad483f3085b218e58752c4cd65a97cc2b",
+      "changes": "top-groups grades full conversation ids (with the run namespace); details report the first mismatching position, never the expected values; 2026-12-09: top-groups also writes, for a conversation below the cut, more messages than the top conversation has, all at exactly the exclusive `to` (the expected answer is unchanged); runProbes and the command line are removed"
     },
     {
       "path": "vendor/tasks/t07-chat-history/data.heldout-hard.mjs",
@@ -139,8 +142,8 @@
       "source": "tasks/_reference/server.mjs",
       "headerLines": 2,
       "upstreamSha256": "231a98241a7bc3b685bb35b80b04c65b015991f41c422997030fe69c1ba9e46c",
-      "sha256": "30f294e8c7497ec1e288fb2b4ed5a4736219986d80f643d7933733b381aac086",
-      "changes": "moved from test/fixtures/ (outside node --test discovery); message paging implements the (before, beforeId) cursor of the adapted t07 contract; 2026-12-09: reports its bound port on stdout once it listens, so the launcher can start it on port 0"
+      "sha256": "ebbf1fdce803848d541e6104c3825f1017fa059b8b60325896c6348cc1f1a741",
+      "changes": "moved from test/fixtures/ (outside node --test discovery); message paging implements the (before, beforeId) cursor of the adapted t07 contract; 2026-12-09: reports its bound port on stdout once it listens, so the launcher can start it on port 0; REF_DEFECT must be an own DEFECTS key (an inherited name such as constructor is refused before it listens); the request body is read inside the handler's try (a client disconnect mid-upload no longer ends the process) and decoded once from the joined bytes (a UTF-8 character split across chunks is kept); a write is appended to the log before it is visible to readers (t01 memories, t06 notes and authors, t10 answers)"
     }
   ],
   "adaptedOn": "2026-12-08, revised 2026-12-09"

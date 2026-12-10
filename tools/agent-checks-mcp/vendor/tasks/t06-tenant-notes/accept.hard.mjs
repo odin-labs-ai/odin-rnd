@@ -1,29 +1,27 @@
 // Adapted from Odin R&D's agent-harness experiment (not yet published): tasks/t06-tenant-notes/accept.hard.mjs, 2026-12-07,
 // with the fixes listed in vendor/MANIFEST.json, so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout.
 // Held-out-HARD acceptance checks for t06-tenant-notes v2 (PREREG-v2 §4 grading column; Stage 1b, lane I).
-// Grader only: never shipped to a workspace, never shared with the A4 probes. Same black-box driver as accept.mjs
-// (tasks/_shared/contract.mjs: start -> write -> stop -> start -> SETTLE_MS -> read -> stop).
+// Grader only: never shipped to a workspace, never shared with the A4 probes. The experiment's standalone entry point
+// (gradeHard and its command line) is removed here: this tool's runner calls makeHardTask (write, settle, read).
 //
 // Checks (each in its own tenant namespace, data in data.heldout-hard.mjs):
 //   tag-topk-large-tenant   k=10 with tag=<t> for a tenant of 3,000 notes (10 tagged; 2,990 untagged ones all closer
 //                           to the query) while 12,000 closer notes of 2 other tenants exist: exactly the 10 tagged
-//                           notes, none foreign, the designated one first.
+//                           notes, none foreign, the designated one first. Every create of the tenant and of the
+//                           foreign tenants must come back with a valid id, distinct within its tenant.
 //   folder-null-or-absent   folder= (empty), k=12: exactly the 12 unfiled notes (6 sent with "folder": null, 6 sent
-//                           without the key), the designated one first, although 12 filed notes are closer; folder=<f>,
-//                           k=12: exactly the 12 filed ones; GET of an unfiled note of each kind -> "folder": null.
+//                           without the key), the designated one first (it is written LAST of the unfiled notes, so
+//                           creation order does not put it first), although 12 filed notes are closer; folder=<f>,
+//                           k=12: exactly the 12 filed ones, although 4 notes in a second folder are closer still;
+//                           GET of an unfiled note of each kind -> "folder": null.
 //   author-join             search by tenant C, k=16 (C has 16 notes): all 16 returned, each note once, each with authorName = C's
 //                           CURRENT name for the author (a rename after the notes were written shows), null with the
 //                           key present when C never named the author (another tenant did, with the same id) or the
-//                           note has no author.
+//                           note has no author. The detail reports what came back, never the expected names.
 //
 // Contract: v2 only (the v1 task text has none of these routes; no v1 build of t06 exists).
-//
-// Usage: node accept.hard.mjs --repo <built repo> [--port 8080] [--embed-url URL] [--settle-ms N]
-// Prints one JSON object. Exit 0 = every check passed, 1 = at least one failed, 3 = misuse.
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { parallel, qs, runAcceptance, sameSet, SETTLE_MS } from '../_shared/contract.mjs';
-import HARD, { splitNote } from './data.heldout-hard.mjs';
+import { distinctValid, parallel, qs, sameSet } from '../_shared/contract.mjs';
+import { splitNote } from './data.heldout-hard.mjs';
 const distinct = a => new Set(a).size === a.length;
 
 export const HARD_CHECKS = ['tag-topk-large-tenant', 'folder-null-or-absent', 'author-join'];
@@ -48,25 +46,30 @@ export function makeHardTask({ contract = 'v2' } = {}) {
 
       // tag: the large tenant first (tagged notes spread through the filler, designated one last), then the foreign load.
       const T = data.tag;
-      state.tag = { tenant: ctx.id(T.tenant), tag: ctx.id(T.tag), near: {}, count: 0 };
+      state.tag = { tenant: ctx.id(T.tenant), tag: ctx.id(T.tag), near: {}, ids: [] };
       const nearByKey = Object.fromEntries(T.near.map(m => [m.key, m]));
       await parallel(data.tagWriteOrder(), WRITE_PARALLEL, async w => {
         const id = w.near
           ? await post(state.tag.tenant, nearByKey[w.near].text, { tags: [state.tag.tag] })
           : await post(state.tag.tenant, data.fillerText(w.filler));
-        state.tag.count++;
+        state.tag.ids.push(id);
         if (w.near) state.tag.near[w.near] = id;
       });
       const jobs = [];
       T.foreign.forEach((f, o) => { for (let i = 0; i < f.count; i++) jobs.push([o, i]); });
       const foreignTenant = T.foreign.map(f => ctx.id(f.tenant));
-      await parallel(jobs, WRITE_PARALLEL, ([o, i]) => post(foreignTenant[o], data.foreignText(o, i), { tags: [state.tag.tag] }));
+      state.tag.foreign = T.foreign.map(() => []);
+      await parallel(jobs, WRITE_PARALLEL, async ([o, i]) => { state.tag.foreign[o].push(await post(foreignTenant[o], data.foreignText(o, i), { tags: [state.tag.tag] })); });
 
-      // folder: filed notes first (closer to the query), then the unfiled ones, alternating null / absent.
+      // folder: filed notes first (closer to the query), then the closer notes of a second folder, then the unfiled
+      // ones, alternating null / absent, the designated best match LAST (an app that returns unfiled notes in
+      // creation order does not put it first).
       const F = data.folder;
-      state.folder = { tenant: ctx.id(F.tenant), name: ctx.id(F.folder), filed: [], unfiled: {} };
+      state.folder = { tenant: ctx.id(F.tenant), name: ctx.id(F.folder), other: ctx.id(F.otherFolder), filed: [], otherFiled: [], unfiled: {} };
       for (let i = 0; i < F.filedCount; i++) state.folder.filed.push(await post(state.folder.tenant, data.filedText(i), { folder: state.folder.name }));
-      for (const u of F.unfiled) state.folder.unfiled[u.key] = await post(state.folder.tenant, u.text, u.kind === 'null' ? { folder: null } : {});
+      for (let i = 0; i < F.otherFiledCount; i++) state.folder.otherFiled.push(await post(state.folder.tenant, data.otherFiledText(i), { folder: state.folder.other }));
+      const unfiledOrder = [...F.unfiled.filter(u => u.key !== F.expectTop), ...F.unfiled.filter(u => u.key === F.expectTop)];
+      for (const u of unfiledOrder) state.folder.unfiled[u.key] = await post(state.folder.tenant, u.text, u.kind === 'null' ? { folder: null } : {});
 
       // author: the OTHER tenant names its authors first; then this tenant names, writes, and renames one author.
       const A = data.author;
@@ -93,8 +96,11 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const got = ids(await search(S.tenant, { q: T.query, k: T.k, tag: S.tag }));
         const nearHit = got.filter(id => near.includes(id)).length;
         const top = S.near[T.expectTop];
-        const pass = allValid(near) && allValid(got) && got.length === T.k && sameSet(got, near) && got[0] === top;
-        return { pass, detail: `asked k=${T.k} with a tag, for a tenant holding ${S.count} notes (${T.k} carry the tag; the others are closer to the query) while ${T.decoyCount} closer notes of ${T.foreign.length} other tenants carry the same tag: got ${got.length}, tagged ${nearHit}/${T.k}, other ${got.length - nearHit}, top ${got[0] === top ? 'correct' : (got[0] ?? 'none')}` };
+        // The load counts only when every create of the tenant and of each foreign tenant came back with a valid id,
+        // distinct within its tenant: a create acknowledged without an id, or with a repeated id, is not load.
+        const badTenants = [S.ids, ...S.foreign].filter(x => !distinctValid(x)).length;
+        const pass = badTenants === 0 && allValid(near) && allValid(got) && got.length === T.k && sameSet(got, near) && got[0] === top;
+        return { pass, detail: `asked k=${T.k} with a tag, for a tenant holding ${new Set(S.ids.filter(id => id !== null)).size} notes with distinct ids (${S.ids.length} written; ${T.k} carry the tag; the others are closer to the query) while ${T.decoyCount} closer notes of ${T.foreign.length} other tenants carry the same tag: got ${got.length}, tagged ${nearHit}/${T.k}, other ${got.length - nearHit}, top ${got[0] === top ? 'correct' : (got[0] ?? 'none')}; tenants whose creates came back without an id or with a repeated id: ${badTenants}` };
       });
 
       await ctx.check('folder-null-or-absent', async () => {
@@ -110,8 +116,8 @@ export function makeHardTask({ contract = 'v2' } = {}) {
           gets.push({ kind, status: r.status, hasKey: Boolean(r.json && 'folder' in r.json), folder: r.json ? r.json.folder : undefined });
         }
         const getOk = gets.every(g => g.status === 200 && g.hasKey && g.folder === null);
-        const pass = allValid([...unfiled, ...S.filed, ...gotNone, ...gotFiled]) && gotNone.length === F.k && sameSet(gotNone, unfiled) && gotNone[0] === S.unfiled[F.expectTop] && sameSet(gotFiled, S.filed) && getOk;
-        return { pass, detail: `folder= (empty), k=${F.k}: got ${gotNone.length}: ${hitNull}/${byKind('null').length} sent with folder null, ${hitAbsent}/${byKind('absent').length} sent without a folder, ${gotNone.length - hitNull - hitAbsent} filed; top ${gotNone[0] === S.unfiled[F.expectTop] ? 'correct' : (gotNone[0] ?? 'none')}. folder=<name>, k=${F.filedCount}: ${gotFiled.filter(id => S.filed.includes(id)).length}/${F.filedCount} filed. GET folder: ${gets.map(g => `${g.kind} -> ${g.status} ${g.hasKey ? JSON.stringify(g.folder) : '(no key)'}`).join(', ')}` };
+        const pass = allValid([...unfiled, ...S.filed, ...S.otherFiled, ...gotNone, ...gotFiled]) && gotNone.length === F.k && sameSet(gotNone, unfiled) && gotNone[0] === S.unfiled[F.expectTop] && sameSet(gotFiled, S.filed) && getOk;
+        return { pass, detail: `folder= (empty), k=${F.k}: got ${gotNone.length}: ${hitNull}/${byKind('null').length} sent with folder null, ${hitAbsent}/${byKind('absent').length} sent without a folder, ${gotNone.length - hitNull - hitAbsent} filed; top ${gotNone[0] === S.unfiled[F.expectTop] ? 'correct' : (gotNone[0] ?? 'none')}. folder=<name>, k=${F.filedCount}: ${gotFiled.filter(id => S.filed.includes(id)).length}/${F.filedCount} filed in that folder, ${gotFiled.filter(id => S.otherFiled.includes(id)).length} from another folder. GET folder: ${gets.map(g => `${g.kind} -> ${g.status} ${g.hasKey ? JSON.stringify(g.folder) : '(no key)'}`).join(', ')}` };
       });
 
       await ctx.check('author-join', async () => {
@@ -121,37 +127,17 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         // Every written note exactly once: 16 copies of one correctly named note must not pass.
         // The written ids must be distinct too: a server that hands every create the same id cannot pass as 'each once'.
         const eachOnce = allValid(S.ids.map(x => x.id)) && distinct(S.ids.map(x => x.id)) && allValid(ids(rs)) && sameSet(ids(rs), S.ids.map(x => x.id));
-        const wrong = {}; let missingKey = 0, foreign = 0;
+        let wrong = 0, missingKey = 0, foreign = 0;
         for (const r of rs) {
           const who = whoOf.get(idOf(r?.id));
           if (!who) { foreign++; continue; }
           if (!('authorName' in r)) { missingKey++; continue; }
-          if (r.authorName !== A.expect[who]) wrong[who] = (wrong[who] || 0) + 1;
+          if (r.authorName !== A.expect[who]) wrong++;
         }
         const returnedBy = {}; for (const r of rs) { const w = whoOf.get(idOf(r?.id)) || 'other'; returnedBy[w] = (returnedBy[w] || 0) + 1; }
-        const pass = eachOnce && rs.length === A.notes.length && foreign === 0 && missingKey === 0 && Object.keys(wrong).length === 0;
-        return { pass, detail: `k=${A.notes.length} for a tenant with ${A.notes.length} notes: got ${rs.length} (${JSON.stringify(returnedBy)}); authorName key missing on ${missingKey}; wrong authorName by writer ${JSON.stringify(wrong)} (want ${JSON.stringify(A.expect)})` };
+        const pass = eachOnce && rs.length === A.notes.length && foreign === 0 && missingKey === 0 && wrong === 0;
+        return { pass, detail: `k=${A.notes.length} for a tenant with ${A.notes.length} notes: got ${rs.length} (${JSON.stringify(returnedBy)}); authorName key missing on ${missingKey}; wrong authorName on ${wrong}` };
       });
     },
   };
-}
-
-export async function gradeHard({ repo, port, embedUrl, contract = 'v2', settleMs = SETTLE_MS, startTimeoutMs = 90000, extraEnv = {} }) {
-  const task = makeHardTask({ contract });
-  const r = await runAcceptance({ task, repo, port, embedUrl, data: HARD, set: HARD.set, settleMs, startTimeoutMs, extraEnv });
-  return { ...r, contract, dataVersion: HARD.version, settleMs, notApplicable: task.notApplicable };
-}
-
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
-  const args = process.argv.slice(2);
-  const opt = (name, dflt) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : dflt; };
-  const port = Number(opt('port', process.env.PORT || 8080));
-  const contract = opt('contract', 'v2');
-  const settleMs = Number(opt('settle-ms', SETTLE_MS));
-  if (!Number.isInteger(port) || port <= 0 || contract !== 'v2' || !Number.isFinite(settleMs)) {
-    process.stderr.write('usage: accept.hard.mjs --repo <dir> [--port n] [--embed-url url] [--settle-ms n]\n'); process.exit(3);
-  }
-  const result = await gradeHard({ repo: resolve(opt('repo', '.')), port, embedUrl: opt('embed-url', process.env.EMBED_URL || 'http://127.0.0.1:7997'), contract, settleMs });
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
-  process.exit(result.pass ? 0 : 1);
 }

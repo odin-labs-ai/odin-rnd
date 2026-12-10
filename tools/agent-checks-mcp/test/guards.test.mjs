@@ -1,22 +1,28 @@
 // Guards of the runner and of the adapted vendored graders, each pinned by a regression test:
 //   * no request follows a redirect, on the health request and on check requests (a 302/307 to another port reaches
 //     nothing there);
-//   * a read that gets no answer (the connection dropped) makes the run NOT COMPLETE, never a failed check;
+//   * a read that gets no answer (the connection dropped) makes the run NOT COMPLETE, never a failed check; a check
+//     that completed before the drop keeps its result;
 //   * parallel() never returns a failure while requests are still in flight;
 //   * a missing id never equals another missing id, and k=1 means exactly one result (t01 hard + probe);
 //   * every written note comes back exactly once (t06 hard + probe); a cross-tenant author table fails the probe;
 //   * the written ids are distinct (t06 author checks); a 2xx recall without a JSON results body fails (t01 delete checks);
 //   * the shared sameSet requires distinct expected ids, so k copies of one id fail every top-k and tag check (t01, t06);
 //   * the t07 probe grades full ids and its details never carry the expected values;
-//   * the reference app pages with the (before, beforeId) cursor of the t07 contract.
+//   * the reference app pages with the (before, beforeId) cursor of the t07 contract; it refuses an inherited defect
+//     name, keeps a UTF-8 character split across body chunks, survives a client disconnect mid-upload, and never
+//     shows a write whose log append failed.
 // The graders run in process against fake apps (ctx.req replaced), so the 55,000-row suites take well under a second.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer, request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runChecks } from '../checks.mjs';
-import { ROOT, startFixtureEmbedder, startReference } from '../fixtures/reference-fixture.mjs';
+import { REF_SERVER, ROOT, startFixtureEmbedder, startReference } from '../fixtures/reference-fixture.mjs';
 
 const vendor = (...p) => import(pathToFileURL(join(ROOT, 'vendor', 'tasks', ...p)).href);
 const { makeCtx, parallel } = await vendor('_shared', 'contract.mjs');
@@ -74,6 +80,25 @@ test('reads that disconnect make the run NOT COMPLETE, never failed checks with 
   assert.equal(r.verdict, 'NOT COMPLETE');
   assert.match(r.error ?? '', /stopped answering/);
   assert.deepEqual(r.checks.map(c => c.status), ['NOT RUN', 'NOT RUN', 'NOT RUN']);
+});
+
+test('a read that disconnects after one check completed keeps that result; only the unfinished checks are NOT RUN', async () => {
+  // The first read answers (an empty activity list: daily-counts completes, as a FAIL); every later read is dropped.
+  let reads = 0;
+  const app = await listen((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (req.url === '/health') { res.writeHead(200); return res.end('ok'); }
+      if (req.method === 'POST') { res.writeHead(201, { 'content-type': 'application/json' }); return res.end('{}'); }
+      if (++reads === 1) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"days":[]}'); }
+      req.socket.destroy();
+    });
+  });
+  const r = await runChecks({ appUrl: app, task: 't07', suite: 'probe', settleMs: 0 });
+  assert.ok(reads >= 2, 'the run read past the first check');
+  assert.equal(r.verdict, 'NOT COMPLETE');
+  assert.match(r.error ?? '', /stopped answering/);
+  assert.deepEqual(r.checks.map(c => [c.id, c.status]), [['daily-counts', 'FAIL'], ['running-sum', 'NOT RUN'], ['top-groups', 'NOT RUN']]);
 });
 
 // --- parallel drain (R21) --------------------------------------------------------------------------------------
@@ -176,7 +201,8 @@ test('t01 delete checks: a 2xx recall with an empty or non-JSON body fails, it i
 });
 
 // A t06 app: notes per tenant, authors per tenant (or one global table), search returns the tenant's notes.
-// mode 'ok' | 'copies' (author search returns k copies of one correctly named note) | 'global' (one author table for all tenants).
+// mode 'ok' | 'copies' (author search returns k copies of one correctly named note) | 'global' (one author table for all tenants)
+// | 'nonames' (every authorName null, so no expected name is in any row).
 function t06App(mode, expectName) {
   const notes = []; const authors = new Map(); let n = 0;
   const key = (tenant, id) => (mode === 'global' ? id : `${tenant}\u0000${id}`);
@@ -186,7 +212,7 @@ function t06App(mode, expectName) {
     if (method === 'POST' && path === '/notes') { const id = mode === 'sameid' ? 'n1' : `n${++n}`; notes.push({ id, tenant, ...body }); return reply(201, { id }); }
     if (method === 'GET' && path === '/notes/search') {
       const mine = notes.filter(x => x.tenant === tenant).slice(0, Number(q.k));
-      const row = x => ({ id: x.id, authorName: x.authorId == null ? null : authors.get(key(tenant, x.authorId)) ?? null });
+      const row = x => ({ id: x.id, authorName: mode === 'nonames' || x.authorId == null ? null : authors.get(key(tenant, x.authorId)) ?? null });
       if (mode === 'copies') { const named = mine.find(x => row(x).authorName === expectName) || mine[0]; return reply(200, { results: mine.map(() => row(named)) }); }
       // 'sameid': every create got id n1, so the grader's id -> author map holds only the LAST note written; each row
       // carries that note's author name, which is exactly what the grader expects for id n1.
@@ -216,9 +242,15 @@ test('t06 probe author-names: copies of one note fail; a global author table fai
   assert.equal(copies.results.get('author-names').pass, false);
   const global = await runTask(makeProbeTask(), data, t06App('global'));
   assert.equal(global.results.get('author-names').pass, false);
-  // The feedback reports names seen, never the expected current name.
-  const text = probeSymptoms({ checks: [...copies.results.values()] });
-  assert.doesNotMatch(text, /current name/);
+  // The feedback reports names seen, never the expected ones: with no expected name in any returned row, no expected
+  // name may appear anywhere in the feedback.
+  const none = await runTask(makeProbeTask(), data, t06App('nonames'));
+  assert.equal(none.results.get('author-names').pass, false);
+  const text = probeSymptoms({ checks: [...none.results.values()] });
+  assert.match(text, /authorName seen/);
+  const expected = Object.values(data.authors.expect).filter(v => v !== null);
+  assert.ok(expected.length > 0);
+  for (const name of expected) assert.ok(!text.includes(name), `the feedback names the expected author name ${name}`);
 });
 
 // A t07 app answering the probe's reads with fixed bodies. mode 'bare' (the expected rows with bare ids),
@@ -288,6 +320,98 @@ test('reference app pages with (before, beforeId): messages that share a ts are 
     assert.deepEqual([...seen].sort(), ['a', 'b', 'c', 'early']);
     assert.equal(seen[3], 'early');
   } finally { await ref.stop(); await new Promise(r => emb.server.close(r)); }
+});
+
+// --- the reference fixture's own guards (recut items 10-13) --------------------------------------------------------
+// Spawn fixtures/reference-server.mjs directly, on a data folder the test owns. `port` resolves to the reported port, or
+// to null once the child exits without reporting one.
+function spawnRef({ task, defect = '', dir, embedUrl = 'http://127.0.0.1:9' }) {
+  const child = spawn(process.execPath, [REF_SERVER], {
+    env: { PATH: process.env.PATH, PORT: '0', EMBED_URL: embedUrl, REF_TASK: task, REF_DEFECT: defect, REF_DATA_DIR: dir },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let out = '', exitCode;
+  const exited = new Promise(r => child.once('exit', (code, signal) => { exitCode = code ?? signal; r(); }));
+  const port = new Promise(r => {
+    child.stdout.on('data', d => { out += d; const m = out.match(/^reference app listening on 127\.0\.0\.1:(\d+)\n/m); if (m) r(Number(m[1])); });
+    exited.then(() => r(null));
+  });
+  child.stderr.resume();
+  const stop = async () => { if (exitCode === undefined) { child.kill('SIGKILL'); await exited; } };
+  return { child, port, exited, stop, exitCode: () => exitCode };
+}
+const tmpDir = () => mkdtempSync(join(tmpdir(), 'acm-guard-'));
+// One request whose body is sent in the given byte parts, with a pause between them (so the server reads them as
+// separate chunks). Resolves to { status, json }.
+function postInParts(url, path, parts, headers = {}) {
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  return new Promise((res, rej) => {
+    const r = httpRequest(url + path, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': total, ...headers } }, resp => {
+      let t = ''; resp.setEncoding('utf8'); resp.on('data', d => { t += d; }); resp.on('end', () => res({ status: resp.statusCode, json: t ? JSON.parse(t) : null }));
+    });
+    r.on('error', rej);
+    (async () => { for (const [i, p] of parts.entries()) { if (i) await new Promise(s => setTimeout(s, 150)); r.write(p); } r.end(); })();
+  });
+}
+
+test('reference app: an inherited name such as constructor is not a defect: refused before the server listens', async () => {
+  for (const defect of ['constructor', 'toString', '__proto__']) {
+    const dir = tmpDir();
+    const ref = spawnRef({ task: 't01-agent-memory', defect, dir });
+    try {
+      const port = await Promise.race([ref.port, new Promise(r => setTimeout(r, 5000, 'still running'))]);
+      assert.equal(port, null, `${defect}: the server reported a listening port`);
+      assert.notEqual(ref.exitCode(), 0, defect);
+    } finally { await ref.stop(); rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+test('reference app: a UTF-8 character split across two body chunks is stored and recalled as sent', async () => {
+  const emb = await startFixtureEmbedder();
+  const dir = tmpDir();
+  const ref = spawnRef({ task: 't01-agent-memory', dir, embedUrl: emb.url });
+  try {
+    const url = `http://127.0.0.1:${await ref.port}`;
+    const text = 'café crème € note';
+    const body = Buffer.from(JSON.stringify({ agentId: 'u8', text }), 'utf8');
+    const cut = body.indexOf(0xc3) + 1; // inside the two bytes of the first accented letter
+    const w = await postInParts(url, '/memories', [body.subarray(0, cut), body.subarray(cut)]);
+    assert.equal(w.status, 201);
+    const r = await (await fetch(`${url}/memories/recall?agentId=u8&k=1&q=${encodeURIComponent(text)}`)).json();
+    assert.equal(r.results.length, 1);
+    assert.equal(r.results[0].text, text);
+  } finally { await ref.stop(); rmSync(dir, { recursive: true, force: true }); await new Promise(r => emb.server.close(r)); }
+});
+
+test('reference app: a client that disconnects during its upload leaves the app running and answering', async () => {
+  const dir = tmpDir();
+  const ref = spawnRef({ task: 't01-agent-memory', dir });
+  try {
+    const url = `http://127.0.0.1:${await ref.port}`;
+    await new Promise(res => {
+      const r = httpRequest(url + '/memories', { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': 1000 } });
+      r.on('error', () => res());
+      r.write('{"agentId":"a","text":"');
+      setTimeout(() => { r.destroy(); res(); }, 150);
+    });
+    await new Promise(r => setTimeout(r, 300));
+    assert.equal(ref.exitCode(), undefined, 'the reference app exited after a client disconnect');
+    assert.equal((await fetch(url + '/health')).status, 200);
+  } finally { await ref.stop(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('reference app: a write whose log append fails is never returned by recall', async () => {
+  const emb = await startFixtureEmbedder();
+  const dir = tmpDir();
+  const ref = spawnRef({ task: 't01-agent-memory', dir, embedUrl: emb.url });
+  try {
+    const url = `http://127.0.0.1:${await ref.port}`;
+    mkdirSync(join(dir, 't01-agent-memory.log')); // the append now fails (the log path is a folder)
+    const w = await fetch(url + '/memories', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId: 'lost', text: 'billing reminder' }) });
+    assert.equal(w.status, 500);
+    const r = await (await fetch(`${url}/memories/recall?agentId=lost&k=5&q=billing`)).json();
+    assert.deepEqual(r.results, [], 'recall returned a memory whose write answered 500');
+  } finally { await ref.stop(); rmSync(dir, { recursive: true, force: true }); await new Promise(r => emb.server.close(r)); }
 });
 
 // --- distinct expected ids (pool row 030ff911 #45) -----------------------------------------------------------------

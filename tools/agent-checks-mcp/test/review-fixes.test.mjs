@@ -11,8 +11,10 @@
 //     README or the catalogue.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { PassThrough } from 'node:stream';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -58,10 +60,11 @@ test('a cancelled run_checks sends nothing after the cancel, drains the requests
   for (let i = 0; i < 200 && held.length === 0; i++) await sleep(50);
   assert.ok(held.length > 0, 'the run reached the held requests');
   for (let last = -1; last !== hits;) { last = hits; await sleep(300); }
+  // Counted immediately before the cancel: any request the server sends from here on is one too many.
+  const atCancel = hits;
   ac.abort();
   assert.equal(await run, 'rejected');
   await sleep(500); // the server has seen notifications/cancelled
-  const atCancel = hits;
 
   // While requests are in flight the server is still busy: it drains them before it lets go of the run.
   assert.match((await tryRun()).content[0].text, /in progress/, 'the server released the run while requests were in flight');
@@ -120,6 +123,30 @@ test('startReference connects to the port its child reports, not to a pre-chosen
   } finally {
     await ref.stop(); await new Promise(r => emb.server.close(r)); await new Promise(r => decoy.close(r));
   }
+});
+
+// --- recut item 8: the launcher takes a port only from a complete, newline-ended report line ---------------------
+test('startReference does not take a port from a report line cut partway through its digits', async () => {
+  // A listener whose port the fake child reports in two stdout chunks, cut after the first digit.
+  const target = createServer((req, res) => { res.writeHead(200); res.end('ok'); });
+  await new Promise(r => target.listen(0, '127.0.0.1', r));
+  const port = String(target.address().port);
+  const cp = createRequire(import.meta.url)('node:child_process');
+  const orig = cp.spawn;
+  cp.spawn = () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough();
+    child.kill = () => { setImmediate(() => child.emit('exit', null, 'SIGTERM')); return true; };
+    child.stdout.write(`reference app listening on 127.0.0.1:${port.slice(0, 1)}`);
+    setTimeout(() => child.stdout.write(`${port.slice(1)}\n`), 100);
+    return child;
+  };
+  syncBuiltinESMExports();
+  let ref;
+  try { ref = await startReference({ task: 't07-chat-history', embedUrl: 'http://127.0.0.1:9' }); } finally { cp.spawn = orig; syncBuiltinESMExports(); }
+  try {
+    assert.equal(new URL(ref.url).port, port, 'the launcher took the digits that had arrived so far');
+  } finally { await ref.stop(); await new Promise(r => target.close(r)); }
 });
 
 // --- F13 / pre-review item 19: stop() on a child that already died by a signal -----------------------------------

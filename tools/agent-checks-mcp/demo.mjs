@@ -2,8 +2,9 @@
 // Demo: see the MCP server work end to end without an app of your own. It starts the fixture embedder and the
 // reference app (fixtures/, a JSON-file fixture, no database), connects a real MCP client to server.mjs over
 // stdio, and calls run_checks: once against the correct reference, which must be GREEN, and once with a named defect,
-// which must turn exactly the checks of that suite that list it as known-red (catalogue.mjs) red: a red verdict on any
-// other check, or a listed check that stays green, is reported as UNEXPECTED and exits 1.
+// which must come back RED with exactly the checks of that suite that list it as known-red (catalogue.mjs) FAIL and
+// every other check PASS: any other outcome (another check FAIL, a listed check PASS, any check NOT RUN) is reported
+// as UNEXPECTED and exits 1.
 //
 //   node demo.mjs [--task t07] [--suite probe|hard] [--defect rownumber] [--settle-ms 0]
 //
@@ -17,7 +18,7 @@
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { expectedRed, resolveTask } from './catalogue.mjs';
+import { expectedRed, matchesExpectedRed, resolveTask } from './catalogue.mjs';
 import { parseCli, UsageError } from './cli-args.mjs';
 import { ROOT, startFixtureEmbedder, startReference } from './fixtures/reference-fixture.mjs';
 
@@ -62,9 +63,9 @@ try {
         if (r.isError) { process.stdout.write(`run_checks refused: ${t}\n`); worst = 1; break; }
         process.stdout.write(t.slice(0, t.indexOf('\n\n{')) + '\n');
         const p = JSON.parse(t.slice(t.indexOf('\n{') + 1));
-        const red = p.checks.filter(c => c.status !== 'PASS').map(c => c.id).sort();
-        const ok = d === '' ? p.verdict === 'GREEN' : p.verdict === 'RED' && JSON.stringify(red) === JSON.stringify(want);
-        if (d) process.stdout.write(`expected red: ${want.join(', ')}; red: ${red.join(', ') || 'none'} -> ${ok ? 'match' : 'MISMATCH'}\n`);
+        const notPass = p.checks.filter(c => c.status !== 'PASS').map(c => `${c.id} ${c.status}`).sort();
+        const ok = d === '' ? p.verdict === 'GREEN' : matchesExpectedRed(p, want);
+        if (d) process.stdout.write(`expected FAIL: ${want.join(', ')}; not PASS: ${notPass.join(', ') || 'none'} -> ${ok ? 'match' : 'MISMATCH'}\n`);
         if (!ok) worst = 1;
       } finally { await ref.stop(); }
     }
@@ -73,5 +74,5 @@ try {
   // The error class only: a message or stack can carry a path into this folder.
   process.stderr.write(`demo: failed (${e?.name || 'error'})\n`); process.exit(1);
 }
-process.stdout.write(worst ? `\ndemo: UNEXPECTED (the correct app should be GREEN and the defect should turn exactly ${want.join(', ')} red)\n` : `\ndemo: as expected (correct app GREEN; defect ${defect} turned exactly ${want.join(', ')} red)\n`);
+process.stdout.write(worst ? `\ndemo: UNEXPECTED (the correct app should be GREEN and the defect should make exactly ${want.join(', ')} FAIL, every other check PASS)\n` : `\ndemo: as expected (correct app GREEN; defect ${defect} made exactly ${want.join(', ')} FAIL, every other check PASS)\n`);
 process.exit(worst);

@@ -5,21 +5,24 @@
 // checks, their data and the request driver are the vendored experiment modules (vendor/tasks; the fixes made to them
 // here are listed in vendor/MANIFEST.json); this file only replaces the grader's process handling (start, write, stop,
 // start, settle, read, stop) with write, settle, read against appUrl, and it whitelists the output:
-//   * a check's `detail` string is never returned: several quote the expected answer (t07 hard prints `want [...]`);
+//   * a check's `detail` string is never returned: it describes what the grader saw, and a symptom from the catalogue
+//     is returned instead;
 //   * a run error is reduced to the request method, its first path segment and the status code: the driver's error
 //     text carries the query (held-out question text) and the app's response body.
 // It never builds, starts, stops or restarts the app, so restart durability is not checked. The connection it makes
-// goes to this machine only: appUrl must name a loopback address (127.0.0.1 or [::1]; no host name, localhost
-// included, and the host is never rewritten), and no request follows a redirect (the health request here and every check request in
+// goes to this machine only: appUrl must name a loopback address as written (the literal text 127.0.0.1 or [::1]; no
+// host name, localhost included, no other spelling the URL parser would turn into one, and the host is never
+// rewritten), and no request follows a redirect (the health request here and every check request in
 // vendor/tasks/_shared/contract.mjs use `redirect: 'error'`). That bounds the runner's own connection only: what the
 // app at that address does with a request (a local proxy that forwards it, a remote database) is outside it.
-// Node's environment proxy (NODE_USE_ENV_PROXY=1 or --use-env-proxy, with HTTP_PROXY / HTTPS_PROXY set) would make
-// fetch hand even a numeric loopback request to the proxy, so a run refuses to start while it is switched on (see
-// envProxyApplies; NO_PROXY is not interpreted: the refusal holds whatever it says).
+// Node's environment proxy (NODE_USE_ENV_PROXY or --use-env-proxy) would make fetch hand even a numeric loopback
+// request to a proxy, so a run refuses to start while it is switched on, whether or not a proxy variable is set (see
+// envProxyApplies).
 // A cancelled run (the MCP request's abort signal) dispatches no new request; the requests in flight settle first
 // (answered, failed or timed out on this side: a write that timed out may still be committed by the app).
-// A request that fails without a usable answer (refused, reset, timed out, redirected) in the write or the read phase makes the run
-// NOT COMPLETE; it is never graded as a failed check.
+// A request that fails without a usable answer (refused, reset, timed out, redirected) in the write or the read phase
+// makes the run NOT COMPLETE, and no new request is dispatched after it; it is never graded as a failed check. After
+// a cancel or such a failure, the checks that had not finished are NOT RUN, never FAIL.
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -42,6 +45,7 @@ export class Misuse extends Error {}
 // Loopback addresses only, never a name: a name (even localhost) would reach the app as the Host header, where a local
 // reverse proxy can route by it. The URL parser writes the IPv6 loopback as [::1].
 const LOCAL_HOSTS = new Set(['127.0.0.1', '[::1]']);
+const LITERAL_LOCAL = /^https?:\/\/(?:127\.0\.0\.1|\[::1\])(?::\d*)?(?:\/|$)/i;
 // 96 random bits per run: ids from different runs against the same storage do not collide in practice (reuse is not
 // checked; at a million runs the chance of any repeat is about 6e-18).
 export const NS_BYTES = 12;
@@ -76,7 +80,9 @@ export function parseRunArgs(a = {}) {
   try { url = new URL(a.appUrl); } catch { throw new Misuse('appUrl must be a base URL, e.g. http://127.0.0.1:8080'); }
   if (!['http:', 'https:'].includes(url.protocol)) throw new Misuse('appUrl must be http(s)');
   if (url.username || url.password) throw new Misuse('appUrl must not carry credentials');
-  if (!LOCAL_HOSTS.has(url.hostname)) {
+  // The host as written, too: the parser normalizes other spellings of loopback (127.1, 0x7f.1, 2130706433, a
+  // trailing dot, http:127.0.0.1 without the slashes) to 127.0.0.1. Only the literal text is accepted.
+  if (!LOCAL_HOSTS.has(url.hostname) || !LITERAL_LOCAL.test(a.appUrl)) {
     throw new Misuse('appUrl host is not this machine\'s loopback address. Give 127.0.0.1 or [::1]; no host name is accepted, not even this machine\'s own name (a name reaches the app as the Host header, and a local proxy can route by it to another site). The checks write test data and leave it behind (t01 hard: about 55,000 memories). Run your app locally.');
   }
   const settleMs = intArg(a.settleMs, 'settleMs', 0, 600000, SETTLE_MS);
@@ -127,20 +133,17 @@ async function health(appUrl, reqTimeoutMs) {
   }
 }
 
-// True when Node's environment proxy may route this process's fetch: the feature may be switched on (NODE_USE_ENV_PROXY
-// set to anything, or the text `use-env-proxy`, with any `-` written as `_`, anywhere on the command line or in
-// NODE_OPTIONS: Node also accepts it quoted, so no option parsing is attempted) and a proxy variable is set. Measured on Node 22.22: with it on, fetch to
-// http://127.0.0.1:<port> opens a CONNECT tunnel through the proxy. NO_PROXY is not interpreted (a hand-rolled matcher
-// could disagree with Node's), so the answer errs towards refusing.
-const PROXY_VARS = ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy'];
+// True when Node's environment proxy may be switched on for this process: NODE_USE_ENV_PROXY set to anything, or the
+// text `use-env-proxy` anywhere on the command line or in NODE_OPTIONS once every quote and backslash is removed and
+// every `_` read as `-` (Node accepts the option quoted, even partly: `--use-"env"-proxy`, and with `_` for `-`; no
+// option parsing is attempted). Whether a proxy variable is set is not read: the switch alone refuses. Measured on
+// Node 22.22: with it on and HTTP_PROXY set, fetch to http://127.0.0.1:<port> opens a CONNECT tunnel through the proxy.
 export function envProxyApplies(env = process.env, execArgv = process.execArgv) {
-  // Node treats `_` and `-` in an option name alike (`--use_env_proxy` switches it on too): compare with `_` as `-`.
-  const named = s => s.replaceAll('_', '-').includes('use-env-proxy');
-  const on = Boolean(env.NODE_USE_ENV_PROXY) || execArgv.some(named) || named(env.NODE_OPTIONS || '');
-  return on && PROXY_VARS.some(k => Boolean(env[k]));
+  const named = s => s.replace(/["'\\]/g, '').replaceAll('_', '-').includes('use-env-proxy');
+  return Boolean(env.NODE_USE_ENV_PROXY) || execArgv.some(named) || named(env.NODE_OPTIONS || '');
 }
-// Constant: it names the settings, never their values (a proxy URL can carry credentials).
-export const ENV_PROXY_REFUSED = 'run refused: Node\'s environment proxy is switched on for this server process (NODE_USE_ENV_PROXY or --use-env-proxy, with HTTP_PROXY or HTTPS_PROXY set), so fetch could send the run to the proxy instead of your app on this machine. Start the server without NODE_USE_ENV_PROXY / --use-env-proxy (or without the proxy variables) and run again. No request was sent.';
+// Constant: it names the settings, never their values.
+export const ENV_PROXY_REFUSED = 'run refused: Node\'s environment proxy is switched on for this server process (NODE_USE_ENV_PROXY or --use-env-proxy), so fetch could send the run to a proxy instead of your app on this machine. Start the server without NODE_USE_ENV_PROXY / --use-env-proxy and run again. No request was sent.';
 
 export class Cancelled extends Error {}
 const CANCELLED = 'the run was cancelled: no request was sent after the cancel, the requests in flight settled (a write that timed out may still be committed by the app)';
@@ -164,13 +167,17 @@ export async function runChecks(args, { progress = () => {}, signal, env = proce
   const ctx = makeCtx({ base: appUrl, data, embedUrl: null, ns });
   const dispatch = ctx.req;
   // The driver's request throws only when no answer arrived (connection refused or reset, a timeout, a redirect).
-  // ctx.check records such a throw as a failed check; keep the first one so the run is reported NOT COMPLETE instead,
-  // with the checks that had not finished by then reported NOT RUN.
-  let noAnswer = null, finishedBefore = null;
+  // ctx.check records any throw as a failed check. So the first such throw, or the first request asked for after a
+  // cancel, stops the run: `stopped` keeps the run error, the checks finished by then are kept, the others are
+  // reported NOT RUN, and every later request throws before it is dispatched (a grader that catches the throw and
+  // moves on to the next check sends nothing). The requests already in flight are awaited by the vendored drivers.
+  let stopped = null, finishedBefore = null;
+  const stop = reason => { if (!stopped) { stopped = reason; finishedBefore = new Set(ctx.results.keys()); } };
   ctx.req = async (...a) => {
-    if (signal?.aborted) throw new Cancelled(CANCELLED);
+    if (signal?.aborted) stop(CANCELLED);
+    if (stopped) throw new Cancelled(stopped);
     try { return await dispatch(...a); } catch (e) {
-      if (!noAnswer) { noAnswer = e; finishedBefore = new Set(ctx.results.keys()); }
+      stop(sanitizeError(errorText(e)));
       throw e;
     }
   };
@@ -188,15 +195,13 @@ export async function runChecks(args, { progress = () => {}, signal, env = proce
         progress('read phase');
         await t.read(ctx);
       });
-    } catch (e) { error = e instanceof Cancelled ? CANCELLED : sanitizeError(errorText(e)); }
+    } catch (e) { error = stopped ?? (e instanceof Cancelled ? CANCELLED : sanitizeError(errorText(e))); }
   }
-  // A read that got no answer is a failed run, never a failed check: the checks it touched say nothing about the app.
-  if (!error && noAnswer) error = sanitizeError(errorText(noAnswer));
-  // A cancel during the read phase turns the remaining checks into failed ones (ctx.check records the throw): report
-  // the run as cancelled, never as a RED verdict.
+  // A read that got no answer, or a cancel, is a failed run, never a failed check.
+  if (!error && stopped) error = stopped;
   if (!error && signal?.aborted) error = CANCELLED;
   const checks = t.checks.map(id => {
-    const r = noAnswer && !finishedBefore.has(id) ? undefined : ctx.results.get(id);
+    const r = stopped && !finishedBefore.has(id) ? undefined : ctx.results.get(id);
     const status = r ? (r.pass ? 'PASS' : 'FAIL') : 'NOT RUN';
     const cat = entry(task, suite, id);
     return { id, status, symptom: status === 'FAIL' ? cat?.symptom ?? null : status === 'NOT RUN' ? 'the check did not run (see error)' : null };

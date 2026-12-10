@@ -38,11 +38,11 @@ export const TOOLS = [
   },
   {
     name: 'run_checks',
-    description: 'Run one suite of held-out checks against your app, which must ALREADY be running on this machine (appUrl host 127.0.0.1 or [::1], the loopback address itself; no host name is accepted, localhost included and no redirect is followed; a run refuses to start while Node\'s environment proxy is switched on for this server), implement the task contract (list_checks {task} returns it), and embed with this server\'s fixture embedder (the EMBED_URL list_checks reports). Sequence: write, settle pause, read; the app is never restarted, so restart durability is not checked. Cancelling the request stops the run: no new request is sent and the ones in flight settle (a write that timed out may still be committed by the app). Returns per check PASS/FAIL and a plain-words symptom, never the expected answers. WARNING: the checks write test data and leave it behind (t01 hard writes about 55,000 memories): point it at a local scratch store. suite "probe" takes seconds to a minute; "hard" can take minutes (raise your client\'s MCP tool timeout). One run at a time.',
+    description: 'Run one suite of held-out checks against your app, which must ALREADY be running on this machine (appUrl host 127.0.0.1 or [::1], the loopback address itself, written exactly so; no host name is accepted, localhost included and no redirect is followed; a run refuses to start while Node\'s environment proxy is switched on for this server), implement the task contract (list_checks {task} returns it), and embed with this server\'s fixture embedder (the EMBED_URL list_checks reports). Sequence: write, settle pause, read; the app is never restarted, so restart durability is not checked. Cancelling the request stops the run: no new request is sent and the ones in flight settle (a write that timed out may still be committed by the app). Returns per check PASS/FAIL and a plain-words symptom, never the expected answers. WARNING: the checks write test data and leave it behind (t01 hard writes about 55,000 memories): point it at a local scratch store. suite "probe" takes seconds to a minute; "hard" can take minutes (raise your client\'s MCP tool timeout). One run at a time.',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['appUrl', 'task', 'suite'],
       properties: {
-        appUrl: { type: 'string', description: 'base URL of the running app on this machine, e.g. http://127.0.0.1:8080 (host 127.0.0.1 or [::1]; no host name, not even localhost; no query or fragment; must answer GET /health with 200)' },
+        appUrl: { type: 'string', description: 'base URL of the running app on this machine, e.g. http://127.0.0.1:8080 (host written exactly 127.0.0.1 or [::1]; no host name, not even localhost; no query or fragment; must answer GET /health with 200)' },
         task: { type: 'string', enum: TASK_ENUM, description: 'the task contract the app implements' },
         suite: { type: 'string', enum: ['probe', 'hard'], description: 'probe while iterating, hard before calling the work done' },
         settleMs: { type: 'integer', minimum: 0, maximum: 600000, description: `pause between the write and read phases, default ${SETTLE_MS} (the grading pause). 0 drops the pause, but the t01 delete checks still search in the read phase, after the remaining writes and the earlier read checks, not right after each delete is acknowledged; fresh-write and read-your-writes recall each memory right after its write whatever this value is` },
@@ -118,7 +118,8 @@ export function createServer({ embedderUrl = null, log = m => process.stderr.wri
           return json(r, formatHuman(r));
         } finally { busy = false; }
       }
-      return text(`unknown tool ${name}`, true);
+      // Constant text: the given name is not echoed (a caller can put anything there, a path included).
+      return text('unknown tool; tools/list gives the tool names', true);
     } catch (e) {
       if (e instanceof Misuse) return text(e.message, true);
       // The error class only: a message or stack can carry a path into this folder or text from the app.

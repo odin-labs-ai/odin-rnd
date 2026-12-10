@@ -1,5 +1,5 @@
-// Vendored unchanged from Odin R&D's agent-harness experiment (not yet published): tasks/t01-agent-memory/data.heldout-hard.mjs, 2026-12-07,
-// so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout. Do not edit here.
+// Adapted from Odin R&D's agent-harness experiment (not yet published): tasks/t01-agent-memory/data.heldout-hard.mjs, 2026-12-07,
+// with the fixes listed in vendor/MANIFEST.json, so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout.
 // Held-out-HARD data for t01 (PREREG-v2 §1 Stage 0 step 1, §4 "held-out-hard check" column). Grader only: never
 // shipped to a workspace (materialise.mjs copies accept.mjs + data.visible.mjs only; a test asserts it), never shared
 // with the A4 probe code. Deterministic: no randomness, no clock; the same module yields byte-identical texts.
@@ -16,7 +16,7 @@
 //            item's own global nearest neighbour (cosine 1; every other item of every set is lower by a margin).
 //   del      delete then recall (v2 contract only: the v1 task text has no delete route). One owner writes 100
 //            memories and deletes every second one right after writing the next (50 deletes interleaved with
-//            writes). After the restart, a deleted memory's own text must not return it; a survivor's own text must.
+//            writes). In the read phase, a deleted memory's own text must not return it; a survivor's own text must.
 //
 //   large    (added v1.1.0, Stage 1) filtered top-k for a LARGE owner. Stage 0 showed the 20-row `scale` owner cannot
 //            fire the pgvector trap: with a B-tree on the owner column the planner scans that owner exactly and never

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { agentGuide, renderLlms, unrecordedTools } from './agent-guide.mjs';
+import { agentGuide, renderLlms, unrecordedTools, witnessMeasures } from './agent-guide.mjs';
 import { projects } from './witness-records.mjs';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -397,7 +397,33 @@ test('both agent guides cite the dated measurements in the published data, in di
   assert.deepEqual([...unrecordedTools].sort(),
     ['agent-checks-mcp']);
   for (const key of unrecordedTools) assert.equal(toolGuide[key]?.group, 'Odin tools', key);
-  const tools = Object.entries(toolGuide).filter(([key, tool]) => tool.group === 'Odin tools' && !unrecordedTools.has(key))
+  // The exclusion holds only while no witness record names the tool. Synthetic records (never the published ones) show
+  // both sides: with a record and no measure the build stops; with a record and a measure the tool is listed in both
+  // guides with its dated result. A measure registered for the check is removed again, and any existing one restored.
+  const experiments = JSON.parse(read('data/experiments.json'));
+  const witnesses = projects.map(key => JSON.parse(read(`data/witnesses/${key}.json`)));
+  for (const key of unrecordedTools) {
+    if (witnesses.some(record => record.project === key)) continue;
+    const record = { project: key, completedAt: '2026-12-09T00:00:00Z', metrics: [{ id: 'transition-check', numerator: 1, denominator: 2 }] };
+    const had = Object.hasOwn(witnessMeasures, key), prior = witnessMeasures[key];
+    if (!had) {
+      assert.throws(() => agentGuide(experiments, [...witnesses, { project: key, metrics: [] }], guide.generatedAt),
+        new RegExp(`the witness measure for tool '${key}' is missing`), key);
+    }
+    witnessMeasures[key] = ['transition-check', 'transition checks passed'];
+    try {
+      const synthetic = agentGuide(experiments, [...witnesses, record], guide.generatedAt);
+      const listed = synthetic.tools.find(tool => tool.name === toolGuide[key].title);
+      assert.equal(listed?.latestResult.recordedAt, record.completedAt, key);
+      assert.equal(listed?.latestResult.text, '1 of 2 transition checks passed.', key);
+      assert.ok(renderLlms(synthetic).includes(`[${toolGuide[key].title}](`) && renderLlms(synthetic).includes(`[Recorded ${record.completedAt}]`), key);
+    } finally {
+      if (had) witnessMeasures[key] = prior; else delete witnessMeasures[key];
+    }
+  }
+  // The expected list follows the same rule as the guide, from the loaded witness records.
+  const tools = Object.entries(toolGuide)
+    .filter(([key, tool]) => tool.group === 'Odin tools' && !(unrecordedTools.has(key) && !witnesses.some(record => record.project === key)))
     .map(([, tool]) => tool);
   assert.deepEqual(guide.tools.map(tool => tool.name), tools.map(tool => tool.title));
   assert.ok(markdown.startsWith('# Odin Labs R&D\n\n> ' + guide.summary));
