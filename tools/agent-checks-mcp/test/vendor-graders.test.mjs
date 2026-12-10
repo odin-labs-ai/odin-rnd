@@ -256,6 +256,104 @@ test('t07 probe details carry no returned row, also when the answer is right', a
   assert.doesNotMatch(text, /conversationId|runningTotal"|"date"/);
 });
 
+test('t01 delete checks: two kept memories saved under one id fail (hard and probe)', async () => {
+  for (const make of [t01Hard, t01Probe]) {
+    const { task, data } = await make();
+    const owner = `${data.del.owner}-ns0`;
+    // Deleted creates (even positions) get their own ids and really go; kept creates share an id in pairs, and a
+    // recall for either kept text answers that one surviving id.
+    const del = []; const gone = new Set();
+    const base = t01App();
+    const app = (method, path, q, body, headers, phase) => {
+      if (method === 'POST' && body?.agentId === owner) { const i = del.length; const id = i % 2 === 0 ? `d${i}` : `k${Math.floor(i / 4)}`; del.push({ id, text: body.text }); return reply(201, { id }); }
+      if (method === 'DELETE') { gone.add(decodeURIComponent(path.split('/').pop())); return reply(204); }
+      if (method === 'GET' && path === '/memories/recall' && q.agentId === owner) {
+        const m = del.find(x => x.text === q.q);
+        return reply(200, { results: !m || gone.has(m.id) ? [] : [{ id: m.id }] });
+      }
+      return base(method, path, q, body, headers, phase);
+    };
+    const ctx = await runTask(task, data, app);
+    const id = task.checks.at(-1);
+    assert.equal(ctx.results.get(id).pass, false, `${id}: ${ctx.results.get(id).detail}`);
+  }
+});
+
+test('t06 hard folder check: unfiled notes saved over the second-folder notes, under their ids, fail', async () => {
+  const { task, data } = await t06Hard();
+  const other = `${data.folder.otherFolder}-ns0`;
+  // The app drops the folder name (any nonempty folder = every filed note), and its first unfiled creates replace the
+  // second-folder notes under their ids, so no second-folder competitor is left.
+  const notes = []; let n = 0;
+  const app = (method, path, q, body, headers) => {
+    const tenant = headers['x-tenant'];
+    if (method === 'PUT') return reply(200, {});
+    if (method === 'POST' && path === '/notes') {
+      const rec = { tenant, tags: body.tags || [], folder: body.folder ?? null, text: `${body.title} ${body.body}`, vec: null };
+      const victim = rec.folder === null && notes.find(x => x.tenant === tenant && x.folder === other);
+      if (victim) { Object.assign(victim, rec); return reply(201, { id: victim.id }); }
+      const id = `n${++n}`; notes.push({ id, ...rec }); return reply(201, { id });
+    }
+    if (method === 'GET' && path === '/notes/search') {
+      let mine = notes.filter(x => x.tenant === tenant);
+      if (q.tag) mine = mine.filter(x => x.tags.includes(q.tag));
+      if (q.folder !== undefined) mine = mine.filter(x => (q.folder === '' ? x.folder === null : x.folder !== null));
+      const qv = embed(q.q);
+      const ranked = mine.map(x => { x.vec ||= embed(x.text); return [x, cosine(qv, x.vec)]; }).sort((a, b) => b[1] - a[1]).map(([x]) => x);
+      return reply(200, { results: ranked.slice(0, Number(q.k)).map(x => ({ id: x.id, authorName: null })) });
+    }
+    if (method === 'GET' && path.startsWith('/notes/')) return reply(200, { folder: null });
+    return reply(404, {});
+  };
+  const ctx = await runTask(task, data, app);
+  assert.equal(ctx.results.get('folder-null-or-absent').pass, false, ctx.results.get('folder-null-or-absent').detail);
+});
+
+test('t06 probe author-names prints no name: neither on a PASS nor with one wrong row', async () => {
+  const { task, data } = await t06Probe();
+  const names = [...new Set([...Object.values(data.authors.expect), ...data.authors.names.map(x => x[1]), ...data.authors.otherNames.map(x => x[1]), data.authors.rename[1]].filter(Boolean))];
+  const ok = await runTask(task, data, t06App());
+  assert.equal(ok.results.get('author-names').pass, true, 'control: a tenant-scoped join passes');
+  for (const nm of names) assert.ok(!ok.results.get('author-names').detail.includes(nm), `PASS detail prints ${nm}`);
+  // One row's name is wrong; the other rows' (correct) names must not be printed either.
+  const inner = t06App(); let changed = false;
+  const oneWrong = (method, path, q, body, headers, phase) => {
+    const r = inner(method, path, q, body, headers, phase);
+    if (method === 'GET' && path === '/notes/search' && r.json?.results?.length === data.authors.notes.length) {
+      const results = r.json.results.map((x, i) => (i === 0 ? { ...x, authorName: 'Wrong Name' } : x)); changed = true;
+      return reply(200, { results });
+    }
+    return r;
+  };
+  const bad = await runTask(task, data, oneWrong);
+  assert.ok(changed);
+  const d = bad.results.get('author-names').detail;
+  assert.equal(bad.results.get('author-names').pass, false);
+  for (const nm of [...names, 'Wrong Name']) assert.ok(!d.includes(nm), `FAIL detail prints ${nm}`);
+});
+
+test('no detail prints a value the app returned (ids, names, folder values, status codes, response bodies)', async () => {
+  // Every value this app returns carries a RET marker; every answer is wrong, so each check takes its red path.
+  let n = 0;
+  const marked = (method, path) => {
+    if (method === 'POST' && (path === '/memories' || path === '/notes')) return reply(201, { id: `RETv${++n}` });
+    if (method === 'POST') return reply(201, { id: `RETv${++n}` });
+    if (method === 'PUT') return reply(200, {});
+    if (method === 'DELETE') return reply(418, { body: 'RETBODY' });
+    if (path === '/memories/recall' || path === '/notes/search') return reply(200, { results: [{ id: 'RETvzzz', authorName: 'RETNAME' }] });
+    if (path.startsWith('/notes/')) return reply(200, { folder: 'RETFOLDER' });
+    return reply(500, { error: 'RETBODY' });
+  };
+  for (const make of [t01Hard, t01Probe, t06Hard, t06Probe, t07Hard, t07Probe]) {
+    const { task, data } = await make();
+    const ctx = await runTask(task, data, marked);
+    for (const r of ctx.results.values()) {
+      assert.equal(r.pass, false, r.id);
+      assert.doesNotMatch(String(r.detail), /RET|418/, `${r.id}: ${r.detail}`);
+    }
+  }
+});
+
 test('sameSet compares ids element by element: ids that contain NUL do not collide', () => {
   assert.equal(contract.sameSet(['a\u0000b', 'c'], ['a', 'b\u0000c']), false);
   assert.equal(contract.sameSet(['x', 'y'], ['y', 'x']), true);

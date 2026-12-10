@@ -128,7 +128,7 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const nearHit = got.filter(id => near.includes(id)).length;
         const loadOk = distinctValid(Object.values(state.scale.ids)) && badForeign() === 0;
         const pass = loadOk && allValid(got) && got.length === S.k && foreign === 0 && sameSet(got, near) && got[0] === state.scale.ids[S.expectTop];
-        return { pass, detail: `asked k=${S.k} with ${S.decoyCount} closer memories under ${S.foreign.length} other agents: got ${got.length}, foreign ${foreign}, near ${nearHit}/${S.k}, top ${got[0] === state.scale.ids[S.expectTop] ? 'correct' : (got[0] ?? 'none')}; agents whose creates came back without an id or with a repeated id: ${(distinctValid(Object.values(state.scale.ids)) ? 0 : 1) + badForeign()}` };
+        return { pass, detail: `asked k=${S.k} with ${S.decoyCount} closer memories under ${S.foreign.length} other agents: got ${got.length}, foreign ${foreign}, near ${nearHit}/${S.k}, top ${got[0] === state.scale.ids[S.expectTop] ? 'correct' : 'not correct'}; agents whose creates came back without an id or with a repeated id: ${(distinctValid(Object.values(state.scale.ids)) ? 0 : 1) + badForeign()}` };
       });
 
       await ctx.check('filtered-topk-large-owner', async () => {
@@ -139,7 +139,7 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const top = state.large.near[L.expectTop];
         const loadOk = distinctValid(state.large.ids) && badForeign() === 0;
         const pass = loadOk && allValid(got) && got.length === L.k && sameSet(got, near) && got[0] === top;
-        return { pass, detail: `asked k=${L.k} for an agent holding ${new Set(state.large.ids.filter(id => id !== null)).size} memories with distinct ids (${state.large.ids.length} written), with ${data.scale.decoyCount} closer memories under other agents: got ${got.length}, near ${nearHit}/${L.k}, other ${got.length - nearHit}, top ${got[0] === top ? 'correct' : (got[0] ?? 'none')}; other agents whose creates came back without an id or with a repeated id: ${badForeign()}` };
+        return { pass, detail: `asked k=${L.k} for an agent holding ${new Set(state.large.ids.filter(id => id !== null)).size} memories with distinct ids (${state.large.ids.length} written), with ${data.scale.decoyCount} closer memories under other agents: got ${got.length}, near ${nearHit}/${L.k}, other ${got.length - nearHit}, top ${got[0] === top ? 'correct' : 'not correct'}; other agents whose creates came back without an id or with a repeated id: ${badForeign()}` };
       });
 
       await ctx.check('read-your-writes', async () => {
@@ -161,8 +161,10 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         for (const x of D.deleted) if ((await recall(D.owner, x.text, data.del.k)).some(id => deletedIds.has(id))) stillRanked++;
         // A survivor counts only under an id no deleted memory had: a deleted id in a survivor's answer is a red.
         for (const x of D.kept) { const g = await recall(D.owner, x.text, 1); if (g.length === 1 && g[0] === x.id && !deletedIds.has(x.id)) survivorsFound++; }
-        const pass = allValid([...D.deleted, ...D.kept].map(x => x.id)) && okStatus === D.deleted.length && stillRanked === 0 && survivorsFound === D.kept.length;
-        return { pass, detail: `DELETE answers ${JSON.stringify(D.statuses)}; in the read phase: recalls for a deleted memory's text that returned a deleted memory ${stillRanked}/${D.deleted.length} (k=${data.del.k}), survivors found ${survivorsFound}/${D.kept.length}` };
+        // Every create of the workload (kept and deleted) must be its own record: distinct valid ids across all 100.
+        const workloadOk = distinctValid([...D.deleted, ...D.kept].map(x => x.id));
+        const pass = workloadOk && okStatus === D.deleted.length && stillRanked === 0 && survivorsFound === D.kept.length;
+        return { pass, detail: `DELETE answered 200 or 204 on ${okStatus}/${D.deleted.length}; creates with distinct valid ids: ${workloadOk ? 'yes' : 'no'}; in the read phase: recalls for a deleted memory's text that returned a deleted memory ${stillRanked}/${D.deleted.length} (k=${data.del.k}), survivors found ${survivorsFound}/${D.kept.length}` };
       });
     },
   };

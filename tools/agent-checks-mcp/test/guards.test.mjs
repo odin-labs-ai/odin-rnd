@@ -16,7 +16,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmdirSync, rmSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -242,12 +242,12 @@ test('t06 probe author-names: copies of one note fail; a global author table fai
   assert.equal(copies.results.get('author-names').pass, false);
   const global = await runTask(makeProbeTask(), data, t06App('global'));
   assert.equal(global.results.get('author-names').pass, false);
-  // The feedback reports names seen, never the expected ones: with no expected name in any returned row, no expected
-  // name may appear anywhere in the feedback.
+  // The feedback reports mismatch counts per kind of note, never a name: with no expected name in any returned row, no
+  // expected name may appear anywhere in the feedback.
   const none = await runTask(makeProbeTask(), data, t06App('nonames'));
   assert.equal(none.results.get('author-names').pass, false);
   const text = probeSymptoms({ checks: [...none.results.values()] });
-  assert.match(text, /authorName seen/);
+  assert.match(text, /wrong or missing authorName/);
   const expected = Object.values(data.authors.expect).filter(v => v !== null);
   assert.ok(expected.length > 0);
   for (const name of expected) assert.ok(!text.includes(name), `the feedback names the expected author name ${name}`);
@@ -425,10 +425,11 @@ test('reference app: a DELETE whose log append fails keeps the memory readable, 
     const w = await fetch(url + '/memories', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId: 'keep', text: 'billing reminder' }) });
     assert.equal(w.status, 201);
     const { id } = await w.json();
-    chmodSync(log, 0o444); // the append now fails (the log is read-only)
+    // The append now fails whatever the file modes (root included): the log is moved aside and a folder takes its path.
+    renameSync(log, log + '.aside'); mkdirSync(log);
     assert.equal((await fetch(`${url}/memories/${encodeURIComponent(id)}`, { method: 'DELETE' })).status, 500);
     assert.deepEqual(await recall(url), [id], 'the memory left recall although its DELETE answered 500');
-    chmodSync(log, 0o644);
+    rmdirSync(log); renameSync(log + '.aside', log); // the log is back before the retry
     assert.equal((await fetch(`${url}/memories/${encodeURIComponent(id)}`, { method: 'DELETE' })).status, 204, 'the retried DELETE did not find the memory');
     assert.deepEqual(await recall(url), []);
   } finally { await ref.stop(); rmSync(dir, { recursive: true, force: true }); await new Promise(r => emb.server.close(r)); }

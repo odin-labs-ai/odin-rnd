@@ -133,14 +133,15 @@ async function health(appUrl, reqTimeoutMs) {
   }
 }
 
-// True when Node's environment proxy may be switched on for this process: NODE_USE_ENV_PROXY set to anything, or the
+// True when Node's environment proxy may be switched on for this process: NODE_USE_ENV_PROXY present with any value
+// (the empty string and 0 included), or the
 // text `use-env-proxy` anywhere on the command line or in NODE_OPTIONS once every quote and backslash is removed and
 // every `_` read as `-` (Node accepts the option quoted, even partly: `--use-"env"-proxy`, and with `_` for `-`; no
 // option parsing is attempted). Whether a proxy variable is set is not read: the switch alone refuses. Measured on
 // Node 22.22: with it on and HTTP_PROXY set, fetch to http://127.0.0.1:<port> opens a CONNECT tunnel through the proxy.
 export function envProxyApplies(env = process.env, execArgv = process.execArgv) {
   const named = s => s.replace(/["'\\]/g, '').replaceAll('_', '-').includes('use-env-proxy');
-  return Boolean(env.NODE_USE_ENV_PROXY) || execArgv.some(named) || named(env.NODE_OPTIONS || '');
+  return env.NODE_USE_ENV_PROXY !== undefined || execArgv.some(named) || named(env.NODE_OPTIONS || '');
 }
 // Constant: it names the settings, never their values.
 export const ENV_PROXY_REFUSED = 'run refused: Node\'s environment proxy is switched on for this server process (NODE_USE_ENV_PROXY or --use-env-proxy), so fetch could send the run to a proxy instead of your app on this machine. Start the server without NODE_USE_ENV_PROXY / --use-env-proxy and run again. No request was sent.';

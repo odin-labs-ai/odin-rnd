@@ -1,11 +1,11 @@
-$ node demo.mjs --task t07 --suite hard (in tools/agent-checks-mcp, node v22.22.2, 2026-12-10T13:01:57Z)
+$ node demo.mjs --task t07 --suite hard (in tools/agent-checks-mcp, node v22.22.2, 2026-12-10T13:42:03Z)
 
 
 === reference app (correct): run_checks {task: t07-chat-history, suite: hard, settleMs: 0}
-  # write phase (run namespace 17990972cd212b802c373177)
+  # write phase (run namespace b4e56e7bcaf980863be57fa1)
   # read phase
-agent-checks 0.1.0  task t07-chat-history  suite hard  app http://127.0.0.1:49673
-run namespace 17990972cd212b802c373177 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t07-chat-history  suite hard  app http://127.0.0.1:59838
+run namespace b4e56e7bcaf980863be57fa1 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    activity-dst-zone
 PASS    running-total-backfill
 PASS    top-conversations-ties
@@ -13,10 +13,10 @@ verdict: 3/3 checks pass -> GREEN  (0 s)
 Hard suite green. Durability across a restart is not checked here.
 
 === reference app with defect "rownumber": run_checks {task: t07-chat-history, suite: hard, settleMs: 0}
-  # write phase (run namespace 9673e62d58995952a155a2db)
+  # write phase (run namespace dc3e9af1143ec1a858b1c8fa)
   # read phase
-agent-checks 0.1.0  task t07-chat-history  suite hard  app http://127.0.0.1:49679
-run namespace 9673e62d58995952a155a2db (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t07-chat-history  suite hard  app http://127.0.0.1:59844
+run namespace dc3e9af1143ec1a858b1c8fa (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    activity-dst-zone
 PASS    running-total-backfill
 FAIL    top-conversations-ties
@@ -26,4 +26,4 @@ For each FAIL call explain_check {id}: it names the silent failure and the platf
 expected FAIL: top-conversations-ties; not PASS: top-conversations-ties FAIL -> match
 
 demo: as expected (correct app GREEN; defect rownumber made exactly top-conversations-ties FAIL, every other check PASS)
-exit 0, wall 1 s
+exit 0, wall 2 s

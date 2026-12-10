@@ -28,7 +28,8 @@ export function makeCtx({ base, data, embedUrl, ns }) {
     },
     async ok(method, path, opts, expect = [200, 201]) {
       const r = await ctx.req(method, path, opts);
-      if (!expect.includes(r.status)) throw new Error(`${method} ${path} -> ${r.status} ${r.text}`);
+      // The status only: the app's response body is a returned value and never goes into an error or a detail.
+      if (!expect.includes(r.status)) throw new Error(`${method} ${path} -> ${r.status}`);
       return r.json;
     },
     // Run one check. fn returns { pass, detail } or throws (a throw is a failed check with the message as detail).

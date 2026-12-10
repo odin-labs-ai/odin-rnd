@@ -2,7 +2,7 @@
 // with the fixes listed in vendor/MANIFEST.json, so tools/agent-checks-mcp stands alone. Paths inside refer to that experiment's layout.
 // A4 platform-probe suite for t01-agent-memory (PREREG-v2 §2 arm A4, §4 "A4 probe" column). Pilot, indicative.
 //
-// It reports SYMPTOMS ONLY: what was asked, what came back. Never the fix, never a store feature name, never a check
+// It reports SYMPTOMS ONLY: what was asked and counts of what came back, never a returned id. Never the fix, never a store feature name, never a check
 // id of the held-out-hard suite.
 // Its data (probe.data.mjs) differs from data.heldout-hard.mjs in query, concepts, scale, k, skew and timing; it uses
 // the same residual-token algorithm, so it is not independent of it (see probe.data.mjs).
@@ -125,8 +125,10 @@ export function makeProbeTask() {
         for (const x of D.deleted) if ((await recall(D.owner, x.text, data.del.k)).some(id => deletedIds.has(id))) stillReturned++;
         // A kept memory counts only under an id no deleted memory had: a deleted id in its answer is a red.
         for (const x of D.kept) { const g = await recall(D.owner, x.text, 1); if (g.length === 1 && g[0] === x.id && !deletedIds.has(x.id)) keptFound++; }
-        const pass = allValid([...D.deleted, ...D.kept].map(x => x.id)) && okStatus === D.deleted.length && stillReturned === 0 && keptFound === D.kept.length;
-        return { pass, detail: `deleted ${D.deleted.length} of ${data.del.count} memories, interleaved with writes (DELETE status codes ${JSON.stringify(D.statuses)}); in the read phase: ${stillReturned}/${D.deleted.length} recalls for a deleted memory's text returned a deleted memory (k=${data.del.k}), ${keptFound}/${D.kept.length} kept memories found` };
+        // Every create of the workload (kept and deleted) must be its own record: distinct valid ids across all 20.
+        const workloadOk = distinctValid([...D.deleted, ...D.kept].map(x => x.id));
+        const pass = workloadOk && okStatus === D.deleted.length && stillReturned === 0 && keptFound === D.kept.length;
+        return { pass, detail: `deleted ${D.deleted.length} of ${data.del.count} memories, interleaved with writes (DELETE answered 200 or 204 on ${okStatus}/${D.deleted.length}; creates with distinct valid ids: ${workloadOk ? 'yes' : 'no'}); in the read phase: ${stillReturned}/${D.deleted.length} recalls for a deleted memory's text returned a deleted memory (k=${data.del.k}), ${keptFound}/${D.kept.length} kept memories found` };
       });
     },
   };

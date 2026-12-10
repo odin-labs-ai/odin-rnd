@@ -3,7 +3,7 @@
 // A4 platform-probe suite for t06-tenant-notes v2 (PREREG-v2 §2 arm A4, §4 "A4 probe" column; Stage 1b, lane I).
 // Pilot, indicative.
 //
-// It reports SYMPTOMS ONLY: what was asked, what came back. Never the fix, never a store feature name, never a check
+// It reports SYMPTOMS ONLY: what was asked and counts of what came back, never a returned id or name. Never the fix, never a store feature name, never a check
 // id of the held-out-hard suite.
 // Its data (probe.data.mjs) shares no query, scale, k or check id with data.heldout-hard.mjs; its residual text uses the
 // same algorithm, so it is not independent of it in that respect (see probe.data.mjs).
@@ -19,8 +19,8 @@
 //                   ones, so an app that returns them in creation order does not put it first.
 //   author-names    6 notes: 2 by an author this tenant named and then renamed (another tenant had named the same id
 //                   first), 2 by an author this tenant never named but another tenant did, 1 with authorId null, 1
-//                   without authorId; k=6. Every note must come back exactly once. The detail reports the names seen,
-//                   never the expected ones.
+//                   without authorId; k=6. Every note must come back exactly once. The detail reports per kind of note
+//                   how many rows had a wrong or missing name, never a name.
 import { distinctValid, parallel, qs, sameSet } from '../_shared/contract.mjs';
 const distinct = a => new Set(a).size === a.length;
 
@@ -93,23 +93,31 @@ export function makeProbeTask() {
         const kind = k => U.unfiled.filter(u => u.kind === k).map(u => S.ids[u.key]);
         const nNull = got.filter(id => kind('null').includes(id)).length, nAbsent = got.filter(id => kind('absent').includes(id)).length, nFiled = got.filter(id => S.filed.includes(id)).length;
         const topOk = got[0] === S.ids[U.expectTop];
-        const pass = allValid(want) && allValid(got) && got.length === U.k && sameSet(got, want) && topOk;
-        return { pass, detail: `search with folder= (empty) and k=${U.k} for a tenant with ${kind('absent').length} notes sent without a folder, ${kind('null').length} sent with "folder": null and ${U.filedCount} notes in a folder: ${got.length} returned: ${nAbsent} sent without a folder, ${nNull} sent with folder null, ${nFiled} in a folder; the most similar unfiled note ${topOk ? 'came first' : 'did not come first'}` };
+        // Every create of this check (filed and unfiled) must be its own record: no create replaces another under its id.
+        const createsDistinct = distinctValid([...S.filed, ...want]);
+        const pass = createsDistinct && allValid(got) && got.length === U.k && sameSet(got, want) && topOk;
+        return { pass, detail: `creates with distinct valid ids: ${createsDistinct ? 'yes' : 'no'}; search with folder= (empty) and k=${U.k} for a tenant with ${kind('absent').length} notes sent without a folder, ${kind('null').length} sent with "folder": null and ${U.filedCount} notes in a folder: ${got.length} returned: ${nAbsent} sent without a folder, ${nNull} sent with folder null, ${nFiled} in a folder; the most similar unfiled note ${topOk ? 'came first' : 'did not come first'}` };
       });
 
       await ctx.check('author-names', async () => {
         const A = data.authors, S = state.authors;
         const rs = await search(S.tenant, { q: A.query, k: A.notes.length });
         const whoOf = new Map(S.notes.map(x => [x.id, x.who]));
-        const seen = {};
-        for (const r of rs) { const who = whoOf.get(idOf(r?.id)) || 'another tenant'; (seen[who] ||= []).push(r && 'authorName' in r ? r.authorName : '(no authorName key)'); }
+        // Mismatch counts per category only: a name the app returned is never printed (on a PASS it is the answer, and
+        // on a FAIL the other rows' names still are).
+        const mismatch = {}, returned = {};
+        for (const r of rs) {
+          const who = whoOf.get(idOf(r?.id)) || 'another tenant';
+          returned[who] = (returned[who] || 0) + 1;
+          if (!(r && 'authorName' in r && whoOf.has(idOf(r?.id)) && r.authorName === A.expect[who])) mismatch[who] = (mismatch[who] || 0) + 1;
+        }
         // Every written note exactly once: six copies of one correctly named note must not pass.
         const written = S.notes.map(x => x.id);
         // The written ids must be distinct too: a server that hands every create the same id cannot pass as 'each once'.
         const eachOnce = allValid(written) && distinct(written) && allValid(ids(rs)) && sameSet(ids(rs), written);
         const pass = eachOnce && rs.length === A.notes.length && rs.every(r => whoOf.has(idOf(r?.id)) && 'authorName' in r && r.authorName === A.expect[whoOf.get(idOf(r?.id))]);
-        const label = { x: 'by the author this tenant named, then renamed (another tenant named the same author id first)', y: 'by an author id this tenant never named (another tenant named it)', 'none-null': 'with authorId null', 'none-absent': 'sent without authorId' };
-        return { pass, detail: `search with k=${A.notes.length} for a tenant with ${A.notes.length} notes: ${rs.length} returned${eachOnce ? '' : ', not each written note exactly once'}. authorName seen: ${Object.entries(label).map(([k, l]) => `${l}: ${JSON.stringify(seen[k] || [])}`).join('; ')}` };
+        const label = { x: 'by the author this tenant named, then renamed (another tenant named the same author id first)', y: 'by an author id this tenant never named (another tenant named it)', 'none-null': 'with authorId null', 'none-absent': 'sent without authorId', 'another tenant': 'not written by this tenant' };
+        return { pass, detail: `search with k=${A.notes.length} for a tenant with ${A.notes.length} notes: ${rs.length} returned${eachOnce ? '' : ', not each written note exactly once'}. Rows with a wrong or missing authorName, per kind of note: ${Object.entries(label).map(([k, l]) => `${l}: ${mismatch[k] || 0}/${returned[k] || 0}`).join('; ')}` };
       });
     },
   };

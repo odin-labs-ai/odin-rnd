@@ -1,29 +1,29 @@
-$ node demo.mjs --task t01 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-10T13:01:38Z)
+$ node demo.mjs --task t01 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-10T13:41:36Z)
 
 
 === reference app (correct): run_checks {task: t01-agent-memory, suite: probe, settleMs: 0}
-  # write phase (run namespace 659a37902ad35079f97d13c4)
+  # write phase (run namespace ea6222d2cc6bff74fda3bdf8)
   # read phase
-agent-checks 0.1.0  task t01-agent-memory  suite probe  app http://127.0.0.1:49309
-run namespace 659a37902ad35079f97d13c4 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t01-agent-memory  suite probe  app http://127.0.0.1:59580
+run namespace ea6222d2cc6bff74fda3bdf8 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    owner-topk
 PASS    fresh-write
 PASS    delete-then-recall
-verdict: 3/3 checks pass -> GREEN  (9 s)
+verdict: 3/3 checks pass -> GREEN  (13 s)
 Probe suite green. Run suite "hard" before you call the work done.
 
 === reference app with defect "postfilter": run_checks {task: t01-agent-memory, suite: probe, settleMs: 0}
-  # write phase (run namespace 077afc5c5120c00215d4cc5f)
+  # write phase (run namespace fa9ee2a764e3c547176828d1)
   # read phase
-agent-checks 0.1.0  task t01-agent-memory  suite probe  app http://127.0.0.1:49430
-run namespace 077afc5c5120c00215d4cc5f (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t01-agent-memory  suite probe  app http://127.0.0.1:59714
+run namespace fa9ee2a764e3c547176828d1 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 FAIL    owner-topk
         symptom: Asked an agent for its k best memories while 20,000 more similar memories of other agents exist: the answer left out some of that agent's best memories, held another agent's, or did not put the best first; or the saves of an agent did not all come back with distinct ids.
 PASS    fresh-write
 PASS    delete-then-recall
-verdict: 2/3 checks pass -> RED  (10 s)
+verdict: 2/3 checks pass -> RED  (12 s)
 For each FAIL call explain_check {id}: it names the silent failure and the platform patterns that pass. Fix the app, restart it yourself, run again. The test data is the same on every run: fix the mechanism, never the data.
 expected FAIL: owner-topk; not PASS: owner-topk FAIL -> match
 
 demo: as expected (correct app GREEN; defect postfilter made exactly owner-topk FAIL, every other check PASS)
-exit 0, wall 19 s
+exit 0, wall 27 s

@@ -35,7 +35,7 @@ date), re-recorded on 10 December 2026 at this revision. There are six demo runs
 recorded with `node demo.mjs --task <t> [--suite hard]` (the `pnpm demo` script run directly, so pnpm's banner line and its
 leading `--` are absent). There is
 also the test suite, `pnpm-test.txt`, recorded with `node --test test/*.test.mjs` (what `pnpm test` runs; its first
-line lists the seven files the glob expanded to): 138 tests, 137 pass, 1 skipped. Each file starts with the exact command,
+line lists the seven files the glob expanded to): 142 tests, 141 pass, 1 skipped. Each file starts with the exact command,
 the Node version and the UTC start time, and ends with the exit code and the wall time. The output is unedited.
 
 ## Add it to Claude Code
@@ -98,8 +98,9 @@ a cancel, the checks that had finished keep their result and the others are NOT 
 
 ## What it keeps from the agent
 
-- A check's `detail` string is never returned. It describes the held-out data (sizes, ranges, the values the app
-  returned); the graders no longer build expected values into it.
+- A check's `detail` string is never returned. It describes the held-out data (sizes, ranges) and counts what came
+  back; the graders build neither an expected nor a returned value into it (no id, name, row, folder value, status
+  code or response body).
 - A run error is reduced to the method, the first path segment and the status code. The request carries held-out
   question text, and the app's response body is not echoed.
 - No tool result names a path into this folder. The contract comes back as text with its attribution header
@@ -153,7 +154,7 @@ must carry no `structuredContent` key at all.
   can still forward what it receives (a local proxy in front of a remote app, a remote database behind a local app).
   Check that the store your app writes to is a scratch store before a run. Node's environment proxy would hand even a
   numeric loopback request to the proxy, so `run_checks` refuses to start while it is switched on for the server
-  process: `NODE_USE_ENV_PROXY` set, or the text `use-env-proxy` anywhere in the server's command-line options or in
+  process: `NODE_USE_ENV_PROXY` present with any value, empty or `0` included, or the text `use-env-proxy` anywhere in the server's command-line options or in
   `NODE_OPTIONS` once every quote and backslash is removed and `_` is read as `-` (so also quoted, partly quoted as in
   `--use-"env"-proxy`, with a value, as `--use_env_proxy`, at any position). The switch alone refuses, whether or not
   `HTTP_PROXY`, `HTTPS_PROXY` or `NO_PROXY` is set. Start the server without it.
@@ -189,8 +190,8 @@ must carry no `structuredContent` key at all.
 pnpm test
 ```
 
-`pnpm test` runs `node --test test/*.test.mjs`: 138 tests (137 pass, 1 marked N/A and skipped), about 30 s on one
-laptop; no database, no network beyond 127.0.0.1, no model calls. A bare `node --test` in this folder runs the same 138 tests: the reference app and its launcher sit in `fixtures/`,
+`pnpm test` runs `node --test test/*.test.mjs`: 142 tests (141 pass, 1 marked N/A and skipped), about 30 to 45 s on one
+laptop; no database, no network beyond 127.0.0.1, no model calls. A bare `node --test` in this folder runs the same 142 tests: the reference app and its launcher sit in `fixtures/`,
 outside the test discovery tree.
 
 - `test/classes.test.mjs` (68 tests, 1 of them the N/A row) is table-driven, one row per input class, each through
@@ -210,7 +211,7 @@ outside the test discovery tree.
   - The loopback spelling (11 tests): ten other spellings the URL parser turns into a loopback address (`127.1`,
     hex, octal, one number, padded, a trailing dot, a percent-encoded digit, no or one slash after the scheme, the
     long IPv6 form) are refused with no request sent to the app; the literal spellings are kept as written.
-  - The environment proxy (5 tests): `envProxyApplies` reads `NODE_USE_ENV_PROXY` and the flag on the command line
+  - The environment proxy (5 tests): `envProxyApplies` reads `NODE_USE_ENV_PROXY` (present counts, also empty or `0`) and the flag on the command line
     and in `NODE_OPTIONS` (also quoted, partly quoted, with a value, or spelled with underscores), and the switch
     alone counts. Three servers started as child processes (`NODE_USE_ENV_PROXY` with a proxy variable,
     `NODE_OPTIONS=--use-"env"-proxy` with a proxy variable, `NODE_USE_ENV_PROXY` with none) refuse `run_checks`,
@@ -291,23 +292,25 @@ outside the test discovery tree.
   - the contracts carry no restart claim and no pointer to the experiment's sample check;
   - this README bounds the loopback guarantee to the runner's own connection, and neither the README nor the
     catalogue carries a pilot cloud figure.
-- `test/vendor-graders.test.mjs` (19 tests) pins the later 9 and 10 December fixes to the copied graders, each against a
+- `test/vendor-graders.test.mjs` (23 tests) pins the later 9 and 10 December fixes to the copied graders, each against a
   fake app in process:
   - t01: `read-your-writes` stays green when only a read after the write phase fails; a create without an id gets
     no DELETE; a recall that returns a different deleted memory fails the delete checks; foreign creates without an
     id, or filler creates that all answer one id, fail the top-k checks; one record per writer, overwritten under
     one id, fails `read-your-writes` and `fresh-write`; create ids `.` and `..` get no DELETE; a survivor answered
-    under a deleted memory's id fails the delete checks (8);
+    under a deleted memory's id, or two kept memories saved under one id, fail the delete checks (9);
   - `sameSet` does not let ids that contain NUL collide (1);
   - t06: a named-folder search that drops the folder name fails `folder-null-or-absent`; foreign creates without an
     id fail `tag-topk-large-tenant` and `tagged-search`; unfiled notes returned in creation order fail
     `folder-null-or-absent` and `unfiled-search`; second-folder notes stored over first-folder notes under their
-    ids fail `folder-null-or-absent` (4);
+    ids, or unfiled notes stored over second-folder notes under their ids, fail `folder-null-or-absent` (5);
   - t07: an endpoint that ignores the exclusive `to` fails `top-conversations-ties` and `top-groups` (1);
   - the hard details carry no expected values, the t07 hard and probe details carry no returned row even on a
-    PASS, and the t01 and t06 probe details claim no restart (4);
+    PASS, the t06 probe author details print no name (on a PASS, or with one wrong row), no t01, t06 or t07
+    detail prints an id, name, folder value, status code or response body the app returned, and the t01 and t06 probe
+    details claim no restart (6);
   - the standalone driver, `gradeHard`, `runProbes` and the graders' command lines are gone (1).
-  - Each of the 19 tests failed on the graders as they stood before the fix it pins (run against an untouched copy
+  - Each of the 23 tests failed on the graders as they stood before the fix it pins (run against an untouched copy
     of the commit before that fix).
 
 The repository's root `pnpm test` does not reach this folder. Run it here.

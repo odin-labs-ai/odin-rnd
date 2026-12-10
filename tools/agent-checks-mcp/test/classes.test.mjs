@@ -247,6 +247,10 @@ test('item 1: envProxyApplies reads the switch (env var, flag, NODE_OPTIONS); th
   }
   // The switch alone refuses: no proxy variable needs to be set.
   assert.equal(envProxyApplies({ NODE_USE_ENV_PROXY: '1' }, []), true, 'switch without a proxy');
+  // Present with any value counts, the empty string and 0 included; only an absent variable does not.
+  assert.equal(envProxyApplies({ NODE_USE_ENV_PROXY: '' }, []), true, 'NODE_USE_ENV_PROXY present but empty');
+  assert.equal(envProxyApplies({ NODE_USE_ENV_PROXY: '', HTTP_PROXY: 'http://127.0.0.1:9' }, []), true, 'empty switch with a proxy');
+  assert.equal(envProxyApplies({ NODE_USE_ENV_PROXY: '0' }, []), true, 'NODE_USE_ENV_PROXY=0');
   assert.equal(envProxyApplies({}, ['--use-env-proxy']), true, 'flag without a proxy');
   assert.equal(envProxyApplies({ NODE_OPTIONS: '--use-env-proxy' }, []), true, 'NODE_OPTIONS without a proxy');
   assert.equal(envProxyApplies({ NODE_OPTIONS: '--max-old-space-size=4096' }, []), false, 'no switch');

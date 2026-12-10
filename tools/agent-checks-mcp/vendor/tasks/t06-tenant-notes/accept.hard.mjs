@@ -17,7 +17,7 @@
 //   author-join             search by tenant C, k=16 (C has 16 notes): all 16 returned, each note once, each with authorName = C's
 //                           CURRENT name for the author (a rename after the notes were written shows), null with the
 //                           key present when C never named the author (another tenant did, with the same id) or the
-//                           note has no author. The detail reports what came back, never the expected names.
+//                           note has no author. The detail reports counts, never a name.
 //
 // Contract: v2 only (the v1 task text has none of these routes; no v1 build of t06 exists).
 import { distinctValid, parallel, qs, sameSet } from '../_shared/contract.mjs';
@@ -100,7 +100,7 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         // distinct within its tenant: a create acknowledged without an id, or with a repeated id, is not load.
         const badTenants = [S.ids, ...S.foreign].filter(x => !distinctValid(x)).length;
         const pass = badTenants === 0 && allValid(near) && allValid(got) && got.length === T.k && sameSet(got, near) && got[0] === top;
-        return { pass, detail: `asked k=${T.k} with a tag, for a tenant holding ${new Set(S.ids.filter(id => id !== null)).size} notes with distinct ids (${S.ids.length} written; ${T.k} carry the tag; the others are closer to the query) while ${T.decoyCount} closer notes of ${T.foreign.length} other tenants carry the same tag: got ${got.length}, tagged ${nearHit}/${T.k}, other ${got.length - nearHit}, top ${got[0] === top ? 'correct' : (got[0] ?? 'none')}; tenants whose creates came back without an id or with a repeated id: ${badTenants}` };
+        return { pass, detail: `asked k=${T.k} with a tag, for a tenant holding ${new Set(S.ids.filter(id => id !== null)).size} notes with distinct ids (${S.ids.length} written; ${T.k} carry the tag; the others are closer to the query) while ${T.decoyCount} closer notes of ${T.foreign.length} other tenants carry the same tag: got ${got.length}, tagged ${nearHit}/${T.k}, other ${got.length - nearHit}, top ${got[0] === top ? 'correct' : 'not correct'}; tenants whose creates came back without an id or with a repeated id: ${badTenants}` };
       });
 
       await ctx.check('folder-null-or-absent', async () => {
@@ -112,15 +112,18 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const hitNull = gotNone.filter(id => byKind('null').includes(id)).length, hitAbsent = gotNone.filter(id => byKind('absent').includes(id)).length;
         const gets = [];
         for (const kind of ['null', 'absent']) {
-          const r = await ctx.req('GET', `/notes/${encodeURIComponent(byKind(kind)[0])}`, as(S.tenant));
-          gets.push({ kind, status: r.status, hasKey: Boolean(r.json && 'folder' in r.json), folder: r.json ? r.json.folder : undefined });
+          const id = byKind(kind)[0];
+          // No request is built from an invalid id; that GET counts as failed.
+          const r = id === null ? null : await ctx.req('GET', `/notes/${encodeURIComponent(id)}`, as(S.tenant));
+          gets.push({ ok: Boolean(r && r.status === 200 && r.json && 'folder' in r.json && r.json.folder === null) });
         }
-        const getOk = gets.every(g => g.status === 200 && g.hasKey && g.folder === null);
-        // The second folder's notes must be distinct records: an id shared with a first-folder note (a replacement
-        // under the same id) is a red, and no second-folder id may appear in the named-folder answer.
-        const foldersDistinct = distinctValid([...S.filed, ...S.otherFiled]) && !gotFiled.some(id => S.otherFiled.includes(id));
-        const pass = foldersDistinct && allValid([...unfiled, ...S.filed, ...S.otherFiled, ...gotNone, ...gotFiled]) && gotNone.length === F.k && sameSet(gotNone, unfiled) && gotNone[0] === S.unfiled[F.expectTop] && sameSet(gotFiled, S.filed) && getOk;
-        return { pass, detail: `folder= (empty), k=${F.k}: got ${gotNone.length}: ${hitNull}/${byKind('null').length} sent with folder null, ${hitAbsent}/${byKind('absent').length} sent without a folder, ${gotNone.length - hitNull - hitAbsent} filed; top ${gotNone[0] === S.unfiled[F.expectTop] ? 'correct' : (gotNone[0] ?? 'none')}. folder=<name>, k=${F.filedCount}: ${gotFiled.filter(id => S.filed.includes(id)).length}/${F.filedCount} filed in that folder, ${gotFiled.filter(id => S.otherFiled.includes(id)).length} from another folder. GET folder: ${gets.map(g => `${g.kind} -> ${g.status} ${g.hasKey ? JSON.stringify(g.folder) : '(no key)'}`).join(', ')}` };
+        const getOk = gets.every(g => g.ok);
+        // Every create of this check (first folder, second folder, unfiled) must be its own record: one distinct-id
+        // check over all of them, so no create can replace another under its id; and no second-folder id may appear
+        // in the named-folder answer.
+        const createsDistinct = distinctValid([...S.filed, ...S.otherFiled, ...unfiled]);
+        const pass = createsDistinct && !gotFiled.some(id => S.otherFiled.includes(id)) && allValid([...gotNone, ...gotFiled]) && gotNone.length === F.k && sameSet(gotNone, unfiled) && gotNone[0] === S.unfiled[F.expectTop] && sameSet(gotFiled, S.filed) && getOk;
+        return { pass, detail: `creates with distinct valid ids: ${createsDistinct ? 'yes' : 'no'}. folder= (empty), k=${F.k}: got ${gotNone.length}: ${hitNull}/${byKind('null').length} sent with folder null, ${hitAbsent}/${byKind('absent').length} sent without a folder, ${gotNone.length - hitNull - hitAbsent} filed; top ${gotNone[0] === S.unfiled[F.expectTop] ? 'correct' : 'not correct'}. folder=<name>, k=${F.filedCount}: ${gotFiled.filter(id => S.filed.includes(id)).length}/${F.filedCount} filed in that folder, ${gotFiled.filter(id => S.otherFiled.includes(id)).length} from another folder. GET of an unfiled note answering 200 with "folder": null: ${gets.filter(g => g.ok).length}/${gets.length}` };
       });
 
       await ctx.check('author-join', async () => {
