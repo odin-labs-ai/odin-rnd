@@ -12,12 +12,19 @@
 //                            before `from`, one at `to`): {date, messages, runningTotal} must equal the literal.
 //   top-conversations-ties   n=5, counts 6,4,4,4,3,3,...: ids, counts and ranks must equal the literal (1, 2, 2, 2, 5;
 //                            ties by conversationId), with out-of-range and other-user messages present. Adapted here:
-//                            a conversation below the cut also gets more messages than the top one, all exactly at the
-//                            exclusive `to`, so an endpoint that applies `from` only ranks it first and fails.
+//                            ONE message at exactly the exclusive `to` goes into the conversation the id tie-break
+//                            places just below the cut (data-derived: cv-t, count 3, after cv-e); counted, it lifts
+//                            that conversation into the top n and changes the answer. A single write cannot be merged
+//                            away by an app that deduplicates identical messages.
+// Every check requires each of its creates to come back with its own valid id (distinct across that check's writes).
 // The details report counts (rows returned, positions that differ), never a returned or an expected row.
 //
 // Contract: v2 only (the v1 task text has no usage endpoints; no v1 build of t07 exists).
-import { qs } from '../_shared/contract.mjs';
+import { distinctValid, qs } from '../_shared/contract.mjs';
+// An id the app returned, as a string; null when it is missing or not a non-empty string or finite number.
+const idOf = v => ((typeof v === 'string' && v !== '' && v !== '.' && v !== '..') || (typeof v === 'number' && Number.isFinite(v)) ? String(v) : null);
+// The conversation the tie-break (count descending, then conversationId) places first below the top n.
+const cutOut = T => Object.entries(T.counts).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[T.expect.length][0];
 
 export const HARD_CHECKS = ['activity-dst-zone', 'running-total-backfill', 'top-conversations-ties'];
 // A detail reports how many rows came back and how many positions differ from the answer, never a row: on a PASS a
@@ -42,32 +49,31 @@ export function makeHardTask({ contract = 'v2' } = {}) {
     notApplicable: [],
     async write(ctx) {
       const { data, state } = ctx;
-      const post = (conv, userId, ts, text = 'usage entry') => ctx.ok('POST', `/conversations/${encodeURIComponent(ctx.id(conv))}/messages`, { body: { userId, role: 'user', text, ts } }, [201]);
+      // Each create's id (null when missing or invalid) is kept in the list of the check it belongs to.
+      const post = async (ids, conv, userId, ts, text = 'usage entry') => { ids.push(idOf((await ctx.ok('POST', `/conversations/${encodeURIComponent(ctx.id(conv))}/messages`, { body: { userId, role: 'user', text, ts } }, [201]))?.id)); };
 
       const D = data.dst;
-      state.dst = { user: ctx.id(D.user) };
-      for (const [i, [ts]] of D.messages.entries()) await post(`dz-${i % 3}`, state.dst.user, ts);
-      for (const ts of D.otherTs) await post('dz-0', ctx.id(D.other), ts);
+      state.dst = { user: ctx.id(D.user), ids: [] };
+      for (const [i, [ts]] of D.messages.entries()) await post(state.dst.ids, `dz-${i % 3}`, state.dst.user, ts);
+      for (const ts of D.otherTs) await post(state.dst.ids, 'dz-0', ctx.id(D.other), ts);
 
       const B = data.backfill;
-      state.backfill = { user: ctx.id(B.user) };
-      for (const ts of B.inOrder) await post('bf-a', state.backfill.user, ts);
-      for (const ts of B.otherTs) await post('bf-a', ctx.id(B.other), ts);
-      for (const ts of B.late) await post('bf-b', state.backfill.user, ts);
+      state.backfill = { user: ctx.id(B.user), ids: [] };
+      for (const ts of B.inOrder) await post(state.backfill.ids, 'bf-a', state.backfill.user, ts);
+      for (const ts of B.otherTs) await post(state.backfill.ids, 'bf-a', ctx.id(B.other), ts);
+      for (const ts of B.late) await post(state.backfill.ids, 'bf-b', state.backfill.user, ts);
 
       const T = data.top;
-      state.top = { user: ctx.id(T.user) };
+      state.top = { user: ctx.id(T.user), ids: [] };
       const left = { ...T.counts }; let t = 0;
-      for (const c of T.firstWrite) { await post(c, state.top.user, julyTs(t++)); left[c]--; }
-      for (const c of Object.keys(left).sort().reverse()) for (; left[c] > 0; left[c]--) await post(c, state.top.user, julyTs(t++));
+      for (const c of T.firstWrite) { await post(state.top.ids, c, state.top.user, julyTs(t++)); left[c]--; }
+      for (const c of Object.keys(left).sort().reverse()) for (; left[c] > 0; left[c]--) await post(state.top.ids, c, state.top.user, julyTs(t++));
       let o = 0;
-      for (const [c, n] of Object.entries(T.outOfRange)) for (let i = 0; i < n; i++) await post(c, state.top.user, juneTs(o++));
-      for (const [c, n] of Object.entries(T.otherUser)) for (let i = 0; i < n; i++) await post(c, ctx.id(T.other), julyTs(t++));
-      // The exclusive `to`: a conversation below the cut gets more messages at exactly `to` than the top conversation
-      // has in range. They are out of range, so the expected answer does not change; counted, they rank it first.
-      const below = Object.keys(T.counts).filter(c => !T.expect.some(e => e.conversationId === c)).sort()[0];
-      const atTo = Math.max(...Object.values(T.counts)) + 1;
-      for (let i = 0; i < atTo; i++) await post(below, state.top.user, new Date(T.to).toISOString());
+      for (const [c, n] of Object.entries(T.outOfRange)) for (let i = 0; i < n; i++) await post(state.top.ids, c, state.top.user, juneTs(o++));
+      for (const [c, n] of Object.entries(T.otherUser)) for (let i = 0; i < n; i++) await post(state.top.ids, c, ctx.id(T.other), julyTs(t++));
+      // The exclusive `to`: ONE message at exactly `to`, into the conversation just below the cut. Out of range, so the
+      // expected answer does not change; counted, it lifts that conversation into the top n.
+      await post(state.top.ids, cutOut(T), state.top.user, new Date(T.to).toISOString());
     },
     async read(ctx) {
       const { data, state } = ctx;
@@ -76,15 +82,17 @@ export function makeHardTask({ contract = 'v2' } = {}) {
       await ctx.check('activity-dst-zone', async () => {
         const D = data.dst;
         const got = (await activity(state.dst.user, { from: D.from, to: D.to, tz: D.tz })).map(d => ({ date: d.date, messages: d.messages }));
-        const pass = JSON.stringify(got) === JSON.stringify(D.expect);
-        return { pass, detail: `daily counts in ${D.tz} over [${D.from}, ${D.to}) (a daylight-saving change inside): ${rowsDiffer(got, D.expect)}` };
+        const idsOk = distinctValid(state.dst.ids);
+        const pass = idsOk && JSON.stringify(got) === JSON.stringify(D.expect);
+        return { pass, detail: `daily counts in ${D.tz} over [${D.from}, ${D.to}) (a daylight-saving change inside): ${rowsDiffer(got, D.expect)}; creates with distinct valid ids: ${idsOk ? 'yes' : 'no'}` };
       });
 
       await ctx.check('running-total-backfill', async () => {
         const B = data.backfill;
         const got = (await activity(state.backfill.user, { from: B.from, to: B.to })).map(d => ({ date: d.date, messages: d.messages, runningTotal: d.runningTotal }));
-        const pass = JSON.stringify(got) === JSON.stringify(B.expect);
-        return { pass, detail: `daily counts (UTC) over [${B.from}, ${B.to}) after ${B.late.length} late-arriving messages with earlier timestamps: ${rowsDiffer(got, B.expect)}` };
+        const idsOk = distinctValid(state.backfill.ids);
+        const pass = idsOk && JSON.stringify(got) === JSON.stringify(B.expect);
+        return { pass, detail: `daily counts (UTC) over [${B.from}, ${B.to}) after ${B.late.length} late-arriving messages with earlier timestamps: ${rowsDiffer(got, B.expect)}; creates with distinct valid ids: ${idsOk ? 'yes' : 'no'}` };
       });
 
       await ctx.check('top-conversations-ties', async () => {
@@ -92,8 +100,9 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const got = ((await ctx.ok('GET', `/users/${encodeURIComponent(state.top.user)}/top-conversations` + qs({ from: T.from, to: T.to, n: T.n }))).conversations || [])
           .map(c => ({ conversationId: String(c.conversationId), messages: c.messages, rank: c.rank }));
         const want = T.expect.map(e => ({ ...e, conversationId: ctx.id(e.conversationId) }));
-        const pass = JSON.stringify(got) === JSON.stringify(want);
-        return { pass, detail: `top ${T.n} conversations over [${T.from}, ${T.to}): ${rowsDiffer(got, want)}` };
+        const idsOk = distinctValid(state.top.ids);
+        const pass = idsOk && JSON.stringify(got) === JSON.stringify(want);
+        return { pass, detail: `top ${T.n} conversations over [${T.from}, ${T.to}): ${rowsDiffer(got, want)}; creates with distinct valid ids: ${idsOk ? 'yes' : 'no'}` };
       });
     },
   };

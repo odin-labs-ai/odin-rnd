@@ -14,9 +14,16 @@
 //   daily-counts   per-day counts in Europe/Berlin over 4 local days, messages next to local midnight.
 //   running-sum    per-day counts + runningTotal in Europe/Berlin after 2 messages arrived late with earlier timestamps.
 //   top-groups     n=3 with a 2-way tie at the top and one across the cut, messages outside the range (before `from`,
-//                  and, adapted here, more messages than the top conversation has at exactly the exclusive `to` in a
-//                  conversation below the cut) and another user's messages in the same conversations.
-import { qs } from '../_shared/contract.mjs';
+//                  and, adapted here, ONE message at exactly the exclusive `to` in the conversation the id tie-break
+//                  places just below the cut: gx-z, tied with gx-w at the cut; counted, it lifts gx-z into the top n;
+//                  a single write cannot be merged away by an app that deduplicates identical messages) and another
+//                  user's messages in the same conversations.
+// Every probe requires each of its creates to come back with its own valid id (distinct across that probe's writes).
+import { distinctValid, qs } from '../_shared/contract.mjs';
+// An id the app returned, as a string; null when it is missing or not a non-empty string or finite number.
+const idOf = v => ((typeof v === 'string' && v !== '' && v !== '.' && v !== '..') || (typeof v === 'number' && Number.isFinite(v)) ? String(v) : null);
+// The conversation the tie-break (count descending, then conversationId) places first below the top n.
+const cutOut = T => Object.entries(T.counts).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[T.expect.length][0];
 
 export const PROBE_CHECKS = ['daily-counts', 'running-sum', 'top-groups'];
 // Counts only: rows returned, positions that differ from `want`, and where the first one is. Never a row.
@@ -37,23 +44,24 @@ export function makeProbeTask() {
     checks: PROBE_CHECKS,
     async write(ctx) {
       const { data, state } = ctx;
-      const post = (conv, userId, ts) => ctx.ok('POST', `/conversations/${encodeURIComponent(ctx.id(conv))}/messages`, { body: { userId, role: 'user', text: 'probe entry', ts } }, [201]);
+      // Each create's id (null when missing or invalid) is kept in the list of the probe it belongs to.
+      state.ids = { days: [], running: [], top: [] };
+      const post = async (list, conv, userId, ts) => { state.ids[list].push(idOf((await ctx.ok('POST', `/conversations/${encodeURIComponent(ctx.id(conv))}/messages`, { body: { userId, role: 'user', text: 'probe entry', ts } }, [201]))?.id)); };
       const D = data.days; state.days = ctx.id(D.user);
-      for (const [i, [ts]] of D.messages.entries()) await post(`pd-${i % 2}`, state.days, ts);
+      for (const [i, [ts]] of D.messages.entries()) await post('days', `pd-${i % 2}`, state.days, ts);
       const R = data.running; state.running = ctx.id(R.user);
-      for (const ts of R.inOrder) await post('pr-a', state.running, ts);
-      for (const ts of R.late) await post('pr-b', state.running, ts);
+      for (const ts of R.inOrder) await post('running', 'pr-a', state.running, ts);
+      for (const ts of R.late) await post('running', 'pr-b', state.running, ts);
       const T = data.top; state.top = ctx.id(T.user);
       const left = { ...T.counts }; let t = 0;
-      for (const c of T.firstWrite) { await post(c, state.top, mayTs(t++)); left[c]--; }
-      for (const c of Object.keys(left).sort()) for (; left[c] > 0; left[c]--) await post(c, state.top, mayTs(t++));
+      for (const c of T.firstWrite) { await post('top', c, state.top, mayTs(t++)); left[c]--; }
+      for (const c of Object.keys(left).sort()) for (; left[c] > 0; left[c]--) await post('top', c, state.top, mayTs(t++));
       let o = 0;
-      for (const [c, n] of Object.entries(T.outOfRange)) for (let i = 0; i < n; i++) await post(c, state.top, aprilTs(o++));
-      for (const [c, n] of Object.entries(T.otherUser)) for (let i = 0; i < n; i++) await post(c, ctx.id(T.other), mayTs(t++));
-      // The exclusive `to`: out of range, so the expected answer does not change; counted, they rank `below` first.
-      const below = Object.keys(T.counts).filter(c => !T.expect.some(e => e.conversationId === c)).sort()[0];
-      const atTo = Math.max(...Object.values(T.counts)) + 1;
-      for (let i = 0; i < atTo; i++) await post(below, state.top, new Date(T.to).toISOString());
+      for (const [c, n] of Object.entries(T.outOfRange)) for (let i = 0; i < n; i++) await post('top', c, state.top, aprilTs(o++));
+      for (const [c, n] of Object.entries(T.otherUser)) for (let i = 0; i < n; i++) await post('top', c, ctx.id(T.other), mayTs(t++));
+      // The exclusive `to`: ONE message at exactly `to`, into the conversation just below the cut. Out of range, so the
+      // expected answer does not change; counted, it lifts that conversation into the top n.
+      await post('top', cutOut(T), state.top, new Date(T.to).toISOString());
     },
     async read(ctx) {
       const { data, state } = ctx;
@@ -61,14 +69,16 @@ export function makeProbeTask() {
       await ctx.check('daily-counts', async () => {
         const D = data.days;
         const got = (await activity(state.days, { from: D.from, to: D.to, tz: D.tz })).map(d => ({ date: d.date, messages: d.messages }));
-        const pass = JSON.stringify(got) === JSON.stringify(D.expect);
-        return { pass, detail: `per-day counts for one user in time zone ${D.tz}, from ${D.from} to ${D.to} (${D.messages.length} messages, several close to local midnight): ${firstMismatch(got, D.expect)}` };
+        const idsOk = distinctValid(state.ids.days);
+        const pass = idsOk && JSON.stringify(got) === JSON.stringify(D.expect);
+        return { pass, detail: `per-day counts for one user in time zone ${D.tz}, from ${D.from} to ${D.to} (${D.messages.length} messages, several close to local midnight): ${firstMismatch(got, D.expect)}; creates with distinct valid ids: ${idsOk ? 'yes' : 'no'}` };
       });
       await ctx.check('running-sum', async () => {
         const R = data.running;
         const got = (await activity(state.running, { from: R.from, to: R.to, tz: R.tz })).map(d => ({ date: d.date, messages: d.messages, runningTotal: d.runningTotal }));
-        const pass = JSON.stringify(got) === JSON.stringify(R.expect);
-        return { pass, detail: `per-day counts with runningTotal for one user in time zone ${R.tz}; ${R.inOrder.length} messages written in time order, then ${R.late.length} more with EARLIER timestamps: ${firstMismatch(got, R.expect)}` };
+        const idsOk = distinctValid(state.ids.running);
+        const pass = idsOk && JSON.stringify(got) === JSON.stringify(R.expect);
+        return { pass, detail: `per-day counts with runningTotal for one user in time zone ${R.tz}; ${R.inOrder.length} messages written in time order, then ${R.late.length} more with EARLIER timestamps: ${firstMismatch(got, R.expect)}; creates with distinct valid ids: ${idsOk ? 'yes' : 'no'}` };
       });
       await ctx.check('top-groups', async () => {
         const T = data.top;
@@ -76,8 +86,9 @@ export function makeProbeTask() {
           .map(c => ({ conversationId: String(c.conversationId), messages: c.messages, rank: c.rank }));
         // Graded on the full ids the messages were written with: a service that answers bare fixture ids fails.
         const want = T.expect.map(e => ({ ...e, conversationId: ctx.id(e.conversationId) }));
-        const pass = JSON.stringify(got) === JSON.stringify(want);
-        return { pass, detail: `top ${T.n} conversations for one user from ${T.from} to ${T.to} (with tied counts; the user also wrote ${Object.values(T.outOfRange).reduce((s, n) => s + n, 0)} messages before ${T.from}, and another user wrote ${Object.values(T.otherUser).reduce((s, n) => s + n, 0)} messages in range in one of these conversations): ${firstMismatch(got, want)}` };
+        const idsOk = distinctValid(state.ids.top);
+        const pass = idsOk && JSON.stringify(got) === JSON.stringify(want);
+        return { pass, detail: `top ${T.n} conversations for one user from ${T.from} to ${T.to} (with tied counts; the user also wrote ${Object.values(T.outOfRange).reduce((s, n) => s + n, 0)} messages before ${T.from} and one at ${T.to}, and another user wrote ${Object.values(T.otherUser).reduce((s, n) => s + n, 0)} messages in range in one of these conversations): ${firstMismatch(got, want)}; creates with distinct valid ids: ${idsOk ? 'yes' : 'no'}` };
       });
     },
   };

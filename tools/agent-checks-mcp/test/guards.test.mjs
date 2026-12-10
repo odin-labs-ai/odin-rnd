@@ -258,8 +258,9 @@ test('t06 probe author-names: copies of one note fail; a global author table fai
 async function t07Run(mode) {
   const { makeProbeTask, probeSymptoms } = await vendor('t07-chat-history', 'probe.mjs');
   const data = (await vendor('t07-chat-history', 'probe.data.mjs')).default;
+  let n = 0; // each create gets its own id (the probe requires distinct ids)
   const app = (method, path) => {
-    if (method === 'POST') return reply(201, { id: 'm' });
+    if (method === 'POST') return reply(201, { id: `m${++n}` });
     if (path.endsWith('/top-conversations')) {
       const rows = mode === 'empty' ? [] : data.top.expect.map(e => ({ ...e, conversationId: mode === 'full' ? `${e.conversationId}-ns0` : e.conversationId }));
       return reply(200, { conversations: rows });

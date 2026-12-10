@@ -23,6 +23,7 @@ const contract = await vendor('_shared', 'contract.mjs');
 const { embed, cosine } = await vendor('_shared', 'embedder.mjs');
 
 const reply = (status, json) => ({ status, json, text: JSON.stringify(json ?? '').slice(0, 500) });
+let seq = 0; // fresh create ids for the fakes that answer fixed bodies
 const qsOf = path => Object.fromEntries(new URL('http://x' + path).searchParams);
 // Runs write then read; app(method, path, query, body, headers, phase) with phase 'write' | 'read'.
 async function runTask(task, data, app) {
@@ -221,7 +222,7 @@ test('t07 hard details carry no returned row, also when the answer is right', as
   };
   const top = data.top.expect.map(e => ({ ...e, conversationId: `${e.conversationId}-ns0` }));
   const app = (method, path) => {
-    if (method === 'POST') return reply(201, { id: 'm' });
+    if (method === 'POST') return reply(201, { id: `m${++seq}` });
     const user = decodeURIComponent(path.split('/')[2]);
     if (path.endsWith('/activity')) return reply(200, { days: by[user] || [] });
     if (path.endsWith('/top-conversations')) return reply(200, { conversations: top });
@@ -241,7 +242,7 @@ test('t07 probe details carry no returned row, also when the answer is right', a
   const by = { [`${data.days.user}-ns0`]: data.days.expect, [`${data.running.user}-ns0`]: data.running.expect };
   const top = data.top.expect.map(e => ({ ...e, conversationId: `${e.conversationId}-ns0` }));
   const app = (method, path) => {
-    if (method === 'POST') return reply(201, { id: 'm' });
+    if (method === 'POST') return reply(201, { id: `m${++seq}` });
     const user = decodeURIComponent(path.split('/')[2]);
     if (path.endsWith('/activity')) return reply(200, { days: by[user] || [] });
     if (path.endsWith('/top-conversations')) return reply(200, { conversations: top });
@@ -332,7 +333,7 @@ test('t06 probe author-names prints no name: neither on a PASS nor with one wron
   for (const nm of [...names, 'Wrong Name']) assert.ok(!d.includes(nm), `FAIL detail prints ${nm}`);
 });
 
-test('no detail prints a value the app returned (ids, names, folder values, status codes, response bodies)', async () => {
+test('no detail prints a value the app returned (ids, names, folder values, response bodies); a failed request is recorded as method, path and status only', async () => {
   // Every value this app returns carries a RET marker; every answer is wrong, so each check takes its red path.
   let n = 0;
   const marked = (method, path) => {
@@ -344,14 +345,20 @@ test('no detail prints a value the app returned (ids, names, folder values, stat
     if (path.startsWith('/notes/')) return reply(200, { folder: 'RETFOLDER' });
     return reply(500, { error: 'RETBODY' });
   };
+  // The one form a failed request (a non-2xx answer) leaves in a detail: method, path, status; no body, no value.
+  const FAILED_REQUEST = /^error: (GET|POST|PUT|DELETE) \/\S* -> \d{3}$/;
+  let failedRequests = 0;
   for (const make of [t01Hard, t01Probe, t06Hard, t06Probe, t07Hard, t07Probe]) {
     const { task, data } = await make();
     const ctx = await runTask(task, data, marked);
     for (const r of ctx.results.values()) {
+      const d = String(r.detail);
       assert.equal(r.pass, false, r.id);
-      assert.doesNotMatch(String(r.detail), /RET|418/, `${r.id}: ${r.detail}`);
+      assert.doesNotMatch(d, /RET/, `${r.id}: ${d}`);
+      if (/ -> \d{3}/.test(d)) { assert.match(d, FAILED_REQUEST, `${r.id}: ${d}`); failedRequests++; }
     }
   }
+  assert.ok(failedRequests > 0, 'the 500 reads (t07) left failed-request details');
 });
 
 test('sameSet compares ids element by element: ids that contain NUL do not collide', () => {
@@ -421,25 +428,65 @@ test('t06 unfiled searches: unfiled notes returned in creation order, unranked, 
   }
 });
 
-// A t07 app: top-conversations per the contract (rank = 1 + conversations strictly ahead, ties by id), with or
-// without the exclusive `to`.
-function t07App({ applyTo = true } = {}) {
-  const msgs = [];
+// A t07 app per the contract: activity per local day with a running total, top-conversations with rank = 1 +
+// conversations strictly ahead and ties by id. Options: applyTo false (ignores `to`), inclusiveTo (counts ts == `to`),
+// dedup (a message with the same conversation, user and ts as an earlier one is merged into it and answered with its
+// id), idMode 'none' (creates answer without an id) or 'same' (every message is stored, every create answers one id).
+function t07App({ applyTo = true, inclusiveTo = false, dedup = false, idMode = 'own' } = {}) {
+  const msgs = new Map(); let n = 0;
   return (method, path, q, body) => {
-    if (method === 'POST') { msgs.push({ conv: decodeURIComponent(path.split('/')[2]), userId: body.userId, ts: Date.parse(body.ts) }); return reply(201, { id: `x${msgs.length}` }); }
+    if (method === 'POST') {
+      const conv = decodeURIComponent(path.split('/')[2]);
+      const m = { conv, userId: body.userId, ts: Date.parse(body.ts) };
+      const same = dedup && [...msgs.entries()].find(([, x]) => x.conv === m.conv && x.userId === m.userId && x.ts === m.ts);
+      if (same) return reply(201, { id: same[0] });
+      const id = idMode === 'same' ? 'x' : `x${++n}`;
+      if (idMode === 'same') { msgs.set(`r${++n}`, m); return reply(201, { id }); }
+      msgs.set(id, m);
+      return reply(201, idMode === 'none' ? {} : { id });
+    }
+    const user = decodeURIComponent(path.split('/')[2]);
+    const from = Date.parse(q.from), to = Date.parse(q.to);
+    const inRange = m => m.userId === user && m.ts >= from && (!applyTo || (inclusiveTo ? m.ts <= to : m.ts < to));
     if (path.endsWith('/top-conversations')) {
-      const user = decodeURIComponent(path.split('/')[2]);
-      const from = Date.parse(q.from), to = Date.parse(q.to);
       const counts = {};
-      for (const m of msgs) if (m.userId === user && m.ts >= from && (!applyTo || m.ts < to)) counts[m.conv] = (counts[m.conv] || 0) + 1;
+      for (const m of msgs.values()) if (inRange(m)) counts[m.conv] = (counts[m.conv] || 0) + 1;
       const rows = Object.entries(counts).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
       const out = rows.map(([c, k]) => ({ conversationId: c, messages: k, rank: 1 + rows.filter(r => r[1] > k).length })).slice(0, Number(q.n));
       return reply(200, { conversations: out });
     }
-    if (path.endsWith('/activity')) return reply(200, { days: [] });
+    if (path.endsWith('/activity')) {
+      const f = new Intl.DateTimeFormat('en-CA', { timeZone: q.tz || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' });
+      const by = new Map();
+      for (const m of msgs.values()) if (inRange(m)) { const d = f.format(new Date(m.ts)); by.set(d, (by.get(d) || 0) + 1); }
+      let run = 0;
+      return reply(200, { days: [...by.keys()].sort().map(date => ({ date, messages: by.get(date), runningTotal: (run += by.get(date)) })) });
+    }
     return reply(404, {});
   };
 }
+
+test('t07 top checks: deduplicated messages plus an inclusive `to` fail; a correct app passes (hard and probe)', async () => {
+  for (const [make, check] of [[t07Hard, 'top-conversations-ties'], [t07Probe, 'top-groups']]) {
+    const { task, data } = await make();
+    const ok = await runTask(task, data, t07App());
+    assert.equal(ok.results.get(check).pass, true, `control ${check}: ${ok.results.get(check).detail}`);
+    const bad = await runTask(task, data, t07App({ inclusiveTo: true, dedup: true }));
+    assert.equal(bad.results.get(check).pass, false, check);
+  }
+});
+
+test('t07: every check fails when creates come back without an id or with one id for all (hard and probe)', async () => {
+  for (const make of [t07Hard, t07Probe]) {
+    const { task, data } = await make();
+    const ok = await runTask(task, data, t07App());
+    for (const c of task.checks) assert.equal(ok.results.get(c).pass, true, `control ${c}: ${ok.results.get(c).detail}`);
+    for (const idMode of ['none', 'same']) {
+      const r = await runTask(task, data, t07App({ idMode }));
+      for (const c of task.checks) assert.equal(r.results.get(c).pass, false, `${idMode}: ${c}`);
+    }
+  }
+});
 
 test('t07 top-conversations checks: an endpoint that ignores the exclusive `to` fails (hard and probe)', async () => {
   for (const [make, check] of [[t07Hard, 'top-conversations-ties'], [t07Probe, 'top-groups']]) {

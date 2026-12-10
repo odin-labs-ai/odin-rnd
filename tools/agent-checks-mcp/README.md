@@ -35,7 +35,7 @@ date), re-recorded on 10 December 2026 at this revision. There are six demo runs
 recorded with `node demo.mjs --task <t> [--suite hard]` (the `pnpm demo` script run directly, so pnpm's banner line and its
 leading `--` are absent). There is
 also the test suite, `pnpm-test.txt`, recorded with `node --test test/*.test.mjs` (what `pnpm test` runs; its first
-line lists the seven files the glob expanded to): 142 tests, 141 pass, 1 skipped. Each file starts with the exact command,
+line lists the seven files the glob expanded to): 144 tests, 143 pass, 1 skipped. Each file starts with the exact command,
 the Node version and the UTC start time, and ends with the exit code and the wall time. The output is unedited.
 
 ## Add it to Claude Code
@@ -99,8 +99,9 @@ a cancel, the checks that had finished keep their result and the others are NOT 
 ## What it keeps from the agent
 
 - A check's `detail` string is never returned. It describes the held-out data (sizes, ranges) and counts what came
-  back; the graders build neither an expected nor a returned value into it (no id, name, row, folder value, status
-  code or response body).
+  back; the graders build neither an expected nor a returned value into it (no id, name, row, folder value or
+  response body). A failed request (a non-2xx answer) is recorded in it as its method, path and status, never a body
+  or a returned value.
 - A run error is reduced to the method, the first path segment and the status code. The request carries held-out
   question text, and the app's response body is not echoed.
 - No tool result names a path into this folder. The contract comes back as text with its attribution header
@@ -124,9 +125,9 @@ must carry no `structuredContent` key at all.
   (`author-names`, `author-join`), day buckets in the wrong time zone (`daily-counts`, `activity-dst-zone`), running
   totals that break on late messages (`running-sum`, `running-total-backfill`), and ranks computed as row numbers or
   dense ranks (`top-groups`, `top-conversations-ties`). They are not hardened against a hostile or malformed server:
-  reused ids beyond the ones the checks compare (the t01 checks require the creates of each owner to come back with
-  distinct ids, the t06 tag checks the creates of each tenant they load, the t06 author checks the creates of the
-  tenant), wrong JSON types, malformed result entries, swapped
+  ids reused across checks or owners (within a check, every create of t01, t06 and t07 must come back with its own
+  valid id: per owner, writer or tenant where a check loads several, across the whole check otherwise), wrong JSON
+  types, malformed result entries, swapped
   success codes, cross-tenant upserts and other shapes a deliberately broken app could use to pass. The reference fixtures are minimal examples,
   not hardened services. Restart durability is not checked.
 - **The fixture embedder, for the ordering checks.** The app must embed with this server's fixture embedder. Seven
@@ -190,8 +191,8 @@ must carry no `structuredContent` key at all.
 pnpm test
 ```
 
-`pnpm test` runs `node --test test/*.test.mjs`: 142 tests (141 pass, 1 marked N/A and skipped), about 30 to 45 s on one
-laptop; no database, no network beyond 127.0.0.1, no model calls. A bare `node --test` in this folder runs the same 142 tests: the reference app and its launcher sit in `fixtures/`,
+`pnpm test` runs `node --test test/*.test.mjs`: 144 tests (143 pass, 1 marked N/A and skipped), about 30 to 45 s on one
+laptop; no database, no network beyond 127.0.0.1, no model calls. A bare `node --test` in this folder runs the same 144 tests: the reference app and its launcher sit in `fixtures/`,
 outside the test discovery tree.
 
 - `test/classes.test.mjs` (68 tests, 1 of them the N/A row) is table-driven, one row per input class, each through
@@ -292,7 +293,7 @@ outside the test discovery tree.
   - the contracts carry no restart claim and no pointer to the experiment's sample check;
   - this README bounds the loopback guarantee to the runner's own connection, and neither the README nor the
     catalogue carries a pilot cloud figure.
-- `test/vendor-graders.test.mjs` (23 tests) pins the later 9 and 10 December fixes to the copied graders, each against a
+- `test/vendor-graders.test.mjs` (25 tests) pins the later 9 and 10 December fixes to the copied graders, each against a
   fake app in process:
   - t01: `read-your-writes` stays green when only a read after the write phase fails; a create without an id gets
     no DELETE; a recall that returns a different deleted memory fails the delete checks; foreign creates without an
@@ -304,14 +305,17 @@ outside the test discovery tree.
     id fail `tag-topk-large-tenant` and `tagged-search`; unfiled notes returned in creation order fail
     `folder-null-or-absent` and `unfiled-search`; second-folder notes stored over first-folder notes under their
     ids, or unfiled notes stored over second-folder notes under their ids, fail `folder-null-or-absent` (5);
-  - t07: an endpoint that ignores the exclusive `to` fails `top-conversations-ties` and `top-groups` (1);
+  - t07: an endpoint that ignores the exclusive `to`, or deduplicates identical messages and counts `to` inclusively,
+    fails `top-conversations-ties` and `top-groups`; creates that come back without an id or all under one id fail
+    every t07 check (3);
   - the hard details carry no expected values, the t07 hard and probe details carry no returned row even on a
     PASS, the t06 probe author details print no name (on a PASS, or with one wrong row), no t01, t06 or t07
-    detail prints an id, name, folder value, status code or response body the app returned, and the t01 and t06 probe
-    details claim no restart (6);
+    detail prints an id, name, folder value or response body the app returned and a failed request is recorded
+    exactly as method, path and status, and the t01 and t06 probe details claim no restart (6);
   - the standalone driver, `gradeHard`, `runProbes` and the graders' command lines are gone (1).
-  - Each of the 23 tests failed on the graders as they stood before the fix it pins (run against an untouched copy
-    of the commit before that fix).
+  - Each test that pins a grader fix failed on the graders as they stood before that fix (run against an untouched
+    copy of the commit before it). The failed-request form assertion pins wording, not a code change: it already
+    held on the commit before.
 
 The repository's root `pnpm test` does not reach this folder. Run it here.
 
