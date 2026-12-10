@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { sessionAnswer } from './pg-fake-session.mjs';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -98,7 +99,8 @@ test('an adapter error is reported and teardown still runs', async () => {
   const a = { ...simulatedAdapter({ now: c.now }), async write() { throw new Error('write refused'); }, async teardown() { tornDown = true; } };
   const r = await measureSettle(a, { n: 2, ...c });
   assert.equal(r.verdict, 'ERROR');
-  assert.equal(r.error, 'write refused');
+  // an adapter error that is not a MeterError is reported by class and code only (its text could quote the URI)
+  assert.equal(r.error, "simulated run failed; the driver's message is not printed because it can quote the connection string");
   assert.ok(tornDown);
 });
 
@@ -183,10 +185,10 @@ function fakePg({ ext = '0.8.0', schemaExists = false, queries = [] } = {}) {
     async query(q, params) {
       const sql = typeof q === 'string' ? q : q.text; // setup statements are query configs carrying query_timeout
       queries.push(sql);
-      if (sql.startsWith('SELECT extversion')) return { rows: ext ? [{ extversion: ext }] : [] };
+      const session = sessionAnswer(sql, { ext });
+      if (session) return session;
       if (sql.includes('pg_catalog.to_regtype')) return { rows: [{ ok: true }] };
       if (sql.startsWith('CREATE SCHEMA') && schemaExists) throw Object.assign(new Error('schema "existing_schema" already exists'), { code: '42P06' }); // as pg reports it
-      if (sql.startsWith('SELECT current_setting')) return { rows: [{ pg: '17', vector: ext }] };
       if (sql.startsWith('SELECT probe')) return { rows: [{ probe: params[0] }] };
       return { rows: [] };
     }
@@ -343,7 +345,7 @@ test('KNOWN-RED: a configured live target whose connection does not resolve FAIL
     assert.match(bad.stdout + bad.stderr, /has no PG_URI= line/);
     const none = run({});
     assert.equal(none.status, 0, none.stdout + none.stderr);
-    assert.match(none.stdout, /# skipped 3/); // live Atlas, live pgvector, live pgvector shadow case
+    assert.match(none.stdout, /# skipped 4/); // live Atlas, live pgvector, the shadow case and the session-check case
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

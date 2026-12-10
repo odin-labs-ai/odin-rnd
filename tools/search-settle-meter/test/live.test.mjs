@@ -2,8 +2,8 @@ import test from 'node:test';
 import { isConfigured, resolveUri } from '../src/connection.mjs';
 import { measureSettle } from '../src/meter.mjs';
 import { atlasVectorAdapter } from '../src/adapters/atlas-vector.mjs';
-import { pgvectorAdapter } from '../src/adapters/pgvector.mjs';
-import { reportThenAssertOk, shadowCaseThenAssertRefused } from './live-support.mjs';
+import { pgvectorAdapter, statementTimeoutFor } from '../src/adapters/pgvector.mjs';
+import { changedSessionThenAssertRefused, reportThenAssertOk, shadowCaseThenAssertNeverCalled } from './live-support.mjs';
 
 // Live tests: skipped unless SETTLE_LIVE=1, and a target is skipped only when NOTHING is configured for it
 // (none of ATLAS_URI / ATLAS_CONNECTION_FILE, PG_URI / PG_CONNECTION_FILE). A configured target whose connection
@@ -24,11 +24,17 @@ test('live Atlas: every probe is returned by $vectorSearch within the give-up wi
   reportThenAssertOk(t, r);
 });
 
-test('live pgvector: a shadow schema ahead of pg_catalog (a `vector` type and always-true `=`) is refused before any DDL', { skip: skip('pgvector'), timeout: 120000 }, async (t) => {
-  await shadowCaseThenAssertRefused(t, resolveUri('pgvector').uri);
+test('live pgvector: names planted in a schema the role puts first on its search_path are never called by the meter', { skip: skip('pgvector'), timeout: 300000 }, async (t) => {
+  await shadowCaseThenAssertNeverCalled(t, resolveUri('pgvector').uri);
 });
 
+test('live pgvector: a lock_timeout changed on the meter\'s connection after connect is refused before any DDL', { skip: skip('pgvector'), timeout: 120000 }, async (t) => {
+  await changedSessionThenAssertRefused(t, resolveUri('pgvector').uri);
+});
+
+// A non-default give-up window, and the statement_timeout the CLI sets for it: the adapter's SHOW check reads both
+// timeouts and the search_path back on this connected session before any DDL, and the run fails if one differs.
 test('live pgvector: every probe is returned by the nearest-neighbour query within the give-up window (first-search count recorded)', { skip: skip('pgvector') }, async (t) => {
-  const r = await measureSettle(pgvectorAdapter({ uri: resolveUri('pgvector').uri, dims: 64 }), { n: 10, pollMs: 25, giveUpMs: 10000 });
+  const r = await measureSettle(pgvectorAdapter({ uri: resolveUri('pgvector').uri, dims: 64, statementTimeoutMs: statementTimeoutFor(10000) }), { n: 10, pollMs: 25, giveUpMs: 10000 });
   reportThenAssertOk(t, r);
 });

@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { sessionAnswer } from './pg-fake-session.mjs';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -46,9 +47,10 @@ function fakePg({ log = [], configs = [], delayNonSelectMs = 0, delayVersionMs =
       log.push(typeof q === 'string' ? { sql } : { sql, queryTimeout: q.query_timeout });
       if (this.dead) throw new Error('Client has encountered a connection error and is not queryable');
       if (!sql.startsWith('SELECT') && delayNonSelectMs) await wait(delayNonSelectMs);
-      if (sql.startsWith('SELECT extversion')) return { rows: [{ extversion: '0.8.0' }] };
+      if (sql.startsWith('SELECT pg_catalog.current_setting') && delayVersionMs) await wait(delayVersionMs);
+      const session = sessionAnswer(sql);
+      if (session) return session;
       if (sql.includes('pg_catalog.to_regtype')) return { rows: [{ ok: regtype === 'vector' }] };
-      if (sql.startsWith('SELECT current_setting')) { if (delayVersionMs) await wait(delayVersionMs); return { rows: [{ pg: '17', vector: '0.8.0' }] }; }
       if (sql.startsWith('SELECT probe')) {
         // The connection dies right after this search answered (emitted at once, so the fake needs no timing).
         if (dropAfterProbe && !this.dead) this.drop();

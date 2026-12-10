@@ -5,19 +5,36 @@
 // The probe only ever CREATES: a fresh, uniquely named scratch schema per run, a base table, and one table
 // copy per HNSW build. It contains no statement that removes anything. Cleanup belongs to whoever owns the
 // database: stop a throwaway container, or remove the scratch schema by hand (README §Cleanup).
+import { ProbeError } from './errors.mjs';
 
 export const ITERATIVE = ['off', 'relaxed_order', 'strict_order'];
 export const ARMS = ['forced', 'planner'];
 
 export function assertIdent(s) {
-  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(s)) throw new Error('not a safe lower-case SQL identifier');
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(s)) throw new ProbeError('not a safe lower-case SQL identifier');
   return s;
 }
 
 export function assertInt(name, v, lo, hi) {
-  if (!Number.isInteger(v) || v < lo || v > hi) throw new Error(`${name} must be an integer in [${lo}, ${hi}]`);
+  if (!Number.isInteger(v) || v < lo || v > hi) throw new ProbeError(`${name} must be an integer in [${lo}, ${hi}]`);
   return v;
 }
+
+// The session the probe asks for at connect, as startup parameters (source: client, so a role or database
+// default cannot override them, and RESET ALL keeps them). search_path is pg_catalog first, then public, where the
+// vector extension must live: every unqualified name (`<=>`, `::vector`, any operator or function) resolves in
+// pg_catalog or public and nowhere else. checkSession() in run.mjs reads them back before any DDL.
+export const SESSION = { lock_timeout: 30_000, statement_timeout: 3_600_000, search_path: ['pg_catalog', 'public'] };
+export const SESSION_OPTIONS = `-c search_path=${SESSION.search_path.join(',')}`;
+export const SHOW_SETTINGS = ['lock_timeout', 'statement_timeout', 'search_path'];
+// The exact text PostgreSQL's SHOW search_path echoes for the startup value -c search_path=pg_catalog,public:
+// the value as sent, with no space after the comma (confirmed live on PostgreSQL 17). The read-back accepts this
+// string and nothing else.
+export const SHOWN_SEARCH_PATH = 'pg_catalog,public';
+
+export const SERVER_VERSION = "SELECT pg_catalog.current_setting('server_version'::pg_catalog.text) AS v";
+export const SCHEMA_EXISTS = 'SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname OPERATOR(pg_catalog.=) $1::pg_catalog.name';
+export const VECTOR_EXTENSION = "SELECT e.extversion, n.nspname FROM pg_catalog.pg_extension e JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) e.extnamespace WHERE e.extname OPERATOR(pg_catalog.=) 'vector'::pg_catalog.name";
 
 // The DDL and every query name `vector` unqualified, so on THIS connection's search_path that name must resolve
 // to a type that IS A MEMBER of the vector extension: a pg_depend row of kind 'e' from that type to the
@@ -73,7 +90,7 @@ export function query({ schema, table, form, scoped }) {
   const from = `${schema}.${table}`;
   if (form === 'exact') return `SELECT id, (embedding <=> $1::vector) AS d FROM ${from} ${where} ORDER BY d, id LIMIT ${kParam}`.replace(/\s+/g, ' ');
   if (form === 'index') return `SELECT id, (embedding <=> $1::vector) AS d FROM ${from} ${where} ORDER BY embedding <=> $1::vector LIMIT ${kParam}`.replace(/\s+/g, ' ');
-  throw new Error(`unknown form ${form}`);
+  throw new ProbeError(`unknown form ${form}`);
 }
 
 // KNOWN-RED form (opt-in, --include-postfilter): the "top-k first, filter after" shape an application gets
@@ -91,12 +108,12 @@ export function postFilterQuery({ schema, table }) {
 // any plan lacks it is marked no-hnsw-plan and fails the gate. `planner` leaves the planner free and records
 // what it picked.
 export function cellSettings({ arm, iterative, efSearch, iterativeSupported }) {
-  if (!ARMS.includes(arm)) throw new Error(`unknown arm ${arm}`);
-  if (!ITERATIVE.includes(iterative)) throw new Error(`unknown iterative_scan ${iterative}`);
+  if (!ARMS.includes(arm)) throw new ProbeError(`unknown arm ${arm}`);
+  if (!ITERATIVE.includes(iterative)) throw new ProbeError(`unknown iterative_scan ${iterative}`);
   assertInt('ef_search', efSearch, 1, 1000);
   const s = ['RESET ALL', `SET hnsw.ef_search = ${efSearch}`];
   if (iterativeSupported) s.push(`SET hnsw.iterative_scan = ${iterative}`);
-  else if (iterative !== 'off') throw new Error('hnsw.iterative_scan needs pgvector >= 0.8.0');
+  else if (iterative !== 'off') throw new ProbeError('hnsw.iterative_scan needs pgvector >= 0.8.0');
   if (arm === 'forced') for (const g of ['enable_seqscan', 'enable_bitmapscan', 'enable_sort', 'enable_incremental_sort']) s.push(`SET ${g} = off`);
   return s;
 }

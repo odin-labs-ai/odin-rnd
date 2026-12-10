@@ -97,6 +97,10 @@ export const forcedWithoutHnsw = (r) => r.arm === 'forced' && (!r.perBuild?.leng
 // so the count of failing cells and the listed lines count each cell once.
 export function gate(rows, { failOnUnderfill = false, minRecall = null } = {}) {
   const fails = [];
+  // a gate over nothing passes nothing: with either gate set, a run that measured no index-form cell fails
+  if ((failOnUnderfill || minRecall !== null) && !rows.some((r) => r.arm !== 'exact')) {
+    fails.push({ arm: 'all', iterative_scan: '-', ef_search: '-', shape: '-', why: 'no index-form cell was measured' });
+  }
   for (const r of rows) {
     if (r.arm === 'exact') continue;
     const why = [];

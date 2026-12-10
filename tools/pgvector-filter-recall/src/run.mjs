@@ -10,9 +10,32 @@
 // reply (the connection failed while it ran): the schema may or may not exist, and the report says so.
 // A forced cell is HNSW evidence only when every query's EXPLAIN names the build's HNSW index: each row
 // carries hnswEveryPlan, and gate() fails a forced row without it (README §Gates).
+import { errorText, ProbeError } from './errors.mjs';
 import { aggregateCell, scoreQuery, spreadAcrossBuilds } from './metrics.mjs';
 import { plan, queriesFor, rowsFor, vecLiteral } from './fixture.mjs';
-import { buildIndexSql, buildTable, cellSettings, ddl, EXACT_SETTINGS, planNodes, postFilterQuery, query, supportsIterative, VECTOR_TYPE_CHECK } from './sql.mjs';
+import { buildIndexSql, buildTable, cellSettings, ddl, EXACT_SETTINGS, planNodes, postFilterQuery, query, SCHEMA_EXISTS, SERVER_VERSION, SESSION, SHOW_SETTINGS, SHOWN_SEARCH_PATH, supportsIterative, VECTOR_EXTENSION, VECTOR_TYPE_CHECK } from './sql.mjs';
+
+// SHOW prints a duration with the largest unit that divides it (30s, 1h); compared as milliseconds.
+const UNIT_MS = { ms: 1, s: 1000, min: 60_000, h: 3_600_000, d: 86_400_000 };
+function durationMs(text) {
+  const m = /^(\d+)\s*(ms|s|min|h|d)?$/.exec(String(text).trim());
+  return m ? Number(m[1]) * UNIT_MS[m[2] ?? 'ms'] : NaN;
+}
+
+// Reads lock_timeout, statement_timeout and search_path back on this connection and refuses (before any DDL)
+// when one differs from what the probe set at connect (SESSION): a pooler, an init script or a SET by someone
+// else on this connection could have changed it.
+export async function checkSession(q) {
+  const differ = [];
+  for (const name of SHOW_SETTINGS) {
+    const v = (await q(`SHOW ${name}`)).rows[0]?.[name];
+    // search_path: the exact string PostgreSQL echoes for the value the probe sent, nothing else (no trimming, no
+    // splitting, no quote stripping); the timeouts by value, since "30s" and "30000ms" are the same setting
+    const ok = name === 'search_path' ? v === SHOWN_SEARCH_PATH : durationMs(v) === SESSION[name];
+    if (!ok) differ.push(name);
+  }
+  if (differ.length) throw new ProbeError(`the connection's session settings differ from what the tool set at connect (${differ.join(', ')}); refusing before any DDL. Nothing was created.`);
+}
 
 const hr = () => Number(process.hrtime.bigint()) / 1e6;
 
@@ -22,28 +45,34 @@ export async function runProbe(client, cfg, { log = () => {} } = {}) {
   const report = { tool: 'pgvector-filter-recall', label: 'synthetic rows; one host, one load level: indicative', at: new Date().toISOString(), config: { ...cfg }, scratchSchema: schema, schemaCreated: false, builds: [], rows: [] };
   const cells = new Map();
   try {
-    report.server = (await q("SELECT current_setting('server_version') AS v")).rows[0].v;
-    // The catalog reads before any DDL are pg_catalog-qualified (relation, operator, cast), like the membership
-    // guard: an `=` from a schema ahead of pg_catalog on the search_path must not decide them either.
-    if ((await q('SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname OPERATOR(pg_catalog.=) $1::pg_catalog.name', [schema])).rows.length) throw new Error(`schema ${schema} already exists; the probe only writes into a new scratch schema of its own`);
+    // The session must be the one the probe asked for at connect, before any other statement runs.
+    await checkSession(q);
+    report.server = (await q(SERVER_VERSION)).rows[0].v;
+    // The catalog reads before any DDL are pg_catalog-qualified (relation, operator, cast, function), like the
+    // membership guard: nothing they call can come from another schema.
+    if ((await q(SCHEMA_EXISTS, [schema])).rows.length) throw new ProbeError(`schema ${schema} already exists; the probe only writes into a new scratch schema of its own`);
     // The probe never installs the extension: it is database-wide and outside the scratch schema. Check first, create nothing if it is missing.
-    const ext = (await q("SELECT extversion FROM pg_catalog.pg_extension WHERE extname OPERATOR(pg_catalog.=) 'vector'::pg_catalog.name")).rows[0];
-    if (!ext) throw new Error('the vector extension is not installed in this database; install it yourself on a throwaway database you own (CREATE EXTENSION vector;). The probe never installs it.');
+    const ext = (await q(VECTOR_EXTENSION)).rows[0];
+    if (!ext) throw new ProbeError('the vector extension is not installed in this database; install it yourself on a throwaway database you own (CREATE EXTENSION vector;). The probe never installs it.');
+    if (ext.nspname !== 'public') throw new ProbeError('the vector extension is not installed in schema public; the tool connects with search_path pg_catalog, public and requires it there. Nothing was created.');
     report.pgvector = ext.extversion;
-    if (!(await q(VECTOR_TYPE_CHECK)).rows[0]?.ok) throw new Error("the type `vector` on this connection's search_path is not the vector extension's type (no extension-membership record links it to the vector extension: the extension's schema is not on the search_path, another type named vector comes first, or the type of that name is not the extension's); put the extension's schema first on the search_path of the role or database you connect as. Nothing was created.");
+    if (!(await q(VECTOR_TYPE_CHECK)).rows[0]?.ok) throw new ProbeError("the type `vector` on this connection's search_path is not the vector extension's type (no extension-membership record links the type named vector on the path pg_catalog, public to the vector extension). Nothing was created.");
     for (const s of ddl({ schema, dims })) {
       if (s !== `CREATE SCHEMA ${schema}`) { await q(s); continue; }
       try { await q(s); } catch (e) {
-        // A server reply (an error carrying a severity) means PostgreSQL refused the statement and nothing was
-        // created. Anything else (a lost connection, the driver's read timeout) leaves the outcome unknown: the
-        // server may have committed the schema before the reply was lost.
-        if (typeof e?.severity !== 'string') report.schemaCreated = null;
+        // Refused and not created ONLY when PostgreSQL answered with an ERROR (severity exactly 'ERROR') and the
+        // connection still answers the next catalog read. Anything else is an unknown outcome: a FATAL or PANIC
+        // ends the session (the server may have committed the schema first), and so does a lost connection, the
+        // driver's read timeout, or an ERROR after which the connection is gone.
+        let refused = e?.severity === 'ERROR';
+        if (refused) { try { await q(SCHEMA_EXISTS, [schema]); } catch { refused = false; } }
+        if (!refused) report.schemaCreated = null;
         throw e;
       }
       report.schemaCreated = true;
     }
     const iterativeSupported = supportsIterative(report.pgvector);
-    if (iterative.some((it) => it !== 'off') && !iterativeSupported) throw new Error(`pgvector ${report.pgvector} has no hnsw.iterative_scan; run with --iterative off`);
+    if (iterative.some((it) => it !== 'off') && !iterativeSupported) throw new ProbeError(`pgvector ${report.pgvector} has no hnsw.iterative_scan; run with --iterative off`);
 
     // 1. load
     const tLoad = hr();
@@ -78,7 +107,7 @@ export async function runProbe(client, cfg, { log = () => {} } = {}) {
         // The fixture holds rowsInFilter rows for this shape, so the exact scan must return min(k, rowsInFilter).
         // Fewer means loaded rows are not visible; scoring against that would count empty answers as filled.
         const want = Math.min(k, sh.rowsInFilter);
-        if (res.length !== want) throw new Error(`the exact scan for shape ${sh.id} returned ${res.length} rows, expected ${want} from the loaded fixture; the rows are not all visible, so nothing is scored`);
+        if (res.length !== want) throw new ProbeError(`the exact scan for shape ${sh.id} returned ${res.length} rows, expected ${want} from the loaded fixture; the rows are not all visible, so nothing is scored`);
         ms.push(hr() - t0); answers.push(res);
       }
       truth[sh.id] = { qs, answers };
@@ -127,7 +156,8 @@ export async function runProbe(client, cfg, { log = () => {} } = {}) {
       }
     }
   } catch (e) {
-    report.error = e.message;
+    // the probe's own messages as written; any other error by its code only (errors.mjs), never an empty error
+    report.error = errorText(e);
   } finally {
     await q('RESET ALL').catch(() => {});
   }

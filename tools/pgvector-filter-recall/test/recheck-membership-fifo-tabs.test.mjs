@@ -73,18 +73,18 @@ test('operator shadowing: every operator, cast, relation and function in the gua
 
 // The two catalog reads that run before the guard (does the scratch schema exist; is the extension installed)
 // are qualified the same way. Unqualified, a shadow `=` for (name, name) makes the schema check report "already
-// exists" for any name, so a hostile search_path would stop the run before the guard ever ran (the live
-// shadow case in live.test.mjs needs to reach the guard).
+// exists" for any name. (Since the fixer-task cycle the probe's session also pins search_path to pg_catalog,
+// public at connect; the qualification stays as a second layer.)
 test('operator shadowing: the schema-exists and extension reads before the guard are pg_catalog-qualified too', async () => {
   const pg = fakePg();
   await runProbe(pg, small());
-  for (const [label, re] of [['schema exists', /pg_namespace/], ['extension', /pg_extension WHERE extname/]]) {
+  for (const [label, re] of [['schema exists', /^SELECT 1 FROM [\w.]*pg_namespace/], ['extension', /pg_extension\b.*\bextname\b/]]) {
     const sql = pg.statements.find((s) => re.test(s) && !s.includes('pg_depend'));
     assert.ok(sql, `the ${label} read ran`);
     const bare = sql.replace(/'[^']*'/g, "''");
     assert.doesNotMatch(bare.replace(/OPERATOR\(pg_catalog\.=\)/g, ''), /=/, `${label}: no bare =`);
     assert.match(bare, /OPERATOR\(pg_catalog\.=\)/, `${label}: the qualified operator`);
-    for (const rel of [...bare.matchAll(/\bFROM\s+([\w.]+)/g)].map((m) => m[1])) assert.match(rel, /^pg_catalog\./, `${label}: relation ${rel}`);
+    for (const rel of [...bare.matchAll(/\b(?:FROM|JOIN)\s+([\w.]+)/g)].map((m) => m[1])) assert.match(rel, /^pg_catalog\./, `${label}: relation ${rel}`);
     for (const c of [...bare.matchAll(/::([a-zA-Z_."]+)/g)].map((m) => m[1])) assert.match(c, /^pg_catalog\./, `${label}: cast ::${c}`);
   }
 });

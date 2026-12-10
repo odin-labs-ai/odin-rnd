@@ -18,6 +18,7 @@
 import { EventEmitter } from 'node:events';
 import { isCreateOnly } from './create-only.mjs';
 
+const SHOWN = { lock_timeout: '30s', statement_timeout: '1h', search_path: 'pg_catalog,public' };
 const parseVec = (s) => s.slice(1, -1).split(',').map(Number);
 function cosineDistance(a, b) {
   let dot = 0; let na = 0; let nb = 0;
@@ -25,7 +26,7 @@ function cosineDistance(a, b) {
   return 1 - dot / (Math.sqrt(na) * Math.sqrt(nb));
 }
 
-export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSchemas = [], forcedUsesHnsw = true, plannerUsesHnsw = false, vectorOnPath = true, vectorShadowed = false, vectorNotMember = false } = {}) {
+export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSchemas = [], forcedUsesHnsw = true, plannerUsesHnsw = false, vectorOnPath = true, vectorShadowed = false, vectorNotMember = false, extSchema = 'public', show = {} } = {}) {
   const tables = new Map(); // "schema.table" -> rows [{ id, scope, vec }]
   const schemas = new Set(existingSchemas);
   let settings = {};
@@ -69,9 +70,12 @@ export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSch
       statements.push(text);
       if (!isCreateOnly(text)) throw new Error(`fake-pg: statement outside the create-only vocabulary: ${String(text).slice(0, 60)}`);
       const t = text;
-      if (t.startsWith("SELECT current_setting('server_version')")) return { rows: [{ v: server }] };
+      let m0;
+      // the session the probe asked for at connect, as SHOW prints it; `show` overrides a value (a changed session)
+      if ((m0 = t.match(/^SHOW (\w+)$/))) return { rows: [{ [m0[1]]: { ...SHOWN, ...show }[m0[1]] }] };
+      if (t.startsWith('SELECT pg_catalog.current_setting(')) return { rows: [{ v: server }] };
       if (t.startsWith('SELECT 1 FROM pg_catalog.pg_namespace')) return { rows: schemas.has(params[0]) ? [{ '?column?': 1 }] : [] };
-      if (t.startsWith('SELECT extversion')) return { rows: pgvector ? [{ extversion: pgvector }] : [] };
+      if (t.startsWith('SELECT e.extversion')) return { rows: pgvector ? [{ extversion: pgvector, nspname: extSchema }] : [] };
       // the extension-membership check: false when `vector` on the path is missing, shadowed by another type, or a
       // type that is not a member of the vector extension (an unrelated type that took a renamed type's name)
       if (t.startsWith('SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_depend')) return { rows: [{ ok: Boolean(pgvector) && vectorOnPath && !vectorShadowed && !vectorNotMember }] };

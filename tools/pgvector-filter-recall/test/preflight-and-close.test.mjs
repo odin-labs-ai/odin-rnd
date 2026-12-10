@@ -185,7 +185,7 @@ test('#12 unacknowledged CREATE SCHEMA: schemaCreated is null and the report nam
   const r = await runProbe(pg, small());
   assert.equal(r.schemaCreated, null);
   const text = renderText(r);
-  assert.match(text, /attempted scratch schema pgfr_test: this run's CREATE SCHEMA got no reply/);
+  assert.match(text, /attempted scratch schema pgfr_test: this run's CREATE SCHEMA ended without a confirmed result/);
   assert.doesNotMatch(text, /created no scratch schema/);
 });
 
@@ -205,7 +205,7 @@ test('#17 fake plans: a build whose HNSW CREATE INDEX did not run shows no HNSW 
 
 // #19: the live test's connect is bounded. A server that accepts TCP and never answers the startup message must
 // make the live test FAIL within the connect timeout, not hang. The child is awaited on 'close' (all output read).
-test('#19 live test: a stalled server fails the live test within the connect timeout, no hang', { timeout: 60000 }, async () => {
+test('#19 live test: a stalled server fails the live test within the connect timeout, no hang', { timeout: 120000 }, async () => {
   const sockets = new Set();
   const server = createServer((s) => { sockets.add(s); s.on('error', () => {}); });
   await new Promise((res) => server.listen(0, res));
@@ -220,7 +220,8 @@ test('#19 live test: a stalled server fails the live test within the connect tim
     let out = '';
     child.stdout.on('data', (b) => { out += b; });
     child.stderr.on('data', (b) => { out += b; });
-    const kill = setTimeout(() => child.kill('SIGKILL'), 30000);
+    // each live case waits out its own 10 s connect timeout (three cases: about 30 s)
+    const kill = setTimeout(() => child.kill('SIGKILL'), 90000);
     child.on('close', (code, signal) => { clearTimeout(kill); res({ code, signal, out }); });
   });
   for (const s of sockets) s.destroy();
@@ -228,7 +229,7 @@ test('#19 live test: a stalled server fails the live test within the connect tim
   const secs = (Date.now() - t0) / 1000;
   assert.equal(result.signal, null, `the live test hung and was killed after ${secs.toFixed(1)} s`);
   assert.notEqual(result.code, 0, 'the live test fails on a server that never answers');
-  assert.ok(secs < 25, `took ${secs.toFixed(1)} s`);
+  assert.ok(secs < 60, `took ${secs.toFixed(1)} s`);
   // every live case (the recall case and the shadow case) fails on the stalled connect; none passes
   assert.match(result.out, /# fail [1-9]/);
   assert.match(result.out, /# pass 0/);

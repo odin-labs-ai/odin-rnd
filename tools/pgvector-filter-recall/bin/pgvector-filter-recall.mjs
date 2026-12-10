@@ -39,7 +39,7 @@ import { parseArgs as parseArgv } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { argvCarriesSecret, resolvePgUri } from '../src/connection.mjs';
 import { claimOutput } from '../src/safe-write.mjs';
-import { ARMS, ITERATIVE, assertIdent, assertInt, scratchSchemaName } from '../src/sql.mjs';
+import { ARMS, ITERATIVE, assertIdent, assertInt, scratchSchemaName, SESSION, SESSION_OPTIONS } from '../src/sql.mjs';
 import { gate } from '../src/metrics.mjs';
 import { renderText } from '../src/report.mjs';
 import { runProbe } from '../src/run.mjs';
@@ -86,8 +86,8 @@ function usageFromParseError(e, argv) {
     return `${m[1]} has an invalid value`;
   }
   if (e.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') {
-    const u = /Unknown option '([^']*)'/.exec(e.message ?? '');
-    return `unknown option ${u ? u[1] : ''}`.trim();
+    // the token is never printed: a connection string glued to an option name would land in it
+    return 'unknown option (see --help)';
   }
   if (e.code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL') return 'unexpected argument: this command takes options only (see --help)';
   return 'invalid arguments (see --help)';
@@ -156,10 +156,11 @@ export const CONNECT_TIMEOUT_MS = 10_000;
 // 1 h (an HNSW build is the longest; the defaults take about 80 s in all). query_timeout: the driver gives up a
 // minute later if the server stops answering. lock_timeout and statement_timeout travel as startup parameters, so
 // they are the session defaults and the probe's own RESET ALL (between cells and at the end) keeps them.
-export const SESSION_TIMEOUTS = { lock_timeout: 30_000, statement_timeout: 3_600_000, query_timeout: 3_660_000 };
+export const SESSION_TIMEOUTS = { lock_timeout: SESSION.lock_timeout, statement_timeout: SESSION.statement_timeout, query_timeout: 3_660_000 };
 // The one client configuration (the CLI and the live test). resolvePgUri admits only host, port and sslmode as
-// query parameters, so the connection string cannot override these timeouts (node-postgres lets its settings win).
-export const clientConfig = (uri) => ({ connectionString: uri, connectionTimeoutMillis: CONNECT_TIMEOUT_MS, ...SESSION_TIMEOUTS });
+// query parameters, so the connection string cannot override these settings (node-postgres lets its settings
+// win). `options` carries search_path = pg_catalog, public as a startup parameter (src/sql.mjs SESSION).
+export const clientConfig = (uri) => ({ connectionString: uri, connectionTimeoutMillis: CONNECT_TIMEOUT_MS, ...SESSION_TIMEOUTS, options: SESSION_OPTIONS });
 
 export async function main(argv, { env = process.env, log = console.log, err = console.error, makeClient } = {}) {
   const p = parseArgs(argv);

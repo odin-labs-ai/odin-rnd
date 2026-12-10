@@ -32,7 +32,8 @@ export function parseEnvFile(text) {
 }
 
 // A connection string on argv, the probe's own scheme or another database's (one pasted into the wrong place).
-export const argvCarriesSecret = (argv) => argv.some((a) => /(^|=)(postgres(ql)?|mongodb(\+srv)?):\/\//i.test(a));
+// The scheme is matched ANYWHERE in an argument (`--connection-filepostgresql://...` included).
+export const argvCarriesSecret = (argv) => argv.some((a) => /(postgres(ql)?|mongodb(\+srv)?):\/\//i.test(a));
 
 // The only schemes the probe hands to the driver. node-postgres would accept others (it reads a mongodb:// URI's
 // host as a PostgreSQL host), so anything else is refused before a client exists.

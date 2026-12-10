@@ -70,7 +70,8 @@ export function parseArgs(argv) {
     parsed = parseArgv({ args: argv, options: OPTIONS, strict: true, allowPositionals: false, tokens: true });
   } catch (e) {
     if (e?.code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL') return { error: 'unexpected argument: this tool takes options only (see --help)' };
-    if (e?.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') return { error: `unknown option ${/'([^']*)'/.exec(e.message)?.[1] ?? ''} (see --help)` };
+    // Constant: the token is never printed (a connection string pasted onto an option name would otherwise be echoed).
+    if (e?.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') return { error: 'unknown option (see --help)' };
     // e.g. `--json --help`: the value slot holds an option. Node's hint (`--json=-XYZ`) is not offered, because a
     // value that looks like an option is refused below as well.
     if (e?.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') {

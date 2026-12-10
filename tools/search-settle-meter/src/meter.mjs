@@ -25,7 +25,7 @@
 // does not finish within setupTimeoutMs stops the run the same way; teardown then still runs for an adapter that
 // sets teardownAlways (both live adapters), so the client is closed and the report is written.
 import { summarize, suggestSettleMs, verdict } from './stats.mjs';
-import { MeterError } from './errors.mjs';
+import { MeterError, errorText } from './errors.mjs';
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -73,7 +73,7 @@ export async function measureSettle(adapter, {
     const tSetup = now();
     // Above the Atlas adapter's own 600 s index-ready wait, so a slow but healthy index build keeps its own message.
     const s = await within(adapter.setup(), setupTimeoutMs);
-    if (s === LATE) throw new Error(`setup did not finish within ${setupTimeoutMs} ms, so the run stopped`);
+    if (s === LATE) throw new MeterError(`setup did not finish within ${setupTimeoutMs} ms, so the run stopped`);
     setupDone = true;
     report.setupMs = now() - tSetup;
     if (s?.indexReadyMs !== undefined) report.indexReadyMs = s.indexReadyMs;
@@ -83,7 +83,7 @@ export async function measureSettle(adapter, {
       // A write the store never acknowledges would otherwise hang the run (the drivers set no write timeout). It
       // stops the run instead: later writes would queue behind it on the same connection.
       if ((await within(adapter.write(i, v), writeTimeoutMs)) === LATE) {
-        throw new Error(`write ${i} was not acknowledged within ${writeTimeoutMs} ms, so the run stopped`);
+        throw new MeterError(`write ${i} was not acknowledged within ${writeTimeoutMs} ms, so the run stopped`);
       }
       const t0 = now();
       // One absolute deadline, compared against the clock: a remaining time recomputed as giveUpMs - elapsed can
@@ -100,10 +100,10 @@ export async function measureSettle(adapter, {
           timeouts.push(i); onProbe({ i, timeout: true });
           // The timeout sample stays; a search that then FAILS (rather than answering late) stops the run with the
           // adapter's sanitized error, instead of being read as one more visibility timeout.
-          const settled = Promise.resolve(pending).then(() => null, (e) => e ?? new Error(`probe ${i}: the search failed`));
+          const settled = Promise.resolve(pending).then(() => null, (e) => e ?? new MeterError(`probe ${i}: the search failed`));
           const late = await within(settled, stuckSearchMs);
           if (late === LATE) {
-            throw new Error(`probe ${i}: the search was still running ${stuckSearchMs} ms after --give-up-ms ${giveUpMs} ran out, so the run stopped`);
+            throw new MeterError(`probe ${i}: the search was still running ${stuckSearchMs} ms after --give-up-ms ${giveUpMs} ran out, so the run stopped`);
           }
           if (late !== null) throw late;
           break;
@@ -122,14 +122,16 @@ export async function measureSettle(adapter, {
       }
     }
   } catch (e) {
-    report.error = e.message;
+    // Only the meter's own (MeterError) text is printed; anything else by class and code only, and never as an
+    // empty reason (src/errors.mjs errorText).
+    report.error = errorText(adapter.name, e);
   } finally {
     if (setupDone || adapter.teardownAlways) {
       try {
         if ((await within(adapter.teardown(), teardownTimeoutMs)) === LATE) report.teardownError = `teardown did not finish within ${teardownTimeoutMs} ms`;
       } catch (e) {
         // Constant text: a teardown error is a driver error that can quote the connection string.
-        report.teardownError = e instanceof MeterError ? e.message : 'teardown failed';
+        report.teardownError = e instanceof MeterError && e.message ? e.message : 'teardown failed';
       }
     }
     // Read after teardown: a setup step that was cut off by its deadline may still have created the scratch.

@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { sessionAnswer } from './pg-fake-session.mjs';
 import { resolveUri } from '../src/connection.mjs';
 import { measureSettle, renderText } from '../src/meter.mjs';
 import { atlasVectorAdapter } from '../src/adapters/atlas-vector.mjs';
@@ -69,7 +70,8 @@ test('recheck cleanup: an unconfirmed schema is named for inspection, with no re
     async end() {}
     async query(q) {
       const sql = typeof q === 'string' ? q : q.text;
-      if (sql.startsWith('SELECT extversion')) return { rows: [{ extversion: '0.8.0' }] };
+      const session = sessionAnswer(sql);
+      if (session) return session;
       if (sql.includes('pg_catalog.to_regtype')) return { rows: [{ ok: true }] };
       if (sql.startsWith('CREATE SCHEMA')) throw new Error('Query read timeout'); // the reply is lost
       return { rows: [] };

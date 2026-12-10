@@ -9,9 +9,10 @@ const VALUES_TUPLE = '\\(\\$\\d+, \\$\\d+, \\$\\d+::vector\\)';
 
 export const CREATE_ONLY = [
   // catalog reads
-  /^SELECT current_setting\('server_version'\) AS v$/,
+  /^SHOW (lock_timeout|statement_timeout|search_path)$/,
+  /^SELECT pg_catalog\.current_setting\('server_version'::pg_catalog\.text\) AS v$/,
   /^SELECT 1 FROM pg_catalog\.pg_namespace WHERE nspname OPERATOR\(pg_catalog\.=\) \$1::pg_catalog\.name$/,
-  /^SELECT extversion FROM pg_catalog\.pg_extension WHERE extname OPERATOR\(pg_catalog\.=\) 'vector'::pg_catalog\.name$/,
+  /^SELECT e\.extversion, n\.nspname FROM pg_catalog\.pg_extension e JOIN pg_catalog\.pg_namespace n ON n\.oid OPERATOR\(pg_catalog\.=\) e\.extnamespace WHERE e\.extname OPERATOR\(pg_catalog\.=\) 'vector'::pg_catalog\.name$/,
   /^SELECT EXISTS \(SELECT 1 FROM pg_catalog\.pg_depend d JOIN pg_catalog\.pg_extension e ON e\.oid OPERATOR\(pg_catalog\.=\) d\.refobjid WHERE d\.classid OPERATOR\(pg_catalog\.=\) 'pg_catalog\.pg_type'::pg_catalog\.regclass::pg_catalog\.oid AND d\.objid OPERATOR\(pg_catalog\.=\) pg_catalog\.to_regtype\('vector'::pg_catalog\.text\)::pg_catalog\.oid AND d\.refclassid OPERATOR\(pg_catalog\.=\) 'pg_catalog\.pg_extension'::pg_catalog\.regclass::pg_catalog\.oid AND d\.deptype OPERATOR\(pg_catalog\.=\) 'e'::pg_catalog\."char" AND e\.extname OPERATOR\(pg_catalog\.=\) 'vector'::pg_catalog\.name\) AS ok$/,
   // ddl()
   new RegExp(`^CREATE SCHEMA ${I}$`),

@@ -37,9 +37,9 @@ export function parseEnvFile(text) {
 }
 
 // True when any argument looks like a connection string. The CLI refuses to run in that case.
-export function argvCarriesSecret(argv) {
-  return argv.some((a) => /^(mongodb(\+srv)?|postgres(ql)?):\/\//i.test(a) || /(^|=)(mongodb(\+srv)?|postgres(ql)?):\/\//i.test(a));
-}
+// The scheme is matched ANYWHERE in an argument (`--connection-filepostgresql://…` included), the same rule as
+// tools/pgvector-filter-recall.
+export const argvCarriesSecret = (argv) => argv.some((a) => /(postgres(ql)?|mongodb(\+srv)?):\/\//i.test(a));
 
 const SCHEMES = { atlas: 'mongodb:// or mongodb+srv://', pgvector: 'postgresql:// or postgres://' };
 const blank = (v) => typeof v === 'string' && v.trim() === '';

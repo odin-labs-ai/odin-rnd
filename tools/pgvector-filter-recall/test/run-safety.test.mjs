@@ -74,7 +74,7 @@ test('#5 timeouts: the client config bounds lock waits, statements and reads, an
     const o = quiet();
     assert.equal(await main([...SMALL, '--schema', 'pgfr_locked', '--json', join(d, 'r.json')], { ...o, env: { PG_URI: goodUri() }, makeClient: () => blocked }), 1);
     const report = JSON.parse(readFileSync(join(d, 'r.json'), 'utf8'));
-    assert.match(report.error, /lock timeout/);
+    assert.match(report.error, /database or driver error \(55P03\)/);
     assert.equal(report.schemaCreated, false);
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
@@ -83,9 +83,9 @@ test('#5 timeouts: the client config bounds lock waits, statements and reads, an
 test('#8 partial run: a failure at the start of build two keeps build one\'s cells', async () => {
   const pg = fakePg();
   const orig = pg.query;
-  pg.query = (text, params) => (text.startsWith('CREATE TABLE pgfr_test.items_b2 ') ? Promise.reject(new Error('injected: build two failed')) : orig(text, params));
+  pg.query = (text, params) => (text.startsWith('CREATE TABLE pgfr_test.items_b2 ') ? Promise.reject(Object.assign(new Error('injected: build two failed'), { code: 'XX000' })) : orig(text, params));
   const r = await runProbe(pg, small());
-  assert.match(r.error, /injected: build two failed/);
+  assert.match(r.error, /database or driver error \(XX000\)/);
   assert.equal(r.builds.length, 1);
   const forced = r.rows.filter((x) => x.arm === 'forced');
   assert.equal(forced.length, 6, 'all 6 forced cells of build one (2 modes x 3 shapes)');

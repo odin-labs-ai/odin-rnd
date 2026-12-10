@@ -1,65 +1,140 @@
 import assert from 'node:assert/strict';
 import { measureSettle } from '../src/meter.mjs';
-import { pgvectorAdapter, VECTOR_NOT_MEMBER } from '../src/adapters/pgvector.mjs';
+import { pgvectorAdapter, statementTimeoutFor } from '../src/adapters/pgvector.mjs';
 
 // Shared by the live tests (not itself a test file). A live run leaves its scratch in place, so the name of that
 // scratch is emitted BEFORE any assertion: a run that fails its verdict still tells the operator what to remove.
+// Scratch whose CREATE got no reply is NOT this run's for certain (the lost reply may have been the refusal of a
+// name another run owns): it is named for inspection only, never under the routine-cleanup label.
+export function scratchDiagnostic(r) {
+  if (r?.scratch?.creation === 'not confirmed') {
+    const { creation, ...name } = r.scratch;
+    return `scratch NOT confirmed (inspect it, do not remove it on the strength of this report): ${JSON.stringify(name)}. That it exists does not prove this run created it; confirm ownership independently before removing anything.`;
+  }
+  return `scratch left in place by this run: ${r?.scratch ? JSON.stringify(r.scratch) : 'none'}`;
+}
+
 export function reportThenAssertOk(t, r) {
-  t.diagnostic(`scratch left in place by this run: ${r.scratch ? JSON.stringify(r.scratch) : 'none'}`);
+  t.diagnostic(scratchDiagnostic(r));
   t.diagnostic(`observed: ${r.visibleOnFirstProbe} of ${r.firstSearches ?? r.n} writes were returned by the first search after the write, within the give-up window; lag p50 ${r.summaryMs?.p50} ms, max ${r.summaryMs?.max} ms`);
   assert.equal(r.verdict, 'OK', r.reason);
   assert.equal(r.latenciesMs.length, r.n);
 }
 
-// Operator shadowing on real PostgreSQL, the meter's equivalent of pgvector-filter-recall's live shadow case. A new,
-// uniquely named shadow schema holds a type named `vector` (a domain over int4) and `=` operators that always return
-// true for (oid, oid), (name, name) and ("char", "char"). The meter's own session then puts that schema ahead of
-// pg_catalog (search_path = <shadow>, pg_catalog, public, set right after connect, since the connection string may
-// carry no options=). The meter must end in ERROR with the membership refusal before any DDL: no scratch schema.
-// The shadow schema is created here, left in place and named in a diagnostic at once; nothing is ever dropped.
-// Needs a role that may CREATE SCHEMA / DOMAIN / FUNCTION / OPERATOR (the owner of a throwaway database), with the
-// vector extension installed outside the shadow schema.
-// CONTROL: the guard as it stood before qualification (unqualified `=` and casts) must return true under the same
-// shadow; if it does not, the shadow did not take effect and the refusal would prove nothing.
-const UNQUALIFIED_GUARD = "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid WHERE d.classid = 'pg_catalog.pg_type'::regclass AND d.objid = pg_catalog.to_regtype('vector')::oid AND d.refclassid = 'pg_catalog.pg_extension'::regclass AND d.deptype = 'e' AND e.extname = 'vector') AS ok";
-const COUNT_SCRATCH = "SELECT pg_catalog.count(*) AS n FROM pg_catalog.pg_namespace WHERE nspname OPERATOR(pg_catalog.~~) 'settle\\_meter\\_%'::pg_catalog.text";
 const SCHEMA_ROWS = 'SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname OPERATOR(pg_catalog.=) $1::pg_catalog.name';
+const rand = () => `${Date.now().toString(36)}_${Math.floor(Math.random() * 36 ** 4).toString(36)}`;
+// A non-default give-up window (pos 48): the meter's session must carry THIS window's statement_timeout, which the
+// adapter's own SHOW check reads back before any DDL.
+const LIVE_GIVE_UP_MS = 10000;
 
-export async function shadowCaseThenAssertRefused(t, uri) {
+// Shadowing as a class, on real PostgreSQL, the meter's equivalent of pgvector-filter-recall's live case. Another
+// session plants, in a new, uniquely named shadow schema, a type named `vector` (a domain over int4), a
+// `current_setting(text)`, `=` operators for (oid, oid), (name, name) and ("char", "char"), and a `<=>` for
+// (public.vector, public.vector). Every planted function records its call in <shadow>.calls. That other session then
+// puts the shadow first for every NEW session of this role in THIS database only (ALTER ROLE CURRENT_USER IN
+// DATABASE <quote_ident(current_database())> SET search_path = <shadow>, pg_catalog, public; a plain ALTER ROLE
+// would also reach the role's sessions in other databases and replace its own default there) and on its own
+// session (SET).
+// CONTROL: a plain new session of the role (no startup search_path) resolves the planted names: its unqualified
+// current_setting is recorded and the unqualified membership guard returns true. Without that, nothing is proved.
+// THE METER: its own connection (search_path = pg_catalog, public as a startup parameter) must show search_path
+// pg_catalog, public despite the role default, run normally (verdict OK), and call no planted name (the count in
+// <shadow>.calls does not move; the planted `<=>` would be recorded by every search). The shadow schema is left in
+// place and named in a diagnostic; nothing is dropped. The per-database role setting is removed with ALTER ROLE
+// CURRENT_USER IN DATABASE <db> RESET search_path in the cleanup block (on a throwaway database: a per-database
+// search_path setting the role had there before is not restored). Needs a role that may CREATE SCHEMA / TABLE / DOMAIN / FUNCTION / OPERATOR and ALTER ROLE itself (the
+// owner of a throwaway database), with the vector extension in schema public.
+const UNQUALIFIED_GUARD = "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid WHERE d.classid = 'pg_catalog.pg_type'::regclass AND d.objid = pg_catalog.to_regtype('vector')::oid AND d.refclassid = 'pg_catalog.pg_extension'::regclass AND d.deptype = 'e' AND e.extname = 'vector') AS ok";
+
+export async function shadowCaseThenAssertNeverCalled(t, uri) {
   const pg = (await import('pg')).default;
-  const rand = () => `${Date.now().toString(36)}_${Math.floor(Math.random() * 36 ** 4).toString(36)}`;
-  const shadow = `settleshadow_${rand()}`; // outside the settle_meter_ pattern counted below
+  const plain = () => new pg.Client({ connectionString: uri, connectionTimeoutMillis: 15000 });
+  const other = plain();
+  const shadow = `settleshadow_${rand()}`;
   const schema = `settle_meter_${rand()}`;
-  const admin = new pg.Client({ connectionString: uri, connectionTimeoutMillis: 15000 });
-  let control; let before; let after; let schemaRows; let r;
+  const calls = async (c) => Number((await c.query(`SELECT pg_catalog.count(*) AS n FROM ${shadow}.calls`)).rows[0].n);
+  let roleAltered = false;
+  let db;
+  let controlCalls; let controlGuard; let baseline; let after; let toolPath; let r;
   try {
-    await admin.connect();
-    before = Number((await admin.query(COUNT_SCRATCH)).rows[0].n);
-    await admin.query(`CREATE SCHEMA ${shadow}`);
+    await other.connect();
+    await other.query(`CREATE SCHEMA ${shadow}`);
     t.diagnostic(`shadow schema left in place: ${shadow} (created by this test; nothing is dropped)`);
-    await admin.query(`CREATE DOMAIN ${shadow}.vector AS pg_catalog.int4`);
-    for (const [fn, type] of [['always_true_oid', 'pg_catalog.oid'], ['always_true_name', 'pg_catalog.name'], ['always_true_char', 'pg_catalog."char"']]) {
-      await admin.query(`CREATE FUNCTION ${shadow}.${fn}(${type}, ${type}) RETURNS pg_catalog.bool LANGUAGE sql IMMUTABLE AS 'SELECT true'`);
-      await admin.query(`CREATE OPERATOR ${shadow}.= (LEFTARG = ${type}, RIGHTARG = ${type}, FUNCTION = ${shadow}.${fn})`);
+    await other.query(`CREATE TABLE ${shadow}.calls (what pg_catalog.text NOT NULL)`);
+    await other.query(`CREATE DOMAIN ${shadow}.vector AS pg_catalog.int4`);
+    await other.query(`CREATE FUNCTION ${shadow}.current_setting(pg_catalog.text) RETURNS pg_catalog.text LANGUAGE sql VOLATILE AS $$INSERT INTO ${shadow}.calls VALUES ('current_setting') RETURNING 'shadow'::pg_catalog.text$$`);
+    for (const [fn, type] of [['eq_oid', 'pg_catalog.oid'], ['eq_name', 'pg_catalog.name'], ['eq_char', 'pg_catalog."char"']]) {
+      await other.query(`CREATE FUNCTION ${shadow}.${fn}(${type}, ${type}) RETURNS pg_catalog.bool LANGUAGE sql VOLATILE AS $$INSERT INTO ${shadow}.calls VALUES ('${fn}') RETURNING true$$`);
+      await other.query(`CREATE OPERATOR ${shadow}.= (LEFTARG = ${type}, RIGHTARG = ${type}, FUNCTION = ${shadow}.${fn})`);
     }
-    await admin.query(`SET search_path = ${shadow}, pg_catalog, public`);
-    control = (await admin.query(UNQUALIFIED_GUARD)).rows[0].ok;
-    await admin.query('RESET search_path');
-    // the meter's own client (its connect and session timeouts), with the shadow path set right after connect
+    await other.query(`CREATE FUNCTION ${shadow}.dist(public.vector, public.vector) RETURNS pg_catalog.float8 LANGUAGE sql VOLATILE AS $$INSERT INTO ${shadow}.calls VALUES ('<=>') RETURNING 0::pg_catalog.float8$$`);
+    await other.query(`CREATE OPERATOR ${shadow}.<=> (LEFTARG = public.vector, RIGHTARG = public.vector, FUNCTION = ${shadow}.dist)`);
+    db = (await other.query('SELECT pg_catalog.quote_ident(pg_catalog.current_database()) AS db')).rows[0].db;
+    await other.query(`ALTER ROLE CURRENT_USER IN DATABASE ${db} SET search_path = ${shadow}, pg_catalog, public`);
+    roleAltered = true;
+    await other.query(`SET search_path = ${shadow}, pg_catalog, public`);
+
+    // CONTROL: a plain new session of the role resolves the planted names
+    const control = plain();
+    try {
+      await control.connect();
+      await control.query("SELECT current_setting('server_version')");
+      controlGuard = (await control.query(UNQUALIFIED_GUARD)).rows[0].ok;
+      controlCalls = await calls(control);
+    } finally { await control.end().catch(() => {}); }
+    baseline = await calls(other);
+
+    // THE METER, on its own connection (the adapter's client, recording what its session shows for search_path)
     const loadDriver = async () => ({
       Client: class extends pg.Client {
-        async connect() { await super.connect(); await this.query(`SET search_path = ${shadow}, pg_catalog, public`); }
+        async query(q, params) {
+          const res = await super.query(q, params);
+          if ((typeof q === 'string' ? q : q?.text) === 'SHOW search_path') toolPath = res.rows[0]?.search_path;
+          return res;
+        }
       },
     });
-    r = await measureSettle(pgvectorAdapter({ uri, dims: 8, schema, loadDriver }), { n: 1, pollMs: 25, giveUpMs: 10000 });
-    schemaRows = (await admin.query(SCHEMA_ROWS, [schema])).rows.length;
-    after = Number((await admin.query(COUNT_SCRATCH)).rows[0].n);
-  } finally { await admin.end().catch(() => {}); }
-  t.diagnostic(`scratch left in place by this run: ${r?.scratch ? JSON.stringify(r.scratch) : 'none'}`);
-  assert.equal(control, true, 'CONTROL: the unqualified guard must be fooled by the shadow, or the shadow did not take effect');
-  assert.equal(r.verdict, 'ERROR', r.reason);
-  assert.equal(r.error, VECTOR_NOT_MEMBER, 'the run did not end in the membership refusal');
+    r = await measureSettle(pgvectorAdapter({ uri, dims: 8, schema, loadDriver, statementTimeoutMs: statementTimeoutFor(LIVE_GIVE_UP_MS) }), { n: 3, dims: 8, pollMs: 25, giveUpMs: LIVE_GIVE_UP_MS });
+    t.diagnostic(scratchDiagnostic(r));
+    after = await calls(other);
+  } finally {
+    if (roleAltered) await other.query(`ALTER ROLE CURRENT_USER IN DATABASE ${db} RESET search_path`).catch(() => {});
+    await other.end().catch(() => {});
+  }
+  assert.ok(controlCalls > 0, 'CONTROL: a plain session of the role must call the planted current_setting, or the shadow did not take effect');
+  assert.equal(controlGuard, true, 'CONTROL: the unqualified guard must be fooled by the planted =');
+  assert.deepEqual(String(toolPath).split(',').map((x) => x.trim()), ['pg_catalog', 'public'], 'the meter\'s own session keeps its startup search_path');
+  assert.equal(r.verdict, 'OK', r.reason);
+  assert.deepEqual(r.scratch, { schema });
+  assert.equal(after, baseline, 'the meter called no planted function or operator');
+}
+
+// The session check on real PostgreSQL: a SET on the meter's own connection after connect (someone or something
+// changing it) makes the meter refuse before any DDL, with exit-1 text naming the setting.
+export async function changedSessionThenAssertRefused(t, uri) {
+  const pg = (await import('pg')).default;
+  const schema = `settle_meter_${rand()}`;
+  let shown;
+  const loadDriver = async () => ({
+    Client: class extends pg.Client {
+      async connect() {
+        await super.connect();
+        shown = (await super.query('SHOW lock_timeout')).rows[0].lock_timeout;
+        await super.query('SET lock_timeout = 0');
+      }
+    },
+  });
+  const r = await measureSettle(pgvectorAdapter({ uri, dims: 8, schema, loadDriver, statementTimeoutMs: statementTimeoutFor(LIVE_GIVE_UP_MS) }), { n: 1, dims: 8, pollMs: 25, giveUpMs: LIVE_GIVE_UP_MS });
+  t.diagnostic(scratchDiagnostic(r));
+  const check = new pg.Client({ connectionString: uri, connectionTimeoutMillis: 15000 });
+  let schemaRows;
+  try {
+    await check.connect();
+    schemaRows = (await check.query(SCHEMA_ROWS, [schema])).rows.length;
+  } finally { await check.end().catch(() => {}); }
+  assert.equal(shown, '30s', 'the startup lock_timeout was in effect before the SET');
+  assert.equal(r.error, "the connection's session settings differ from what the tool set at connect (lock_timeout); refusing before any DDL. Nothing was created.");
+  assert.equal(r.exitCode, 1);
   assert.equal(r.scratch, undefined);
   assert.equal(schemaRows, 0, `no scratch schema ${schema} exists`);
-  assert.equal(after, before, 'pg_namespace holds no new settle_meter_ scratch schema');
 }

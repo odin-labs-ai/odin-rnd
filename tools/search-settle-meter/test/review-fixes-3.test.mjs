@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { sessionAnswer } from './pg-fake-session.mjs';
 import { linkSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -18,6 +19,7 @@ import { fakeClock, simulatedAdapter } from '../src/adapters/simulated.mjs';
 import { atlasVectorAdapter } from '../src/adapters/atlas-vector.mjs';
 import { pgvectorAdapter } from '../src/adapters/pgvector.mjs';
 import { main } from '../bin/search-settle-meter.mjs';
+import { driverFailure } from '../src/errors.mjs';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'search-settle-meter.mjs');
 const USER = ['row', 'user'].join('');
@@ -67,10 +69,10 @@ function fakePg({ queries = [], resolved = 16385, owned = true, createSchema = '
     async query(q, params) {
       const sql = typeof q === 'string' ? q : q.text;
       queries.push(sql);
-      if (sql.startsWith('SELECT extversion')) return { rows: [{ extversion: '0.8.0' }] };
+      const session = sessionAnswer(sql);
+      if (session) return session;
       if (sql.includes('pg_catalog.to_regtype')) return { rows: [{ ok: Boolean(resolved) && owned }] };
       if (sql.startsWith('CREATE SCHEMA') && createSchema === 'lost') throw new Error('Query read timeout'); // committed, reply lost
-      if (sql.startsWith('SELECT current_setting')) return { rows: [{ pg: '17', vector: '0.8.0' }] };
       if (sql.startsWith('SELECT probe')) return { rows: [{ probe: params[0] }] };
       return { rows: [] };
     }
@@ -182,7 +184,8 @@ test('#24: a search that fails during the post-deadline grace period stops the r
   let writes = 0;
   const a = {
     name: 'late-failure', async setup() {}, async write() { writes++; },
-    probe: () => new Promise((_, reject) => setTimeout(() => reject(new Error('pgvector search failed (57014); the driver message is not printed')), 60)),
+    // as the pgvector adapter rejects it: a MeterError from driverFailure
+    probe: () => new Promise((_, reject) => setTimeout(() => reject(driverFailure('pgvector', 'search', { code: '57014', message: 'canceling statement' })), 60)),
     async teardown() {},
   };
   const r = await orHung(measureSettle(a, { n: 3, pollMs: 5, giveUpMs: 20, stuckSearchMs: 1000 }));

@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { sessionAnswer } from './pg-fake-session.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -123,9 +124,9 @@ function fakePg({ regtype, queries = [] }) {
     async query(q, params) {
       const sql = typeof q === 'string' ? q : q.text;
       queries.push(sql);
-      if (sql.startsWith('SELECT extversion')) return { rows: [{ extversion: '0.8.0' }] };
+      const session = sessionAnswer(sql);
+      if (session) return session;
       if (sql.includes('pg_catalog.to_regtype')) return { rows: [{ ok: regtype === 'vector' }] };
-      if (sql.startsWith('SELECT current_setting')) return { rows: [{ pg: '17', vector: '0.8.0' }] };
       if (sql.startsWith('SELECT probe')) return { rows: [{ probe: params[0] }] };
       return { rows: [] };
     }

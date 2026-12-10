@@ -1,20 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clientConfig } from '../bin/pgvector-filter-recall.mjs';
+import { clientConfig, CONNECT_TIMEOUT_MS } from '../bin/pgvector-filter-recall.mjs';
 import { resolvePgUri } from '../src/connection.mjs';
-import { scratchSchemaName } from '../src/sql.mjs';
+import { scratchSchemaName, SHOWN_SEARCH_PATH, VECTOR_TYPE_CHECK } from '../src/sql.mjs';
 import { runProbe } from '../src/run.mjs';
 
 // Live test: skipped unless PGFR_LIVE=1 and PG_URI / PG_CONNECTION_FILE point at a THROWAWAY PostgreSQL with
-// pgvector >= 0.8. It creates a new scratch schema, leaves it in place (README §Cleanup) and names it in a test
-// diagnostic as soon as the probe returns with schemaCreated true.
+// pgvector >= 0.8 installed in schema public. It creates a new scratch schema, leaves it in place (README §Cleanup)
+// and names it in a test diagnostic as soon as the probe returns with schemaCreated true.
 // With PGFR_LIVE=1 a missing or ambiguous connection (PG_URI together with a connection file) FAILS the test
 // with resolvePgUri's message instead of skipping it silently.
 const live = process.env.PGFR_LIVE === '1';
 
 test('live pgvector: iterative scan fills a 20-row scope; KNOWN-RED: iterative off and the post-filter form under-fill it', { skip: !live, timeout: 600000 }, async (t) => {
   const pg = (await import('pg')).default;
-  // the CLI's own client configuration: a finite connect timeout and the session timeouts
+  // the CLI's own client configuration: a finite connect timeout, the session timeouts and the startup search_path
   const client = new pg.Client(clientConfig(resolvePgUri().uri));
   const schema = scratchSchemaName();
   let r;
@@ -38,48 +38,109 @@ test('live pgvector: iterative scan fills a 20-row scope; KNOWN-RED: iterative o
   assert.ok(r.rows.filter((x) => x.arm === 'forced').every((x) => x.hnswEveryPlan), 'every forced cell must show the HNSW index in every plan');
 });
 
-// Operator shadowing on real PostgreSQL. A new, uniquely named shadow schema holds a type named `vector` (a
-// domain over int4) and `=` operators that always return true for (oid, oid), (name, name) and ("char", "char").
-// The probe's session then puts that schema ahead of pg_catalog: search_path = <shadow>, pg_catalog, public.
-// The membership guard must refuse (the shadow `vector` is no extension member, and the shadow `=` must not decide
-// any comparison) before any DDL: no scratch schema. The shadow schema is created here, left in place and named
-// in a diagnostic; nothing is ever dropped. Needs a role that may CREATE SCHEMA / DOMAIN / FUNCTION / OPERATOR
-// (the owner of a throwaway database), with the vector extension installed outside the shadow schema.
-// CONTROL: the guard as it stood before the qualification (unqualified `=` and casts) must return true under the
-// same shadow; if it does not, the shadow did not take effect and the refusal would prove nothing.
+// Shadowing as a class, on real PostgreSQL. Another session plants, in a new, uniquely named shadow schema, a
+// type named `vector` (a domain over int4), a `current_setting(text)`, `=` operators for (oid, oid), (name, name)
+// and ("char", "char"), and a `<=>` for (public.vector, public.vector). Every planted function records its call in
+// <shadow>.calls. That other session then puts the shadow first for every NEW session of this role in THIS
+// database (ALTER ROLE CURRENT_USER IN DATABASE <current database> SET search_path = <shadow>, pg_catalog,
+// public) and on its own session (SET), where the qualified guard VECTOR_TYPE_CHECK must return false.
+// CONTROL: a plain new session of the role (no startup search_path) resolves the planted names: its unqualified
+// current_setting is recorded and the unqualified membership guard returns true. Without that, nothing is proved.
+// THE PROBE: its own connection (clientConfig: search_path = pg_catalog, public as a startup parameter) must show
+// search_path exactly 'pg_catalog,public' despite the role default, run normally, and call no planted name (the count in
+// <shadow>.calls does not move). The shadow schema is left in place and named in a diagnostic; nothing is
+// dropped. The role default is put back with ALTER ROLE CURRENT_USER IN DATABASE <current database> RESET
+// search_path in the cleanup block; it never reaches another database (a per-database default the role had
+// before is not restored). Needs a role that may CREATE
+// SCHEMA / TABLE / DOMAIN / FUNCTION / OPERATOR and ALTER ROLE itself (the owner of a throwaway database).
 const UNQUALIFIED_GUARD = "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid WHERE d.classid = 'pg_catalog.pg_type'::regclass AND d.objid = pg_catalog.to_regtype('vector')::oid AND d.refclassid = 'pg_catalog.pg_extension'::regclass AND d.deptype = 'e' AND e.extname = 'vector') AS ok";
-test('live pgvector: a shadow schema ahead of pg_catalog (a `vector` type and always-true `=`) is refused before any DDL', { skip: !live, timeout: 120000 }, async (t) => {
+test('live pgvector: names planted in a schema the role puts first on its search_path are never called by the probe', { skip: !live, timeout: 300000 }, async (t) => {
   const pg = (await import('pg')).default;
-  const client = new pg.Client(clientConfig(resolvePgUri().uri));
+  const uri = resolvePgUri().uri;
+  const plain = () => new pg.Client({ connectionString: uri, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+  const other = plain();
   const shadow = `pgfrshadow_${Date.now().toString(36)}_${Math.floor(Math.random() * 36 ** 4).toString(36)}`;
   const schema = scratchSchemaName();
-  const countScratch = async () => Number((await client.query("SELECT pg_catalog.count(*) AS n FROM pg_catalog.pg_namespace WHERE nspname OPERATOR(pg_catalog.~~) 'pgfr\\_%'::pg_catalog.text")).rows[0].n);
-  let r; let control; let before; let after; let probeSchemaRows;
+  const calls = async (c) => Number((await c.query(`SELECT pg_catalog.count(*) AS n FROM ${shadow}.calls`)).rows[0].n);
+  let roleAltered = false; let db = null;
+  let controlCalls; let controlGuard; let otherGuard; let baseline; let after; let toolPath; let r;
+  try {
+    await other.connect();
+    await other.query(`CREATE SCHEMA ${shadow}`);
+    t.diagnostic(`shadow schema left in place: ${shadow} (created by this test; nothing is dropped)`);
+    await other.query(`CREATE TABLE ${shadow}.calls (what pg_catalog.text NOT NULL)`);
+    await other.query(`CREATE DOMAIN ${shadow}.vector AS pg_catalog.int4`);
+    await other.query(`CREATE FUNCTION ${shadow}.current_setting(pg_catalog.text) RETURNS pg_catalog.text LANGUAGE sql VOLATILE AS $$INSERT INTO ${shadow}.calls VALUES ('current_setting') RETURNING 'shadow'::pg_catalog.text$$`);
+    for (const [fn, type] of [['eq_oid', 'pg_catalog.oid'], ['eq_name', 'pg_catalog.name'], ['eq_char', 'pg_catalog."char"']]) {
+      await other.query(`CREATE FUNCTION ${shadow}.${fn}(${type}, ${type}) RETURNS pg_catalog.bool LANGUAGE sql VOLATILE AS $$INSERT INTO ${shadow}.calls VALUES ('${fn}') RETURNING true$$`);
+      await other.query(`CREATE OPERATOR ${shadow}.= (LEFTARG = ${type}, RIGHTARG = ${type}, FUNCTION = ${shadow}.${fn})`);
+    }
+    await other.query(`CREATE FUNCTION ${shadow}.dist(public.vector, public.vector) RETURNS pg_catalog.float8 LANGUAGE sql VOLATILE AS $$INSERT INTO ${shadow}.calls VALUES ('<=>') RETURNING 0::pg_catalog.float8$$`);
+    await other.query(`CREATE OPERATOR ${shadow}.<=> (LEFTARG = public.vector, RIGHTARG = public.vector, FUNCTION = ${shadow}.dist)`);
+    // the role default is scoped to THIS database, so it never reaches another one
+    db = (await other.query('SELECT pg_catalog.quote_ident(pg_catalog.current_database()) AS db')).rows[0].db;
+    await other.query(`ALTER ROLE CURRENT_USER IN DATABASE ${db} SET search_path = ${shadow}, pg_catalog, public`);
+    roleAltered = true;
+    await other.query(`SET search_path = ${shadow}, pg_catalog, public`);
+    // the qualified guard itself, on the shadow-first path: it must refuse the planted `vector`
+    otherGuard = (await other.query(VECTOR_TYPE_CHECK)).rows[0].ok;
+
+    // CONTROL: a plain new session of the role resolves the planted names
+    const control = plain();
+    try {
+      await control.connect();
+      await control.query("SELECT current_setting('server_version')");
+      controlGuard = (await control.query(UNQUALIFIED_GUARD)).rows[0].ok;
+      controlCalls = await calls(control);
+    } finally { await control.end().catch(() => {}); }
+    baseline = await calls(other);
+
+    // THE PROBE, on its own connection
+    const tool = new pg.Client(clientConfig(uri));
+    try {
+      await tool.connect();
+      toolPath = (await tool.query('SHOW search_path')).rows[0].search_path;
+      r = await runProbe(tool, {
+        schema, rows: 200, dims: 8, scopeSizes: [20], broad: true, nq: 2, k: 10, builds: 1,
+        arms: ['forced'], iterative: ['relaxed_order'], efSearch: [40], m: 16, efConstruction: 64,
+        seed: 1, topics: 5, noise: 0.35,
+      });
+      if (r.schemaCreated) t.diagnostic(`scratch schema left in place: ${schema} (README section Cleanup)`);
+    } finally { await tool.end().catch(() => {}); }
+    after = await calls(other);
+  } finally {
+    if (roleAltered) await other.query(`ALTER ROLE CURRENT_USER IN DATABASE ${db} RESET search_path`).catch(() => {});
+    await other.end().catch(() => {});
+  }
+  assert.ok(controlCalls > 0, 'CONTROL: a plain session of the role must call the planted current_setting, or the shadow did not take effect');
+  assert.equal(controlGuard, true, 'CONTROL: the unqualified guard must be fooled by the planted =');
+  assert.equal(otherGuard, false, 'the qualified guard (VECTOR_TYPE_CHECK) refuses the planted vector on the shadow-first path');
+  assert.equal(toolPath, SHOWN_SEARCH_PATH, 'the probe\'s own session keeps its startup search_path, echoed exactly');
+  assert.equal(r.error, undefined, r.error);
+  assert.equal(r.schemaCreated, true);
+  assert.equal(after, baseline, 'the probe called no planted function or operator');
+});
+
+// The session check on real PostgreSQL: a SET on the probe's own connection after connect (someone or something
+// changing it) makes the probe refuse before any DDL, with exit-1 text naming the setting.
+test('live pgvector: a lock_timeout changed on the probe\'s connection after connect is refused before any DDL', { skip: !live, timeout: 120000 }, async () => {
+  const pg = (await import('pg')).default;
+  const client = new pg.Client(clientConfig(resolvePgUri().uri));
+  const schema = scratchSchemaName();
+  let r; let probeSchemaRows; let shown;
   try {
     await client.connect();
-    before = await countScratch();
-    await client.query(`CREATE SCHEMA ${shadow}`);
-    t.diagnostic(`shadow schema left in place: ${shadow} (created by this test; nothing is dropped)`);
-    await client.query(`CREATE DOMAIN ${shadow}.vector AS pg_catalog.int4`);
-    for (const [fn, type] of [['always_true_oid', 'pg_catalog.oid'], ['always_true_name', 'pg_catalog.name'], ['always_true_char', 'pg_catalog."char"']]) {
-      await client.query(`CREATE FUNCTION ${shadow}.${fn}(${type}, ${type}) RETURNS pg_catalog.bool LANGUAGE sql IMMUTABLE AS 'SELECT true'`);
-      await client.query(`CREATE OPERATOR ${shadow}.= (LEFTARG = ${type}, RIGHTARG = ${type}, FUNCTION = ${shadow}.${fn})`);
-    }
-    await client.query(`SET search_path = ${shadow}, pg_catalog, public`);
-    control = (await client.query(UNQUALIFIED_GUARD)).rows[0].ok;
+    shown = (await client.query('SHOW lock_timeout')).rows[0].lock_timeout;
+    await client.query('SET lock_timeout = 0');
     r = await runProbe(client, {
       schema, rows: 200, dims: 8, scopeSizes: [20], broad: true, nq: 2, k: 10, builds: 1,
       arms: ['forced'], iterative: ['relaxed_order'], efSearch: [40], m: 16, efConstruction: 64,
       seed: 1, topics: 5, noise: 0.35,
     });
-    // runProbe ends with RESET ALL, which restores the session's default search_path; the reads below are
-    // qualified anyway
     probeSchemaRows = (await client.query('SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname OPERATOR(pg_catalog.=) $1::pg_catalog.name', [schema])).rows.length;
-    after = await countScratch();
   } finally { await client.end().catch(() => {}); }
-  assert.equal(control, true, 'CONTROL: the unqualified guard must be fooled by the shadow, or the shadow did not take effect');
-  assert.match(r.error ?? '', /is not the vector extension's type/);
+  assert.equal(shown, '30s', 'the startup lock_timeout was in effect before the SET');
+  assert.equal(r.error, "the connection's session settings differ from what the tool set at connect (lock_timeout); refusing before any DDL. Nothing was created.");
   assert.equal(r.schemaCreated, false);
   assert.equal(probeSchemaRows, 0, `no scratch schema ${schema} exists`);
-  assert.equal(after, before, 'pg_namespace holds no new pgfr_ scratch schema');
 });

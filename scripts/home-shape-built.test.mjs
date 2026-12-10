@@ -429,6 +429,10 @@ test('both agent guides cite the dated measurements in the published data, in di
   assert.deepEqual(guide.tools.map(tool => tool.name), tools.map(tool => tool.title));
   assert.ok(markdown.startsWith('# Odin Labs R&D\n\n> ' + guide.summary));
   assert.ok(Number.isFinite(Date.parse(guide.generatedAt)));
+  // The expected metric of each published witness tool, pinned here independently of the guide's own table.
+  const metricIds = { 'Test Witness': 'defects-detected', 'Migration Witness': 'declared-preservation', 'CI Witness': 'controlled-corrections' };
+  // Known-red: a guide table that points a published tool at another metric fails here.
+  assert.deepEqual(Object.fromEntries(projects.map(key => [toolGuide[key].title, witnessMeasures[key]?.[0]])), metricIds);
   // A tool's witness result must come from that tool's own record: the record's project is the tool's key.
   const citesOwnRecord = (tool, record) => record.project === Object.keys(toolGuide).find(key => toolGuide[key].title === tool.name);
   const witnessCited = guide.tools.filter(tool => tool.latestResult.dataUrl.includes('data/witnesses/'));
@@ -450,7 +454,7 @@ test('both agent guides cite the dated measurements in the published data, in di
       numbers = [record.runs.filter(run => run.passed).length, record.runs.length];
     } else {
       assert.ok(citesOwnRecord(tool, record), tool.name);
-      const metric = record.metrics.find(metric => metric.id === witnessMeasures[record.project][0]);
+      const metric = record.metrics.find(metric => metric.id === metricIds[tool.name]);
       numbers = [metric.numerator, metric.denominator];
     }
     assert.deepEqual(text.match(/\d+/g).map(Number), numbers, tool.name);

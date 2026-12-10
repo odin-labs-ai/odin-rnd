@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { sessionAnswer } from './pg-fake-session.mjs';
 import { measureSettle } from '../src/meter.mjs';
 import { pgvectorAdapter } from '../src/adapters/pgvector.mjs';
 
@@ -53,9 +54,9 @@ test('recheck-2 #16: the vector membership guard qualifies every catalog object 
     async query(q, params) {
       const sql = typeof q === 'string' ? q : q.text;
       queries.push(sql);
-      if (sql.startsWith('SELECT extversion')) return { rows: [{ extversion: '0.8.0' }] };
+      const session = sessionAnswer(sql);
+      if (session) return session;
       if (/to_regtype/.test(sql)) return { rows: [{ ok: true, resolved: 16385, owned: true }] };
-      if (sql.startsWith('SELECT current_setting')) return { rows: [{ pg: '17', vector: '0.8.0' }] };
       if (sql.startsWith('SELECT probe')) return { rows: [{ probe: params[0] }] };
       return { rows: [] };
     }
@@ -75,9 +76,9 @@ test('mirror: every catalog read before the guard is pg_catalog-qualified too (r
     async query(q, params) {
       const sql = typeof q === 'string' ? q : q.text;
       queries.push(sql);
-      if (sql.startsWith('SELECT extversion')) return { rows: [{ extversion: '0.8.0' }] };
+      const session = sessionAnswer(sql);
+      if (session) return session;
       if (/to_regtype/.test(sql)) return { rows: [{ ok: true }] };
-      if (sql.startsWith('SELECT current_setting')) return { rows: [{ pg: '17', vector: '0.8.0' }] };
       if (sql.startsWith('SELECT probe')) return { rows: [{ probe: params[0] }] };
       return { rows: [] };
     }
@@ -92,5 +93,5 @@ test('mirror: every catalog read before the guard is pg_catalog-qualified too (r
     for (const rel of q.matchAll(/\bFROM\s+([A-Za-z_."]+)/g)) assert.match(rel[1], /^pg_catalog\./, `unqualified relation in: ${q}`);
     for (const cast of q.matchAll(/::\s*([A-Za-z_."]+)/g)) assert.match(cast[1], /^pg_catalog\./, `unqualified cast in: ${q}`);
   }
-  assert.ok(catalogReads.some((q) => q === "SELECT extversion FROM pg_catalog.pg_extension WHERE extname OPERATOR(pg_catalog.=) 'vector'::pg_catalog.name"));
+  assert.ok(catalogReads.some((q) => q === "SELECT e.extversion, n.nspname FROM pg_catalog.pg_extension e JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) e.extnamespace WHERE e.extname OPERATOR(pg_catalog.=) 'vector'::pg_catalog.name"));
 });
