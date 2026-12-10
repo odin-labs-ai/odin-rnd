@@ -225,9 +225,11 @@ no config value in a validation message, a fixture that is not an object with a 
 dropped or over-matching alias and refusing a control whose only fixture is empty, aggregation, separation at full
 precision over sixty distinct reps, a duplicated call cell (in a scored log and, failed or not, in a retry log), a call
 row for an unpinned model, an empty or missing session models list and a call row with a non-boolean `ok`, a bad
-`rep` or no numeric `costUsd` refused, control labels, the served-id flag and the record, short writes giving the same
-log, record and report as normal writes, a failed record write or close leaving the record (or, with `--overwrite`,
-the old record intact and the temporary file) in place and named, with the close never retried, no delete call anywhere in the tool's source, a replaced record keeping its
+`rep` or no numeric `costUsd` refused, control labels, the served-id flag and the record, short writes forced at
+`fs.writeSync` itself on the log, the record and the report (each shown to receive one) giving the same three outputs
+as normal writes, a failed record write or close leaving the record (or, with `--overwrite`, the old record intact
+and the temporary file) in place and named, with every close attempt on the descriptor counted to show the failed
+close is never retried, no delete call anywhere in the tool's source, a replaced record keeping its
 permission bits, the record built from the rows the run wrote when the log is rotated mid-run, the planned-call bound
 for ordinary and retry runs, the plan's named selection, and the runner and the CLI against a fake fetch (budget stop,
 the charge for each kind of response including a 4xx whose body is not OpenRouter's error payload, a failed self-test
@@ -235,7 +237,9 @@ reported without any config value, the config name absent from the output of pla
 rollback or release that deletes nothing and names the paths it claimed, a log rotated during the listing fetch left in
 place with no advice to remove it, a file already at the record's temporary name left in place, an empty, non-text or
 finish_reason "error" reply
-recorded as failed, refused prices including blank or non-numeric ones, key redaction in any field, one call at a time
+recorded as failed, refused prices including blank or non-numeric ones, the key sent only in the authorization header
+(absent from every request's URL, other headers and body, with the prompt sent exactly as the config gives it), key
+redaction in any field, one call at a time
 in queue order with the next request only after the previous body is read and its row written, no automatic retry, a
 failed log write ending the run, existing or racing output paths (including a file that appears between any check and
 the open, which only an exclusive create refuses), an unknown or inherited-name command and an unknown option never
@@ -276,3 +280,25 @@ that it stays empty) as one more, so it reports 147.
 - The tool assumes no other process renames or replaces its output files while it runs; a name it reports may then point at the replacement.
 - Only the first `{{TASK}}` in a form's template is replaced with the task; any other placeholder in a template (a
   second `{{TASK}}`, or something like `{{AUDIENCE}}`) is sent to the model as written.
+- A retry log is checked for one session row, duplicate cells, the `ok`/`rep`/`costUsd` fields and the prompt hash,
+  but not that its session row pinned the retried model (an empty, missing or different models list is not refused).
+  A hand-edited log can therefore select a failed cell for any model named in `--models`.
+- `score` checks a log's structure, not where it came from: a log written or edited by hand whose session row pins a
+  model with no `id` and whose call rows carry no `model` is scored, with that model unnamed (`null`) in the record.
+- The zero charge for a 4xx refusal trusts the body's shape: a 4xx that carries OpenRouter's error payload and no
+  usage is charged zero even if it also carries generated text, so a provider that bills such a response can push the
+  real spend past `--budget-usd`.
+- A control fixture that carries its own `form` is scored under that form in the self-test, not under its control's
+  form. Leave `form` off control fixtures. Live control rows are always scored under the control's form.
+- If one product's alias appears inside another's with no letter, digit or underscore next to it (`db` inside `*db`,
+  `redis` inside `redis-stack`), a reply naming the longer alias also counts the shorter product as named and
+  suggested, and it can take the first pick. Keep catalog aliases from nesting, or add a fixture that pins the
+  expected result.
+- After a label opened with `_` and not closed before the colon (`_Top pick: _db`), a product that starts with `_`
+  loses that underscore: it is read as the label's closing emphasis, so the line is scored as naming `db` (or, when
+  the catalog has no `db` alias, as naming no product, so the reply has no first pick).
+- A whole-line italic pick line such as `_Top pick: PostgreSQL_` records no first pick and no suggestion, and does not
+  even count PostgreSQL as mentioned: the closing `_` touches the name, and an alias matches only when the
+  characters next to it are not letters, digits or underscores. The reply still passes the shipped format check.
+- An Alternatives heading followed by a list counts only `-`, `•` or numbered items as suggestions. Items marked `*`
+  or `+`, or inside a `>` quote, end the list and count as mentions only, so such replies lower the suggested rate.

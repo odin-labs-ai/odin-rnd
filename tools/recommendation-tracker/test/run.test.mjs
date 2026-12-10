@@ -25,8 +25,9 @@ function fakeFetch(reply) {
   const seen = [];
   const f = async (url, init) => {
     // The runner sends its body as a one-shot stream: read it as the transport would.
-    const body = JSON.parse(await new Response(init.body).text());
-    seen.push({ url, headers: init.headers, body });
+    const rawBody = await new Response(init.body).text();
+    const body = JSON.parse(rawBody);
+    seen.push({ url, headers: init.headers, body, rawBody });
     const { status = 200, json, raw } = reply(body, seen.length);
     return { ok: status >= 200 && status < 300, status, text: async () => (raw !== undefined ? raw : JSON.stringify(json)) };
   };
@@ -65,9 +66,27 @@ test('a run writes session, call and end rows; the key is only in the authorizat
     assert.deepEqual(rows.map(r => r.kind), ['session', 'call', 'call', 'end']);
     assert.equal(rows[0].configSha256, cfg.sha256);
     assert.ok(!readFileSync(out, 'utf8').includes(FAKE_KEY), 'the key must never reach the log');
-    assert.equal(fetchImpl.seen[0].headers.authorization, `Bearer ${FAKE_KEY}`);
     assert.equal(fetchImpl.seen[0].body.max_tokens, 100);
     assert.deepEqual(fetchImpl.seen[0].body.usage, { include: true });
+    // Every request: the key is in the authorization header and nowhere else. Not in the URL, not in any other header
+    // (names or values), and not anywhere in the body (the prompt, the model, every field, as raw text). The key's
+    // first 20 characters are checked too, so a partial or re-encoded copy is caught.
+    assert.equal(fetchImpl.seen.length, 2);
+    for (const [i, req] of fetchImpl.seen.entries()) {
+      const where = `request ${i + 1}`;
+      assert.equal(req.headers.authorization, `Bearer ${FAKE_KEY}`, where);
+      for (const part of [FAKE_KEY, FAKE_KEY.slice(0, 20), FAKE_KEY.slice(-20)]) {
+        assert.ok(!String(req.url).includes(part), `${where}: the key is in the URL`);
+        assert.ok(!req.rawBody.includes(part), `${where}: the key is in the body`);
+        for (const [name, value] of Object.entries(req.headers)) {
+          if (name.toLowerCase() === 'authorization') continue;
+          assert.ok(!name.includes(part) && !String(value).includes(part), `${where}: the key is in the ${name} header`);
+        }
+      }
+      // The prompt sent is exactly the prompt the config gives, with nothing appended.
+      assert.equal(req.body.messages.length, 1, where);
+      assert.equal(req.body.messages[0].content, promptList(cfg).find(p => p.promptId === (i === 0 ? 'cms:advice' : 'cms:agent')).text, where);
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

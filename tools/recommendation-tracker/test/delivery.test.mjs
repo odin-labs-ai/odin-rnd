@@ -114,23 +114,51 @@ test('a run whose every write is short writes the same log rows, record and repo
   const fetchImpl = async url => (String(url).endsWith('/models')
     ? { ok: true, status: 200, json: async () => listingJson }
     : { ok: true, status: 200, text: async () => okJson('Top pick: Redis') });
-  const half = (f, buf, off, len) => writeSync(f, buf, off, Math.max(1, Math.floor(len / 2)));
+  const openOrig = fs.openSync, writeOrig = fs.writeSync, closeOrig = fs.closeSync;
+  /**
+   * Short writes forced at the filesystem boundary, not through the tool's own writeImpl option: fs.writeSync itself
+   * writes at most half of what it is asked for, on every descriptor opened under the run's folder, whichever writer
+   * calls it. A writer that does not loop over short writes therefore leaves a truncated file. `shortened` records
+   * each output that received a short write, so the test can prove all three did.
+   */
+  const forceShortWrites = dir => {
+    const paths = new Map(), shortened = new Set();
+    fs.openSync = (p, ...rest) => { const fd = openOrig(p, ...rest); if (String(p).startsWith(dir)) paths.set(fd, String(p)); else paths.delete(fd); return fd; };
+    fs.closeSync = fd => { paths.delete(fd); return closeOrig(fd); };
+    fs.writeSync = (fd, data, ...rest) => {
+      const p = paths.get(fd);
+      if (!p) return writeOrig(fd, data, ...rest);
+      const buf = typeof data === 'string' ? Buffer.from(data, typeof rest[1] === 'string' ? rest[1] : 'utf8') : data;
+      const off = typeof data === 'string' ? 0 : (rest[0] ?? 0);
+      const len = typeof data === 'string' ? buf.length : (rest[1] ?? buf.length - off);
+      const n = len > 1 ? Math.floor(len / 2) : len;
+      if (n < len) shortened.add(p);
+      return writeOrig(fd, buf, off, n);
+    };
+    syncBuiltinESMExports();
+    return shortened;
+  };
+  const restore = () => { fs.openSync = openOrig; fs.writeSync = writeOrig; fs.closeSync = closeOrig; syncBuiltinESMExports(); };
   /** One deterministic run in its own folder; returns its three outputs, minus the fields that carry a time. */
-  const runOnce = async writeImpl => {
+  const runOnce = async short => {
     const dir = tmp();
     try {
       writeFileSync(join(dir, 'key'), `${KEY}\n`);
       const out = join(dir, 'rows.jsonl');
-      const r = await cli(['run', '--spend', '--models', 'example/model-a', '--budget-usd', '1', '--out', out, '--key-file', join(dir, 'key'), '--prompts', 'cms:advice,cms:agent', '--reps', '1'],
-        writeImpl ? { fetchImpl, writeImpl } : { fetchImpl });
+      const shortened = short ? forceShortWrites(dir) : null;
+      let r;
+      try {
+        r = await cli(['run', '--spend', '--models', 'example/model-a', '--budget-usd', '1', '--out', out, '--key-file', join(dir, 'key'), '--prompts', 'cms:advice,cms:agent', '--reps', '1'], { fetchImpl });
+      } finally { if (short) restore(); }
       assert.equal(r.code, 0, r.err);
+      if (short) assert.deepEqual([...shortened].sort(), [out, join(dir, 'rows.record.json'), join(dir, 'rows.report.md')].sort(), 'each of the three outputs received a short write');
       const rows = rowsOf(out).map(({ at, ms, ...rest }) => rest);
       const rec = JSON.parse(readFileSync(join(dir, 'rows.record.json'), 'utf8'));
       delete rec.generatedAt; delete rec.log.sha256; delete rec.log.startedAt;
       return { rows, rec, report: readFileSync(join(dir, 'rows.report.md'), 'utf8') };
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+    } finally { restore(); rmSync(dir, { recursive: true, force: true }); }
   };
-  const normal = await runOnce(null), short = await runOnce(half);
+  const normal = await runOnce(false), short = await runOnce(true);
   assert.deepEqual(short.rows, normal.rows);
   assert.deepEqual(short.rec, normal.rec);
   // The whole report, byte for byte: a report written by one short write would hold only its first half.
@@ -367,23 +395,39 @@ test('score --record-out: an error on close (EIO, as NFS or a quota report it) f
   const dir = tmp();
   const openOrig = fs.openSync, closeOrig = fs.closeSync;
   try {
-    let recordFds = new Set(), closes = 0;
-    fs.openSync = (p, ...rest) => { const fd = openOrig(p, ...rest); if (String(p).startsWith(dir)) recordFds.add(fd); return fd; };
-    // The record's descriptor closes, then reports EIO, as a filesystem that flushes at close would.
-    fs.closeSync = fd => { if (recordFds.has(fd)) { closes++; recordFds.delete(fd); closeOrig(fd); throw Object.assign(new Error('i/o error'), { code: 'EIO' }); } return closeOrig(fd); };
+    // Every descriptor opened under the test folder is tracked, and EVERY close attempt on it is counted, the first
+    // and any retry alike. The first attempt really closes it and then reports EIO, as a filesystem that flushes at
+    // close would; a retry is counted and answered with EBADF (the descriptor is gone) without touching any other
+    // file. A descriptor number reused by a later open of another file stops being tracked.
+    let tracked = [];
+    fs.openSync = (p, ...rest) => {
+      const fd = openOrig(p, ...rest);
+      for (const t of tracked) if (t.fd === fd && t.closed) t.reused = true;
+      if (String(p).startsWith(dir)) tracked.push({ fd, attempts: 0, closed: false, reused: false });
+      return fd;
+    };
+    fs.closeSync = fd => {
+      const t = tracked.findLast(x => x.fd === fd && !x.reused);
+      if (!t) return closeOrig(fd);
+      t.attempts++;
+      if (t.closed) throw Object.assign(new Error('bad file descriptor'), { code: 'EBADF' });
+      t.closed = true;
+      closeOrig(fd);
+      throw Object.assign(new Error('i/o error'), { code: 'EIO' });
+    };
     syncBuiltinESMExports();
     const rec = join(dir, 'record.json');
     const r = await cli(['score', rowsFixture, '--record-out', rec]);
     assert.equal(r.code, 1, `a close error must fail the record: ${r.err}`);
     assert.match(r.err, /--record-out could not be written \(EIO\); incomplete, created by this run: /);
-    assert.equal(closes, 1, 'the failed close is not retried');
+    assert.deepEqual(tracked.map(t => t.attempts), [1], 'one descriptor (the record), closed exactly once: the failed close is not retried');
     // With --overwrite the same close error fails the record and leaves the old one unchanged.
     writeFileSync(rec, 'the earlier record\n');
-    recordFds = new Set(); closes = 0;
+    tracked = [];
     const o = await cli(['score', rowsFixture, '--record-out', rec, '--overwrite']);
     assert.equal(o.code, 1, o.err);
     assert.match(o.err, /--record-out could not be written \(EIO\); the existing file is unchanged/);
-    assert.equal(closes, 1);
+    assert.deepEqual(tracked.map(t => t.attempts), [1], 'one descriptor (the temporary file), closed exactly once');
     fs.openSync = openOrig; fs.closeSync = closeOrig; syncBuiltinESMExports();
     assert.equal(readFileSync(rec, 'utf8'), 'the earlier record\n');
   } finally {
