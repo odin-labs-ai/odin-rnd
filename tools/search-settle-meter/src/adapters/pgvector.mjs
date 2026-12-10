@@ -22,13 +22,27 @@
 import { MeterError, driverFailure } from '../errors.mjs';
 
 export const NO_VECTOR_EXTENSION = 'the pgvector extension is not installed in this database. The meter does not install it (an extension is database-wide, outside the scratch schema): have the database owner run CREATE EXTENSION vector, or run it yourself on a throwaway database';
-export const VECTOR_NOT_ON_PATH = 'the pgvector extension is installed, but the type `vector` does not resolve on this connection\'s search_path (the extension lives in a schema outside it). The meter names the type unqualified: put that schema on the role\'s search_path, or use a throwaway database where the extension is in public';
-export const VECTOR_SHADOWED = 'the type `vector` that resolves on this connection\'s search_path is not the pgvector extension\'s type (a same-named type in an earlier schema shadows it). The meter names the type unqualified: fix the search_path, or use a throwaway database without the other type';
+export const VECTOR_NOT_MEMBER = 'the type `vector` that resolves on this connection\'s search_path is not a member of the pgvector extension: either no type of that name resolves (the extension lives in a schema outside the path), or a same-named type in an earlier schema shadows it. The meter names the type unqualified: fix the search_path, or use a throwaway database where the extension is in public and no other type is named vector';
+// The membership guard, word for word the same as tools/pgvector-filter-recall/src/sql.mjs VECTOR_TYPE_CHECK. The
+// only name resolved through the connection's search_path is the candidate type: the literal 'vector' handed to
+// pg_catalog.to_regtype. Everything else is pg_catalog-qualified (the two relations, the function, every `=` as
+// OPERATOR(pg_catalog.=), every cast target), so no schema placed ahead of pg_catalog on the path can supply a
+// same-named relation, function or operator that makes an unrelated type look like the extension's.
+export const EXTENSION_READ = "SELECT extversion FROM pg_catalog.pg_extension WHERE extname OPERATOR(pg_catalog.=) 'vector'::pg_catalog.name";
+export const VECTOR_TYPE_CHECK ="SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_extension e ON e.oid OPERATOR(pg_catalog.=) d.refobjid WHERE d.classid OPERATOR(pg_catalog.=) 'pg_catalog.pg_type'::pg_catalog.regclass::pg_catalog.oid AND d.objid OPERATOR(pg_catalog.=) pg_catalog.to_regtype('vector'::pg_catalog.text)::pg_catalog.oid AND d.refclassid OPERATOR(pg_catalog.=) 'pg_catalog.pg_extension'::pg_catalog.regclass::pg_catalog.oid AND d.deptype OPERATOR(pg_catalog.=) 'e'::pg_catalog.\"char\" AND e.extname OPERATOR(pg_catalog.=) 'vector'::pg_catalog.name) AS ok";
 // pgvector's HNSW index on the `vector` type takes at most 2000 dimensions.
 export const MAX_DIMS = 2000;
 // null when `dims` is usable here, else the refusal; the constructor and the CLI's --help path both use it.
 export const dimsProblem = (dims) => (Number.isInteger(dims) && dims >= 1 && dims <= MAX_DIMS ? null : `--dims for pgvector must be an integer from 1 to ${MAX_DIMS} (the most an HNSW index on the vector type takes)`);
-export function pgvectorAdapter({ uri, dims, schema = `settle_meter_${Date.now().toString(36)}_${Math.floor(Math.random() * 36 ** 4).toString(36)}`, loadDriver = async () => (await import('pg')).default, connectTimeoutMs = 15000, setupStepTimeoutMs = 30000 }) {
+// Server-side bounds for every statement of the session, sent as startup parameters (so they are the session's
+// defaults; the meter's own SETs touch only planner settings). lock_timeout: a statement waiting on another session's
+// lock (CREATE SCHEMA behind an open transaction) fails after 30 s. statement_timeout: above the longest single
+// statement the meter runs. Setup statements and writes are given up client-side after 30 s, and a search after
+// --give-up-ms plus the meter's 10 s grace; statementTimeoutFor() adds 60 s to that, so the server cancels a
+// statement only after the meter has stopped waiting for it. PostgreSQL takes at most 2147483647 ms.
+export const LOCK_TIMEOUT_MS = 30_000;
+export const statementTimeoutFor = (giveUpMs) => Math.min(2147483647, Math.max(30_000, giveUpMs + 10_000) + 60_000);
+export function pgvectorAdapter({ uri, dims, schema = `settle_meter_${Date.now().toString(36)}_${Math.floor(Math.random() * 36 ** 4).toString(36)}`, loadDriver = async () => (await import('pg')).default, connectTimeoutMs = 15000, setupStepTimeoutMs = 30000, statementTimeoutMs = statementTimeoutFor(120000) }) {
   if (!/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) throw new Error('scratch schema must be a lower-case SQL identifier');
   if (dimsProblem(dims)) throw new Error(dimsProblem(dims));
   let client;
@@ -49,7 +63,7 @@ export function pgvectorAdapter({ uri, dims, schema = `settle_meter_${Date.now()
     let pg;
     try { pg = await loadDriver(); } catch (e) { throw driverFailure('pgvector', 'driver load', e); }
     try {
-      client = new pg.Client({ connectionString: uri, connectionTimeoutMillis: connectTimeoutMs });
+      client = new pg.Client({ connectionString: uri, connectionTimeoutMillis: connectTimeoutMs, lock_timeout: LOCK_TIMEOUT_MS, statement_timeout: statementTimeoutMs });
     } catch (e) { throw driverFailure('pgvector', 'connection-string parse', e); }
     client.on('error', (e) => { if (!lost) lost = driverFailure('pgvector', 'connection', e); });
   }
@@ -62,14 +76,14 @@ export function pgvectorAdapter({ uri, dims, schema = `settle_meter_${Date.now()
       try {
         await init();
         await client.connect();
-        const ext = (await setupQuery("SELECT extversion FROM pg_extension WHERE extname = 'vector'")).rows[0];
+        // The one catalog read before the guard, qualified like the guard (relation, operator, cast): an `=` from a
+        // schema ahead of pg_catalog on the search_path must not decide it either. (The scratch name needs no
+        // existence read: CREATE SCHEMA itself refuses an existing name.)
+        const ext = (await setupQuery(EXTENSION_READ)).rows[0];
         if (!ext) throw new MeterError(NO_VECTOR_EXTENSION);
         // The scratch table, the casts and the operator all name the type unqualified, so the `vector` that resolves on
-        // this connection's search_path must exist (an extension installed into a schema outside it does not) and
-        // must be the extension's own type, compared by OID: a same-named type in an earlier schema would shadow it.
-        const type = (await setupQuery(`SELECT to_regtype('vector')::oid AS resolved, EXISTS (SELECT 1 FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid WHERE e.extname = 'vector' AND d.refclassid = 'pg_extension'::regclass AND d.classid = 'pg_type'::regclass AND d.deptype = 'e' AND d.objid = to_regtype('vector')::oid) AS owned`)).rows[0];
-        if (!type?.resolved) throw new MeterError(VECTOR_NOT_ON_PATH);
-        if (type.owned !== true) throw new MeterError(VECTOR_SHADOWED);
+        // this connection's search_path must be a member of the vector extension (VECTOR_TYPE_CHECK), before any DDL.
+        if ((await setupQuery(VECTOR_TYPE_CHECK)).rows[0]?.ok !== true) throw new MeterError(VECTOR_NOT_MEMBER);
         // Named before the statement is sent: a CREATE SCHEMA the server committed but whose reply was lost (a
         // query_timeout, a dropped connection, the meter's setup deadline) still leaves the name in the report,
         // marked unconfirmed. Only the server's "already exists" (not this run's) clears it.

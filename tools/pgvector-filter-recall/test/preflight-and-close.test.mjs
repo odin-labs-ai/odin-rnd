@@ -229,5 +229,7 @@ test('#19 live test: a stalled server fails the live test within the connect tim
   assert.equal(result.signal, null, `the live test hung and was killed after ${secs.toFixed(1)} s`);
   assert.notEqual(result.code, 0, 'the live test fails on a server that never answers');
   assert.ok(secs < 25, `took ${secs.toFixed(1)} s`);
-  assert.match(result.out, /# fail 1/);
+  // every live case (the recall case and the shadow case) fails on the stalled connect; none passes
+  assert.match(result.out, /# fail [1-9]/);
+  assert.match(result.out, /# pass 0/);
 });

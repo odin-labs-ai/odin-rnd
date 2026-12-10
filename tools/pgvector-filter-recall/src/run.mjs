@@ -23,9 +23,11 @@ export async function runProbe(client, cfg, { log = () => {} } = {}) {
   const cells = new Map();
   try {
     report.server = (await q("SELECT current_setting('server_version') AS v")).rows[0].v;
-    if ((await q('SELECT 1 FROM pg_namespace WHERE nspname = $1', [schema])).rows.length) throw new Error(`schema ${schema} already exists; the probe only writes into a new scratch schema of its own`);
+    // The catalog reads before any DDL are pg_catalog-qualified (relation, operator, cast), like the membership
+    // guard: an `=` from a schema ahead of pg_catalog on the search_path must not decide them either.
+    if ((await q('SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname OPERATOR(pg_catalog.=) $1::pg_catalog.name', [schema])).rows.length) throw new Error(`schema ${schema} already exists; the probe only writes into a new scratch schema of its own`);
     // The probe never installs the extension: it is database-wide and outside the scratch schema. Check first, create nothing if it is missing.
-    const ext = (await q("SELECT extversion FROM pg_extension WHERE extname = 'vector'")).rows[0];
+    const ext = (await q("SELECT extversion FROM pg_catalog.pg_extension WHERE extname OPERATOR(pg_catalog.=) 'vector'::pg_catalog.name")).rows[0];
     if (!ext) throw new Error('the vector extension is not installed in this database; install it yourself on a throwaway database you own (CREATE EXTENSION vector;). The probe never installs it.');
     report.pgvector = ext.extversion;
     if (!(await q(VECTOR_TYPE_CHECK)).rows[0]?.ok) throw new Error("the type `vector` on this connection's search_path is not the vector extension's type (no extension-membership record links it to the vector extension: the extension's schema is not on the search_path, another type named vector comes first, or the type of that name is not the extension's); put the extension's schema first on the search_path of the role or database you connect as. Nothing was created.");

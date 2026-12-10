@@ -137,7 +137,7 @@ test('create-only: every statement of a full run (both arms, all modes, postfilt
   const pg = fakePg();
   const r = await runProbe(pg, small({ arms: ['forced', 'planner'], iterative: ['off', 'relaxed_order', 'strict_order'], includePostfilter: true }));
   assert.equal(r.error, undefined, r.error);
-  for (const kind of ['INSERT INTO pgfr_test.items (', 'SELECT 1 FROM pg_namespace', 'EXPLAIN (FORMAT JSON) SELECT id, d FROM (', 'CREATE INDEX items_b2_hnsw']) {
+  for (const kind of ['INSERT INTO pgfr_test.items (', 'SELECT 1 FROM pg_catalog.pg_namespace', 'EXPLAIN (FORMAT JSON) SELECT id, d FROM (', 'CREATE INDEX items_b2_hnsw']) {
     assert.ok(pg.statements.some((s) => s.startsWith(kind)), `the run issued ${kind}`);
   }
   const bad = pg.statements.filter((s) => !isCreateOnly(s) || s.includes(';'));

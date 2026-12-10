@@ -68,7 +68,7 @@ function fakePg({ queries = [], resolved = 16385, owned = true, createSchema = '
       const sql = typeof q === 'string' ? q : q.text;
       queries.push(sql);
       if (sql.startsWith('SELECT extversion')) return { rows: [{ extversion: '0.8.0' }] };
-      if (sql.startsWith('SELECT to_regtype')) return { rows: [{ resolved, owned }] };
+      if (sql.includes('pg_catalog.to_regtype')) return { rows: [{ ok: Boolean(resolved) && owned }] };
       if (sql.startsWith('CREATE SCHEMA') && createSchema === 'lost') throw new Error('Query read timeout'); // committed, reply lost
       if (sql.startsWith('SELECT current_setting')) return { rows: [{ pg: '17', vector: '0.8.0' }] };
       if (sql.startsWith('SELECT probe')) return { rows: [{ probe: params[0] }] };
@@ -100,10 +100,10 @@ test('#14: a CREATE SCHEMA whose reply is lost still names the schema, marked un
 test('#15: a `vector` type that is not the extension\'s own (shadowed) stops setup before CREATE SCHEMA', async () => {
   const queries = [];
   const r = await measureSettle(pgvectorAdapter({ uri: 'postgresql://h:5432/d', dims: 4, schema: 'settle_meter_c15', loadDriver: fakePg({ owned: false, queries }) }), { n: 1 });
-  assert.match(r.error ?? '', /is not the pgvector extension's type/);
+  assert.match(r.error ?? '', /is not a member of the pgvector extension/);
   assert.equal(r.scratch, undefined);
   assert.ok(!queries.some((q) => q.startsWith('CREATE')), queries.join(' | '));
-  assert.ok(queries.some((q) => /pg_depend/.test(q) && /deptype = 'e'/.test(q)), 'the type is not compared with the extension-owned type');
+  assert.ok(queries.some((q) => /pg_catalog\.pg_depend/.test(q) && /d\.deptype OPERATOR\(pg_catalog\.=\) 'e'/.test(q)), 'the type is not compared with the extension-owned type');
 });
 
 // ---- #16 --------------------------------------------------------------------------------------------------------

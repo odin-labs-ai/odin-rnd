@@ -29,16 +29,21 @@ private first, then type the connection string into it with an editor, so the se
 command or in shell history. Each create line below runs in the tool folder, where the first block left the shell
 (stay there). It creates the file in that folder and nowhere else: `test -f bin/search-settle-meter.mjs` checks that
 the current folder holds the meter, and in any other folder the line exits 1 without a message and creates nothing.
-Put credentials into the file only after its create line succeeded (exit 0, no error). For example, Atlas Local in
-a container on loopback:
+Enter credentials ONLY when the create line exited 0 (no error printed). If it failed, with `EEXIST` or any other
+error, enter nothing: an existing file keeps its own owner, type and permissions, which may expose a password typed
+into it. Remove or rename the existing path, then go back to the root of the clone and run the line again: run the
+first block's `cd tools/search-settle-meter && pnpm install --frozen-lockfile` again, then the create line. Reusing an
+existing file is not supported.
+For example, Atlas Local in a container on loopback:
 
 ```
 test -f bin/search-settle-meter.mjs && node -e "require('fs').closeSync(require('fs').openSync('conn.env', 'wx', 0o600))"
 ```
 
 `wx` creates `conn.env` owner-only and refuses any path that already exists, a FIFO included, with an EEXIST error
-and nothing changed, so rerunning it never empties a file you already filled. Only after the line succeeded (exit
-0), open `conn.env` in an editor and add one line `ATLAS_URI=mongodb://127.0.0.1:27017/?directConnection=true`
+and nothing changed, so rerunning it never empties a file you already filled. Enter credentials ONLY when this line
+exited 0; if it failed, enter nothing, remove or rename the existing path, then go back to the root of the clone and
+run the line again (the first block's `cd`, then this line). After the line exited 0, open `conn.env` in an editor and add one line `ATLAS_URI=mongodb://127.0.0.1:27017/?directConnection=true`
 (with `<user>:<password>@` after `mongodb://` if the container has auth). Then:
 
 ```
@@ -49,16 +54,22 @@ For pgvector, use a THROWAWAY database in which the `vector` extension is alread
 it and stops with exit 1 and a clear message when it is missing; it never installs it, because an extension is
 database-wide and outside the scratch schema the meter creates. On a throwaway database you own, run
 `CREATE EXTENSION vector;` once yourself. The meter names the type unqualified, so before creating any scratch it
-also checks that `vector` resolves on the connection's `search_path` (`to_regtype('vector')`) and that the type it
-resolves to is the one the `vector` extension owns (compared by OID through `pg_depend`), and stops with exit 1
-otherwise: an extension installed into a schema outside the path, or a same-named type in an earlier schema.
+also checks that the `vector` type resolving on the connection's `search_path` is a member of the `vector`
+extension (a `pg_depend` extension-membership row for its OID), and stops with exit 1 otherwise: an extension
+installed into a schema outside the path, or a same-named type in an earlier schema. Only the candidate name
+`'vector'` is looked up on the path; every catalog relation, function, operator (`OPERATOR(pg_catalog.=)`) and cast
+in that check is qualified with `pg_catalog`, so a schema placed ahead of `pg_catalog` cannot fake the answer. The
+SQL is the same, word for word, as in `tools/pgvector-filter-recall`. The one catalog read before it (the extension
+check) is qualified the same way.
 
 ```
 test -f bin/search-settle-meter.mjs && node -e "require('fs').closeSync(require('fs').openSync('pg.env', 'wx', 0o600))"
 ```
 
 `wx` creates `pg.env` owner-only and refuses any path that already exists, a FIFO included, with an EEXIST error
-and nothing changed. Only after the line succeeded (exit 0), open `pg.env` in an editor and add one line `PG_URI=postgresql://<user>:<password>@localhost:5432/db` (with the port your scratch server listens on). Then:
+and nothing changed. Enter credentials ONLY when this line exited 0; if it failed, enter nothing, remove or rename
+the existing path, then go back to the root of the clone and run the line again (the first block's `cd`, then this
+line). After the line exited 0, open `pg.env` in an editor and add one line `PG_URI=postgresql://<user>:<password>@localhost:5432/db` (with the port your scratch server listens on). Then:
 
 ```
 PG_CONNECTION_FILE=./pg.env node bin/search-settle-meter.mjs --target pgvector --n 50
@@ -143,7 +154,15 @@ does not finish within 10 s: such a run is reported as an error with the reason,
 time. Setup (connect, scratch creation, index build) that does not finish within 11 minutes stops the run the same
 way, after which the connection is closed and the report is written; that is above the 10 minutes `atlas` waits for
 its search index to become queryable. On `pgvector` each setup statement also carries a 30 s client-side
-`query_timeout` and the connect a 15 s `connectionTimeoutMillis`. On `atlas` the scratch check, the claiming
+`query_timeout` and the connect a 15 s `connectionTimeoutMillis`. The `pgvector` session also starts with two
+server-side limits, sent as startup parameters (so they are the session's defaults; the connection string cannot
+override them, since its only allowed parameters are `host`, `port` and `sslmode`): `lock_timeout` 30 s (a statement
+waiting on another session's lock, such as `CREATE SCHEMA` behind an open transaction, fails), and
+`statement_timeout` of the larger of 30 s and `--give-up-ms` + 10 s, plus 60 s (190 s with the defaults; at most
+2147483647 ms). The reason for that
+value: it must be above the longest single statement the meter runs. Setup statements and writes are given up
+client-side after 30 s, and a search after `--give-up-ms` plus the 10 s grace, so the limit adds 60 s to the
+longer of those two and the server cancels a statement only after the meter has stopped waiting for it. On `atlas` the scratch check, the claiming
 `createCollection` and each index-status read carry a 30 s `maxTimeMS`, a server-side limit: a server that stops answering is cut
 off by the 11-minute setup deadline only. A PostgreSQL connection that drops during the run
 is reported by class and code (for example `pgvector connection failed (ECONNRESET)`) and the run exits 1. Exit: 0 OK, 1 a probe was not returned by a search within `--give-up-ms`, or an error, 2 usage, report file
@@ -244,6 +263,11 @@ the search alone.
   accepts a repeated identical create; `--help` with an explicit `--target` exits 2 when an option does not fit that
   target; an unconfirmed schema is named for inspection with no removal recommended; a tab, CR or LF in a
   PostgreSQL URI is refused before parsing.
+- `test/review-fixes-5.test.mjs` (5 rows, no database, each red on the previous head): the PostgreSQL client's
+  startup settings, as the real driver builds them, carry `lock_timeout` 30000 and a finite `statement_timeout`
+  above the default give-up window plus grace, sized from `--give-up-ms`; the membership guard's SQL is word for
+  word that of `tools/pgvector-filter-recall` and runs before `CREATE SCHEMA`; every catalog read before the guard
+  is `pg_catalog`-qualified too (no bare `=`, qualified relations and casts).
 - `test/cross-tool-pg.test.mjs` (52 rows, no database): the same PostgreSQL URIs (valid ones, and ones with no
   host, no database, no port, a tab or carriage return, a repeated, disallowed, percent-encoded or empty query parameter name, a host or port given both after `@` and as
   a parameter, a port that does not parse or is outside 1-65535, a foreign scheme) go to this tool's resolver and to `tools/pgvector-filter-recall/src/connection.mjs`, imported
@@ -257,10 +281,18 @@ the search alone.
   Each names the scratch it left in a diagnostic before any assertion, so a failed run still says what to remove.
   With `SETTLE_LIVE=1`, a target is skipped only when nothing is configured for it; a configured target whose
   connection does not resolve fails its test (a variable set to an empty value counts as configured, and fails).
+- A third live test (pgvector) checks operator shadowing on a real server. It creates a new shadow schema named
+  `settleshadow_<id>` holding a type named `vector` (a domain over int4) and `=` operators that always return true
+  for `(oid, oid)`, `(name, name)` and `("char", "char")`, and puts it ahead of `pg_catalog` on the meter's own
+  session (`search_path = <shadow>, pg_catalog, public`, set right after connect). As a control, the guard without
+  the `pg_catalog` qualification must be fooled (return true). The meter must then end in ERROR with the membership
+  refusal, with no scratch schema created. The shadow schema is named in a diagnostic and left in place; nothing is
+  dropped. It needs a role that may create a schema, a domain, functions and operators (the owner of a throwaway
+  database), with the `vector` extension installed outside the shadow schema.
 
 ## Tests
 
-The first command runs all 141 tests; the 2 live ones skip without `SETTLE_LIVE=1` and a configured store. The
+The first command runs all 147 tests; the 3 live ones skip without `SETTLE_LIVE=1` and a configured store. The
 second runs the live ones too; replace each `...` with the path of your connection file.
 
 ```

@@ -70,7 +70,7 @@ export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSch
       if (!isCreateOnly(text)) throw new Error(`fake-pg: statement outside the create-only vocabulary: ${String(text).slice(0, 60)}`);
       const t = text;
       if (t.startsWith("SELECT current_setting('server_version')")) return { rows: [{ v: server }] };
-      if (t.startsWith('SELECT 1 FROM pg_namespace')) return { rows: schemas.has(params[0]) ? [{ '?column?': 1 }] : [] };
+      if (t.startsWith('SELECT 1 FROM pg_catalog.pg_namespace')) return { rows: schemas.has(params[0]) ? [{ '?column?': 1 }] : [] };
       if (t.startsWith('SELECT extversion')) return { rows: pgvector ? [{ extversion: pgvector }] : [] };
       // the extension-membership check: false when `vector` on the path is missing, shadowed by another type, or a
       // type that is not a member of the vector extension (an unrelated type that took a renamed type's name)

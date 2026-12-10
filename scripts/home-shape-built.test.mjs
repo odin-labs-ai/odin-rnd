@@ -416,7 +416,8 @@ test('both agent guides cite the dated measurements in the published data, in di
       const listed = synthetic.tools.find(tool => tool.name === toolGuide[key].title);
       assert.equal(listed?.latestResult.recordedAt, record.completedAt, key);
       assert.equal(listed?.latestResult.text, '1 of 2 transition checks passed.', key);
-      assert.ok(renderLlms(synthetic).includes(`[${toolGuide[key].title}](`) && renderLlms(synthetic).includes(`[Recorded ${record.completedAt}]`), key);
+      const row = `- [${listed.name}](${listed.url}): ${listed.checks} [Recorded ${record.completedAt}](${listed.latestResult.dataUrl}): 1 of 2 transition checks passed.`;
+      assert.ok(renderLlms(synthetic).split('\n').includes(row), key);
     } finally {
       if (had) witnessMeasures[key] = prior; else delete witnessMeasures[key];
     }
@@ -428,6 +429,14 @@ test('both agent guides cite the dated measurements in the published data, in di
   assert.deepEqual(guide.tools.map(tool => tool.name), tools.map(tool => tool.title));
   assert.ok(markdown.startsWith('# Odin Labs R&D\n\n> ' + guide.summary));
   assert.ok(Number.isFinite(Date.parse(guide.generatedAt)));
+  // A tool's witness result must come from that tool's own record: the record's project is the tool's key.
+  const citesOwnRecord = (tool, record) => record.project === Object.keys(toolGuide).find(key => toolGuide[key].title === tool.name);
+  const witnessCited = guide.tools.filter(tool => tool.latestResult.dataUrl.includes('data/witnesses/'));
+  assert.ok(witnessCited.length >= 2, 'at least two tools cite witness records');
+  // Known-red: two tools that cite each other's records fail the tie.
+  const recordOf = tool => JSON.parse(read(tool.latestResult.dataUrl.slice(guide.site.length)));
+  assert.equal(citesOwnRecord(witnessCited[0], recordOf(witnessCited[1])), false);
+  assert.equal(citesOwnRecord(witnessCited[1], recordOf(witnessCited[0])), false);
   for (const [i, tool] of guide.tools.entries()) {
     const { text, dataUrl, recordedAt } = tool.latestResult;
     assert.ok(dataUrl.startsWith(guide.site + 'data/'));
@@ -440,6 +449,7 @@ test('both agent guides cite the dated measurements in the published data, in di
     } else if (tool.name === 'Odin R&D experiment runner') {
       numbers = [record.runs.filter(run => run.passed).length, record.runs.length];
     } else {
+      assert.ok(citesOwnRecord(tool, record), tool.name);
       const metric = record.metrics.find(metric => metric.id === witnessMeasures[record.project][0]);
       numbers = [metric.numerator, metric.denominator];
     }

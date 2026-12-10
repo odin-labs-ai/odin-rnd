@@ -3,7 +3,7 @@ import { isConfigured, resolveUri } from '../src/connection.mjs';
 import { measureSettle } from '../src/meter.mjs';
 import { atlasVectorAdapter } from '../src/adapters/atlas-vector.mjs';
 import { pgvectorAdapter } from '../src/adapters/pgvector.mjs';
-import { reportThenAssertOk } from './live-support.mjs';
+import { reportThenAssertOk, shadowCaseThenAssertRefused } from './live-support.mjs';
 
 // Live tests: skipped unless SETTLE_LIVE=1, and a target is skipped only when NOTHING is configured for it
 // (none of ATLAS_URI / ATLAS_CONNECTION_FILE, PG_URI / PG_CONNECTION_FILE). A configured target whose connection
@@ -22,6 +22,10 @@ const skip = (t) => (!live ? 'set SETTLE_LIVE=1 to run' : isConfigured(t) ? fals
 test('live Atlas: every probe is returned by $vectorSearch within the give-up window (first-search count recorded)', { skip: skip('atlas') }, async (t) => {
   const r = await measureSettle(atlasVectorAdapter({ uri: resolveUri('atlas').uri, dims: 64 }), { n: 10, pollMs: 25, giveUpMs: 60000 });
   reportThenAssertOk(t, r);
+});
+
+test('live pgvector: a shadow schema ahead of pg_catalog (a `vector` type and always-true `=`) is refused before any DDL', { skip: skip('pgvector'), timeout: 120000 }, async (t) => {
+  await shadowCaseThenAssertRefused(t, resolveUri('pgvector').uri);
 });
 
 test('live pgvector: every probe is returned by the nearest-neighbour query within the give-up window (first-search count recorded)', { skip: skip('pgvector') }, async (t) => {

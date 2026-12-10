@@ -40,9 +40,52 @@ test('#9 membership: a vector type that is not a member of the vector extension 
   assert.ok(!pg.statements.some((s) => /^CREATE /.test(s)), 'nothing was created');
   const check = pg.statements.find((s) => s.includes('pg_depend'));
   assert.ok(check, 'a pg_depend membership check was issued');
-  for (const part of ['FROM pg_catalog.pg_depend d', 'JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid', "d.classid = 'pg_catalog.pg_type'::regclass",
-    "d.objid = pg_catalog.to_regtype('vector')::oid", "d.refclassid = 'pg_catalog.pg_extension'::regclass", "d.deptype = 'e'", "e.extname = 'vector'"]) {
+  for (const part of ['FROM pg_catalog.pg_depend d', 'JOIN pg_catalog.pg_extension e ON e.oid OPERATOR(pg_catalog.=) d.refobjid',
+    "d.classid OPERATOR(pg_catalog.=) 'pg_catalog.pg_type'::pg_catalog.regclass::pg_catalog.oid",
+    "d.objid OPERATOR(pg_catalog.=) pg_catalog.to_regtype('vector'::pg_catalog.text)::pg_catalog.oid",
+    "d.refclassid OPERATOR(pg_catalog.=) 'pg_catalog.pg_extension'::pg_catalog.regclass::pg_catalog.oid",
+    "d.deptype OPERATOR(pg_catalog.=) 'e'::pg_catalog.\"char\"", "e.extname OPERATOR(pg_catalog.=) 'vector'::pg_catalog.name"]) {
     assert.ok(check.includes(part), `the check carries ${part}`);
+  }
+});
+
+// Recheck-2 NEW-P1 (operator): nothing in the guard resolves through the search_path except the candidate type.
+// A schema placed ahead of pg_catalog could otherwise supply an `=` operator, a cast target type, a function or a
+// relation that fakes membership. Asserted on the SQL text (the lane runs it on real PostgreSQL).
+test('operator shadowing: every operator, cast, relation and function in the guard is pg_catalog-qualified; only \'vector\' is looked up on the path', async () => {
+  const pg = fakePg();
+  await runProbe(pg, small());
+  const sql = pg.statements.find((s) => s.includes('pg_depend'));
+  assert.ok(sql, 'the guard ran');
+  // strip string literals ('...' and "char"), so only SQL syntax is inspected
+  const bare = sql.replace(/'[^']*'/g, "''").replace(/"char"/g, 'CHAR_TYPE');
+  assert.doesNotMatch(bare.replace(/OPERATOR\(pg_catalog\.=\)/g, ''), /=|<|>/, 'no bare comparison operator');
+  const casts = [...bare.matchAll(/::([a-zA-Z_."]+)/g)].map((m) => m[1]);
+  assert.ok(casts.length >= 7, `casts found: ${casts.join(' ')}`);
+  for (const c of casts) assert.match(c, /^pg_catalog\./, `cast ::${c} is qualified`);
+  for (const rel of [...bare.matchAll(/\b(?:FROM|JOIN)\s+([\w.]+)/g)].map((m) => m[1])) assert.match(rel, /^pg_catalog\./, `relation ${rel} is qualified`);
+  for (const fn of [...bare.matchAll(/([\w.]+)\s*\(/g)].map((m) => m[1]).filter((f) => !/^(EXISTS|OPERATOR)$/i.test(f))) {
+    assert.match(fn, /^pg_catalog\./, `function ${fn} is qualified`);
+  }
+  // the one search_path lookup: the candidate type name, as a literal handed to pg_catalog.to_regtype
+  assert.ok(sql.includes("pg_catalog.to_regtype('vector'::pg_catalog.text)"));
+});
+
+// The two catalog reads that run before the guard (does the scratch schema exist; is the extension installed)
+// are qualified the same way. Unqualified, a shadow `=` for (name, name) makes the schema check report "already
+// exists" for any name, so a hostile search_path would stop the run before the guard ever ran (the live
+// shadow case in live.test.mjs needs to reach the guard).
+test('operator shadowing: the schema-exists and extension reads before the guard are pg_catalog-qualified too', async () => {
+  const pg = fakePg();
+  await runProbe(pg, small());
+  for (const [label, re] of [['schema exists', /pg_namespace/], ['extension', /pg_extension WHERE extname/]]) {
+    const sql = pg.statements.find((s) => re.test(s) && !s.includes('pg_depend'));
+    assert.ok(sql, `the ${label} read ran`);
+    const bare = sql.replace(/'[^']*'/g, "''");
+    assert.doesNotMatch(bare.replace(/OPERATOR\(pg_catalog\.=\)/g, ''), /=/, `${label}: no bare =`);
+    assert.match(bare, /OPERATOR\(pg_catalog\.=\)/, `${label}: the qualified operator`);
+    for (const rel of [...bare.matchAll(/\bFROM\s+([\w.]+)/g)].map((m) => m[1])) assert.match(rel, /^pg_catalog\./, `${label}: relation ${rel}`);
+    for (const c of [...bare.matchAll(/::([a-zA-Z_."]+)/g)].map((m) => m[1])) assert.match(c, /^pg_catalog\./, `${label}: cast ::${c}`);
   }
 });
 

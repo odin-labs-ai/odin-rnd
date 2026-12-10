@@ -23,9 +23,11 @@ export function assertInt(name, v, lo, hi) {
 // to a type that IS A MEMBER of the vector extension: a pg_depend row of kind 'e' from that type to the
 // extension. A name or schema match is not enough (a same-named type earlier on the path would shadow it, and a
 // renamed extension type can leave its old name to an unrelated type in the same schema). Checked before the
-// scratch schema is created. Catalog names are qualified with pg_catalog, so nothing on the path can shadow them.
-// Verified against the fake only; the live test and the lane's live run are where this SQL meets PostgreSQL.
-export const VECTOR_TYPE_CHECK = "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid WHERE d.classid = 'pg_catalog.pg_type'::regclass AND d.objid = pg_catalog.to_regtype('vector')::oid AND d.refclassid = 'pg_catalog.pg_extension'::regclass AND d.deptype = 'e' AND e.extname = 'vector') AS ok";
+// scratch schema is created. Every catalog relation, function, operator and cast is qualified with pg_catalog
+// (`OPERATOR(pg_catalog.=)`, `::pg_catalog.oid`), so no schema placed ahead of pg_catalog on the search_path can
+// supply a relation, a function or an equality operator that fakes the membership. The ONLY name resolved through
+// the connection's search_path is the candidate type, the string 'vector' handed to pg_catalog.to_regtype.
+export const VECTOR_TYPE_CHECK = "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_extension e ON e.oid OPERATOR(pg_catalog.=) d.refobjid WHERE d.classid OPERATOR(pg_catalog.=) 'pg_catalog.pg_type'::pg_catalog.regclass::pg_catalog.oid AND d.objid OPERATOR(pg_catalog.=) pg_catalog.to_regtype('vector'::pg_catalog.text)::pg_catalog.oid AND d.refclassid OPERATOR(pg_catalog.=) 'pg_catalog.pg_extension'::pg_catalog.regclass::pg_catalog.oid AND d.deptype OPERATOR(pg_catalog.=) 'e'::pg_catalog.\"char\" AND e.extname OPERATOR(pg_catalog.=) 'vector'::pg_catalog.name) AS ok";
 
 // A per-run scratch schema name: prefix + base-36 timestamp + random suffix, so two runs never share one.
 export function scratchSchemaName(now = Date.now(), rand = Math.random) {

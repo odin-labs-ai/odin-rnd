@@ -70,7 +70,7 @@ test('recheck cleanup: an unconfirmed schema is named for inspection, with no re
     async query(q) {
       const sql = typeof q === 'string' ? q : q.text;
       if (sql.startsWith('SELECT extversion')) return { rows: [{ extversion: '0.8.0' }] };
-      if (sql.startsWith('SELECT to_regtype')) return { rows: [{ resolved: 16385, owned: true }] };
+      if (sql.includes('pg_catalog.to_regtype')) return { rows: [{ ok: true }] };
       if (sql.startsWith('CREATE SCHEMA')) throw new Error('Query read timeout'); // the reply is lost
       return { rows: [] };
     }

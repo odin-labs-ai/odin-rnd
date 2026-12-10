@@ -47,7 +47,7 @@ function fakePg({ log = [], configs = [], delayNonSelectMs = 0, delayVersionMs =
       if (this.dead) throw new Error('Client has encountered a connection error and is not queryable');
       if (!sql.startsWith('SELECT') && delayNonSelectMs) await wait(delayNonSelectMs);
       if (sql.startsWith('SELECT extversion')) return { rows: [{ extversion: '0.8.0' }] };
-      if (sql.startsWith('SELECT to_regtype')) return { rows: [{ resolved: regtype ? 16385 : null, owned: regtype === 'vector' }] };
+      if (sql.includes('pg_catalog.to_regtype')) return { rows: [{ ok: regtype === 'vector' }] };
       if (sql.startsWith('SELECT current_setting')) { if (delayVersionMs) await wait(delayVersionMs); return { rows: [{ pg: '17', vector: '0.8.0' }] }; }
       if (sql.startsWith('SELECT probe')) {
         // The connection dies right after this search answered (emitted at once, so the fake needs no timing).

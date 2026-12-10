@@ -184,7 +184,7 @@ function fakePg({ ext = '0.8.0', schemaExists = false, queries = [] } = {}) {
       const sql = typeof q === 'string' ? q : q.text; // setup statements are query configs carrying query_timeout
       queries.push(sql);
       if (sql.startsWith('SELECT extversion')) return { rows: ext ? [{ extversion: ext }] : [] };
-      if (sql.startsWith('SELECT to_regtype')) return { rows: [{ resolved: 16385, owned: true }] };
+      if (sql.includes('pg_catalog.to_regtype')) return { rows: [{ ok: true }] };
       if (sql.startsWith('CREATE SCHEMA') && schemaExists) throw Object.assign(new Error('schema "existing_schema" already exists'), { code: '42P06' }); // as pg reports it
       if (sql.startsWith('SELECT current_setting')) return { rows: [{ pg: '17', vector: ext }] };
       if (sql.startsWith('SELECT probe')) return { rows: [{ probe: params[0] }] };
@@ -343,7 +343,7 @@ test('KNOWN-RED: a configured live target whose connection does not resolve FAIL
     assert.match(bad.stdout + bad.stderr, /has no PG_URI= line/);
     const none = run({});
     assert.equal(none.status, 0, none.stdout + none.stderr);
-    assert.match(none.stdout, /# skipped 2/);
+    assert.match(none.stdout, /# skipped 3/); // live Atlas, live pgvector, live pgvector shadow case
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

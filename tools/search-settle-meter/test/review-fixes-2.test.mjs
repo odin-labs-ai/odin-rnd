@@ -124,7 +124,7 @@ function fakePg({ regtype, queries = [] }) {
       const sql = typeof q === 'string' ? q : q.text;
       queries.push(sql);
       if (sql.startsWith('SELECT extversion')) return { rows: [{ extversion: '0.8.0' }] };
-      if (sql.startsWith('SELECT to_regtype')) return { rows: [{ resolved: regtype ? 16385 : null, owned: regtype === 'vector' }] };
+      if (sql.includes('pg_catalog.to_regtype')) return { rows: [{ ok: regtype === 'vector' }] };
       if (sql.startsWith('SELECT current_setting')) return { rows: [{ pg: '17', vector: '0.8.0' }] };
       if (sql.startsWith('SELECT probe')) return { rows: [{ probe: params[0] }] };
       return { rows: [] };
@@ -136,7 +136,7 @@ function fakePg({ regtype, queries = [] }) {
 test('R2-9: the vector type must resolve on search_path; otherwise setup stops (exit 1) before any scratch exists', async () => {
   const queries = [];
   const r = await measureSettle(pgvectorAdapter({ uri: 'postgresql://h:5432/d', dims: 4, schema: 'settle_meter_r9', loadDriver: fakePg({ regtype: null, queries }) }), { n: 1 });
-  assert.match(r.error ?? '', /does not resolve on this connection's search_path/);
+  assert.match(r.error ?? '', /is not a member of the pgvector extension: either no type of that name resolves/);
   assert.equal(r.exitCode, 1);
   assert.equal(r.scratch, undefined);
   assert.ok(!queries.some((q) => /^CREATE/.test(q)), queries.join(' | '));

@@ -31,8 +31,11 @@ cd tools/pgvector-filter-recall && pnpm install --frozen-lockfile && node -e "re
 
 The last step runs only when the `cd` and the install succeeded, so pg.env is created inside this folder (whose
 `.gitignore` keeps `*.env` out of git). It is an exclusive create (`wx`), owner-only (mode 0600): any path named
-pg.env that already exists, a FIFO or a link included, makes it stop with an `EEXIST` error and nothing changed,
-so rerunning it never empties a saved file (check an existing one with `ls -l pg.env`). Open pg.env in an editor and add one line
+pg.env that already exists, a FIFO or a link included, makes it stop with an `EEXIST` error and nothing changed.
+Enter credentials ONLY when this line exited 0 (no error printed). If it failed, with `EEXIST` or any other error,
+enter nothing: an existing pg.env keeps its own owner, type and permissions, which may expose a password typed into
+it. Remove or rename the existing path, then go back to the root of the clone and run the line again. Reusing an existing file is not supported. After
+the line exited 0, open pg.env in an editor and add one line
 `PG_URI=postgresql://<user>:<password>@localhost:5432/db`, with your scratch server's port in place of 5432 (the
 host, the port and the database must all be in it, each once). Point it at a THROWAWAY database with pgvector >= 0.8 already
 installed: run `CREATE EXTENSION vector;` yourself. The probe checks that the extension is installed and that
@@ -190,10 +193,12 @@ sizes before relying on it.
   name, and that the fake shows no HNSW plan for a build whose HNSW index was not created. It also runs the live
   test against a local server that accepts the socket and never answers: the live test must fail within the
   10-second connect timeout (on the code before this change it hung).
-- Membership, cleanup wording, FIFO, control characters: `test/recheck-membership-fifo-tabs.test.mjs` (11 tests)
+- Membership, cleanup wording, FIFO, control characters: `test/recheck-membership-fifo-tabs.test.mjs` (13 tests)
   checks that the `vector` check asks `pg_catalog.pg_depend` for an extension-membership record (deptype `e`) and
-  that a type that is not a member stops the run before `CREATE SCHEMA` (with the fake; the SQL meets real
-  PostgreSQL only in a live run); that an unconfirmed `CREATE SCHEMA` is named for inspection only, with no
+  that a type that is not a member stops the run before `CREATE SCHEMA`; that every relation, function, operator
+  (`OPERATOR(pg_catalog.=)`) and cast in that check, and in the schema-exists and extension reads before it, is
+  qualified with `pg_catalog`, so only the candidate type name `vector` is looked up on the connection's
+  `search_path` (with the fake, on the SQL text; the live shadow case below runs it on PostgreSQL); that an unconfirmed `CREATE SCHEMA` is named for inspection only, with no
   removal advice; that a FIFO as the connection file, by variable or by option, exits 2 at once instead of
   blocking (the CLI runs in a child process, killed after 10 s); and that a tab, carriage return or line feed in
   the URI is refused before parsing, from `PG_URI` and from a pg.env line. One test shows the hazard in the pinned
@@ -202,7 +207,13 @@ sizes before relying on it.
   measured before a forced cell could fail on its HNSW plan count. The live test asserts that iterative off and postfilter
   under-fill a 20-row scope while relaxed_order fills it, across 2 builds, and that every forced cell used the
   HNSW index in every plan. It uses the CLI's client configuration (connect timeout and session timeouts) and
-  connects inside its cleanup block.
+  connects inside its cleanup block. A second live case creates a new shadow schema (`pgfrshadow_<time>_<random>`)
+  holding a type named `vector` and `=` operators that always return true for `(oid, oid)`, `(name, name)` and
+  `("char", "char")`, then sets `search_path = <shadow>, pg_catalog, public` on the probe's session. As a control,
+  the guard without the `pg_catalog` qualification must return true there; the probe must then stop with "is not
+  the vector extension's type", `schemaCreated: false`, and no new `pgfr_` schema in `pg_namespace`. The shadow
+  schema is left in place and named in a test diagnostic; nothing is dropped. It needs a role that may create a
+  schema, a domain, a function and an operator (the owner of the throwaway database).
 - Limits of the offline proof: the fake models plans and HNSW candidate sets coarsely (an HNSW plan needs an
   HNSW index the run created on that table, then follows the session settings, not a cost model; its
   non-iterative candidate cap is not applied to every query form), and the create-only check matches statement
@@ -214,13 +225,13 @@ sizes before relying on it.
 node --test test/*.test.mjs
 ```
 
-That runs 130 tests (about 10 s: one of them waits out the 10-second connect timeout); the live one skips unless `PGFR_LIVE=1`. To run it against the throwaway database in pg.env:
+That runs 133 tests (about 20 s: one of them waits out the 10-second connect timeout of each live case); the two live ones skip unless `PGFR_LIVE=1`. To run it against the throwaway database in pg.env:
 
 ```
 PGFR_LIVE=1 PG_CONNECTION_FILE=./pg.env node --test test/*.test.mjs
 ```
 
-With `PGFR_LIVE=1` a missing or double connection fails the live test instead of skipping it.
+With `PGFR_LIVE=1` a missing or double connection fails the live tests instead of skipping them.
 
 ## Cleanup
 

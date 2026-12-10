@@ -37,7 +37,7 @@ import { argvCarriesSecret, connectionFiles, describe, resolveUri } from '../src
 import { measureSettle, renderText } from '../src/meter.mjs';
 import { claimOutput } from '../src/safe-write.mjs';
 import { atlasVectorAdapter, dimsProblem as atlasDimsProblem } from '../src/adapters/atlas-vector.mjs';
-import { pgvectorAdapter, dimsProblem as pgDimsProblem } from '../src/adapters/pgvector.mjs';
+import { pgvectorAdapter, dimsProblem as pgDimsProblem, statementTimeoutFor } from '../src/adapters/pgvector.mjs';
 import { fakeClock, simulatedAdapter } from '../src/adapters/simulated.mjs';
 
 const STR = ['target', 'connection-file', 'json'];
@@ -140,7 +140,7 @@ export async function main(argv, { env = process.env, log = console.log, err = c
       target = { kind: 'simulated' };
     } else {
       target = { ...describe(r.uri), source: r.source };
-      adapter = o.target === 'atlas' ? atlasVectorAdapter({ uri: r.uri, dims }) : pgvectorAdapter({ uri: r.uri, dims });
+      adapter = o.target === 'atlas' ? atlasVectorAdapter({ uri: r.uri, dims }) : pgvectorAdapter({ uri: r.uri, dims, statementTimeoutMs: statementTimeoutFor(o.giveUpMs ?? 120000) });
     }
   } catch (e) { err(e.message); return 2; }
   // Construct the driver client too (it parses the connection string; no connection is opened): a string the
