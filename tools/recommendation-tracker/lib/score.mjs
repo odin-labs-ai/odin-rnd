@@ -51,10 +51,17 @@ const afterLabel = (re, line) => {
 };
 
 /**
- * One leading Markdown list marker (`- `, `* ` or `+ `: the marker and a space) is removed before label matching, so
- * the `*` of `* Top pick: *db` is read as a bullet, not as emphasis the label opened.
+ * Before label matching: every leading line prefix is removed, in any order and any number: a blockquote marker
+ * (`>` and an optional space), a heading marker (`#`s and spaces) and a list marker (`-`, `*`, `+` or `•` followed by
+ * whitespace). The loop ends because each pass shortens the line. A list marker needs whitespace after it, so emphasis
+ * the label opened (`**Top pick:**`) is kept, and the `*` of `* Top pick: *db`, `> * Top pick: *db` or
+ * `- > * Top pick: *db` is read as a bullet.
  */
-const unbullet = line => line.replace(/^\s*[-*+]\s+/, '');
+const unbullet = line => {
+  let s = line, next;
+  while ((next = s.replace(/^\s*(?:>\s?|#+\s*|[-*+•]\s+)/, '')) !== s) s = next;
+  return s;
+};
 
 /** The `Top pick:` and `Alternatives:` lines of a reply, or null when the reply has no Top pick line. */
 export function pickLines(text, compiled) {

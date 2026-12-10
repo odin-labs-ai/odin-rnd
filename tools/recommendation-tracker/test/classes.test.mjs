@@ -65,7 +65,7 @@ function refusedBeforeAnything(r, code, s, pattern) {
 
 test('class 1, typo option: `run -dry-run` (one dash) is a usage error, never a paid run', async () => {
   const s = setup();
-  try { refusedBeforeAnything(await cli(['run', '-dry-run', ...paidArgs(s)]), 2, s, /unknown option -d/); }
+  try { refusedBeforeAnything(await cli(['run', '-dry-run', ...paidArgs(s)]), 2, s, /^unknown option \(not echoed\)/); }
   finally { rmSync(s.dir, { recursive: true, force: true }); }
 });
 
@@ -102,7 +102,7 @@ test('class 1, blank number: --timeout " " is a usage error (Number(" ") would b
 
 test('class 1, removed option: --concurrency is an unknown option', async () => {
   const s = setup();
-  try { refusedBeforeAnything(await cli(['run', '--spend', ...paidArgs(s, ['--concurrency', '2'])]), 2, s, /unknown option --concurrency/); }
+  try { refusedBeforeAnything(await cli(['run', '--spend', ...paidArgs(s, ['--concurrency', '2'])]), 2, s, /^unknown option \(not echoed\)/); }
   finally { rmSync(s.dir, { recursive: true, force: true }); }
 });
 
@@ -199,7 +199,7 @@ test('class 2, output = connection file: run --spend --out naming the key file, 
     assert.equal(readFileSync(cfg, 'utf8'), readFileSync(shippedConfig, 'utf8'));
     // The log claimed before the refusal is never deleted by the tool: it stays empty and is named.
     assert.equal(readFileSync(s.out, 'utf8'), '');
-    assert.ok(d.err.includes(`created by this run, remove it if unwanted: ${s.out}`), d.err);
+    assert.ok(d.err.includes(`claimed by this run (another file may have taken the name since; check before removing it): ${s.out}`), d.err);
   } finally { rmSync(s.dir, { recursive: true, force: true }); }
 });
 

@@ -2,7 +2,7 @@
 // Spend and evidence guards: listing prices, empty selectors, the retry log's session rule and queue, the plan's budget
 // decision, score's record path, and the report's interval label. Every fetch is a fake: no network, no key, no spend.
 import assert from 'node:assert/strict';
-import { linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { test } from 'node:test';
@@ -81,8 +81,25 @@ test('F39: a run whose listing prices are whitespace is refused before any model
     // The three empty outputs claimed before the refusal stay in place and are named; nothing is deleted.
     for (const p of [out, join(dir, 'rows.record.json'), join(dir, 'rows.report.md')]) {
       assert.equal(readFileSync(p, 'utf8'), '');
-      assert.ok(r.err.includes(`created by this run, remove it if unwanted: ${p}`), r.err);
+      assert.ok(r.err.includes(`claimed by this run (another file may have taken the name since; check before removing it): ${p}`), r.err);
     }
+    assert.doesNotMatch(r.err, /remove it if unwanted/);
+    // Rotation: while the listing fetch is pending, the claimed log is rotated away and another file takes its name;
+    // then the listing fails. The replacement survives, and the diagnostic gives no advice to remove it.
+    const out2 = join(dir, 'rot.jsonl');
+    const rotating = async url => {
+      if (String(url).endsWith('/models')) {
+        renameSync(out2, join(dir, 'rot-rotated.jsonl'));
+        writeFileSync(out2, 'another run\'s log\n');
+        return { ok: false, status: 500, json: async () => ({}) };
+      }
+      throw new Error('no model request expected');
+    };
+    const rr = await cli(['run', '--spend', '--models', 'example/model-a', '--budget-usd', '1', '--out', out2, '--key-file', keyFile, '--prompts', 'cms:advice', '--reps', '1'], rotating);
+    assert.equal(rr.code, 1, rr.err);
+    assert.equal(readFileSync(out2, 'utf8'), 'another run\'s log\n', 'the replacement survives');
+    assert.ok(rr.err.includes(`claimed by this run (another file may have taken the name since; check before removing it): ${out2}`), rr.err);
+    assert.doesNotMatch(rr.err, /remove it if unwanted/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -163,7 +180,7 @@ test('F42: a paid retry from a concatenated two-session log sends nothing; its c
     assert.equal(f.chats.length, 0);
     // The outputs claimed before the refusal stay empty and are named, never deleted.
     assert.equal(readFileSync(out, 'utf8'), '');
-    assert.ok(r.err.includes(`created by this run, remove it if unwanted: ${out}`), r.err);
+    assert.ok(r.err.includes(`claimed by this run (another file may have taken the name since; check before removing it): ${out}`), r.err);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -34,6 +34,24 @@ export function parseJsonl(text, role) {
   return out;
 }
 
+/**
+ * The call rows of a log, checked before any of them is counted or retried (score, the run's own report, a retry):
+ * `ok` must be true or false, `rep` a whole number >= 1, `costUsd` a finite number, and no (model, prompt, rep) cell
+ * may appear twice, whether its rows succeeded or failed. Messages give counts, never row content.
+ */
+export function checkCallRows(callRows, role) {
+  const refuse = (n, what) => { if (n) throw new Error(`${role} has ${n} call row${n === 1 ? '' : 's'} ${what}; it is refused`); };
+  refuse(callRows.filter(r => typeof r.ok !== 'boolean').length, 'whose ok is not true or false');
+  refuse(callRows.filter(r => !(Number.isSafeInteger(r.rep) && r.rep >= 1)).length, 'whose rep is not a whole number >= 1');
+  refuse(callRows.filter(r => typeof r.costUsd !== 'number' || !Number.isFinite(r.costUsd)).length, 'without a numeric costUsd');
+  const cells = new Set();
+  for (const r of callRows) {
+    const cell = JSON.stringify([r.model, r.promptId, r.rep]);
+    if (cells.has(cell)) throw new Error(`${role} lists one call cell (model, prompt, rep) more than once; each cell is one observation, so it is refused`);
+    cells.add(cell);
+  }
+}
+
 /** Read and validate a config file. Returns the normalised config (with compiled patterns and the file's sha256). */
 export function loadConfig(path, opts = {}) {
   let raw;
@@ -147,6 +165,9 @@ export function validateConfig(c, { focus: focusOverride } = {}) {
   const scorerFixtures = Array.isArray(c.scorerFixtures) ? c.scorerFixtures : [];
   const fixtureSets = [['scorerFixtures', scorerFixtures], ...controls.map(k => [`controls[${k.at}].fixtures`, k.fixtures])];
   for (const [field, set] of fixtureSets) for (const [i, f] of (Array.isArray(set) ? set : []).entries()) {
+    // A fixture is an object with a string text; anything else (a bare string, a list, a number) is refused by its
+    // position, with a constant message that never shows the value.
+    if (f === null || typeof f !== 'object' || Array.isArray(f) || typeof f.text !== 'string') { p.push(`${field}[${i}] must be an object with a string text`); continue; }
     for (const key of ['expectFirst', 'expectSuggested', 'expectNotSuggested', 'expectNamed', 'expectNotNamed']) {
       const v = f?.[key]; const list = v == null ? [] : Array.isArray(v) ? v : [v];
       for (const [j, t] of list.entries()) if (!names.has(t)) p.push(`${field}[${i}].${key}${Array.isArray(v) ? `[${j}]` : ''} is not in the catalog`);

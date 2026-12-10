@@ -2,19 +2,20 @@
 // record of `score --record-out`.
 //
 //   - A new file is created exclusively (flag 'wx'): a path that already exists (a file, a directory, a link, even a
-//     dangling one) is refused, and so is a second process racing for the same path. A claimed file is never removed
-//     afterwards, even when the run is refused: it is left in place and named for the user to remove.
-//   - The record of `score --record-out` is published only once complete (publishFile): written in full to a new
-//     0600 temporary file beside the target, then linked to a new path (no-clobber) or, with `--overwrite`, renamed
-//     over the old file with the old file's permission bits. A failed write leaves no file, or the old file
-//     byte-identical.
+//     dangling one) is refused, and so is a second process racing for the same path.
+//   - The tool NEVER deletes a file. A claimed file is left in place even when the run is refused, and named.
+//   - The record of `score --record-out` (publishFile): without `--overwrite` the target itself is created with 'wx'
+//     (mode 0600) and written directly; a failed write leaves it, incomplete, and names it. With `--overwrite` the
+//     record is written to a new random-suffix temporary file ('wx', 0600) beside the target, which is then renamed
+//     over the old file with the old file's permission bits; a failure before the rename leaves the old file
+//     byte-identical and the temporary file in place, named.
 //   - Every write loops until the whole text is written (writeSync may write fewer bytes than asked).
 //   - A target that is one of the run's inputs (the config, the key file, the log being scored, the retry log) is
 //     ALWAYS refused, with or without --overwrite: the same real path (a symbolic link resolves; for a file that does
 //     not exist yet, the real path of its directory plus its name) or the same device and inode (a hard link).
-//   - Messages name the option, never the path.
+//   - Messages name the option; a path is printed only to name a file this run created and left in place.
 import { randomBytes } from 'node:crypto';
-import { closeSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'; // unlinkSync: publishFile's own temporary file only
+import { closeSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, statSync, writeSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 export class OutputError extends Error {}
@@ -49,12 +50,12 @@ const refuseInputs = (path, label, inputs) => {
  *   label:  how messages name the target ("--record-out", "--out", ...);
  *   inputs: [{ path, role }] the run's inputs; a target that is one of them is refused (role names it: "the config").
  */
-export function claimFile(path, { label, inputs = [] }) {
+export function claimFile(path, { label, inputs = [], mode = 0o666 }) {
   refuseInputs(path, label, inputs);
   mkdirSync(dirname(path), { recursive: true });
   let fd;
   try {
-    fd = openSync(path, 'wx');
+    fd = openSync(path, 'wx', mode);
   } catch (e) {
     if (e.code === 'EEXIST') throw new OutputError(`${label} already exists; nothing was written. Name a new file (score also takes --overwrite; a run log is never overwritten)`);
     throw new OutputError(`${label} could not be opened for writing (${e.code ?? 'error'}); nothing was written`);
@@ -67,41 +68,50 @@ export function claimFile(path, { label, inputs = [] }) {
 }
 
 /**
- * Publish `text` at `path` only once it is written in full (score --record-out). A target that is one of `inputs` is
- * refused, as in claimFile. The text goes to a new temporary file in the same folder, created with mode 0600, and is
- * then put in place:
- *   - without `overwrite`: linked to `path`, which fails if anything exists there (no-clobber, like an exclusive
- *     create), so a failed write or a refusal leaves no file at `path`;
- *   - with `overwrite`: renamed over `path`. The old file is never truncated, so a failed write leaves it
- *     byte-identical. When the old file is a regular file, the new one gets its permission bits (a 0600 record stays
- *     0600). A link at the target is replaced by the new file; the file it pointed to is not written.
- * The temporary file (a random-suffix name in the target's folder) is removed afterwards only when this call's
- * exclusive create of it succeeded: a file that was already at that name is never removed.
+ * Write `text` as the record at `path` (score --record-out). A target that is one of `inputs` is refused, as in
+ * claimFile. Nothing is ever deleted:
+ *   - without `overwrite`: the target itself is created with 'wx' (mode 0600) and written directly. A failed write or
+ *     a failed close leaves it, incomplete, and the error names it: "incomplete, created by this run: <path>";
+ *   - with `overwrite`: the text goes to a new random-suffix temporary file beside the target ('wx', mode 0600, then
+ *     the old file's permission bits when it is a regular file), which is renamed over `path`. The old file is never
+ *     truncated: a failure before the rename leaves it byte-identical, leaves the temporary file, and names it. A link
+ *     at the target is replaced by the new file; the file it pointed to is not written.
  */
 export function publishFile(path, text, { label, inputs = [], overwrite = false, writeImpl = writeSync }) {
   refuseInputs(path, label, inputs);
   let old = null;
   try { old = lstatSync(path); } catch { /* nothing there */ }
   if (old?.isDirectory()) throw new OutputError(`${label} is a folder; nothing was written`);
-  if (old && !overwrite) throw new OutputError(`${label} already exists; nothing was written. Name a new file (score also takes --overwrite; a run log is never overwritten)`);
+  if (!overwrite) {
+    const fd = claimFile(path, { label, inputs, mode: 0o600 });
+    // The close is part of the write: some filesystems (NFS, a quota) report a write error only at close. A close
+    // error therefore fails the record like a write error, and `closing` makes sure a failed close is never retried.
+    let closing = false;
+    try {
+      writeAll(fd, text, writeImpl);
+      closing = true;
+      closeSync(fd);
+    } catch (e) {
+      if (!closing) { try { closeSync(fd); } catch { /* the write error is the one reported */ } }
+      throw new OutputError(`${label} could not be written (${e.code ?? 'error'}); incomplete, created by this run: ${path}`);
+    }
+    return;
+  }
   mkdirSync(dirname(path), { recursive: true });
   const tmp = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString('hex')}.tmp`);
-  let fd = null, opened = false, published = false;
+  let fd = null, opened = false;
   try {
     fd = openSync(tmp, 'wx', 0o600);
     opened = true;
     writeAll(fd, text, writeImpl);
-    if (overwrite && old?.isFile()) fchmodSync(fd, old.mode & 0o7777);
-    closeSync(fd); fd = null;
-    if (overwrite) { renameSync(tmp, path); published = true; } else linkSync(tmp, path);
+    if (old?.isFile()) fchmodSync(fd, old.mode & 0o7777);
+    // Cleared before the close, so a failed close is reported and never retried.
+    const closing = fd; fd = null;
+    closeSync(closing);
+    renameSync(tmp, path);
   } catch (e) {
     if (fd !== null) { try { closeSync(fd); } catch { /* closed */ } }
-    // EEXIST after the temporary file was opened can only come from the no-clobber link: the target exists.
-    if (opened && e.code === 'EEXIST') throw new OutputError(`${label} already exists; nothing was written. Name a new file (score also takes --overwrite; a run log is never overwritten)`);
-    throw new OutputError(`${label} could not be written (${e.code ?? 'error'}); ${overwrite ? 'the existing file is unchanged' : 'nothing was written'}`);
-  } finally {
-    // Only a temporary file this call created is removed.
-    if (opened && !published) { try { unlinkSync(tmp); } catch { /* gone */ } }
+    throw new OutputError(`${label} could not be written (${e.code ?? 'error'}); the existing file is unchanged${opened ? `; incomplete temporary file, created by this run: ${tmp}` : ''}`);
   }
 }
 
@@ -112,7 +122,8 @@ export function publishFile(path, text, { label, inputs = [], overwrite = false,
  * are closed, the files this call created stay where they are, and their paths are attached to the error as
  * `createdFiles`. Returns { fds, release }: `release()` closes the descriptors and returns the paths of the files this
  * call created, which stay in place (used when the run is refused after the claim and before any request). The caller
- * names them: "created by this run, remove it if unwanted".
+ * names them as claimed, without advice to remove them: "claimed by this run (another file may have taken the name
+ * since; check before removing it): <path>".
  */
 export function claimFiles(targets, inputs = []) {
   const made = [];

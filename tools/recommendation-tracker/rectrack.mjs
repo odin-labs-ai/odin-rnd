@@ -62,10 +62,14 @@ class UsageError extends Error {}
 /** A key setting that is empty or unusable (exit 2, no usage text). */
 class KeySourceError extends Error {}
 
-/** A parseArgs error as a constant message naming the option, never a value. */
+/**
+ * A parseArgs error as a constant message. An unknown option is never echoed (a key pasted as an option must not
+ * reach the terminal); an option is named only when it is one this tool defines.
+ */
 function argError(e) {
-  const name = (/'(-[^']*)'/.exec(String(e.message))?.[1] ?? 'an option').split(' ')[0];
-  if (e.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') return `unknown option ${name}`;
+  if (e.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') return 'unknown option (not echoed); the options are listed below';
+  const quoted = (/'(-[^']*)'/.exec(String(e.message))?.[1] ?? '').split(/[\s,]/)[0];
+  const name = Object.hasOwn(OPTIONS, quoted.replace(/^--/, '')) && quoted.startsWith('--') ? quoted : 'an option';
   if (e.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') {
     return /does not take an argument/.test(e.message) ? `${name} takes no value; write ${name} alone` : `${name} needs a value, and a value cannot start with "-"`;
   }
@@ -228,8 +232,9 @@ export async function main(argv, { out = s => console.log(s), err = s => console
       if (!log.session && !log.calls.length) throw new UsageError('the log being scored holds no session row and no call row; it is not a run log, so nothing was scored or written');
       const rec = record(log, cfg);
       if (values['record-out'] !== undefined) {
-        // The record never replaces an input (the log or the config), with or without --overwrite, and it appears at its
-        // path only once written in full (publishFile): a failed write leaves no file, or the old record unchanged.
+        // The record never replaces an input (the log or the config), with or without --overwrite (publishFile). A failed
+        // write or close leaves the new file incomplete and names it, or (with --overwrite) leaves the old record
+        // unchanged and names the temporary file. Nothing is deleted.
         publishFile(values['record-out'], `${JSON.stringify(rec, null, 2)}\n`, { label: '--record-out', overwrite: values.overwrite === true, writeImpl,
           inputs: [{ path, role: 'the log being scored' }, { path: cfg.path, role: 'the config' }] });
       }
@@ -284,8 +289,8 @@ export async function main(argv, { out = s => console.log(s), err = s => console
       plan = buildPlan({ cfg, pinned, reps, maxTokens, budgetUsd, calls });
       if (!calls.queue.length) throw new Error('nothing to ask: the selected prompts (or the retry log) give no calls; nothing was called or written');
     } catch (e) {
-      // Refused before any model request: the three empty files this run created are left in place (a path is never
-      // removed by name; another file may have taken it) and named below, for the user to remove.
+      // Refused before any model request: the three paths this run claimed are left as they are (a path is never
+      // removed by name; another file may have taken it) and named below as claimed, for the user to check.
       e.createdFiles = claim.release();
       throw e;
     }
@@ -305,8 +310,9 @@ export async function main(argv, { out = s => console.log(s), err = s => console
       return 0;
     } finally { closeSync(recordFd); closeSync(reportFd); }
   } catch (e) {
-    // Output files this run created before it was refused are never removed by the tool: they are named here.
-    for (const p of Array.isArray(e?.createdFiles) ? e.createdFiles : []) err(`created by this run, remove it if unwanted: ${p}`);
+    // Output paths this run claimed before it was refused are never removed by the tool: they are named here, without
+    // advice to remove them, because another file may have taken a name since.
+    for (const p of Array.isArray(e?.createdFiles) ? e.createdFiles : []) err(`claimed by this run (another file may have taken the name since; check before removing it): ${p}`);
     if (e instanceof UsageError) { err(`${e.message}\n${USAGE}`); return 2; }
     if (e instanceof KeySourceError) { err(e.message); return 2; }
     if (e instanceof ConfigError || e instanceof OutputError) { err(e.message); return 1; }

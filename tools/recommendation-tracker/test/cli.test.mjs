@@ -78,7 +78,7 @@ test('run without --spend sends nothing, even with every other run argument; --s
       const out = join(dir, `rows-${extra.join('').replace(/\W/g, '') || 'none'}.jsonl`);
       const r = await run(['run', ...extra, '--models', 'example/model-a', '--budget-usd', '1', '--out', out, '--key-file', keyFile, '--prompts', 'cms:advice'], {}, f);
       assert.equal(r.code, 2, `${extra.join(' ')}: ${r.err}`);
-      assert.match(r.err, extra.length ? /unknown option --dry-run|--spend takes no value/ : /run sends paid requests only with --spend/);
+      assert.match(r.err, extra.length ? /unknown option \(not echoed\)|--spend takes no value/ : /run sends paid requests only with --spend/);
       assert.equal(f.chats.length, 0);
       assert.throws(() => readFileSync(out), /ENOENT/);
     }
@@ -151,7 +151,7 @@ test('two log names that derive the same record and report (trial, trial.jsonl) 
     assert.deepEqual([readFileSync(recordPath, 'utf8'), readFileSync(reportPath, 'utf8')], before);
     // The second run's log was claimed before its record path was refused: it stays (empty) and is named.
     assert.equal(readFileSync(join(dir, 'trial.jsonl'), 'utf8'), '');
-    assert.ok(r.err.includes(`created by this run, remove it if unwanted: ${join(dir, 'trial.jsonl')}`), r.err);
+    assert.ok(r.err.includes(`claimed by this run (another file may have taken the name since; check before removing it): ${join(dir, 'trial.jsonl')}`), r.err);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -327,5 +327,12 @@ test('an unknown command is never echoed, and an inherited property name is not 
     assert.equal(r.code, 2, `${cmd}: ${r.err}`);
     assert.match(r.err, /^unknown command; the commands are selftest, plan, run and score/);
     assert.ok(!r.err.includes(pasted.slice(0, 16)), 'the pasted text is not printed');
+  }
+  // The same key pasted as an option (with one or two dashes, with or without a value) is not echoed either.
+  for (const arg of [`--${pasted}`, `-${pasted}`, `--${pasted}=x`, `--x${pasted.slice(0, 20)}`]) {
+    const r = await run(['plan', arg, '--models', 'example/model-a', '--pricing-file', listing]);
+    assert.equal(r.code, 2, r.err);
+    assert.match(r.err, /^unknown option \(not echoed\); the options are listed below/);
+    assert.ok(!r.err.includes(pasted.slice(0, 16)), `${arg.slice(0, 12)}…: the option text is not printed`);
   }
 });

@@ -138,7 +138,7 @@ test('a run whose every write is short writes the same log rows, record and repo
   assert.ok(normal.report.length > 1000);
 });
 
-test('score --record-out --overwrite: a failing write leaves the old record byte-identical and no temporary file', async () => {
+test('score --record-out --overwrite: a failing write leaves the old record byte-identical and the temporary file in place, named', async () => {
   const dir = tmp();
   try {
     const rec = join(dir, 'record.json');
@@ -148,14 +148,19 @@ test('score --record-out --overwrite: a failing write leaves the old record byte
     const failing = (f, buf, off, len) => { if (++n === 1) return writeSync(f, buf, off, Math.min(5, len)); throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); };
     const r = await cli(['score', rowsFixture, '--record-out', rec, '--overwrite'], { writeImpl: failing });
     assert.equal(r.code, 1, r.err);
-    assert.match(r.err, /--record-out could not be written \(ENOSPC\); the existing file is unchanged/);
+    assert.match(r.err, /--record-out could not be written \(ENOSPC\); the existing file is unchanged; incomplete temporary file, created by this run: /);
     assert.equal(readFileSync(rec, 'utf8'), 'the earlier record\n');
-    assert.deepEqual(readdirSync(dir), ['record.json'], 'the temporary file is removed');
-    // Without a failure the record is replaced.
+    // The temporary file is never deleted: it stays, incomplete, and the message names it.
+    const left = readdirSync(dir).filter(f => f !== 'record.json');
+    assert.equal(left.length, 1);
+    assert.match(left[0], /^\.record\.json\.[0-9a-f]{12}\.tmp$/);
+    assert.ok(r.err.includes(join(dir, left[0])), r.err);
+    assert.equal(readFileSync(join(dir, left[0]), 'utf8').length, 5);
+    // Without a failure the record is replaced by a rename; nothing is left to clean up.
     const ok = await cli(['score', rowsFixture, '--record-out', rec, '--overwrite']);
     assert.equal(ok.code, 0, ok.err);
     assert.equal(JSON.parse(readFileSync(rec, 'utf8')).models.length, 2);
-    assert.deepEqual(readdirSync(dir), ['record.json']);
+    assert.deepEqual(readdirSync(dir).sort(), [left[0], 'record.json'].sort());
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -242,7 +247,7 @@ test('an HTTP 200 whose message content is not a string is a failed call, kept f
 test('a retry log is held to the same 100000-call ceiling as an ordinary run', () => {
   const text = cmsAdvice(), hash = sha256(text);
   const lines = [JSON.stringify({ kind: 'session', models: [{ id: 'example/model-a' }] })];
-  for (let rep = 1; rep <= 100001; rep++) lines.push(`{"kind":"call","model":"example/model-a","promptId":"cms:advice","rep":${rep},"ok":false,"promptSha256":"${hash}"}`);
+  for (let rep = 1; rep <= 100001; rep++) lines.push(`{"kind":"call","model":"example/model-a","promptId":"cms:advice","rep":${rep},"ok":false,"costUsd":0,"promptSha256":"${hash}"}`);
   assert.throws(() => buildQueue({ cfg, pinned, reps: 1, retryEmptyFrom: `${lines.join('\n')}\n` }), /selects more than 100000 calls/);
   // At the ceiling it is accepted.
   assert.equal(buildQueue({ cfg, pinned, reps: 1, retryEmptyFrom: `${lines.slice(0, 100001).join('\n')}\n` }).queue.length, 100000);
@@ -270,27 +275,48 @@ test('the run\'s record and report come from the rows it wrote, even when anothe
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('score --record-out (no --overwrite): a failing write leaves no file at the path, so a retry can publish', async () => {
+test('score --record-out (no --overwrite): the target itself is created and written; a failing write leaves it, named as incomplete', async () => {
   const dir = tmp();
+  const original = fs.openSync;
   try {
     const rec = join(dir, 'record.json');
+    const opened = [];
+    fs.openSync = (p, ...rest) => { opened.push(String(p)); return original(p, ...rest); };
+    syncBuiltinESMExports();
     let n = 0;
     const failing = (f, buf, off, len) => { if (++n === 1) return writeSync(f, buf, off, Math.min(5, len)); throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); };
     const r = await cli(['score', rowsFixture, '--record-out', rec], { writeImpl: failing });
     assert.equal(r.code, 1, r.err);
-    assert.match(r.err, /--record-out could not be written \(ENOSPC\); nothing was written/);
-    assert.deepEqual(readdirSync(dir), [], 'no truncated record and no temporary file');
-    const again = await cli(['score', rowsFixture, '--record-out', rec]);
-    assert.equal(again.code, 0, again.err);
-    assert.equal(JSON.parse(readFileSync(rec, 'utf8')).models.length, 2);
-    // Publishing is no-clobber: a second score to the same path is refused and leaves the record as it was.
-    const before = readFileSync(rec, 'utf8');
+    assert.match(r.err, /--record-out could not be written \(ENOSPC\); incomplete, created by this run: /);
+    assert.ok(r.err.includes(rec), r.err);
+    // The target was opened directly (no temporary file), and it is never deleted: it stays, incomplete.
+    assert.deepEqual(opened.filter(p => p.startsWith(dir)), [rec]);
+    assert.deepEqual(readdirSync(dir), ['record.json']);
+    assert.equal(readFileSync(rec, 'utf8').length, 5);
+    // A second score to the same path is refused (no-clobber) and leaves the file as it was.
     const clash = await cli(['score', rowsFixture, '--record-out', rec]);
     assert.equal(clash.code, 1);
     assert.match(clash.err, /--record-out already exists/);
-    assert.equal(readFileSync(rec, 'utf8'), before);
-    assert.deepEqual(readdirSync(dir), ['record.json']);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+    assert.equal(readFileSync(rec, 'utf8').length, 5);
+    // A new path is written in full.
+    const fresh = join(dir, 'fresh.json');
+    assert.equal((await cli(['score', rowsFixture, '--record-out', fresh])).code, 0);
+    assert.equal(JSON.parse(readFileSync(fresh, 'utf8')).models.length, 2);
+    assert.deepEqual(readdirSync(dir).sort(), ['fresh.json', 'record.json']);
+  } finally {
+    fs.openSync = original; syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the tool never deletes a file: no unlink or rm call anywhere in lib/ or rectrack.mjs', () => {
+  const sources = [join(here, '..', 'rectrack.mjs'), ...readdirSync(join(here, '..', 'lib')).filter(f => f.endsWith('.mjs')).map(f => join(here, '..', 'lib', f))];
+  const hits = [];
+  for (const file of sources) {
+    for (const [i, line] of readFileSync(file, 'utf8').split('\n').entries()) if (/unlink|rmSync|\brm\(/.test(line)) hits.push(`${file.split('/').slice(-2).join('/')}:${i + 1}`);
+  }
+  assert.deepEqual(hits, []);
+  assert.ok(sources.length >= 6, 'every source file is scanned');
 });
 
 test('score --record-out --overwrite keeps a private record private: a 0600 record stays 0600', async () => {
@@ -310,11 +336,12 @@ test('score --record-out --overwrite keeps a private record private: a 0600 reco
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('score --record-out never deletes a file that was already at its temporary name', async () => {
+test('score --record-out --overwrite never deletes a file that was already at its temporary name', async () => {
   const dir = tmp();
   const original = fs.openSync;
   try {
     const rec = join(dir, 'record.json');
+    writeFileSync(rec, 'the earlier record\n');
     let squatter = null;
     // Another file takes the random temporary name just before the exclusive create, so that create fails (EEXIST).
     fs.openSync = (p, flags, ...rest) => {
@@ -322,17 +349,62 @@ test('score --record-out never deletes a file that was already at its temporary 
       return original(p, flags, ...rest);
     };
     syncBuiltinESMExports();
-    for (const extra of [[], ['--overwrite']]) {
-      squatter = null;
-      const r = await cli(['score', rowsFixture, '--record-out', rec, ...extra]);
-      assert.equal(r.code, 1, r.err);
-      assert.ok(squatter, 'the temporary name was taken');
-      assert.equal(readFileSync(squatter, 'utf8'), 'not ours\n', 'the file at the temporary name is left in place');
-      // The refusal names the failed write, not the target: the target was never reached.
-      assert.match(r.err, /--record-out could not be written \(EEXIST\)/);
-    }
+    const r = await cli(['score', rowsFixture, '--record-out', rec, '--overwrite']);
+    assert.equal(r.code, 1, r.err);
+    assert.ok(squatter, 'the temporary name was taken');
+    assert.equal(readFileSync(squatter, 'utf8'), 'not ours\n', 'the file at the temporary name is left in place');
+    assert.equal(readFileSync(rec, 'utf8'), 'the earlier record\n');
+    // The refusal names the failed write; the file at the temporary name is not this run's, so it is not named.
+    assert.match(r.err, /--record-out could not be written \(EEXIST\); the existing file is unchanged$/m);
+    assert.ok(!r.err.includes(squatter));
   } finally {
     fs.openSync = original; syncBuiltinESMExports();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('score --record-out: an error on close (EIO, as NFS or a quota report it) fails the record, and the close is not retried', async () => {
+  const dir = tmp();
+  const openOrig = fs.openSync, closeOrig = fs.closeSync;
+  try {
+    let recordFds = new Set(), closes = 0;
+    fs.openSync = (p, ...rest) => { const fd = openOrig(p, ...rest); if (String(p).startsWith(dir)) recordFds.add(fd); return fd; };
+    // The record's descriptor closes, then reports EIO, as a filesystem that flushes at close would.
+    fs.closeSync = fd => { if (recordFds.has(fd)) { closes++; recordFds.delete(fd); closeOrig(fd); throw Object.assign(new Error('i/o error'), { code: 'EIO' }); } return closeOrig(fd); };
+    syncBuiltinESMExports();
+    const rec = join(dir, 'record.json');
+    const r = await cli(['score', rowsFixture, '--record-out', rec]);
+    assert.equal(r.code, 1, `a close error must fail the record: ${r.err}`);
+    assert.match(r.err, /--record-out could not be written \(EIO\); incomplete, created by this run: /);
+    assert.equal(closes, 1, 'the failed close is not retried');
+    // With --overwrite the same close error fails the record and leaves the old one unchanged.
+    writeFileSync(rec, 'the earlier record\n');
+    recordFds = new Set(); closes = 0;
+    const o = await cli(['score', rowsFixture, '--record-out', rec, '--overwrite']);
+    assert.equal(o.code, 1, o.err);
+    assert.match(o.err, /--record-out could not be written \(EIO\); the existing file is unchanged/);
+    assert.equal(closes, 1);
+    fs.openSync = openOrig; fs.closeSync = closeOrig; syncBuiltinESMExports();
+    assert.equal(readFileSync(rec, 'utf8'), 'the earlier record\n');
+  } finally {
+    fs.openSync = openOrig; fs.closeSync = closeOrig; syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an HTTP 200 with finish_reason "error" is a failed call even when it carries partial text', async () => {
+  const dir = tmp();
+  try {
+    const out = join(dir, 'rows.jsonl');
+    const body = JSON.stringify({ id: 'gen', model: 'example/model-a', choices: [{ message: { content: 'Top pick: Red' }, finish_reason: 'error' }], usage: { cost: 0.0001 } });
+    const fetchImpl = async () => ({ ok: true, status: 200, text: async () => body });
+    const res = await runCalls({ cfg, pinned, key: KEY, out, reps: 1, maxTokens: 100, budgetUsd: 1, fetchImpl, only: new Set(['cms:advice']) });
+    const call = rowsOf(out).find(r => r.kind === 'call');
+    assert.equal(call.ok, false);
+    assert.match(call.error, /partial reply \(finish_reason error\)/);
+    assert.equal(call.text, 'Top pick: Red', 'the partial text is kept in the row');
+    assert.equal(call.costUsd, 0.0001);
+    assert.equal(res.usable, 0);
+    assert.equal(buildQueue({ cfg, pinned, reps: 1, retryEmptyFrom: readFileSync(out, 'utf8') }).queue.length, 1, 'a manual retry selects it');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

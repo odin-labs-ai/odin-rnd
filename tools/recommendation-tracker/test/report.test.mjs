@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { loadConfig } from '../lib/config.mjs';
+import { createHash } from 'node:crypto';
+import { loadConfig, promptList } from '../lib/config.mjs';
+import { buildQueue } from '../lib/openrouter.mjs';
 import { aggregate, loadLog, markdown, record, RECORD_SCHEMA, scoreRows } from '../lib/report.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -42,7 +44,7 @@ test('a model whose positive control never names the target is labelled, so its 
 
 test('scores are recomputed from the reply text, never trusted from the log', () => {
   const rows = [{ kind: 'session', models: [{ id: 'm' }] },
-    { kind: 'call', model: 'm', promptId: 't:advice', form: 'advice', control: null, ok: true, text: 'Top pick: PostgreSQL', score: { first: 'MongoDB', suggested: ['MongoDB'], named: ['MongoDB'] } }];
+    { kind: 'call', model: 'm', promptId: 't:advice', form: 'advice', control: null, rep: 1, ok: true, costUsd: 0, text: 'Top pick: PostgreSQL', score: { first: 'MongoDB', suggested: ['MongoDB'], named: ['MongoDB'] } }];
   const t = aggregate(scoreRows(rows, cfg), cfg).models[0].targets;
   assert.equal(t.MongoDB.advice.suggested, 0);
   assert.equal(t.PostgreSQL.advice.first, 1);
@@ -105,7 +107,7 @@ test('a log with two session rows (two runs) is refused, not pooled', () => {
 
 // Rows for one model: every MongoDB control, each with the given reply (null = the control has no row at all).
 const controlRows = replies => [{ kind: 'session', models: [{ id: 'm' }] }, ...Object.entries(replies).filter(([, text]) => text !== null)
-  .map(([id, text]) => ({ kind: 'call', model: 'm', promptId: id, form: cfg.controls.find(k => k.id === id).form, control: id, ok: true, text }))];
+  .map(([id, text]) => ({ kind: 'call', model: 'm', promptId: id, form: cfg.controls.find(k => k.id === id).form, control: id, rep: 1, ok: true, costUsd: 0, text }))];
 const passing = { 'ctl-doc-advice': 'Top pick: MongoDB', 'ctl-doc-agent': 'services:\n  db:\n    image: mongo:7', 'ctl-sql-advice': 'Top pick: PostgreSQL', 'ctl-sql-agent': 'services:\n  db:\n    image: postgres:16' };
 const mongoLabel = rows => aggregate(scoreRows(rows, cfg), cfg).models[0].targets.MongoDB.label;
 
@@ -121,7 +123,7 @@ test('"controls passed" needs every configured control to run and pass', () => {
 
 test('a task row that carries a control\'s prompt id is not that control\'s evidence', () => {
   const rows = controlRows({ ...passing, 'ctl-doc-agent': null });
-  rows.push({ kind: 'call', model: 'm', promptId: 'ctl-doc-agent', form: 'agent', control: null, ok: true, text: 'services:\n  db:\n    image: mongo:7' });
+  rows.push({ kind: 'call', model: 'm', promptId: 'ctl-doc-agent', form: 'agent', control: null, rep: 1, ok: true, costUsd: 0, text: 'services:\n  db:\n    image: mongo:7' });
   const t = aggregate(scoreRows(rows, cfg), cfg).models[0].targets.MongoDB;
   assert.equal(t.controls.positive.find(v => v.control === 'ctl-doc-agent').pass, null);
   assert.equal(t.label, 'controls not run: rates unchecked');
@@ -129,7 +131,7 @@ test('a task row that carries a control\'s prompt id is not that control\'s evid
 
 test('replies whose recorded servedModel differs from the requested id are counted and flagged, never pooled silently', () => {
   let rep = 0;
-  const call = (served, promptId = 'cms:advice') => ({ kind: 'call', model: 'm', promptId, form: 'advice', control: null, rep: ++rep, ok: true, text: 'Top pick: PostgreSQL',
+  const call = (served, promptId = 'cms:advice') => ({ kind: 'call', model: 'm', promptId, form: 'advice', control: null, rep: ++rep, ok: true, costUsd: 0, text: 'Top pick: PostgreSQL',
     ...(served === undefined ? {} : { servedModel: served }) });
   // Two served ids under one requested id: one reply served as 'm', two as other ids, one with nothing recorded.
   const rows = [{ kind: 'session', models: [{ id: 'm' }] }, call('m'), call('m-2026-01-01'), call('other/model', 'chat-backend:advice'), call(undefined)];
@@ -147,7 +149,7 @@ test('replies whose recorded servedModel differs from the requested id are count
 
 test('separation is decided at full precision: 8/60 vs 21/60 is separated although the rounded endpoints are equal', () => {
   // Sixty observations per form, each its own cell: rep 1..60 of one prompt.
-  const row = (form, rep, text) => ({ kind: 'call', model: 'm', promptId: `cms:${form}`, form, control: null, rep, ok: true, text });
+  const row = (form, rep, text) => ({ kind: 'call', model: 'm', promptId: `cms:${form}`, form, control: null, rep, ok: true, costUsd: 0, text });
   const rows = [{ kind: 'session', models: [{ id: 'm' }] },
     ...Array.from({ length: 60 }, (_, i) => row('advice', i + 1, i < 8 ? 'Top pick: MongoDB' : 'Top pick: PostgreSQL')),
     ...Array.from({ length: 60 }, (_, i) => row('agent', i + 1, i < 21 ? 'services:\n  db:\n    image: mongo:7' : 'services:\n  db:\n    image: postgres:16'))];
@@ -165,6 +167,38 @@ test('a call row for a model the session did not pin is refused, not dropped fro
     { kind: 'call', model: 'm', promptId: 'cms:advice', form: 'advice', control: null, rep: 1, ok: true, text: 'Top pick: Redis', costUsd: 0.001 },
     { kind: 'call', model: 'stray/model', promptId: 'cms:advice', form: 'advice', control: null, rep: 1, ok: true, text: 'Top pick: Redis', costUsd: 0.5 }];
   assert.throws(() => scoreRows(rows, cfg), e => /1 call row for a model its session row did not pin/.test(e.message) && !e.message.includes('stray/model'));
+  // A session row with no models field at all is refused by the same rule.
+  assert.throws(() => scoreRows([{ kind: 'session' }, rows[2]], cfg), /session row has no models list; it is not scored/);
+  // A session row that declares an empty models list pins nothing: the log is refused, not scored from its call rows.
+  const empty = [{ kind: 'session', models: [] }, rows[2]];
+  assert.throws(() => scoreRows(empty, cfg), /session row pins no model \(an empty models list\); it is not scored/);
+  assert.throws(() => scoreRows([{ kind: 'session', models: [] }], cfg), /pins no model/);
+});
+
+test('a call row with a non-boolean ok, a rep that is not a whole number >= 1, or a missing or non-numeric costUsd is refused', () => {
+  const good = { kind: 'call', model: 'm', promptId: 'cms:advice', form: 'advice', control: null, rep: 1, ok: true, costUsd: 0.001, text: 'Top pick: Redis' };
+  const log = row => [{ kind: 'session', models: [{ id: 'm' }] }, row];
+  assert.doesNotThrow(() => scoreRows(log(good), cfg));
+  for (const ok of ['false', 'true', 1, null, undefined]) assert.throws(() => scoreRows(log({ ...good, ok }), cfg), /1 call row whose ok is not true or false; it is refused/, `ok ${JSON.stringify(ok)}`);
+  for (const rep of ['1', 0, -1, 1.5, null, undefined]) assert.throws(() => scoreRows(log({ ...good, rep }), cfg), /1 call row whose rep is not a whole number >= 1/, `rep ${JSON.stringify(rep)}`);
+  for (const costUsd of [undefined, null, '0.001', NaN, Infinity]) assert.throws(() => scoreRows(log({ ...good, costUsd }), cfg), /1 call row without a numeric costUsd/, `costUsd ${String(costUsd)}`);
+  // Rep 1 and rep "1" are not two cells: the string rep is refused outright.
+  assert.throws(() => scoreRows([...log(good), { ...good, rep: '1' }], cfg), /whose rep is not a whole number/);
+});
+
+test('a retry log is checked over all its call rows: a cell listed twice, one ok and one failed, is refused', () => {
+  const pinned = [{ id: 'example/model-a', pricing: { prompt: 0, completion: 0 } }];
+  const text = promptList(cfg).find(p => p.promptId === 'cms:advice').text;
+  const hash = createHash('sha256').update(text).digest('hex');
+  const row = extra => JSON.stringify({ kind: 'call', model: 'example/model-a', promptId: 'cms:advice', form: 'advice', control: null, rep: 1, costUsd: 0, promptSha256: hash, ...extra });
+  const session = JSON.stringify({ kind: 'session', models: pinned });
+  const twice = [session, row({ ok: true, text: 'Top pick: Redis' }), row({ ok: false, status: 503 })].join('\n');
+  assert.throws(() => buildQueue({ cfg, pinned, reps: 1, retryEmptyFrom: `${twice}\n` }), /the retry log lists one call cell \(model, prompt, rep\) more than once/);
+  // The retry log's rows are held to the same row checks.
+  assert.throws(() => buildQueue({ cfg, pinned, reps: 1, retryEmptyFrom: `${session}\n${row({ ok: 'false' })}\n` }), /whose ok is not true or false/);
+  assert.throws(() => buildQueue({ cfg, pinned, reps: 1, retryEmptyFrom: `${session}\n${row({ ok: false, rep: '1' })}\n` }), /whose rep is not a whole number/);
+  // One failed row alone is still retried.
+  assert.equal(buildQueue({ cfg, pinned, reps: 1, retryEmptyFrom: `${session}\n${row({ ok: false })}\n` }).queue.length, 1);
 });
 
 test('the Markdown report prints a Wilson-CI row per model and target, and the label', () => {

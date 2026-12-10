@@ -16,7 +16,7 @@
 // charged its reservation.
 import { createHash } from 'node:crypto';
 import { closeSync, writeSync } from 'node:fs';
-import { parseJsonl, promptList } from './config.mjs';
+import { checkCallRows, parseJsonl, promptList } from './config.mjs';
 import { claimFiles, writeAll } from './safe-write.mjs';
 
 export const API = 'https://openrouter.ai/api/v1';
@@ -104,13 +104,9 @@ export function buildQueue({ cfg, pinned, reps, only = null, retryEmptyFrom = nu
   // The same one-log-one-run rule as score: a log with two session rows mixes two runs, so its cells are not retried.
   const sessions = rows.filter(x => x.row.kind === 'session').length;
   if (sessions > 1) throw new Error(`the retry log holds ${sessions} session rows; one log holds one run, so no cell of it is retried`);
+  // Every call row is checked (ok, rep, costUsd) and no cell may appear twice, failed or not, before any is selected.
+  checkCallRows(rows.filter(x => x.row.kind === 'call').map(x => x.row), 'the retry log');
   const prior = rows.filter(({ row: r }) => r.kind === 'call' && (!r.ok || typeof r.text !== 'string' || !r.text.trim()));
-  const seen = new Set();
-  for (const { line, row: r } of prior) {
-    const cell = JSON.stringify([r.model, r.promptId, r.rep]);
-    if (seen.has(cell)) throw new Error(`the retry log lists one failed cell more than once (again at line ${line}); no cell of it is retried`);
-    seen.add(cell);
-  }
   const retryQueue = [];
   for (const { line, row: r } of prior) {
     const m = pinned.find(x => x.id === r.model), p = prompts.find(x => x.promptId === r.promptId);
@@ -205,6 +201,8 @@ export function charge(r, w) {
 export const EMPTY_REPLY = 'empty reply (no text)';
 /** The error text of an HTTP 200 whose message content is not a string (malformed): a failed call. */
 export const NOT_TEXT = 'malformed reply (content is not text)';
+/** The error text of an HTTP 200 whose finish_reason is "error": the reply is partial, a failed call. */
+export const FINISH_ERROR = 'partial reply (finish_reason error)';
 
 async function call({ fetchImpl, key, model, text, maxTokens, timeoutMs }) {
   const json = JSON.stringify({ model, messages: [{ role: 'user', content: text }], max_tokens: maxTokens, usage: { include: true } });
@@ -233,7 +231,9 @@ async function call({ fetchImpl, key, model, text, maxTokens, timeoutMs }) {
     // Reply text must be a string: an object or any other type is a malformed reply. A reply that is not text, or has
     // no visible text, is a failed call (usage and charge kept), so it is never counted as a result.
     const isText = typeof content === 'string';
-    const error = !isText ? NOT_TEXT : !content.trim() ? EMPTY_REPLY : null;
+    // finish_reason "error": the provider stopped the generation on an error, so any text is partial: a failed call
+    // (the partial text is kept in the row, never scored).
+    const error = !isText ? NOT_TEXT : !content.trim() ? EMPTY_REPLY : ch.finish_reason === 'error' ? FINISH_ERROR : null;
     return { ok: !error, status: res.status, ...(error ? { error } : {}), at, ms, id: obj.id ?? null, servedModel: obj.model ?? null, provider: obj.provider ?? null,
       finishReason: ch.finish_reason ?? null, text: isText ? content : '', reasoning: ch.message?.reasoning ?? null, usage };
   } catch (e) {
@@ -302,7 +302,7 @@ export async function runCalls({ cfg, pinned, key, out, fd: claimedFd = null, re
       if (r.ok && String(r.text ?? '').trim()) usable++;
       // The progress line names the failure by its HTTP status only: the error text comes from a response body and
       // stays in the (redacted) log row.
-      const how = r.ok ? 'ok' : r.error === EMPTY_REPLY ? 'failed (empty reply)' : r.error === NOT_TEXT ? 'failed (malformed reply)' : r.status != null ? `failed (HTTP ${Number(r.status)})` : 'failed (no HTTP response: timeout, network error or refused redirect)';
+      const how = r.ok ? 'ok' : r.error === EMPTY_REPLY ? 'failed (empty reply)' : r.error === NOT_TEXT ? 'failed (malformed reply)' : r.error === FINISH_ERROR ? 'failed (partial reply)' : r.status != null ? `failed (HTTP ${Number(r.status)})` : 'failed (no HTTP response: timeout, network error or refused redirect)';
       if (done % 20 === 0 || !r.ok) log(`${done} calls, $${spent.toFixed(4)} spent; last ${m.id} ${p.promptId} r${rep}: ${how}`);
     }
     write({ kind: 'end', at: new Date().toISOString(), calls: done, usable, spentUsd: +spent.toFixed(6), stoppedByBudget: stopped });

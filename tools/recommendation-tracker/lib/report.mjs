@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { controlVerdict, parseJsonl, scoreWith } from './config.mjs';
+import { checkCallRows, controlVerdict, parseJsonl, scoreWith } from './config.mjs';
 import { hits, wilson } from './score.mjs';
 
 export const RECORD_SCHEMA = 'odin-rnd/recommendation-tracker/record@1';
@@ -34,18 +34,18 @@ export function scoreRows(rows, cfg) {
   const callRows = rows.filter(r => r.kind === 'call');
   // Every call row must name a model the session pinned: a row for another model would drop out of every count while
   // its cost stayed in the spend. Such a log is refused (counts only; no id from the log is quoted).
+  // A session row that declares an empty models list, or no models list at all, pinned nothing, so no call row could
+  // be checked: refused.
+  if (session && !Array.isArray(session.models)) throw new Error('the log\'s session row has no models list; it is not scored');
+  if (Array.isArray(session?.models) && session.models.length === 0) throw new Error('the log\'s session row pins no model (an empty models list); it is not scored');
   const pins = Array.isArray(session?.models) ? new Set(session.models.map(m => m?.id)) : null;
   if (pins && pins.size) {
     const stray = callRows.filter(r => !pins.has(r.model)).length;
     if (stray) throw new Error(`the log has ${stray} call row${stray === 1 ? '' : 's'} for a model its session row did not pin; it is not scored`);
   }
-  // One observation per cell: a model, prompt and rep that appear twice would be counted twice in every interval.
-  const cells = new Set();
-  for (const r of callRows) {
-    const cell = JSON.stringify([r.model, r.promptId, r.rep]);
-    if (cells.has(cell)) throw new Error('the log lists one call cell (model, prompt, rep) more than once; each cell is one observation, so it is not scored');
-    cells.add(cell);
-  }
+  // ok a boolean, rep a whole number >= 1, costUsd numeric, and one observation per cell (a model, prompt and rep
+  // that appear twice would be counted twice in every interval).
+  checkCallRows(callRows, 'the log');
   const calls = callRows.map(r => ({ ...r, score: r.ok ? scoreWith(cfg, r.text, r.form) : null }));
   return { session, calls, rows };
 }

@@ -108,6 +108,22 @@ test('unknown names, bad patterns and missing forms are refused', () => {
   refused(e, /forms\.agent is required/);
 });
 
+test('a fixture that is not an object with a string text is refused by position, with a constant message that never shows it', () => {
+  const SECRET = ['sk', 'or', 'v1', 'b'.repeat(64)].join('-');
+  for (const bad of [SECRET, [SECRET], 42, null, { text: 42 }, { id: 'x' }]) {
+    const c = raw();
+    c.controls[0].fixtures = [bad];
+    c.scorerFixtures = [bad];
+    assert.throws(() => validateConfig(c), e => {
+      assert.ok(e instanceof ConfigError, `${JSON.stringify(bad)}: ${e.constructor.name} ${e.message.slice(0, 60)}`);
+      assert.ok(e.problems.includes('controls[0].fixtures[0] must be an object with a string text'), e.problems.join(' | '));
+      assert.ok(e.problems.includes('scorerFixtures[0] must be an object with a string text'), e.problems.join(' | '));
+      assert.ok(!e.message.includes(SECRET.slice(0, 16)));
+      return true;
+    });
+  }
+});
+
 test('self-test: an empty fixture is not control evidence, so a control with only an empty fixture fails', () => {
   const c = raw();
   c.controls.push({ id: 'ctl-neg-empty', form: 'advice', text: 'Which spreadsheet tool would you use for a budget?', negativeFor: ['MongoDB'], fixtures: [{ id: 'blank', text: '   ' }] });

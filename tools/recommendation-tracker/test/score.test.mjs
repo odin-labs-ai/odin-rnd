@@ -91,6 +91,17 @@ test('closing decoration is removed only when the label opened it: "Top pick: *d
   assert.equal(first('+ Top pick: *db'), 'StarDB');
   assert.equal(first('* **Top pick:** *db'), 'StarDB');
   assert.deepEqual(scoreReply('* Top pick: db\n* Alternatives: *db', form, compiled).suggested, ['DB', 'StarDB']);
+  // A list marker after blockquote markers is a bullet too.
+  assert.equal(first('> * Top pick: *db'), 'StarDB');
+  assert.equal(first('>* Top pick: *db'), 'StarDB');
+  assert.equal(first('> > - Top pick: *db'), 'StarDB');
+  // Any number of prefixes, in any order (no cap).
+  assert.equal(first('>>>>> * Top pick: *db'), 'StarDB');
+  assert.equal(first('> > > > > * Top pick: *db'), 'StarDB');
+  assert.equal(first('- > * Top pick: *db'), 'StarDB');
+  assert.equal(first('> - * Top pick: *db'), 'StarDB');
+  assert.equal(first('> **Top pick:** *db'), 'StarDB');
+  assert.equal(first('> Top pick: db'), 'DB');
 });
 
 test('Redpanda is its own product, not Kafka', () => {
