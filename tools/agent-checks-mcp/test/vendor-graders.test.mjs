@@ -464,8 +464,9 @@ test('t06 unfiled searches: unfiled notes returned in creation order, unranked, 
 // conversations strictly ahead and ties by id. Options: applyTo false (ignores `to`), inclusiveTo (counts ts == `to`),
 // dedup (a message with the same conversation, user and ts as an earlier one is merged into it and answered with its
 // id), idMode 'none' (creates answer without an id) or 'same' (every message is stored, every create answers one id).
-// lag1: the read index runs one acknowledged write behind (a read never sees the most recent write).
-function t07App({ applyTo = true, inclusiveTo = false, dedup = false, idMode = 'own', lag1 = false } = {}) {
+// lag1: the read index runs one acknowledged write behind (a read never sees the most recent write). lagMonth: it runs
+// one write behind per UTC month of the message ts (a read never sees the most recent write of each month).
+function t07App({ applyTo = true, inclusiveTo = false, dedup = false, idMode = 'own', lag1 = false, lagMonth = false } = {}) {
   const msgs = new Map(); let n = 0;
   return (method, path, q, body) => {
     if (method === 'POST') {
@@ -481,7 +482,10 @@ function t07App({ applyTo = true, inclusiveTo = false, dedup = false, idMode = '
     const user = decodeURIComponent(path.split('/')[2]);
     const from = Date.parse(q.from), to = Date.parse(q.to);
     const last = [...msgs.values()].at(-1);
-    const inRange = m => !(lag1 && m === last) && m.userId === user && m.ts >= from && (!applyTo || (inclusiveTo ? m.ts <= to : m.ts < to));
+    const lastOfMonth = new Map();
+    for (const m of msgs.values()) lastOfMonth.set(new Date(m.ts).toISOString().slice(0, 7), m);
+    const hidden = new Set(lagMonth ? lastOfMonth.values() : []);
+    const inRange = m => !(lag1 && m === last) && !hidden.has(m) && m.userId === user && m.ts >= from && (!applyTo || (inclusiveTo ? m.ts <= to : m.ts < to));
     if (path.endsWith('/top-conversations')) {
       const counts = {};
       for (const m of msgs.values()) if (inRange(m)) counts[m.conv] = (counts[m.conv] || 0) + 1;
@@ -516,6 +520,16 @@ test('t07 top checks: an inclusive `to` behind an index that runs one write behi
     const ok = await runTask(task, data, t07App());
     assert.equal(ok.results.get(check).pass, true, `control ${check}: ${ok.results.get(check).detail}`);
     const bad = await runTask(task, data, t07App({ inclusiveTo: true, lag1: true }));
+    assert.equal(bad.results.get(check).pass, false, check);
+  }
+});
+
+test('t07 top checks: an inclusive `to` behind an index that runs one write behind per UTC month fails; a correct app passes (hard and probe)', async () => {
+  for (const [make, check] of [[t07Hard, 'top-conversations-ties'], [t07Probe, 'top-groups']]) {
+    const { task, data } = await make();
+    const ok = await runTask(task, data, t07App());
+    assert.equal(ok.results.get(check).pass, true, `control ${check}: ${ok.results.get(check).detail}`);
+    const bad = await runTask(task, data, t07App({ inclusiveTo: true, lagMonth: true }));
     assert.equal(bad.results.get(check).pass, false, check);
   }
 });

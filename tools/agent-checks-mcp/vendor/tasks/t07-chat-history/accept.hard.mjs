@@ -12,10 +12,12 @@
 //                            before `from`, one at `to`): {date, messages, runningTotal} must equal the literal.
 //   top-conversations-ties   n=5, counts 6,4,4,4,3,3,...: ids, counts and ranks must equal the literal (1, 2, 2, 2, 5;
 //                            ties by conversationId), with out-of-range and other-user messages present. Adapted here:
-//                            ONE message at exactly the exclusive `to` goes into the conversation the id tie-break
-//                            places just below the cut (data-derived: cv-t, count 3, after cv-e); counted, it lifts
-//                            that conversation into the top n and changes the answer. A single write cannot be merged
-//                            away by an app that deduplicates identical messages.
+//                            THREE messages at exactly the exclusive `to`, each with its own text, go into the
+//                            conversation the id tie-break places just below the cut (data-derived: cv-t, count 3,
+//                            after cv-e); counted, they lift that conversation into the top n and change the answer.
+//                            Three, because they are the only writes in their UTC month: an index that runs one write
+//                            behind per month still holds two of them. An app that merges them into one record
+//                            answers a repeated id, which the distinct-id rule fails.
 // Every check requires each of its creates to come back with its own valid id (distinct across that check's writes).
 // The details report counts (rows returned, positions that differ), never a returned or an expected row.
 //
@@ -68,11 +70,12 @@ export function makeHardTask({ contract = 'v2' } = {}) {
       const left = { ...T.counts }; let t = 0;
       for (const c of T.firstWrite) { await post(state.top.ids, c, state.top.user, julyTs(t++)); left[c]--; }
       for (const c of Object.keys(left).sort().reverse()) for (; left[c] > 0; left[c]--) await post(state.top.ids, c, state.top.user, julyTs(t++));
-      // The exclusive `to`: ONE message at exactly `to`, into the conversation just below the cut. Out of range, so the
-      // expected answer does not change; counted, it lifts that conversation into the top n. Written right after the
-      // in-range messages and BEFORE the out-of-range and other-user writes, so it is never the last write: an index
-      // that runs one write behind still holds it when the check reads.
-      await post(state.top.ids, cutOut(T), state.top.user, new Date(T.to).toISOString());
+      // The exclusive `to`: THREE messages at exactly `to`, distinct texts, into the conversation just below the cut. Out
+      // of range, so the expected answer does not change; counted, they lift that conversation into the top n. Written
+      // right after the in-range messages and BEFORE the out-of-range and other-user writes, so they are never the last
+      // writes; and as the only writes in their UTC month, three of them leave two visible to an index that runs one
+      // write behind per month.
+      for (const text of ['usage entry', 'usage entry (2)', 'usage entry (3)']) await post(state.top.ids, cutOut(T), state.top.user, new Date(T.to).toISOString(), text);
       let o = 0;
       for (const [c, n] of Object.entries(T.outOfRange)) for (let i = 0; i < n; i++) await post(state.top.ids, c, state.top.user, juneTs(o++));
       for (const [c, n] of Object.entries(T.otherUser)) for (let i = 0; i < n; i++) await post(state.top.ids, c, ctx.id(T.other), julyTs(t++));

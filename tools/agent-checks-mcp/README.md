@@ -35,7 +35,7 @@ date), re-recorded on 10 December 2026 at this revision. There are six demo runs
 recorded with `node demo.mjs --task <t> [--suite hard]` (the `pnpm demo` script run directly, so pnpm's banner line and its
 leading `--` are absent). There is
 also the test suite, `pnpm-test.txt`, recorded with `node --test test/*.test.mjs` (what `pnpm test` runs; its first
-line lists the seven files the glob expanded to): 146 tests, 145 pass, 1 skipped. Each file starts with the exact command,
+line lists the seven files the glob expanded to): 147 tests, 146 pass, 1 skipped. Each file starts with the exact command,
 the Node version and the UTC start time, and ends with the exit code and the wall time. The output is unedited.
 
 ## Add it to Claude Code
@@ -191,8 +191,8 @@ must carry no `structuredContent` key at all.
 pnpm test
 ```
 
-`pnpm test` runs `node --test test/*.test.mjs`: 146 tests (145 pass, 1 marked N/A and skipped), about 30 to 45 s on one
-laptop; no database, no network beyond 127.0.0.1, no model calls. A bare `node --test` in this folder runs the same 146 tests: the reference app and its launcher sit in `fixtures/`,
+`pnpm test` runs `node --test test/*.test.mjs`: 147 tests (146 pass, 1 marked N/A and skipped), about 30 to 45 s on one
+laptop; no database, no network beyond 127.0.0.1, no model calls. A bare `node --test` in this folder runs the same 147 tests: the reference app and its launcher sit in `fixtures/`,
 outside the test discovery tree.
 
 - `test/classes.test.mjs` (68 tests, 1 of them the N/A row) is table-driven, one row per input class, each through
@@ -293,7 +293,7 @@ outside the test discovery tree.
   - the contracts carry no restart claim and no pointer to the experiment's sample check;
   - this README bounds the loopback guarantee to the runner's own connection, and neither the README nor the
     catalogue carries a pilot cloud figure.
-- `test/vendor-graders.test.mjs` (27 tests) pins the later 9 and 10 December fixes to the copied graders, each against a
+- `test/vendor-graders.test.mjs` (28 tests) pins the later 9 and 10 December fixes to the copied graders, each against a
   fake app in process:
   - t01: `read-your-writes` stays green when only a read after the write phase fails; a create without an id gets
     no DELETE; a recall that returns a different deleted memory fails the delete checks; foreign creates without an
@@ -306,8 +306,9 @@ outside the test discovery tree.
     `folder-null-or-absent` and `unfiled-search`; second-folder notes stored over first-folder notes under their
     ids, or unfiled notes stored over second-folder notes under their ids, fail `folder-null-or-absent` (5);
   - t07: an endpoint that ignores the exclusive `to`, deduplicates identical messages and counts `to` inclusively,
-    or counts `to` inclusively behind an index that runs one write behind, fails `top-conversations-ties` and
-    `top-groups`; creates that come back without an id or all under one id fail every t07 check (4);
+    or counts `to` inclusively behind an index that runs one write behind (overall, or per UTC month), fails
+    `top-conversations-ties` and `top-groups`; creates that come back without an id or all under one id fail every t07
+    check (5);
   - the hard details carry no expected values, the t07 hard and probe details carry no returned row even on a
     PASS, the t06 probe author details print no name (on a PASS, or with one wrong row), no t01, t06 or t07
     detail prints an id, name, folder value or response body the app returned and a failed request is recorded

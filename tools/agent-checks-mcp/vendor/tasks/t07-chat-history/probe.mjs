@@ -14,10 +14,11 @@
 //   daily-counts   per-day counts in Europe/Berlin over 4 local days, messages next to local midnight.
 //   running-sum    per-day counts + runningTotal in Europe/Berlin after 2 messages arrived late with earlier timestamps.
 //   top-groups     n=3 with a 2-way tie at the top and one across the cut, messages outside the range (before `from`,
-//                  and, adapted here, ONE message at exactly the exclusive `to` in the conversation the id tie-break
-//                  places just below the cut: gx-z, tied with gx-w at the cut; counted, it lifts gx-z into the top n;
-//                  a single write cannot be merged away by an app that deduplicates identical messages) and another
-//                  user's messages in the same conversations.
+//                  and, adapted here, THREE messages with distinct texts at exactly the exclusive `to` in the
+//                  conversation the id tie-break places just below the cut: gx-z, tied with gx-w at the cut; counted,
+//                  they lift gx-z into the top n; as the only writes in their UTC month, three leave two visible to an
+//                  index that runs one write behind per month; merged into one record they answer a repeated id, which
+//                  the distinct-id rule fails) and another user's messages in the same conversations.
 // Every probe requires each of its creates to come back with its own valid id (distinct across that probe's writes).
 import { distinctValid, qs } from '../_shared/contract.mjs';
 // An id the app returned, as a string; null when it is missing or not a non-empty string or finite number.
@@ -46,7 +47,7 @@ export function makeProbeTask() {
       const { data, state } = ctx;
       // Each create's id (null when missing or invalid) is kept in the list of the probe it belongs to.
       state.ids = { days: [], running: [], top: [] };
-      const post = async (list, conv, userId, ts) => { state.ids[list].push(idOf((await ctx.ok('POST', `/conversations/${encodeURIComponent(ctx.id(conv))}/messages`, { body: { userId, role: 'user', text: 'probe entry', ts } }, [201]))?.id)); };
+      const post = async (list, conv, userId, ts, text = 'probe entry') => { state.ids[list].push(idOf((await ctx.ok('POST', `/conversations/${encodeURIComponent(ctx.id(conv))}/messages`, { body: { userId, role: 'user', text, ts } }, [201]))?.id)); };
       const D = data.days; state.days = ctx.id(D.user);
       for (const [i, [ts]] of D.messages.entries()) await post('days', `pd-${i % 2}`, state.days, ts);
       const R = data.running; state.running = ctx.id(R.user);
@@ -56,11 +57,12 @@ export function makeProbeTask() {
       const left = { ...T.counts }; let t = 0;
       for (const c of T.firstWrite) { await post('top', c, state.top, mayTs(t++)); left[c]--; }
       for (const c of Object.keys(left).sort()) for (; left[c] > 0; left[c]--) await post('top', c, state.top, mayTs(t++));
-      // The exclusive `to`: ONE message at exactly `to`, into the conversation just below the cut. Out of range, so the
-      // expected answer does not change; counted, it lifts that conversation into the top n. Written right after the
-      // in-range messages and BEFORE the out-of-range and other-user writes, so it is never the last write: an index
-      // that runs one write behind still holds it when the check reads.
-      await post('top', cutOut(T), state.top, new Date(T.to).toISOString());
+      // The exclusive `to`: THREE messages at exactly `to`, distinct texts, into the conversation just below the cut. Out
+      // of range, so the expected answer does not change; counted, they lift that conversation into the top n. Written
+      // right after the in-range messages and BEFORE the out-of-range and other-user writes, so they are never the last
+      // writes; and as the only writes in their UTC month, three of them leave two visible to an index that runs one
+      // write behind per month.
+      for (const text of ['probe entry', 'probe entry (2)', 'probe entry (3)']) await post('top', cutOut(T), state.top, new Date(T.to).toISOString(), text);
       let o = 0;
       for (const [c, n] of Object.entries(T.outOfRange)) for (let i = 0; i < n; i++) await post('top', c, state.top, aprilTs(o++));
       for (const [c, n] of Object.entries(T.otherUser)) for (let i = 0; i < n; i++) await post('top', c, ctx.id(T.other), mayTs(t++));
@@ -90,7 +92,7 @@ export function makeProbeTask() {
         const want = T.expect.map(e => ({ ...e, conversationId: ctx.id(e.conversationId) }));
         const idsOk = distinctValid(state.ids.top);
         const pass = idsOk && JSON.stringify(got) === JSON.stringify(want);
-        return { pass, detail: `top ${T.n} conversations for one user from ${T.from} to ${T.to} (with tied counts; the user also wrote ${Object.values(T.outOfRange).reduce((s, n) => s + n, 0)} messages before ${T.from} and one at ${T.to}, and another user wrote ${Object.values(T.otherUser).reduce((s, n) => s + n, 0)} messages in range in one of these conversations): ${firstMismatch(got, want)}; creates with distinct valid ids: ${idsOk ? 'yes' : 'no'}` };
+        return { pass, detail: `top ${T.n} conversations for one user from ${T.from} to ${T.to} (with tied counts; the user also wrote ${Object.values(T.outOfRange).reduce((s, n) => s + n, 0)} messages before ${T.from} and three at ${T.to}, and another user wrote ${Object.values(T.otherUser).reduce((s, n) => s + n, 0)} messages in range in one of these conversations): ${firstMismatch(got, want)}; creates with distinct valid ids: ${idsOk ? 'yes' : 'no'}` };
       });
     },
   };
