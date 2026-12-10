@@ -28,7 +28,7 @@ export async function runProbe(client, cfg, { log = () => {} } = {}) {
     const ext = (await q("SELECT extversion FROM pg_extension WHERE extname = 'vector'")).rows[0];
     if (!ext) throw new Error('the vector extension is not installed in this database; install it yourself on a throwaway database you own (CREATE EXTENSION vector;). The probe never installs it.');
     report.pgvector = ext.extversion;
-    if (!(await q(VECTOR_TYPE_CHECK)).rows[0]?.ok) throw new Error("the type `vector` on this connection's search_path is not the vector extension's type (the extension's schema is not on the search_path, or another type named vector comes first); put the extension's schema first on the search_path of the role or database you connect as. Nothing was created.");
+    if (!(await q(VECTOR_TYPE_CHECK)).rows[0]?.ok) throw new Error("the type `vector` on this connection's search_path is not the vector extension's type (no extension-membership record links it to the vector extension: the extension's schema is not on the search_path, another type named vector comes first, or the type of that name is not the extension's); put the extension's schema first on the search_path of the role or database you connect as. Nothing was created.");
     for (const s of ddl({ schema, dims })) {
       if (s !== `CREATE SCHEMA ${schema}`) { await q(s); continue; }
       try { await q(s); } catch (e) {

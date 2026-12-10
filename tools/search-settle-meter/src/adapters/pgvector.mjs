@@ -26,9 +26,11 @@ export const VECTOR_NOT_ON_PATH = 'the pgvector extension is installed, but the 
 export const VECTOR_SHADOWED = 'the type `vector` that resolves on this connection\'s search_path is not the pgvector extension\'s type (a same-named type in an earlier schema shadows it). The meter names the type unqualified: fix the search_path, or use a throwaway database without the other type';
 // pgvector's HNSW index on the `vector` type takes at most 2000 dimensions.
 export const MAX_DIMS = 2000;
+// null when `dims` is usable here, else the refusal; the constructor and the CLI's --help path both use it.
+export const dimsProblem = (dims) => (Number.isInteger(dims) && dims >= 1 && dims <= MAX_DIMS ? null : `--dims for pgvector must be an integer from 1 to ${MAX_DIMS} (the most an HNSW index on the vector type takes)`);
 export function pgvectorAdapter({ uri, dims, schema = `settle_meter_${Date.now().toString(36)}_${Math.floor(Math.random() * 36 ** 4).toString(36)}`, loadDriver = async () => (await import('pg')).default, connectTimeoutMs = 15000, setupStepTimeoutMs = 30000 }) {
   if (!/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) throw new Error('scratch schema must be a lower-case SQL identifier');
-  if (!Number.isInteger(dims) || dims < 1 || dims > MAX_DIMS) throw new Error(`--dims for pgvector must be an integer from 1 to ${MAX_DIMS} (the most an HNSW index on the vector type takes)`);
+  if (dimsProblem(dims)) throw new Error(dimsProblem(dims));
   let client;
   let created = null; // the scratch schema: unconfirmed once CREATE SCHEMA was sent, confirmed once it succeeded
   let lost = null; // the sanitized failure from the client's `error` event, once it fired
@@ -71,7 +73,9 @@ export function pgvectorAdapter({ uri, dims, schema = `settle_meter_${Date.now()
         // Named before the statement is sent: a CREATE SCHEMA the server committed but whose reply was lost (a
         // query_timeout, a dropped connection, the meter's setup deadline) still leaves the name in the report,
         // marked unconfirmed. Only the server's "already exists" (not this run's) clears it.
-        created = { schema, creation: 'not confirmed (CREATE SCHEMA was sent but not acknowledged; check whether it exists)' };
+        // Unconfirmed is a name for INSPECTION, never for removal: if the schema already existed and the server's
+        // "already exists" reply was the one lost, the name belongs to someone else (src/meter.mjs renderText).
+        created = { schema, creation: 'not confirmed' };
         try {
           await setupQuery(`CREATE SCHEMA ${schema}`);
         } catch (e) {

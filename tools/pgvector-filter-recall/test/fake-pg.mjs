@@ -25,7 +25,7 @@ function cosineDistance(a, b) {
   return 1 - dot / (Math.sqrt(na) * Math.sqrt(nb));
 }
 
-export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSchemas = [], forcedUsesHnsw = true, plannerUsesHnsw = false, vectorOnPath = true, vectorShadowed = false } = {}) {
+export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSchemas = [], forcedUsesHnsw = true, plannerUsesHnsw = false, vectorOnPath = true, vectorShadowed = false, vectorNotMember = false } = {}) {
   const tables = new Map(); // "schema.table" -> rows [{ id, scope, vec }]
   const schemas = new Set(existingSchemas);
   let settings = {};
@@ -72,7 +72,9 @@ export function fakePg({ pgvector = '0.8.0', server = '17.0 (fake)', existingSch
       if (t.startsWith("SELECT current_setting('server_version')")) return { rows: [{ v: server }] };
       if (t.startsWith('SELECT 1 FROM pg_namespace')) return { rows: schemas.has(params[0]) ? [{ '?column?': 1 }] : [] };
       if (t.startsWith('SELECT extversion')) return { rows: pgvector ? [{ extversion: pgvector }] : [] };
-      if (t.startsWith("SELECT COALESCE(to_regtype('vector')")) return { rows: [{ ok: Boolean(pgvector) && vectorOnPath && !vectorShadowed }] };
+      // the extension-membership check: false when `vector` on the path is missing, shadowed by another type, or a
+      // type that is not a member of the vector extension (an unrelated type that took a renamed type's name)
+      if (t.startsWith('SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_depend')) return { rows: [{ ok: Boolean(pgvector) && vectorOnPath && !vectorShadowed && !vectorNotMember }] };
       let m;
       if ((m = t.match(/^CREATE SCHEMA (\w+)$/))) { if (schemas.has(m[1])) throw new Error(`schema ${m[1]} exists`); schemas.add(m[1]); return { rows: [] }; }
       if ((m = t.match(/^CREATE TABLE (\w+\.\w+)/))) { if (tables.has(m[1])) throw new Error(`table ${m[1]} exists`); tables.set(m[1], []); return { rows: [] }; }

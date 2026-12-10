@@ -96,6 +96,7 @@ export function resolveUri(target, { env = process.env, readFile = readConnectio
   if (target === 'pgvector') {
     if (!schemeFits(target, uri)) throw new Error(`the PG_URI from ${source} is not a postgres:// or postgresql:// URI`);
     const problem = pgTargetProblem(uri);
+    if (problem === 'control') throw new Error(`the PG_URI from ${source} contains a tab, carriage return or line feed; remove it`);
     if (problem === 'params') throw new Error(`the PG_URI from ${source} carries a query parameter other than host, port or sslmode; remove it`);
     if (problem === 'target') throw new Error(`the PG_URI from ${source} must name a host, a port and a database (postgresql://user:password@host:port/db), each once`);
     return { uri, source, fileId };
@@ -121,8 +122,12 @@ const MONGO_HOSTS = /^[^/]+:\/\/(?:[^:@]*(?::[^@]*)?@)?((?!:)[^/?@]*)/;
 // (The same function and messages as tools/pgvector-filter-recall/src/connection.mjs; each tool stays installable
 // on its own, and test/cross-tool-pg.test.mjs feeds both the same URIs.)
 const PG_PARAMS = ['host', 'port', 'sslmode'];
-// null when the URI names one host, one port (1-65535) and a database, else 'params' or 'target'.
+// null when the URI names one host, one port (1-65535) and a database, else 'control', 'params' or 'target'.
 function pgTargetProblem(uri) {
+  // A tab, CR or LF anywhere is refused before parsing: URL parsing strips them, but the driver re-encodes the
+  // ORIGINAL string (when it holds a space or a malformed `%`), keeping them inside a key, so `por<TAB>t=` would be
+  // `port` here and not for the driver, which would then take PGPORT.
+  if (/[\t\r\n]/.test(uri)) return 'control';
   let u;
   try { u = new URL(uri); } catch { return 'target'; }
   // The RAW keys, as written: the driver re-encodes a URI holding a space or a malformed `%` before parsing it, so

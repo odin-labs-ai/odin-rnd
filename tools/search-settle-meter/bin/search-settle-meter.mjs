@@ -21,7 +21,8 @@
 //                         starts and must not exist yet; it is never a connection file of the run
 //   --overwrite           let --json replace an existing file (never a connection file of the run)
 //   --sim-lag-ms MS       simulated target only: lag of every write
-//   --help, -h            pointer to the README; exit 0 only when every other value given passes the checks
+//   --help, -h            pointer to the README; exit 0 only when every other value given passes the checks,
+//                         including those of an explicitly given --target
 //
 // Exit: 0 OK · 1 incomplete/error (including a setup or a write that did not finish in time, a search that failed
 // after its give-up time, and a teardown that failed or did not finish) · 2 usage (including --dims above the
@@ -35,8 +36,8 @@ import { pathToFileURL } from 'node:url';
 import { argvCarriesSecret, connectionFiles, describe, resolveUri } from '../src/connection.mjs';
 import { measureSettle, renderText } from '../src/meter.mjs';
 import { claimOutput } from '../src/safe-write.mjs';
-import { atlasVectorAdapter } from '../src/adapters/atlas-vector.mjs';
-import { pgvectorAdapter } from '../src/adapters/pgvector.mjs';
+import { atlasVectorAdapter, dimsProblem as atlasDimsProblem } from '../src/adapters/atlas-vector.mjs';
+import { pgvectorAdapter, dimsProblem as pgDimsProblem } from '../src/adapters/pgvector.mjs';
 import { fakeClock, simulatedAdapter } from '../src/adapters/simulated.mjs';
 
 const STR = ['target', 'connection-file', 'json'];
@@ -44,6 +45,7 @@ const STR = ['target', 'connection-file', 'json'];
 // The two values that become Node timers are capped at the timer maximum: above 2147483647 ms Node replaces the
 // delay with 1 ms.
 const TIMER_MAX = 2147483647;
+const DIMS_CHECK = { atlas: atlasDimsProblem, pgvector: pgDimsProblem }; // the adapters' own limits
 const NUM = {
   n: { integer: true, min: 1, desc: 'a positive integer' },
   'poll-ms': { min: 1, max: TIMER_MAX, desc: `a number from 1 to ${TIMER_MAX}` },
@@ -101,13 +103,18 @@ export function parseArgs(argv) {
   }
   if (v.overwrite) o.overwrite = true;
   const TARGETS = ['atlas', 'pgvector', 'simulated'];
+  // --help is honoured only after every supplied value passed every check that applies to it, including the checks
+  // of an explicitly supplied --target: `--help --n=invalid` and `--help --target atlas --dims 8193` are exit 2.
   if (o.target !== undefined && !TARGETS.includes(o.target)) return { error: '--target must be atlas, pgvector or simulated' };
-  // --help is honoured only after every supplied value passed the checks above: `--help --n=invalid` is exit 2.
-  if (v.help) return { help: true };
-  if (!TARGETS.includes(o.target)) return { error: '--target must be atlas, pgvector or simulated' };
-  if (o.simLagMs !== undefined && o.target !== 'simulated') return { error: '--sim-lag-ms applies to --target simulated only' };
-  if (o.connectionFile !== undefined && o.target === 'simulated') return { error: '--connection-file does not apply to --target simulated' };
+  if (!v.help && o.target === undefined) return { error: '--target must be atlas, pgvector or simulated' };
+  if (o.target !== undefined) {
+    if (o.simLagMs !== undefined && o.target !== 'simulated') return { error: '--sim-lag-ms applies to --target simulated only' };
+    if (o.connectionFile !== undefined && o.target === 'simulated') return { error: '--connection-file does not apply to --target simulated' };
+    const dimsProblem = o.dims === undefined ? null : DIMS_CHECK[o.target]?.(o.dims);
+    if (dimsProblem) return { error: dimsProblem };
+  }
   if (o.overwrite && o.json === undefined) return { error: '--overwrite applies to --json only' };
+  if (v.help) return { help: true };
   return { opts: o };
 }
 

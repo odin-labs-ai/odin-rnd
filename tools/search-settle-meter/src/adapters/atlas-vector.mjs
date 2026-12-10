@@ -11,19 +11,25 @@
 // takes no options). A server that stops answering altogether is cut off by the meter's setup deadline
 // (src/meter.mjs, 11 minutes), after which teardown closes the client.
 // The driver is imported lazily (loadDriver; the unit tests inject a fake) so the unit tests need no dependency installed.
+import { randomUUID } from 'node:crypto';
 import { MeterError, driverFailure } from '../errors.mjs';
 
 const ACK = 'the server did not acknowledge the insert; the meter times lag from the acknowledgement, so it needs an acknowledged write concern (w=1 or majority)';
 // The most dimensions Atlas Vector Search documents for a `vector` field's numDimensions.
 export const MAX_DIMS = 8192;
+// null when `dims` is usable here, else the refusal; the constructor and the CLI's --help path both use it.
+export const dimsProblem = (dims) => (Number.isInteger(dims) && dims >= 1 && dims <= MAX_DIMS ? null : `--dims for atlas must be an integer from 1 to ${MAX_DIMS} (the most Atlas Vector Search documents for numDimensions)`);
 export function atlasVectorAdapter({ uri, dims, indexReadyTimeoutMs = 600000, dbName = `settle_meter_${Date.now().toString(36)}_${Math.floor(Math.random() * 36 ** 4).toString(36)}`, loadDriver = () => import('mongodb'), setupStepTimeoutMs = 30000 }) {
   if (!/^[A-Za-z0-9_]{1,63}$/.test(dbName)) throw new Error('scratch database name must be [A-Za-z0-9_]');
-  if (!Number.isInteger(dims) || dims < 1 || dims > MAX_DIMS) throw new Error(`--dims for atlas must be an integer from 1 to ${MAX_DIMS} (the most Atlas Vector Search documents for numDimensions)`);
+  if (dimsProblem(dims)) throw new Error(dimsProblem(dims));
   let client;
   let coll;
   let created = null; // set only once THIS run's createCollection of the probes collection succeeded
   const INDEX = 'settle_meter_idx';
-  const CLAIM_FIELD = `settle_meter_run_${dbName}`;
+  // A random id for THIS run (not derived from dbName): two runs racing for the same database name never submit
+  // identical createCollection options, so a server that accepts a repeated create with identical options still
+  // refuses the second run.
+  const CLAIM_FIELD = `settle_meter_run_${randomUUID().replace(/-/g, '')}`;
   async function init() {
     if (client) return;
     let MongoClient;

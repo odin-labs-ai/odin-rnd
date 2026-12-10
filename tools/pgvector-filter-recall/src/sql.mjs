@@ -20,9 +20,12 @@ export function assertInt(name, v, lo, hi) {
 }
 
 // The DDL and every query name `vector` unqualified, so on THIS connection's search_path that name must resolve
-// to the type the vector extension installed (in the extension's own schema), not merely to some type named
-// vector: a same-named type earlier on the path would shadow it. Checked before the scratch schema is created.
-export const VECTOR_TYPE_CHECK = "SELECT COALESCE(to_regtype('vector')::oid = (SELECT t.oid FROM pg_type t JOIN pg_extension e ON t.typnamespace = e.extnamespace WHERE e.extname = 'vector' AND t.typname = 'vector'), false) AS ok";
+// to a type that IS A MEMBER of the vector extension: a pg_depend row of kind 'e' from that type to the
+// extension. A name or schema match is not enough (a same-named type earlier on the path would shadow it, and a
+// renamed extension type can leave its old name to an unrelated type in the same schema). Checked before the
+// scratch schema is created. Catalog names are qualified with pg_catalog, so nothing on the path can shadow them.
+// Verified against the fake only; the live test and the lane's live run are where this SQL meets PostgreSQL.
+export const VECTOR_TYPE_CHECK = "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid WHERE d.classid = 'pg_catalog.pg_type'::regclass AND d.objid = pg_catalog.to_regtype('vector')::oid AND d.refclassid = 'pg_catalog.pg_extension'::regclass AND d.deptype = 'e' AND e.extname = 'vector') AS ok";
 
 // A per-run scratch schema name: prefix + base-36 timestamp + random suffix, so two runs never share one.
 export function scratchSchemaName(now = Date.now(), rand = Math.random) {

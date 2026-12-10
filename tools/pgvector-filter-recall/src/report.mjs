@@ -33,7 +33,7 @@ export function renderText(r) {
   }
   if (r.error) out.push('', `  ERROR: ${r.error}`);
   if (r.schemaCreated) out.push('', `  scratch schema ${r.scratchSchema} was created by this run and is left in place: remove it when done (README §Cleanup).`);
-  else if (r.schemaCreated === null) out.push('', `  scratch schema ${r.scratchSchema}: this run's CREATE SCHEMA got no reply (the connection failed), so the server may have created it. Check whether it exists and remove it if so (README §Cleanup).`);
+  else if (r.schemaCreated === null) out.push('', `  attempted scratch schema ${r.scratchSchema}: this run's CREATE SCHEMA got no reply (the connection failed), so whether this run created it is unknown. The name is given for inspection only: a schema of that name existing does not show that this run created it (another session may own it). Remove nothing unless ownership is confirmed independently first (README §Cleanup).`);
   else out.push('', `  this run created no scratch schema; schema ${r.scratchSchema} is not the probe's to remove.`);
   return out.join('\n');
 }

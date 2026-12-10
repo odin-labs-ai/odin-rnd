@@ -36,8 +36,9 @@ so rerunning it never empties a saved file (check an existing one with `ls -l pg
 `PG_URI=postgresql://<user>:<password>@localhost:5432/db`, with your scratch server's port in place of 5432 (the
 host, the port and the database must all be in it, each once). Point it at a THROWAWAY database with pgvector >= 0.8 already
 installed: run `CREATE EXTENSION vector;` yourself. The probe checks that the extension is installed and that
-`vector` on the connection's `search_path` is the extension's own type (the extension's schema must be on the
-path, ahead of any other type named vector). It exits 1 before creating anything when either check fails, and it
+`vector` on the connection's `search_path` resolves to a member of the vector extension (an extension-membership
+record in `pg_catalog.pg_depend`; the extension's schema must be on the path, ahead of any other type named
+vector). It exits 1 before creating anything when either check fails, and it
 never installs the extension. The password then never appears on a command line or in shell history. Then:
 
 ```
@@ -62,7 +63,10 @@ connection file (`--connection-file`, else `PG_CONNECTION_FILE`). `PG_URI` toget
 refused before connecting (exit 2, "two connection sources; unset one"), so an inherited `PG_URI` never overrides
 the file you named. A setting that is set but empty (`--connection-file ""`, `PG_URI=`, `PG_CONNECTION_FILE=`) is
 refused (exit 2), so an unset shell variable never falls through to another source. So are a connection file that
-cannot be read, a file with no `PG_URI=` line, a URI whose scheme is not `postgres://` or `postgresql://`, and a
+is not a regular file (a FIFO or a directory: the file is opened non-blocking and checked on that descriptor before
+it is read, so a FIFO is refused at once instead of blocking), a connection file that cannot be read, a file with
+no `PG_URI=` line, a URI holding a tab, carriage return or line feed (the driver re-encodes the original string,
+so such a character could hide inside a parameter name), a URI whose scheme is not `postgres://` or `postgresql://`, and a
 URI that names no host, no port or no database (`postgresql://`, `postgresql://host/db`), because the driver
 would take the missing part from `PGHOST`, `PGPORT` or `PGDATABASE` (exit 2). The host is either the URI's host or
 a `host=` query parameter, never both (a `host=` parameter would silently win); the port likewise the URI's port
@@ -186,6 +190,14 @@ sizes before relying on it.
   name, and that the fake shows no HNSW plan for a build whose HNSW index was not created. It also runs the live
   test against a local server that accepts the socket and never answers: the live test must fail within the
   10-second connect timeout (on the code before this change it hung).
+- Membership, cleanup wording, FIFO, control characters: `test/recheck-membership-fifo-tabs.test.mjs` (11 tests)
+  checks that the `vector` check asks `pg_catalog.pg_depend` for an extension-membership record (deptype `e`) and
+  that a type that is not a member stops the run before `CREATE SCHEMA` (with the fake; the SQL meets real
+  PostgreSQL only in a live run); that an unconfirmed `CREATE SCHEMA` is named for inspection only, with no
+  removal advice; that a FIFO as the connection file, by variable or by option, exits 2 at once instead of
+  blocking (the CLI runs in a child process, killed after 10 s); and that a tab, carriage return or line feed in
+  the URI is refused before parsing, from `PG_URI` and from a pg.env line. One test shows the hazard in the pinned
+  driver: with `PGPORT` set, a tab inside the only port key leaves the port to `PGPORT`.
 - Live: the default run above exited 4 with 18 failing cells (6 forced/off, 3 planner/off, 9 postfilter),
   measured before a forced cell could fail on its HNSW plan count. The live test asserts that iterative off and postfilter
   under-fill a 20-row scope while relaxed_order fills it, across 2 builds, and that every forced cell used the
@@ -202,7 +214,7 @@ sizes before relying on it.
 node --test test/*.test.mjs
 ```
 
-That runs 119 tests (about 10 s: one of them waits out the 10-second connect timeout); the live one skips unless `PGFR_LIVE=1`. To run it against the throwaway database in pg.env:
+That runs 130 tests (about 10 s: one of them waits out the 10-second connect timeout); the live one skips unless `PGFR_LIVE=1`. To run it against the throwaway database in pg.env:
 
 ```
 PGFR_LIVE=1 PG_CONNECTION_FILE=./pg.env node --test test/*.test.mjs
@@ -217,7 +229,11 @@ exists) holding a base table plus one table copy per build, and the report names
 remove the schema only when this run's `CREATE SCHEMA` succeeded (`schemaCreated: true` in the JSON). A run
 refused because the schema already exists says it created no scratch schema, and that schema is not the probe's.
 When the `CREATE SCHEMA` itself got no reply (the connection failed while it ran; `schemaCreated: null` in the
-JSON), the server may have created it: the report names the schema and says to check whether it exists and remove
-it if so. A refusal from the server (an error PostgreSQL returned) means nothing was created. The probe never removes
-anything. The live test names the scratch schema it created in a test diagnostic. The simplest cleanup is to run against a throwaway container and stop it. On a shared database, have
-its owner remove the named scratch schema with their usual admin tooling.
+JSON), whether this run created the schema is unknown. The report gives the attempted name for inspection only
+and recommends no removal: a schema of that name existing does not show that this run created it (another session
+may have taken the name, and the server's refusal may be the reply that was lost). Confirm ownership
+independently before removing anything. A refusal from the server (an error PostgreSQL returned) means nothing was
+created. The probe never removes anything. The live test names the scratch schema it created in a test
+diagnostic. The simplest cleanup is to run against a throwaway container and stop it. On a shared database, have
+its owner remove a scratch schema this run confirmed creating (`schemaCreated: true`) with their usual admin
+tooling.

@@ -4,7 +4,18 @@
 //
 // Every refusal here is a constant message that names the setting, never its value, the file's path or the
 // file's content: a URI pasted into the wrong setting must not reach stderr.
-import { readFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
+
+// The connection file must be a regular file. It is opened non-blocking (opening a FIFO with no writer then
+// returns at once instead of waiting), checked on that same descriptor, and read through it, so no other path
+// lookup happens in between. Returns null for anything but a regular file (a FIFO, a directory, a device).
+export function readRegularFile(path) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(fd).isFile()) return null;
+    return readFileSync(fd, 'utf8');
+  } finally { closeSync(fd); }
+}
 
 export function parseEnvFile(text) {
   const out = {};
@@ -34,7 +45,7 @@ export const PG_SCHEME = /^postgres(ql)?:\/\//i;
 // fall through to whatever other setting the environment happens to carry.
 // Returns { uri, source, file }: file is the connection file's path (null for PG_URI), so the caller can keep
 // its output away from it; it is never printed.
-export function resolvePgUri({ env = process.env, connectionFile = null, readFile = (p) => readFileSync(p, 'utf8') } = {}) {
+export function resolvePgUri({ env = process.env, connectionFile = null, readFile = readRegularFile } = {}) {
   const isSet = (k) => env[k] !== undefined;
   for (const k of ['PG_URI', 'PG_CONNECTION_FILE']) {
     if (isSet(k) && String(env[k]).trim() === '') throw new Error(`${k} is set but empty; unset it or give it a value`);
@@ -50,6 +61,7 @@ export function resolvePgUri({ env = process.env, connectionFile = null, readFil
     source = connectionFile !== null ? '--connection-file' : 'env PG_CONNECTION_FILE';
     let text;
     try { text = readFile(file); } catch { throw new Error(`could not read the file named by ${fileSetting}`); }
+    if (text === null) throw new Error(`could not read the file named by ${fileSetting} (not a regular file)`);
     uri = parseEnvFile(String(text)).PG_URI;
     if (!uri) throw new Error(`the file named by ${fileSetting} has no PG_URI= line with a value`);
   } else {
@@ -57,6 +69,7 @@ export function resolvePgUri({ env = process.env, connectionFile = null, readFil
   }
   if (!PG_SCHEME.test(uri)) throw new Error(`the PG_URI from ${source} is not a postgres:// or postgresql:// URI`);
   const problem = pgTargetProblem(uri);
+  if (problem === 'control') throw new Error(`the PG_URI from ${source} contains a tab, carriage return or line feed; remove it`);
   if (problem === 'params') throw new Error(`the PG_URI from ${source} carries a query parameter other than host, port or sslmode; remove it`);
   if (problem === 'target') throw new Error(`the PG_URI from ${source} must name a host, a port and a database (postgresql://user:password@host:port/db), each once`);
   return { uri, source, file };
@@ -76,8 +89,12 @@ export function resolvePgUri({ env = process.env, connectionFile = null, readFil
 // (The same function and messages as tools/search-settle-meter/src/connection.mjs; each tool stays installable
 // on its own, and that tool's test/cross-tool-pg.test.mjs feeds both the same URIs.)
 const PG_PARAMS = ['host', 'port', 'sslmode'];
-// null when the URI names one host, one port (1-65535) and a database, else 'params' or 'target'.
+// null when the URI names one host, one port (1-65535) and a database, else 'control', 'params' or 'target'.
 function pgTargetProblem(uri) {
+  // A tab, CR or LF anywhere is refused before parsing: URL parsing strips them, but the driver re-encodes the
+  // ORIGINAL string (when it holds a space or a malformed `%`), keeping them inside a key, so `por<TAB>t=` would be
+  // `port` here and not for the driver, which would then take PGPORT.
+  if (/[\t\r\n]/.test(uri)) return 'control';
   let u;
   try { u = new URL(uri); } catch { return 'target'; }
   // The RAW keys, as written: the driver re-encodes a URI holding a space or a malformed `%` before parsing it, so

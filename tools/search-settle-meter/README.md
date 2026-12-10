@@ -26,17 +26,19 @@ node bin/search-settle-meter.mjs --target simulated --sim-lag-ms 400 --n 20
 
 Against a store you own. Point the meter at a throwaway store, not at production. Create each connection file
 private first, then type the connection string into it with an editor, so the secret never appears in a shell
-command or in shell history. Each create line below runs in the tool folder, where the first block left the shell; it
-creates nothing unless that folder holds the meter (`test -f bin/search-settle-meter.mjs`). For example, Atlas Local in a
-container on loopback:
+command or in shell history. Each create line below runs in the tool folder, where the first block left the shell
+(stay there). It creates the file in that folder and nowhere else: `test -f bin/search-settle-meter.mjs` checks that
+the current folder holds the meter, and in any other folder the line exits 1 without a message and creates nothing.
+Put credentials into the file only after its create line succeeded (exit 0, no error). For example, Atlas Local in
+a container on loopback:
 
 ```
 test -f bin/search-settle-meter.mjs && node -e "require('fs').closeSync(require('fs').openSync('conn.env', 'wx', 0o600))"
 ```
 
 `wx` creates `conn.env` owner-only and refuses any path that already exists, a FIFO included, with an EEXIST error
-and nothing changed, so rerunning it never empties a file you already filled; it runs only when the `cd` and the
-install succeeded. Open `conn.env` in an editor and add one line `ATLAS_URI=mongodb://127.0.0.1:27017/?directConnection=true`
+and nothing changed, so rerunning it never empties a file you already filled. Only after the line succeeded (exit
+0), open `conn.env` in an editor and add one line `ATLAS_URI=mongodb://127.0.0.1:27017/?directConnection=true`
 (with `<user>:<password>@` after `mongodb://` if the container has auth). Then:
 
 ```
@@ -56,8 +58,7 @@ test -f bin/search-settle-meter.mjs && node -e "require('fs').closeSync(require(
 ```
 
 `wx` creates `pg.env` owner-only and refuses any path that already exists, a FIFO included, with an EEXIST error
-and nothing changed; it runs only when the `cd` and the install succeeded. Open `pg.env` in an editor and add one
-line `PG_URI=postgresql://<user>:<password>@localhost:5432/db` (with the port your scratch server listens on). Then:
+and nothing changed. Only after the line succeeded (exit 0), open `pg.env` in an editor and add one line `PG_URI=postgresql://<user>:<password>@localhost:5432/db` (with the port your scratch server listens on). Then:
 
 ```
 PG_CONNECTION_FILE=./pg.env node bin/search-settle-meter.mjs --target pgvector --n 50
@@ -86,7 +87,10 @@ to 65535, and the only query parameters allowed are `host`, `port` and `sslmode`
 `statement_timeout=`, `sslrootcert=`, `dbname=` ...) is refused, because the driver lets connection-string settings
 override the client's own. Parameter names are checked exactly as written: an encoded name such as `p%6Frt`, or an
 empty one, is refused, because the driver re-encodes a URI holding a space or a malformed `%` escape and would then
-not read that name as `port` (it would take `PGPORT` instead). A URI that does not parse is refused too. These `pgvector` rules and their messages
+not read that name as `port` (it would take `PGPORT` instead). A tab, carriage return or line feed anywhere in the
+URI is refused before it is parsed (`the PG_URI from ... contains a tab, carriage return or line feed; remove it`):
+URL parsing strips them, but the driver re-encodes the original string and keeps them inside a name, so
+`por<TAB>t=` would not be `port` for it. A URI that does not parse is refused too. These `pgvector` rules and their messages
 (`the PG_URI from env PG_URI must name a host, a port and a database (postgresql://user:password@host:port/db),
 each once`, and `... carries a query parameter other than host, port or sslmode; remove it`) are the same as in
 `tools/pgvector-filter-recall`, so one `pg.env` is accepted by both tools or refused by both with the same text.
@@ -114,7 +118,9 @@ value that looks like an option (`--json --help` does not write a file named `--
 or not written in plain digits (`--expect-max-ms ""` is refused, never read as 0). `--n` and `--dims` are positive
 integers, `--seed` a non-negative integer. `--poll-ms` and `--give-up-ms` are at most 2147483647, the largest
 delay a Node timer takes (above it Node fires after 1 ms). `--help` prints the pointer to this README and exits 0
-only when every other value given with it passes these checks (`--help --n=invalid` exits 2).
+only when every other value given with it passes these checks (`--help --n=invalid` exits 2). With an explicit
+`--target`, those checks include the target's own: `--help --target atlas --dims 8193` and
+`--help --target atlas --sim-lag-ms 1` exit 2.
 
 `--json FILE` is created before the run starts, exclusively: an existing file is refused with exit 2 unless you
 pass `--overwrite`. A report file that is the run's connection file (the same path, through a symlink, or a hard
@@ -233,8 +239,13 @@ the search alone.
   even after its pathname was replaced; a connection file or an `--overwrite` report that is a named pipe exits 2 at
   once; a search that fails during the grace period stops the run with its error; no search starts after a late
   wakeup past the deadline; a 0.3 ms search on the real clock never counts as a hit inside a 0.1 ms window.
-- `test/cross-tool-pg.test.mjs` (47 rows, no database): the same PostgreSQL URIs (valid ones, and ones with no
-  host, no database, no port, a repeated, disallowed, percent-encoded or empty query parameter name, a host or port given both after `@` and as
+- `test/review-fixes-4.test.mjs` (4 rows, no database, each red on the previous head): two Atlas runs on the same
+  database name submit different claim options, so only the first claims the collection even on a server that
+  accepts a repeated identical create; `--help` with an explicit `--target` exits 2 when an option does not fit that
+  target; an unconfirmed schema is named for inspection with no removal recommended; a tab, CR or LF in a
+  PostgreSQL URI is refused before parsing.
+- `test/cross-tool-pg.test.mjs` (52 rows, no database): the same PostgreSQL URIs (valid ones, and ones with no
+  host, no database, no port, a tab or carriage return, a repeated, disallowed, percent-encoded or empty query parameter name, a host or port given both after `@` and as
   a parameter, a port that does not parse or is outside 1-65535, a foreign scheme) go to this tool's resolver and to `tools/pgvector-filter-recall/src/connection.mjs`, imported
   from that folder, as `PG_URI` and as a `pg.env` line. Each row expects the same verdict and the same message from
   both. Both tools also refuse a `postgres` or `mongodb` connection string on the command line. The test therefore
@@ -249,7 +260,7 @@ the search alone.
 
 ## Tests
 
-The first command runs all 132 tests; the 2 live ones skip without `SETTLE_LIVE=1` and a configured store. The
+The first command runs all 141 tests; the 2 live ones skip without `SETTLE_LIVE=1` and a configured store. The
 second runs the live ones too; replace each `...` with the path of your connection file.
 
 ```
@@ -263,10 +274,17 @@ The meter only creates, and only inside its scratch object: it never installs an
 a new, uniquely named scratch database (Atlas) or scratch schema (pgvector), and the report names what this run
 acquired exclusively, and only that (`scratch left in place: ...`). On pgvector that is the schema: `CREATE SCHEMA`
 fails when it already exists. If the statement was sent but its reply was lost (a timeout or a dropped connection),
-the schema is still listed, marked `creation not confirmed`, because the server may have created it. On Atlas it
+the report names the schema on a separate line, `scratch NOT confirmed (inspect it, do not remove it on the strength
+of this report)`, and recommends no removal: the server may have created it for this run, but if the schema already
+existed and the lost reply was the "already exists" refusal, the name belongs to someone else. That the schema
+exists does not prove this run created it; confirm ownership independently (who created it, what it holds) before
+anyone removes it. On Atlas it
 is the `probes` collection in the scratch database: the run claims it with an explicit `createCollection`, which
 the server refuses when the collection already exists (created by another client or run after the meter checked),
-and only a successful create lists it. A name the store refused (an Atlas database that already holds
+and only a successful create lists it. The create's options carry a validator (switched off, so it checks
+nothing) named after a random id drawn for each run, so two runs never send identical options: even a server that
+answers a repeated create with identical options OK refuses the second run's. A name the store refused (an Atlas database that already holds
 collections, a `probes` collection that already exists, a pgvector schema that already exists) is never listed. The meter never removes anything. The
 simplest cleanup is to run against a throwaway container and stop it when you are done. On a shared store, have
-the store's owner remove the named scratch collection or schema with their usual admin tooling.
+the store's owner remove a scratch collection or schema the report lists as `scratch left in place` with their
+usual admin tooling; a name listed as `NOT confirmed` is for inspection only, as above.

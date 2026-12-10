@@ -169,7 +169,12 @@ export function renderText(r) {
   lines.push(typeof r.suggestedSettleMs === 'number'
     ? `  suggested settle: ${r.suggestedSettleMs} ms (2 x p99, rounded up to the poll interval; one host, one load level)`
     : '  suggested settle: none (the run is incomplete or errored, so the lag of the missing writes is unknown)');
-  if (r.scratch) lines.push(`  scratch left in place (remove it when done): ${Object.entries(r.scratch).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  if (r.scratch?.creation === 'not confirmed') {
+    // The create was sent but its reply was lost: the name may belong to another run (if the schema already existed
+    // and the lost reply was the refusal), so it is named for inspection only and no removal is recommended.
+    const { creation, ...name } = r.scratch;
+    lines.push(`  scratch NOT confirmed (inspect it, do not remove it on the strength of this report): ${Object.entries(name).map(([k, v]) => `${k} ${v}`).join(', ')}. The create was sent but got no reply. That it exists does not prove this run created it (another run may own the name); confirm ownership independently before removing anything.`);
+  } else if (r.scratch) lines.push(`  scratch left in place (remove it when done): ${Object.entries(r.scratch).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   if (r.timeouts.length) lines.push(`  timeouts: ${r.timeouts.length} (${r.timeouts.slice(0, 10).join(', ')}${r.timeouts.length > 10 ? ', ...' : ''})`);
   if (r.teardownError) lines.push(`  teardown: ${r.teardownError} (the connection may still be open)`);
   lines.push(`  verdict: ${r.verdict}: ${r.reason}`);

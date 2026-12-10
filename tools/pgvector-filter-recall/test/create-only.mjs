@@ -12,7 +12,7 @@ export const CREATE_ONLY = [
   /^SELECT current_setting\('server_version'\) AS v$/,
   /^SELECT 1 FROM pg_namespace WHERE nspname = \$1$/,
   /^SELECT extversion FROM pg_extension WHERE extname = 'vector'$/,
-  /^SELECT COALESCE\(to_regtype\('vector'\)::oid = \(SELECT t\.oid FROM pg_type t JOIN pg_extension e ON t\.typnamespace = e\.extnamespace WHERE e\.extname = 'vector' AND t\.typname = 'vector'\), false\) AS ok$/,
+  /^SELECT EXISTS \(SELECT 1 FROM pg_catalog\.pg_depend d JOIN pg_catalog\.pg_extension e ON e\.oid = d\.refobjid WHERE d\.classid = 'pg_catalog\.pg_type'::regclass AND d\.objid = pg_catalog\.to_regtype\('vector'\)::oid AND d\.refclassid = 'pg_catalog\.pg_extension'::regclass AND d\.deptype = 'e' AND e\.extname = 'vector'\) AS ok$/,
   // ddl()
   new RegExp(`^CREATE SCHEMA ${I}$`),
   new RegExp(`^CREATE TABLE ${T} \\(id integer PRIMARY KEY, scope text NOT NULL, embedding vector\\(\\d+\\) NOT NULL\\)$`),

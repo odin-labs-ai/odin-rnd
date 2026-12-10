@@ -60,6 +60,12 @@ const ROWS = [
   ['encoded port key next to a malformed escape', pg + 'scratch.example/d%zz?p%6Frt=5432', false],
   ['encoded host key', 'postgresql:///d?%68%6Fst=h&port=5432', false],
   ['empty key', pg + 'h:5432/d?&sslmode=disable', false],
+  // a tab or CR anywhere is refused before parsing: URL parsing strips them, but the driver re-encodes the original
+  // string and keeps them inside a key (every control character here is internal, so the pg.env form keeps it too)
+  ['tab inside the only port key, space in the database (the reported case)', pg + 'h/my db?por\tt=5432', false],
+  ['tab inside a second key', pg + 'h:5432/my db?sslmode=disable&por\tt=5432', false],
+  ['tab in the database', pg + 'h:5432/d\tb', false],
+  ['carriage return in a value', pg + 'h:5432/d?sslmode=dis\rable', false],
   ['mongodb scheme', cred('mongodb') + 'h:27017/db', false],
   ['http scheme', 'http://h:5432/db', false],
   ['no scheme (a password pasted by mistake)', PASS, false],
@@ -81,6 +87,17 @@ for (const [label, uri, ok] of ROWS) {
     }
   });
 }
+
+// A line feed can only arrive through PG_URI (a pg.env line ends at it), so this row has no file form.
+test('cross-tool PG_URI: a tab, CR or line feed is refused by both with the same control-character message', () => {
+  for (const uri of [pg + 'h:5432/d\nb', pg + 'h/my db?por\nt=5432', pg + 'h/my db?por\tt=5432', pg + 'h:5432/d?sslmode=dis\rable']) {
+    const env = { PG_URI: uri };
+    const meter = verdict(() => resolveUri('pgvector', { env }));
+    const recall = verdict(() => resolvePgUri({ env }));
+    assert.deepEqual(meter, recall, JSON.stringify(uri));
+    assert.deepEqual(meter, { ok: false, message: 'the PG_URI from env PG_URI contains a tab, carriage return or line feed; remove it' });
+  }
+});
 
 test('cross-tool pg.env: a file without a PG_URI= line is refused by both with the same message', () => {
   for (const text of ['# nothing here\n', 'PG_URI=\n', 'ATLAS_URI=mongodb://h\n']) {

@@ -150,7 +150,7 @@ test('#9 vector type: a shadowing type named vector stops the run before CREATE 
   assert.match(r.error ?? '', /is not the vector extension's type/);
   assert.equal(r.schemaCreated, false);
   assert.ok(!pg.statements.some((s) => /^CREATE /.test(s)), 'nothing was created');
-  assert.ok(pg.statements.some((s) => s.includes('to_regtype(\'vector\')::oid = (SELECT t.oid FROM pg_type t JOIN pg_extension e')), 'the check compares the resolved type with the extension\'s');
+  assert.ok(pg.statements.some((s) => s.startsWith('SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_depend')), 'the check asks for an extension-membership record');
 });
 
 // #10: pgvector requires ef_construction >= 2 * m; the pair is refused before any client exists.
@@ -185,7 +185,7 @@ test('#12 unacknowledged CREATE SCHEMA: schemaCreated is null and the report nam
   const r = await runProbe(pg, small());
   assert.equal(r.schemaCreated, null);
   const text = renderText(r);
-  assert.match(text, /scratch schema pgfr_test: this run's CREATE SCHEMA got no reply .*may have created it/);
+  assert.match(text, /attempted scratch schema pgfr_test: this run's CREATE SCHEMA got no reply/);
   assert.doesNotMatch(text, /created no scratch schema/);
 });
 
