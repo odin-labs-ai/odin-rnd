@@ -55,7 +55,7 @@ export async function shadowCaseThenAssertNeverCalled(t, uri) {
   const calls = async (c) => Number((await c.query(`SELECT pg_catalog.count(*) AS n FROM ${shadow}.calls`)).rows[0].n);
   let roleAltered = false;
   let db;
-  let controlCalls; let controlGuard; let baseline; let after; let toolPath; let r;
+  let controlCalls; let controlGuard; let baseline; let after; let toolPath; let r; let beforeDdl; let leftover;
   try {
     await other.connect();
     await other.query(`CREATE SCHEMA ${shadow}`);
@@ -79,17 +79,26 @@ export async function shadowCaseThenAssertNeverCalled(t, uri) {
     try {
       await control.connect();
       await control.query("SELECT current_setting('server_version')");
+      // the planted current_setting's own recorder row, counted BEFORE the guard (whose planted `=` also records)
+      controlCalls = Number((await control.query(`SELECT pg_catalog.count(*) AS n FROM ${shadow}.calls WHERE what OPERATOR(pg_catalog.=) 'current_setting'::pg_catalog.text`)).rows[0].n);
       controlGuard = (await control.query(UNQUALIFIED_GUARD)).rows[0].ok;
-      controlCalls = await calls(control);
     } finally { await control.end().catch(() => {}); }
     baseline = await calls(other);
 
-    // THE METER, on its own connection (the adapter's client, recording what its session shows for search_path)
+    // THE METER, on its own connection (the adapter's client, recording what its session shows for search_path, and
+    // reading both timeouts on that same client immediately before it forwards CREATE SCHEMA)
     const loadDriver = async () => ({
       Client: class extends pg.Client {
         async query(q, params) {
+          const text = typeof q === 'string' ? q : q?.text;
+          if (String(text).startsWith('CREATE SCHEMA')) {
+            beforeDdl = {
+              lock_timeout: (await super.query('SHOW lock_timeout')).rows[0].lock_timeout,
+              statement_timeout: (await super.query('SHOW statement_timeout')).rows[0].statement_timeout,
+            };
+          }
           const res = await super.query(q, params);
-          if ((typeof q === 'string' ? q : q?.text) === 'SHOW search_path') toolPath = res.rows[0]?.search_path;
+          if (text === 'SHOW search_path') toolPath = res.rows[0]?.search_path;
           return res;
         }
       },
@@ -98,16 +107,26 @@ export async function shadowCaseThenAssertNeverCalled(t, uri) {
     t.diagnostic(scratchDiagnostic(r));
     after = await calls(other);
   } finally {
-    if (roleAltered) await other.query(`ALTER ROLE CURRENT_USER IN DATABASE ${db} RESET search_path`).catch(() => {});
+    if (roleAltered) {
+      await other.query(`ALTER ROLE CURRENT_USER IN DATABASE ${db} RESET search_path`).catch(() => {});
+      // verify the cleanup instead of trusting it: no search_path setting is left for this role in this database
+      // (every name qualified: this session still has the shadow first on its own search_path)
+      leftover = await other.query(ROLE_DB_SEARCH_PATH).then((res) => Number(res.rows[0].n), () => 'the cleanup check failed');
+    }
     await other.end().catch(() => {});
   }
+  assert.equal(leftover, 0, 'the role\'s per-database search_path is still set after cleanup: reset it by hand');
   assert.ok(controlCalls > 0, 'CONTROL: a plain session of the role must call the planted current_setting, or the shadow did not take effect');
   assert.equal(controlGuard, true, 'CONTROL: the unqualified guard must be fooled by the planted =');
   assert.deepEqual(String(toolPath).split(',').map((x) => x.trim()), ['pg_catalog', 'public'], 'the meter\'s own session keeps its startup search_path');
   assert.equal(r.verdict, 'OK', r.reason);
   assert.deepEqual(r.scratch, { schema });
   assert.equal(after, baseline, 'the meter called no planted function or operator');
+  // both effective timeouts on the meter's own session right before its CREATE SCHEMA, for the non-default window
+  assert.deepEqual(beforeDdl, { lock_timeout: '30s', statement_timeout: `${statementTimeoutFor(LIVE_GIVE_UP_MS) / 1000}s` });
 }
+
+const ROLE_DB_SEARCH_PATH = "SELECT pg_catalog.count(*) AS n FROM pg_catalog.pg_db_role_setting s CROSS JOIN LATERAL pg_catalog.unnest(s.setconfig) AS c(v) WHERE s.setrole OPERATOR(pg_catalog.=) (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname OPERATOR(pg_catalog.=) CURRENT_USER) AND s.setdatabase OPERATOR(pg_catalog.=) (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname OPERATOR(pg_catalog.=) pg_catalog.current_database()) AND pg_catalog.starts_with(c.v, 'search_path='::pg_catalog.text)";
 
 // The session check on real PostgreSQL: a SET on the meter's own connection after connect (someone or something
 // changing it) makes the meter refuse before any DDL, with exit-1 text naming the setting.

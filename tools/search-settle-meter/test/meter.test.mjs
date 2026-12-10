@@ -145,14 +145,17 @@ test('CLI: simulated target end to end, with a JSON report and the gate', async 
 });
 
 // ---- fakes of the two drivers (no database, no network) -------------------------------------------------
-// One fakeMongo() loader is one server: adapters that share it share the collection, and a second create of the
-// same collection is refused with code 48 (NamespaceExists), as the server does for differing options.
+// One fakeMongo() loader is one server: adapters that share it share the collection. A repeated create of the same
+// collection succeeds when its options are IDENTICAL (as some servers answer an idempotent create) and is refused
+// with code 48 (NamespaceExists) when they differ, so only per-run options keep a second run from claiming it.
+// Every insert and create is recorded in `log`.
 function fakeMongo({ existing = [], writeConcern, ack = () => true, failIndex = false, log = [] } = {}) {
   let inserts = 0;
-  const collections = new Set();
+  const collections = new Map();
   const coll = {
     writeConcern,
     async insertOne(doc) {
+      log.push(`insert ${doc.probe}`);
       return { acknowledged: ack(inserts++), insertedId: inserts };
     },
     async createSearchIndex() { if (failIndex) throw new Error('index refused'); },
@@ -165,9 +168,13 @@ function fakeMongo({ existing = [], writeConcern, ack = () => true, failIndex = 
       return {
         listCollections: () => ({ toArray: async () => existing }),
         collection: () => coll,
-        async createCollection(c) {
-          if (collections.has(`${name}.${c}`)) throw Object.assign(new Error(`Collection ${name}.${c} already exists.`), { code: 48 });
-          collections.add(`${name}.${c}`);
+        async createCollection(c, opts) {
+          log.push(`create ${name}.${c}`);
+          const { maxTimeMS, ...options } = opts ?? {};
+          const sig = JSON.stringify(options);
+          const key = `${name}.${c}`;
+          if (collections.has(key) && collections.get(key) !== sig) throw Object.assign(new Error(`Collection ${key} already exists.`), { code: 48 });
+          collections.set(key, sig);
           return coll;
         },
         command: async () => ({ version: 'fake' }),
@@ -301,8 +308,12 @@ test('KNOWN-RED: Atlas refuses w=0 and an unacknowledged insert before any lag i
   const log = [];
   const w0 = await measureSettle(atlasVectorAdapter({ uri: 'mongodb://h', dims: 4, dbName: 'settle_meter_w0', loadDriver: fakeMongo({ writeConcern: { w: 0 }, log }) }), { n: 2 });
   assert.match(w0.error, /unacknowledged writes \(w=0\)/);
-  assert.deepEqual(log, []);
+  assert.deepEqual(log, [], 'a create or insert ran before the w=0 refusal');
   assert.equal(w0.scratch, undefined);
+  // the recorder does observe creates and inserts: a run that is not refused logs both
+  const seen = [];
+  await measureSettle(atlasVectorAdapter({ uri: 'mongodb://h', dims: 4, dbName: 'settle_meter_seen', loadDriver: fakeMongo({ log: seen }) }), { n: 1 });
+  assert.ok(seen.includes('create settle_meter_seen.probes') && seen.some((l) => l.startsWith('insert ')), seen.join(' | '));
   const unack = await measureSettle(atlasVectorAdapter({ uri: 'mongodb://h', dims: 4, dbName: 'settle_meter_na', loadDriver: fakeMongo({ ack: () => false }) }), { n: 2 });
   assert.match(unack.error, /did not acknowledge the insert/);
   assert.deepEqual(unack.latenciesMs, []);

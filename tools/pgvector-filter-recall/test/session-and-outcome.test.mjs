@@ -92,15 +92,25 @@ test('(B) session check: the same timeouts printed with other units pass', async
 });
 
 // (C) a connection-ending error during CREATE SCHEMA is an unknown outcome, never "not created".
-function failCreate(err, { connectionGone = false } = {}) {
+// probeCreates: the probe's CREATE SCHEMA committed before the error (the lost-reply cases). For an acknowledged
+// refusal the probe's statement created nothing: another session took the name between the probe's exists-check and
+// its CREATE SCHEMA (competitorCreates). The competitor's schema really exists in the fake afterwards (a follow-up
+// read sees it), it is recorded as the competitor's, and the probe's own statement creates nothing.
+function failCreate(err, { connectionGone = false, probeCreates = true, competitorCreates = false } = {}) {
   const pg = fakePg();
   const orig = pg.query;
   let gone = false;
   pg.query = async (text, params) => {
     if (gone) throw new Error('Client has encountered a connection error and is not queryable');
-    if (text === 'CREATE SCHEMA pgfr_test') { await orig(text, params); if (connectionGone) gone = true; throw err; }
+    if (text === 'CREATE SCHEMA pgfr_test') {
+      if (competitorCreates) { await orig('CREATE SCHEMA pgfr_test'); pg.competitorSchemas.push('pgfr_test'); }
+      else if (probeCreates) await orig(text, params);
+      if (connectionGone) gone = true;
+      throw err;
+    }
     return orig(text, params);
   };
+  pg.competitorSchemas = [];
   return pg;
 }
 for (const [label, err, opts] of [
@@ -118,7 +128,11 @@ for (const [label, err, opts] of [
   });
 }
 test('(C) CREATE SCHEMA refused with an ERROR on a live connection: not created', async () => {
-  const r = await runProbe(failCreate(Object.assign(new Error('schema "pgfr_test" already exists'), { severity: 'ERROR', code: '42P06' })), small());
+  // a competing session created pgfr_test after the probe's exists-check; the probe's own CREATE SCHEMA created nothing
+  const pg = failCreate(Object.assign(new Error('schema "pgfr_test" already exists'), { severity: 'ERROR', code: '42P06' }), { probeCreates: false, competitorCreates: true });
+  const r = await runProbe(pg, small());
+  assert.deepEqual(pg.competitorSchemas, ['pgfr_test'], 'the schema exists and belongs to the competing session');
+  assert.ok(!pg.statements.some((s) => s.startsWith('CREATE TABLE')), 'the probe went no further than its refused CREATE SCHEMA');
   assert.equal(r.schemaCreated, false);
   assert.match(renderText(r), /this run created no scratch schema/);
 });

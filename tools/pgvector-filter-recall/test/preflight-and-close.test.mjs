@@ -230,7 +230,12 @@ test('#19 live test: a stalled server fails the live test within the connect tim
   assert.equal(result.signal, null, `the live test hung and was killed after ${secs.toFixed(1)} s`);
   assert.notEqual(result.code, 0, 'the live test fails on a server that never answers');
   assert.ok(secs < 60, `took ${secs.toFixed(1)} s`);
-  // every live case (the recall case and the shadow case) fails on the stalled connect; none passes
-  assert.match(result.out, /# fail [1-9]/);
+  // every live case fails on the stalled connect, and on nothing else: the server saw one connection per live case
+  // (an import failure or any other early crash opens none), and each failure is the driver's connect timeout
+  const LIVE_CASES = 3;
+  assert.equal(sockets.size, LIVE_CASES, `the stalled server saw ${sockets.size} connections, expected one per live case`);
+  assert.equal((result.out.match(/^not ok \d+ - live pgvector: /gm) ?? []).length, LIVE_CASES, result.out.slice(0, 600));
+  assert.equal((result.out.match(/^ {2}error: 'timeout expired'$/gm) ?? []).length, LIVE_CASES, 'each live case failed on the connect timeout');
+  assert.match(result.out, new RegExp(`# fail ${LIVE_CASES}\\b`));
   assert.match(result.out, /# pass 0/);
 });

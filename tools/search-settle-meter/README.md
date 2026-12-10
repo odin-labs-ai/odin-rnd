@@ -27,24 +27,30 @@ node bin/search-settle-meter.mjs --target simulated --sim-lag-ms 400 --n 20
 Against a store you own. Point the meter at a throwaway store, not at production. Create each connection file
 private first, then type the connection string into it with an editor, so the secret never appears in a shell
 command or in shell history. Each create line below runs in the tool folder, where the first block left the shell
-(stay there). It creates the file in that folder and nowhere else: `test -f bin/search-settle-meter.mjs` checks that
-the current folder holds the meter, and in any other folder the line exits 1 without a message and creates nothing.
-Going back to the root of the clone means running the first block's
-`cd tools/search-settle-meter && pnpm install --frozen-lockfile` again from there, then the create line. For
-example, Atlas Local in a container on loopback:
+(stay there). `test -f bin/search-settle-meter.mjs` only checks that the current folder contains a file with that
+name: in a folder without it the line exits 1 without any message and creates nothing, and another project that
+holds a copy of the script would pass the check. So before entering credentials, also check that `pwd` shows the
+`tools/search-settle-meter` folder of this clone, whose `.gitignore` keeps `*.env` out of git. Each line prints
+`created conn.env` or `created pg.env` only after the exclusive create succeeded; silence is not success. Going back
+to the root of the clone means running the first block's `cd tools/search-settle-meter && pnpm install
+--frozen-lockfile` again from there, then the create line. For example, Atlas Local in a container on loopback:
 
 ```
-test -f bin/search-settle-meter.mjs && node -e "require('fs').closeSync(require('fs').openSync('conn.env', 'wx', 0o600))"
+test -f bin/search-settle-meter.mjs && node -e "require('fs').closeSync(require('fs').openSync('conn.env', 'wx', 0o600)); console.log('created conn.env')"
 ```
 
 `wx` creates `conn.env` owner-only and refuses any path that already exists, a FIFO included, with an EEXIST error
 and nothing changed, so rerunning it never empties a file you already filled. Enter credentials ONLY when this line
-exited 0 (no error printed). If it failed, enter nothing. Only when the error is EEXIST and pwd shows the tool folder
-is an existing conn.env in the way: it keeps its own owner, type and permissions, which may expose a password typed
-into it, so rename that conn.env, then go back to the root of the clone and run the line again. After any
-other failure (the test -f folder check, or anything else) change nothing: no file was created and none is in the
-way, so rename nothing; go back to the root of the clone, fix the cause and run the line again. Reusing an
-existing file is not supported. After the line exited 0, open `conn.env` in an editor and add one line `ATLAS_URI=mongodb://127.0.0.1:27017/?directConnection=true`
+printed `created conn.env` and `pwd` shows this clone's tool folder. If it failed, enter nothing. Only when the error
+is Node's own message for the create, `Error: EEXIST: file already exists, open 'conn.env'` (it names conn.env), and
+`pwd` shows the tool folder, is an existing conn.env in the way: it keeps its own owner, type and permissions, which
+may expose a password typed into it, so rename it to a name that still ends in .env, such as
+`mv conn.env conn-old.env` (the folder's .gitignore ignores `*.env`; a name like conn.env.old or conn.env.bak is NOT
+ignored and could be committed with the password in it), then go back to the root of the clone and run the line
+again. An EEXIST from pnpm install, or any other failure (the cd, the install, the test -f folder check, or anything
+else), is not about conn.env: change nothing, rename nothing; go back to the root of the clone, fix the cause and run
+the line again. Reusing an existing file is not supported. After the line printed `created conn.env`, open
+`conn.env` in an editor and add one line `ATLAS_URI=mongodb://127.0.0.1:27017/?directConnection=true`
 (with `<user>:<password>@` after `mongodb://` if the container has auth). Then:
 
 ```
@@ -60,11 +66,15 @@ extension is database-wide and outside the scratch schema the meter creates. On 
 
 The meter's session starts with `search_path` set to `pg_catalog,public` as a startup parameter
 (`options: '-c search_path=pg_catalog,public'`, next to the timeouts), so it overrides a role or database default
-and `pg_catalog` resolves first for every operator, function and cast; the `<=>`, `::vector` and `=` that the scratch
-table and the search name unqualified resolve in `pg_catalog` or `public` and nowhere else. Right after connect and
+and `pg_catalog` resolves first for every operator and function: the `<=>` and `=` that the search names
+unqualified resolve in `pg_catalog` or `public` (PostgreSQL never looks up functions or operators in the session's
+temporary schema). Type names are different: when the session has a temporary schema, PostgreSQL searches it first
+for types too, so `::vector` is not guaranteed to resolve in `pg_catalog` or `public`; the membership guard below
+refuses the run unless the `vector` that resolves is the `vector` extension's own type. Right after connect and
 before any other statement or DDL, the meter reads `SHOW lock_timeout`, `SHOW statement_timeout` and
-`SHOW search_path` on its own session and stops with exit 1 if any differs from what it set (a pooler, an init
-script or a `SET` by someone else). The timeouts are compared as durations (`30s` and `30000ms` are the same); the
+`SHOW search_path` on its own session and stops with exit 1 if any differs from what it set (a pooler that dropped
+the startup options, an init script or a `SET` by someone else). The check covers the backend that answers it, so
+use a direct or session-mode connection (see Limits). The timeouts are compared as durations (`30s` and `30000ms` are the same); the
 search path must be exactly the string PostgreSQL echoes for that startup value, `pg_catalog,public` (no space),
 with no trimming, splitting or unquoting (a leading space or U+00A0, a space after the comma or quoted names are
 refused): `the connection's session settings differ from what the tool set at connect
@@ -83,17 +93,20 @@ version and schema) and the server-version read after the index build (`pg_catal
 the same way, and the extension version is taken from that one read, never re-read unqualified.
 
 ```
-test -f bin/search-settle-meter.mjs && node -e "require('fs').closeSync(require('fs').openSync('pg.env', 'wx', 0o600))"
+test -f bin/search-settle-meter.mjs && node -e "require('fs').closeSync(require('fs').openSync('pg.env', 'wx', 0o600)); console.log('created pg.env')"
 ```
 
 `wx` creates `pg.env` owner-only and refuses any path that already exists, a FIFO included, with an EEXIST error
-and nothing changed. Enter credentials ONLY when this line exited 0 (no error printed). If it failed, enter nothing.
-Only when the error is EEXIST and pwd shows the tool folder is an existing pg.env in the way: it keeps its own owner,
-type and permissions, which may expose a password typed into it, so rename that pg.env, then go back to
-the root of the clone and run the line again. After any other failure (the test -f folder check, or anything else)
-change nothing: no file was created and none is in the way, so rename nothing; go back to the root of the
-clone, fix the cause and run the line again. Reusing an existing file is not supported. After the line exited 0,
-open `pg.env` in an editor and add one line `PG_URI=postgresql://<user>:<password>@localhost:5432/db` (with the port your scratch server listens on). Then:
+and nothing changed. Enter credentials ONLY when this line printed `created pg.env` and `pwd` shows this clone's tool
+folder. If it failed, enter nothing. Only when the error is Node's own message for the create,
+`Error: EEXIST: file already exists, open 'pg.env'` (it names pg.env), and `pwd` shows the tool folder, is an
+existing pg.env in the way: it keeps its own owner, type and permissions, which may expose a password typed into it,
+so rename it to a name that still ends in .env, such as `mv pg.env pg-old.env` (the folder's .gitignore ignores
+`*.env`; a name like pg.env.old or pg.env.bak is NOT ignored and could be committed with the password in it), then
+go back to the root of the clone and run the line again. An EEXIST from pnpm install, or any other failure (the cd,
+the install, the test -f folder check, or anything else), is not about pg.env: change nothing, rename nothing; go
+back to the root of the clone, fix the cause and run the line again. Reusing an existing file is not supported.
+After the line printed `created pg.env`, open `pg.env` in an editor and add one line `PG_URI=postgresql://<user>:<password>@localhost:5432/db` (with the port your scratch server listens on). Then:
 
 ```
 PG_CONNECTION_FILE=./pg.env node bin/search-settle-meter.mjs --target pgvector --n 50
@@ -107,7 +120,11 @@ ends up in shell history. The CLI exits 2 if it sees one: a `postgres://`, `post
 `mongodb+srv://` scheme anywhere in an argument, also pasted onto an option name, without printing it. Use `ATLAS_URI` / `PG_URI`, a KEY=VALUE file named by
 `ATLAS_CONNECTION_FILE` / `PG_CONNECTION_FILE`, or `--connection-file`, and set exactly one source per target:
 when `ATLAS_URI` / `PG_URI` is set together with a connection file (the variable or the flag), the CLI exits 2
-with `two connection sources (...); unset one` before connecting. A setting that is given but cannot be used is
+with `two connection sources (...); unset one` before connecting. Two FILES are not refused: when
+`--connection-file` and the target's `ATLAS_CONNECTION_FILE` / `PG_CONNECTION_FILE` are both set, the flag takes
+precedence. Only the file the flag names is read; the variable's file is not read (it is still never written as a
+`--json` report), and the report's source says `--connection-file`. Unset the variable if that is not what you
+want. A setting that is given but cannot be used is
 refused with exit 2 and never replaced by another source: an empty `--connection-file`, an `ATLAS_URI` / `PG_URI` /
 `ATLAS_CONNECTION_FILE` / `PG_CONNECTION_FILE` that is set but empty (`PG_URI is set but empty; unset it or give it
 a value`), a connection file that cannot be read (`could not read the file named by PG_CONNECTION_FILE`, never the
@@ -227,6 +244,21 @@ or connection configuration, 3 p95 over `--expect-max-ms`.
 - A probe that never becomes searchable within `--give-up-ms` counts as a **timeout** and the run is INCOMPLETE.
   It is never silently dropped.
 
+## Limits
+
+- The probes assume the database's public schema is not writable by an untrusted user.
+- Use a direct or session-mode connection for `pgvector`. Behind a transaction-mode pooler, each statement can run
+  on a different backend, so the meter's session checks (the `SHOW` of both timeouts and `search_path`, and the
+  membership guard) only cover the backend that answered them, not necessarily the one that later runs
+  `CREATE SCHEMA`, the planner `SET`s or the searches.
+- On `atlas`, if the server creates the scratch collection but the reply to `createCollection` is lost, the run
+  ends in ERROR with exit 1 and the report does not name that collection (only a successful create lists it); look
+  for the store's `settle_meter_` databases yourself.
+- If a search fails right as its give-up window ends (the failure arrives after the deadline but before the meter's
+  timer fires), the run still ends in ERROR with exit 1, but that probe's id may be missing from the timeouts list.
+- The live shadow test (`SETTLE_LIVE=1`) sets and then resets the role's per-database `search_path`; a value the
+  role had there before is not restored. Run it only against a throwaway database.
+
 ## Measured (2026-12-07, one laptop, Docker, loopback, no other load)
 
 | Store | Command | n | First search | Lag p50 / p95 / max | Suggested settle |
@@ -310,6 +342,13 @@ the search alone.
   DDL with the fixed text; with a non-default give-up window the session must show that window's
   `statement_timeout`; a connection-ending `FATAL` during `CREATE SCHEMA` is an unknown outcome; and the live
   diagnostic names unconfirmed scratch for inspection only.
+- `test/review-fixes-9.test.mjs` (4 rows, no database; tests only, each pinning shipped behaviour so that a mutated
+  copy fails it): `--connection-file` takes precedence over `PG_CONNECTION_FILE` / `ATLAS_CONNECTION_FILE` and only
+  its file is read; the CLI with `--give-up-ms 45000` builds a client that requests `statement_timeout` 115000 (the
+  real driver, its connect replaced); both timeouts are still the configured values when `CREATE SCHEMA` arrives
+  (a stateful fake); the live shadow cleanup is exactly one `SET`, then one `RESET`, then a verified setting. In
+  `test/meter.test.mjs` the Atlas fake now answers a repeated create with identical options OK and refuses
+  differing ones, and records every create and insert, so the race and `w=0` rows can fail.
 - `test/review-fixes-8.test.mjs` (6 rows, no database, each red on the previous head): a `SHOW search_path` with a
   leading U+00A0, a leading space, a space after the comma (`pg_catalog, public`) or quoted names is refused before
   any DDL; a connection
@@ -331,7 +370,9 @@ the search alone.
   `verdict: OVER-EXPECTATION: p95 1009 ms > --expect-max-ms 500`, exit 3.
 - The live tests assert that every probe is returned by the store's search path within the give-up window, and
   record (never assert) the observed first-search count, because a healthy asynchronous index can read N of N.
-  Each names the scratch it left in a diagnostic before any assertion, so a failed run still says what to remove.
+  Each names its scratch in a diagnostic before any assertion, so a failed run still names it: scratch this run
+  confirmed it created as `scratch left in place by this run`, and an unconfirmed name (a `CREATE SCHEMA` whose
+  outcome is unknown) as inspection-only, never as something to remove.
   With `SETTLE_LIVE=1`, a target is skipped only when nothing is configured for it; a configured target whose
   connection does not resolve fails its test (a variable set to an empty value counts as configured, and fails).
 - The pgvector live test runs with a non-default give-up window (10 s) and the `statement_timeout` the CLI sets for
@@ -343,11 +384,14 @@ the search alone.
   which records its call. It then makes that schema first for every new session of the role in this database only
   (`ALTER ROLE CURRENT_USER IN DATABASE <db> SET search_path = <shadow>, pg_catalog, public`, with `<db>` read as
   `quote_ident(current_database())`; the role's sessions in other databases and its own default are not touched)
-  and on its own session. Control: a plain new session of the role calls the planted `current_setting`, and the
-  unqualified membership guard is fooled. The meter's own connection must still show `search_path`
-  `pg_catalog,public`, run normally (verdict OK), and call no planted name (the recorded count does not move). The
-  per-database setting is removed with `ALTER ROLE CURRENT_USER IN DATABASE <db> RESET search_path` (a per-database
-  setting the role had there before is not restored, so use a throwaway database). The shadow schema is named in a
+  and on its own session. Control: a plain new session of the role calls the planted `current_setting` (its own
+  recorder row is counted before the guard runs), and the unqualified membership guard is fooled. The meter's own
+  connection must still show `search_path` `pg_catalog,public`, run normally (verdict OK), and call no planted name
+  (the recorded count does not move); right before its `CREATE SCHEMA`, the test reads `lock_timeout` (`30s`) and
+  `statement_timeout` (`80s`, for its 10 s give-up window) on that same connection. The per-database setting is
+  removed with `ALTER ROLE CURRENT_USER IN DATABASE <db> RESET search_path`, and the test then checks
+  `pg_db_role_setting` and fails if a `search_path` setting is still there for the role in this database (a
+  per-database setting the role had there before is not restored, so use a throwaway database). The shadow schema is named in a
   diagnostic and left in place; nothing is dropped.
 - A fourth live test (pgvector) sets `lock_timeout = 0` on the meter's own connection right after connect: the meter
   must refuse with the `SHOW` check text naming `lock_timeout`, exit 1, and create no scratch schema.
@@ -357,7 +401,7 @@ the search alone.
 
 ## Tests
 
-The first command runs all 172 tests; the 4 live ones skip without `SETTLE_LIVE=1` and a configured store. The
+The first command runs all 176 tests; the 4 live ones skip without `SETTLE_LIVE=1` and a configured store. The
 second runs the live ones too; replace each `...` with the path of your connection file.
 
 ```

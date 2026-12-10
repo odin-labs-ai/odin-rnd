@@ -4,6 +4,7 @@ import { clientConfig, CONNECT_TIMEOUT_MS } from '../bin/pgvector-filter-recall.
 import { resolvePgUri } from '../src/connection.mjs';
 import { scratchSchemaName, SHOWN_SEARCH_PATH, VECTOR_TYPE_CHECK } from '../src/sql.mjs';
 import { runProbe } from '../src/run.mjs';
+import { nameScratch } from './live-names.mjs';
 
 // Live test: skipped unless PGFR_LIVE=1 and PG_URI / PG_CONNECTION_FILE point at a THROWAWAY PostgreSQL with
 // pgvector >= 0.8 installed in schema public. It creates a new scratch schema, leaves it in place (README §Cleanup)
@@ -26,8 +27,9 @@ test('live pgvector: iterative scan fills a 20-row scope; KNOWN-RED: iterative o
       arms: ['forced'], iterative: ['off', 'relaxed_order'], efSearch: [40], m: 16, efConstruction: 64,
       seed: 1, topics: 50, noise: 0.35, includePostfilter: true,
     });
-    // name the scratch schema this run created before any assertion can fail, so its owner can remove it
-    if (r.schemaCreated) t.diagnostic(`scratch schema left in place: ${schema} (README section Cleanup)`);
+    // name the scratch schema before any assertion can fail: created (its owner can remove it), or unconfirmed
+    // (inspection only)
+    nameScratch(t, r, schema);
   } finally { await client.end().catch(() => {}); }
   assert.equal(r.error, undefined, r.error);
   const c = (arm, it, shape) => r.rows.find((x) => x.arm === arm && x.iterative_scan === it && x.shape === shape);
@@ -90,8 +92,9 @@ test('live pgvector: names planted in a schema the role puts first on its search
     try {
       await control.connect();
       await control.query("SELECT current_setting('server_version')");
+      // the planted current_setting's own recorder row, read BEFORE the guard (whose planted = also records)
+      controlCalls = Number((await control.query(`SELECT pg_catalog.count(*) AS n FROM ${shadow}.calls WHERE what OPERATOR(pg_catalog.=) 'current_setting'::pg_catalog.text`)).rows[0].n);
       controlGuard = (await control.query(UNQUALIFIED_GUARD)).rows[0].ok;
-      controlCalls = await calls(control);
     } finally { await control.end().catch(() => {}); }
     baseline = await calls(other);
 
@@ -105,14 +108,14 @@ test('live pgvector: names planted in a schema the role puts first on its search
         arms: ['forced'], iterative: ['relaxed_order'], efSearch: [40], m: 16, efConstruction: 64,
         seed: 1, topics: 5, noise: 0.35,
       });
-      if (r.schemaCreated) t.diagnostic(`scratch schema left in place: ${schema} (README section Cleanup)`);
+      nameScratch(t, r, schema);
     } finally { await tool.end().catch(() => {}); }
     after = await calls(other);
   } finally {
     if (roleAltered) await other.query(`ALTER ROLE CURRENT_USER IN DATABASE ${db} RESET search_path`).catch(() => {});
     await other.end().catch(() => {});
   }
-  assert.ok(controlCalls > 0, 'CONTROL: a plain session of the role must call the planted current_setting, or the shadow did not take effect');
+  assert.ok(controlCalls > 0, 'CONTROL: a plain session of the role must call the planted current_setting (its own recorder row, read before the guard), or the shadow did not take effect');
   assert.equal(controlGuard, true, 'CONTROL: the unqualified guard must be fooled by the planted =');
   assert.equal(otherGuard, false, 'the qualified guard (VECTOR_TYPE_CHECK) refuses the planted vector on the shadow-first path');
   assert.equal(toolPath, SHOWN_SEARCH_PATH, 'the probe\'s own session keeps its startup search_path, echoed exactly');
