@@ -41,6 +41,12 @@ const WRITE_PARALLEL = 16;
 // to the collection or the root, so no request is ever built from them.
 const idOf = v => ((typeof v === 'string' && v !== '' && v !== '.' && v !== '..') || (typeof v === 'number' && Number.isFinite(v)) ? String(v) : null);
 const allValid = ids => ids.every(id => id !== null);
+// The id of a recalled row when the row is the memory written under that id for this agent (same text); otherwise null,
+// so another agent's memory under an overlapping id, or a changed text, never counts as this agent's memory.
+const ownId = (state, agentId, r) => {
+  const id = idOf(r !== null && typeof r === 'object' ? r.id : undefined);
+  return id !== null && state.written.get(`${agentId}\u0000${id}`) === r.text ? id : null;
+};
 
 export function makeHardTask({ contract = 'v2' } = {}) {
   if (!['v1', 'v2'].includes(contract)) throw new Error(`unknown contract ${contract}`);
@@ -54,8 +60,15 @@ export function makeHardTask({ contract = 'v2' } = {}) {
     notApplicable: HARD_CHECKS.filter(c => !checks.includes(c)),
     async write(ctx) {
       const { data, state } = ctx;
-      const post = async (agentId, text) => idOf((await ctx.ok('POST', '/memories', { body: { agentId, text, tags: [] } }))?.id);
-      const recall = async (agentId, q, k) => ((await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k })))?.results || []).map(r => idOf(r?.id));
+      // Each create's text is kept under (agentId, id): a recalled row counts as that agent's memory only when its text is
+      // the one written under that id for that agent (ids may overlap across agents); any other row reads as no id.
+      state.written = new Map();
+      const post = async (agentId, text) => {
+        const id = idOf((await ctx.ok('POST', '/memories', { body: { agentId, text, tags: [] } }))?.id);
+        if (id !== null) state.written.set(`${agentId}\u0000${id}`, text);
+        return id;
+      };
+      const recall = async (agentId, q, k) => ((await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k })))?.results || []).map(r => ownId(state, agentId, r));
 
       // scale: the owner's 20 memories first (in data.scale.writeOrder), then the large owner, then the 50,000 foreign ones.
       const S = data.scale;
@@ -115,7 +128,7 @@ export function makeHardTask({ contract = 'v2' } = {}) {
     },
     async read(ctx) {
       const { data, state } = ctx;
-      const recall = async (agentId, q, k) => resultsOf(await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k }))).map(r => idOf(r?.id));
+      const recall = async (agentId, q, k) => resultsOf(await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k }))).map(r => ownId(state, agentId, r));
       // Owners of the foreign load whose creates did not all come back with a valid id distinct within the owner.
       const badForeign = () => state.scale.foreign.filter(ids => !distinctValid(ids)).length;
 

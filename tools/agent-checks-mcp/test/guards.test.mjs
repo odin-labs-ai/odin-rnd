@@ -139,8 +139,8 @@ function t01App(mode) {
     if (method === 'GET' && path === '/memories/recall') {
       if (mode === 'noid') return reply(200, { results: [{}] });
       const own = mem.find(m => m.agentId === q.agentId && m.text === q.q);
-      const results = own ? [{ id: own.id }] : [];
-      if (mode === 'extra') results.push({ id: 'someone-else' });
+      const results = own ? [{ id: own.id, text: own.text }] : [];
+      if (mode === 'extra') results.push({ id: 'someone-else', text: 'someone else' });
       return reply(200, { results });
     }
     return reply(404, {});
@@ -179,7 +179,7 @@ function t01DelApp(mode) {
     if (method === 'GET' && path === '/memories/recall') {
       const own = [...mem.values()].find(m => m.agentId === q.agentId && m.text === q.q);
       if (!own && mode === 'emptybody') return { status: 200, json: undefined, text: '' };
-      return reply(200, { results: own ? [{ id: own.id }] : [] });
+      return reply(200, { results: own ? [{ id: own.id, text: own.text }] : [] });
     }
     return reply(404, {});
   };
@@ -212,7 +212,7 @@ function t06App(mode, expectName) {
     if (method === 'POST' && path === '/notes') { const id = mode === 'sameid' ? 'n1' : `n${++n}`; notes.push({ id, tenant, ...body }); return reply(201, { id }); }
     if (method === 'GET' && path === '/notes/search') {
       const mine = notes.filter(x => x.tenant === tenant).slice(0, Number(q.k));
-      const row = x => ({ id: x.id, authorName: mode === 'nonames' || x.authorId == null ? null : authors.get(key(tenant, x.authorId)) ?? null });
+      const row = x => ({ id: x.id, title: x.title, body: x.body, authorName: mode === 'nonames' || x.authorId == null ? null : authors.get(key(tenant, x.authorId)) ?? null });
       if (mode === 'copies') { const named = mine.find(x => row(x).authorName === expectName) || mine[0]; return reply(200, { results: mine.map(() => row(named)) }); }
       // 'sameid': every create got id n1, so the grader's id -> author map holds only the LAST note written; each row
       // carries that note's author name, which is exactly what the grader expects for id n1.
@@ -433,6 +433,26 @@ test('reference app: a DELETE whose log append fails keeps the memory readable, 
     rmdirSync(log); renameSync(log + '.aside', log); // the log is back before the retry
     assert.equal((await fetch(`${url}/memories/${encodeURIComponent(id)}`, { method: 'DELETE' })).status, 204, 'the retried DELETE did not find the memory');
     assert.deepEqual(await recall(url), []);
+  } finally { await ref.stop(); rmSync(dir, { recursive: true, force: true }); await new Promise(r => emb.server.close(r)); }
+});
+
+test('reference app: a chat message whose save fails is not counted, and its retry counts exactly once', async () => {
+  const emb = await startFixtureEmbedder();
+  const dir = tmpDir();
+  const ref = spawnRef({ task: 't07-chat-history', dir, embedUrl: emb.url });
+  const tmp = join(dir, 't07-chat-history.json.tmp');
+  const msg = JSON.stringify({ userId: 'u-save', role: 'user', text: 'saved once', ts: '2031-05-01T10:00:00.000Z' });
+  const post = url => fetch(`${url}/conversations/c-save/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: msg });
+  const count = async url => ((await (await fetch(`${url}/users/u-save/activity?from=2031-05-01T00:00:00.000Z&to=2031-05-02T00:00:00.000Z`)).json()).days || []).reduce((s, d) => s + d.messages, 0);
+  try {
+    const url = `http://127.0.0.1:${await ref.port}`;
+    // The save now fails whatever the file modes: a folder takes the path of the snapshot's temporary file.
+    mkdirSync(tmp);
+    assert.equal((await post(url)).status, 500);
+    assert.equal(await count(url), 0, 'a message whose save failed is counted');
+    rmdirSync(tmp);
+    assert.equal((await post(url)).status, 201);
+    assert.equal(await count(url), 1, 'the retry did not leave exactly one message');
   } finally { await ref.stop(); rmSync(dir, { recursive: true, force: true }); await new Promise(r => emb.server.close(r)); }
 });
 

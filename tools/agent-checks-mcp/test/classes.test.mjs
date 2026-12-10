@@ -19,6 +19,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -108,8 +110,8 @@ const app = createServer((req, res) => {
 });
 let appUrl, client;
 const clients = [];
-async function connect(env) {
-  const transport = new StdioClientTransport({ command: process.execPath, args: [SERVER], cwd: ROOT, stderr: 'ignore', ...(env ? { env } : {}) });
+async function connect(env, nodeArgs = []) {
+  const transport = new StdioClientTransport({ command: process.execPath, args: [...nodeArgs, SERVER], cwd: ROOT, stderr: 'ignore', ...(env ? { env } : {}) });
   const c = new Client({ name: 'classes-test', version: '0.0.0' });
   await c.connect(transport);
   clients.push(c);
@@ -270,7 +272,7 @@ test('review row: envProxyApplies reads a partly quoted option name the way Node
 
 // Start a server with `env` (a child process: Node reads NODE_OPTIONS itself at startup), then call run_checks: it
 // must refuse, and neither the proxy nor the app may see a request.
-async function proxyRefusal(env) {
+async function proxyRefusal(env, nodeArgs = []) {
   let proxyHits = 0;
   const proxy = createServer((req, res) => { proxyHits++; res.writeHead(502); res.end(); });
   proxy.on('connect', (req, sock) => { proxyHits++; sock.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); });
@@ -279,7 +281,7 @@ async function proxyRefusal(env) {
     // A proxy URL with credentials, assembled here: neither part may appear in the result.
     const user = `u${randomBytes(4).toString('hex')}`, pass = `p${randomBytes(8).toString('hex')}`;
     const proxyUrl = `http://${user}:${pass}@127.0.0.1:${proxy.address().port}`;
-    const c = await connect({ PATH: process.env.PATH, ...env(proxyUrl) });
+    const c = await connect({ PATH: process.env.PATH, ...env(proxyUrl) }, nodeArgs);
     const before = hits;
     const r = await call('run_checks', run(), c);
     assert.equal(r.isError, true, text(r).slice(0, 300));
@@ -300,6 +302,26 @@ test('review row: a server started with NODE_OPTIONS=--use-"env"-proxy and HTTP_
 
 test('review row: a server started with NODE_USE_ENV_PROXY and no proxy variable refuses', async () => {
   await proxyRefusal(() => ({ NODE_USE_ENV_PROXY: '1' }));
+});
+
+// A Node config file can switch use-env-proxy on with nothing on the command line but the config-file option and
+// nothing in the environment: a server started that way refuses before any request (the file is not read).
+test('review row: a server started with a Node config file (it turns on use-env-proxy) refuses; neither listener sees a request', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-checks-cfg-'));
+  const cfg = join(dir, 'node.config.json');
+  writeFileSync(cfg, JSON.stringify({ nodeOptions: { 'use-env-proxy': true } }));
+  try {
+    await proxyRefusal(p => ({ HTTP_PROXY: p, HTTPS_PROXY: p }), [`--experimental-config-file=${cfg}`]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('review row: envProxyApplies refuses every Node config-file option spelling (command line and NODE_OPTIONS)', async () => {
+  const { envProxyApplies } = await import('../checks.mjs');
+  for (const a of ['--experimental-config-file=x.json', '--experimental-config-file', '--experimental_config_file=x.json', '--experimental-default-config-file', '--experimental_default_config_file']) {
+    assert.equal(envProxyApplies({}, [a]), true, a);
+    assert.equal(envProxyApplies({ NODE_OPTIONS: a }, []), true, `NODE_OPTIONS ${a}`);
+  }
+  assert.equal(envProxyApplies({}, ['--max-old-space-size=4096', '--openssl-config=x.cnf']), false, 'unrelated options');
 });
 
 // --- review row: a cancel or an unanswered request stops the run -------------------------------------------------

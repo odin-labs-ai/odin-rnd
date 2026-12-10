@@ -35,7 +35,7 @@ date), re-recorded on 10 December 2026 at this revision. There are six demo runs
 recorded with `node demo.mjs --task <t> [--suite hard]` (the `pnpm demo` script run directly, so pnpm's banner line and its
 leading `--` are absent). There is
 also the test suite, `pnpm-test.txt`, recorded with `node --test test/*.test.mjs` (what `pnpm test` runs; its first
-line lists the seven files the glob expanded to): 147 tests, 146 pass, 1 skipped. Each file starts with the exact command,
+line lists the seven files the glob expanded to): 153 tests, 152 pass, 1 skipped. Each file starts with the exact command,
 the Node version and the UTC start time, and ends with the exit code and the wall time. The output is unedited.
 
 ## Add it to Claude Code
@@ -158,7 +158,12 @@ must carry no `structuredContent` key at all.
   process: `NODE_USE_ENV_PROXY` present with any value, empty or `0` included, or the text `use-env-proxy` anywhere in the server's command-line options or in
   `NODE_OPTIONS` once every quote and backslash is removed and `_` is read as `-` (so also quoted, partly quoted as in
   `--use-"env"-proxy`, with a value, as `--use_env_proxy`, at any position). The switch alone refuses, whether or not
-  `HTTP_PROXY`, `HTTPS_PROXY` or `NO_PROXY` is set. Start the server without it.
+  `HTTP_PROXY`, `HTTPS_PROXY` or `NO_PROXY` is set. A Node configuration file can switch the option on without it
+  appearing there, so a server started with any config-file option (`--experimental-config-file`, with or without a
+  value, or `--experimental-default-config-file`, also spelled with `_`) is refused as well; the file is not read.
+  (Measured on Node 22.22.2: a config file with `"nodeOptions": {"use-env-proxy": true}` did not route fetch through
+  the proxy, and Node refuses both options in `NODE_OPTIONS`; the refusal does not depend on either.) Start the server
+  without them.
 - **Data stays behind.** The values the checks choose carry the printed run namespace, 96 random bits per run (reuse
   is not checked): the owner (t01), the tenant, tag, folder and author ids (t06), and the user and conversation ids
   (t07). The memory, note and message ids your app assigns do not, so find a run's data by those fields.
@@ -191,11 +196,11 @@ must carry no `structuredContent` key at all.
 pnpm test
 ```
 
-`pnpm test` runs `node --test test/*.test.mjs`: 147 tests (146 pass, 1 marked N/A and skipped), about 30 to 45 s on one
-laptop; no database, no network beyond 127.0.0.1, no model calls. A bare `node --test` in this folder runs the same 147 tests: the reference app and its launcher sit in `fixtures/`,
+`pnpm test` runs `node --test test/*.test.mjs`: 153 tests (152 pass, 1 marked N/A and skipped), about 30 to 65 s on one
+laptop; no database, no network beyond 127.0.0.1, no model calls. A bare `node --test` in this folder runs the same 153 tests: the reference app and its launcher sit in `fixtures/`,
 outside the test discovery tree.
 
-- `test/classes.test.mjs` (68 tests, 1 of them the N/A row) is table-driven, one row per input class, each through
+- `test/classes.test.mjs` (70 tests, 1 of them the N/A row) is table-driven, one row per input class, each through
   the real entry point.
   - The command line of `server.mjs` (11 rows, child processes): a typo option (double or single dash), an empty
     value (also `--embedder-port=`), an option-shaped value (also in the `=` form), a blank number, a number not in
@@ -212,11 +217,12 @@ outside the test discovery tree.
   - The loopback spelling (11 tests): ten other spellings the URL parser turns into a loopback address (`127.1`,
     hex, octal, one number, padded, a trailing dot, a percent-encoded digit, no or one slash after the scheme, the
     long IPv6 form) are refused with no request sent to the app; the literal spellings are kept as written.
-  - The environment proxy (5 tests): `envProxyApplies` reads `NODE_USE_ENV_PROXY` (present counts, also empty or `0`) and the flag on the command line
+  - The environment proxy (7 tests): `envProxyApplies` reads `NODE_USE_ENV_PROXY` (present counts, also empty or `0`) and the flag on the command line
     and in `NODE_OPTIONS` (also quoted, partly quoted, with a value, or spelled with underscores), and the switch
-    alone counts. Three servers started as child processes (`NODE_USE_ENV_PROXY` with a proxy variable,
-    `NODE_OPTIONS=--use-"env"-proxy` with a proxy variable, `NODE_USE_ENV_PROXY` with none) refuse `run_checks`,
-    and neither the proxy nor the app sees a request.
+    alone counts; it also refuses every config-file option spelling. Four servers started as child processes
+    (`NODE_USE_ENV_PROXY` with a proxy variable, `NODE_OPTIONS=--use-"env"-proxy` with a proxy variable,
+    `NODE_USE_ENV_PROXY` with none, and `--experimental-config-file` pointing at a file that turns on use-env-proxy,
+    with a proxy variable) refuse `run_checks`, and neither the proxy nor the app sees a request.
   - A stopped run (3 tests): a cancel in the read phase keeps the checks that had finished when it came and leaves
     the rest NOT RUN, never FAIL, also a check whose request was in flight and answers afterwards, the final read
     included; after the first unanswered read no further request reaches the app and every check is NOT RUN.
@@ -250,7 +256,7 @@ outside the test discovery tree.
   (the same GREEN run and count) after the first has exited. A port held by something else makes the server take a
   free port. Closing stdin ends the process and frees the port. Each wait in the file is for an event (stderr, the
   process's exit, an answer) with a 30 s cap, not a fixed sleep.
-- `test/guards.test.mjs` (23 tests) pins the review fixes.
+- `test/guards.test.mjs` (24 tests) pins the review fixes.
   - The runner: a `/health` redirect and a 307 check redirect to another port reach nothing there (2). Reads whose
     connection drops make the run NOT COMPLETE with every check NOT RUN; when one check completed before the next
     read dropped, that check keeps its result, the unfinished ones are NOT RUN and the run is NOT COMPLETE (2).
@@ -263,8 +269,9 @@ outside the test discovery tree.
   - t07: the probe grades full ids, and its feedback carries no expected values (2).
   - The reference app pages with the t07 `(before, beforeId)` cursor (1). It refuses an inherited defect name such
     as `constructor` before it listens; it stores a UTF-8 character split across two body chunks as sent; a client
-    that disconnects mid-upload leaves it running; a write whose log append fails is never returned by recall; and a
-    memory DELETE whose log append fails leaves the memory readable and can be retried (5).
+    that disconnects mid-upload leaves it running; a write whose log append fails is never returned by recall; a
+    memory DELETE whose log append fails leaves the memory readable and can be retried; and a chat message whose save
+    fails (500) is not counted, its retry counted exactly once (6).
   - k copies of one id handed to every write fail the top-k and tag checks, in four rows: t01 probe and hard, t06
     probe and hard (4).
 - `test/catalogue.test.mjs` (6 tests):
@@ -293,18 +300,21 @@ outside the test discovery tree.
   - the contracts carry no restart claim and no pointer to the experiment's sample check;
   - this README bounds the loopback guarantee to the runner's own connection, and neither the README nor the
     catalogue carries a pilot cloud figure.
-- `test/vendor-graders.test.mjs` (28 tests) pins the later 9 and 10 December fixes to the copied graders, each against a
+- `test/vendor-graders.test.mjs` (31 tests) pins the later 9 to 11 December fixes to the copied graders, each against a
   fake app in process:
   - t01: `read-your-writes` stays green when only a read after the write phase fails; a create without an id gets
     no DELETE; a recall that returns a different deleted memory fails the delete checks; foreign creates without an
     id, or filler creates that all answer one id, fail the top-k checks; one record per writer, overwritten under
     one id, fails `read-your-writes` and `fresh-write`; create ids `.` and `..` get no DELETE; a survivor answered
-    under a deleted memory's id, or two kept memories saved under one id, fail the delete checks (9);
+    under a deleted memory's id, or two kept memories saved under one id, fail the delete checks; another agent's
+    memories returned under matching ids (ids allocated per agent) fail the top-k checks (10);
   - `sameSet` does not let ids that contain NUL collide (1);
   - t06: a named-folder search that drops the folder name fails `folder-null-or-absent`; foreign creates without an
     id fail `tag-topk-large-tenant` and `tagged-search`; unfiled notes returned in creation order fail
     `folder-null-or-absent` and `unfiled-search`; second-folder notes stored over first-folder notes under their
-    ids, or unfiled notes stored over second-folder notes under their ids, fail `folder-null-or-absent` (5);
+    ids, or unfiled notes stored over second-folder notes under their ids, or a search that answers every named
+    folder with the first folder's notes, fail `folder-null-or-absent`; another tenant's notes returned under
+    matching ids (ids allocated per tenant) fail `tagged-search` and `tag-topk-large-tenant` (7);
   - t07: an endpoint that ignores the exclusive `to`, deduplicates identical messages and counts `to` inclusively,
     or counts `to` inclusively behind an index that runs one write behind (overall, or per UTC month), fails
     `top-conversations-ties` and `top-groups`; creates that come back without an id or all under one id fail every t07
@@ -312,9 +322,11 @@ outside the test discovery tree.
   - the hard details carry no expected values, the t07 hard and probe details carry no returned row even on a
     PASS, the t06 probe author details print no name (on a PASS, or with one wrong row), no t01, t06 or t07
     detail prints an id, name, folder value or response body the app returned and a failed request is recorded
-    exactly as method, path and status, a primitive returned where an object is expected (a results entry, the
-    results field, a GET body) leaves no returned value in any detail, and the t01 and t06 probe details claim no
-    restart (7);
+    exactly as method, path and status (the marked values sit in the fields each endpoint reads: `results`, `days`,
+    `conversations`; every case must reach the read phase and record every declared check), a primitive returned
+    where an object is expected (a list entry, a whole list field, a GET body) leaves no returned value in any detail
+    (only t01's write-phase recall over a string `results` may end a run before the read phase), and the t01 and t06
+    probe details claim no restart (7);
   - the standalone driver, `gradeHard`, `runProbes` and the graders' command lines are gone (1).
   - Each test that pins a grader fix failed on the graders as they stood before that fix (run against an untouched
     copy of the commit before it). The failed-request form assertion pins wording, not a code change: it already

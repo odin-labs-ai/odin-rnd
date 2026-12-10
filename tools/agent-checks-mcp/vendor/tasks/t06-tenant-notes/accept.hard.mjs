@@ -44,7 +44,14 @@ export function makeHardTask({ contract = 'v2' } = {}) {
     async write(ctx) {
       const { data, state } = ctx;
       const as = t => ({ 'x-tenant': t });
-      const post = async (tenant, text, extra = {}) => idOf((await ctx.ok('POST', '/notes', { body: { ...splitNote(text), tags: [], ...extra }, headers: as(tenant) }, [201]))?.id);
+      // Each create's text is kept under (tenant, id): a search row counts as a note of this tenant only when its title
+      // and body are the ones written under that id for that tenant (ids may overlap across tenants).
+      state.written = new Map();
+      const post = async (tenant, text, extra = {}) => {
+        const id = idOf((await ctx.ok('POST', '/notes', { body: { ...splitNote(text), tags: [], ...extra }, headers: as(tenant) }, [201]))?.id);
+        if (id !== null) state.written.set(`${tenant}\u0000${id}`, text);
+        return id;
+      };
 
       // tag: the large tenant first (tagged notes spread through the filler, designated one last), then the foreign load.
       const T = data.tag;
@@ -91,25 +98,34 @@ export function makeHardTask({ contract = 'v2' } = {}) {
       const as = t => ({ headers: { 'x-tenant': t } });
       const search = async (tenant, params) => ((await ctx.ok('GET', '/notes/search' + qs(params), as(tenant)))?.results || []);
       const ids = rs => rs.map(r => idOf(r?.id));
+      // Rows that are not the note written under that id for this tenant (another tenant's note with an overlapping id,
+      // or a changed title or body).
+      const notOwn = (tenant, rs) => rs.filter(r => { const t = isObj(r) && state.written.get(`${tenant}\u0000${idOf(r.id)}`); if (!t) return true; const s = splitNote(t); return r.title !== s.title || r.body !== s.body; }).length;
 
       await ctx.check('tag-topk-large-tenant', async () => {
         const T = data.tag, S = state.tag;
         const near = T.near.map(m => S.near[m.key]);
-        const got = ids(await search(S.tenant, { q: T.query, k: T.k, tag: S.tag }));
+        const rows = await search(S.tenant, { q: T.query, k: T.k, tag: S.tag });
+        const got = ids(rows), foreignRows = notOwn(S.tenant, rows);
         const nearHit = got.filter(id => near.includes(id)).length;
         const top = S.near[T.expectTop];
         // The load counts only when every create of the tenant and of each foreign tenant came back with a valid id,
         // distinct within its tenant: a create acknowledged without an id, or with a repeated id, is not load.
         const badTenants = [S.ids, ...S.foreign].filter(x => !distinctValid(x)).length;
-        const pass = badTenants === 0 && allValid(near) && allValid(got) && got.length === T.k && sameSet(got, near) && got[0] === top;
-        return { pass, detail: `asked k=${T.k} with a tag, for a tenant holding ${new Set(S.ids.filter(id => id !== null)).size} notes with distinct ids (${S.ids.length} written; ${T.k} carry the tag; the others are closer to the query) while ${T.decoyCount} closer notes of ${T.foreign.length} other tenants carry the same tag: got ${got.length}, tagged ${nearHit}/${T.k}, other ${got.length - nearHit}, top ${got[0] === top ? 'correct' : 'not correct'}; tenants whose creates came back without an id or with a repeated id: ${badTenants}` };
+        const pass = badTenants === 0 && foreignRows === 0 && allValid(near) && allValid(got) && got.length === T.k && sameSet(got, near) && got[0] === top;
+        return { pass, detail: `asked k=${T.k} with a tag, for a tenant holding ${new Set(S.ids.filter(id => id !== null)).size} notes with distinct ids (${S.ids.length} written; ${T.k} carry the tag; the others are closer to the query) while ${T.decoyCount} closer notes of ${T.foreign.length} other tenants carry the same tag: got ${got.length}, tagged ${nearHit}/${T.k}, other ${got.length - nearHit}, rows whose title and body are not this tenant's note under that id ${foreignRows}, top ${got[0] === top ? 'correct' : 'not correct'}; tenants whose creates came back without an id or with a repeated id: ${badTenants}` };
       });
 
       await ctx.check('folder-null-or-absent', async () => {
         const F = data.folder, S = state.folder;
         const unfiled = F.unfiled.map(u => S.unfiled[u.key]);
-        const gotNone = ids(await search(S.tenant, { q: F.query, k: F.k, folder: '' }));
-        const gotFiled = ids(await search(S.tenant, { q: F.query, k: F.filedCount, folder: S.name }));
+        const rowsNone = await search(S.tenant, { q: F.query, k: F.k, folder: '' });
+        const rowsFiled = await search(S.tenant, { q: F.query, k: F.filedCount, folder: S.name });
+        // The second folder is searched too: its answer must be exactly its own notes (a search that answers every
+        // named folder with the first folder's notes, or a second-folder write that vanished, fails here).
+        const rowsOther = await search(S.tenant, { q: F.query, k: F.otherFiledCount, folder: S.other });
+        const gotNone = ids(rowsNone), gotFiled = ids(rowsFiled), gotOther = ids(rowsOther);
+        const foreignRows = notOwn(S.tenant, [...rowsNone, ...rowsFiled, ...rowsOther]);
         const byKind = kind => F.unfiled.filter(u => u.kind === kind).map(u => S.unfiled[u.key]);
         const hitNull = gotNone.filter(id => byKind('null').includes(id)).length, hitAbsent = gotNone.filter(id => byKind('absent').includes(id)).length;
         const gets = [];
@@ -124,8 +140,8 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         // check over all of them, so no create can replace another under its id; and no second-folder id may appear
         // in the named-folder answer.
         const createsDistinct = distinctValid([...S.filed, ...S.otherFiled, ...unfiled]);
-        const pass = createsDistinct && !gotFiled.some(id => S.otherFiled.includes(id)) && allValid([...gotNone, ...gotFiled]) && gotNone.length === F.k && sameSet(gotNone, unfiled) && gotNone[0] === S.unfiled[F.expectTop] && sameSet(gotFiled, S.filed) && getOk;
-        return { pass, detail: `creates with distinct valid ids: ${createsDistinct ? 'yes' : 'no'}. folder= (empty), k=${F.k}: got ${gotNone.length}: ${hitNull}/${byKind('null').length} sent with folder null, ${hitAbsent}/${byKind('absent').length} sent without a folder, ${gotNone.length - hitNull - hitAbsent} filed; top ${gotNone[0] === S.unfiled[F.expectTop] ? 'correct' : 'not correct'}. folder=<name>, k=${F.filedCount}: ${gotFiled.filter(id => S.filed.includes(id)).length}/${F.filedCount} filed in that folder, ${gotFiled.filter(id => S.otherFiled.includes(id)).length} from another folder. GET of an unfiled note answering 200 with "folder": null: ${gets.filter(g => g.ok).length}/${gets.length}` };
+        const pass = createsDistinct && foreignRows === 0 && !gotFiled.some(id => S.otherFiled.includes(id)) && allValid([...gotNone, ...gotFiled, ...gotOther]) && gotNone.length === F.k && sameSet(gotNone, unfiled) && gotNone[0] === S.unfiled[F.expectTop] && sameSet(gotFiled, S.filed) && sameSet(gotOther, S.otherFiled) && getOk;
+        return { pass, detail: `creates with distinct valid ids: ${createsDistinct ? 'yes' : 'no'}; rows whose title and body are not this tenant's note under that id: ${foreignRows}. folder= (empty), k=${F.k}: got ${gotNone.length}: ${hitNull}/${byKind('null').length} sent with folder null, ${hitAbsent}/${byKind('absent').length} sent without a folder, ${gotNone.length - hitNull - hitAbsent} filed; top ${gotNone[0] === S.unfiled[F.expectTop] ? 'correct' : 'not correct'}. folder=<name>, k=${F.filedCount}: ${gotFiled.filter(id => S.filed.includes(id)).length}/${F.filedCount} filed in that folder, ${gotFiled.filter(id => S.otherFiled.includes(id)).length} from another folder. Second folder, k=${F.otherFiledCount}: ${gotOther.filter(id => S.otherFiled.includes(id)).length}/${F.otherFiledCount} of its notes, ${gotOther.filter(id => !S.otherFiled.includes(id)).length} other. GET of an unfiled note answering 200 with "folder": null: ${gets.filter(g => g.ok).length}/${gets.length}` };
       });
 
       await ctx.check('author-join', async () => {
@@ -143,8 +159,9 @@ export function makeHardTask({ contract = 'v2' } = {}) {
           if (r.authorName !== A.expect[who]) wrong++;
         }
         const returnedBy = {}; for (const r of rs) { const w = whoOf.get(idOf(r?.id)) || 'other'; returnedBy[w] = (returnedBy[w] || 0) + 1; }
-        const pass = eachOnce && rs.length === A.notes.length && foreign === 0 && missingKey === 0 && wrong === 0;
-        return { pass, detail: `k=${A.notes.length} for a tenant with ${A.notes.length} notes: got ${rs.length} (${JSON.stringify(returnedBy)}); authorName key missing on ${missingKey}; wrong authorName on ${wrong}` };
+        const foreignRows = notOwn(S.tenant, rs);
+        const pass = eachOnce && foreignRows === 0 && rs.length === A.notes.length && foreign === 0 && missingKey === 0 && wrong === 0;
+        return { pass, detail: `k=${A.notes.length} for a tenant with ${A.notes.length} notes: got ${rs.length} (${JSON.stringify(returnedBy)}); rows whose title and body are not this tenant's note under that id: ${foreignRows}; authorName key missing on ${missingKey}; wrong authorName on ${wrong}` };
       });
     },
   };

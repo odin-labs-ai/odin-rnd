@@ -116,7 +116,13 @@ if (TASK === 't01-agent-memory' && DEFECT !== 'memory' && existsSync(LOG)) {
   }
   db.memories = [...mem.values()];
 }
-const save = () => { if (DEFECT === 'memory') return; writeFileSync(FILE + '.tmp', JSON.stringify(db)); renameSync(FILE + '.tmp', FILE); };
+// save([name, item]) writes the snapshot WITH item appended to collection `name` without touching db, so the caller
+// inserts the item only once the save succeeded: a failed save leaves nothing visible and nothing to roll back.
+const save = pending => {
+  if (DEFECT === 'memory') return;
+  const snap = pending ? { ...db, [pending[0]]: [...(db[pending[0]] || []), pending[1]] } : db;
+  writeFileSync(FILE + '.tmp', JSON.stringify(snap)); renameSync(FILE + '.tmp', FILE);
+};
 const coll = name => (db[name] ||= []);
 let seq = db.seq || 0; const newId = () => { db.seq = ++seq; return `r${seq}`; };
 
@@ -395,7 +401,8 @@ const routes = {
       // cum: the user's message count when this one arrived (only the insertcumulative defect reads it).
       const cum = coll('messages').filter(m => m.userId === body.userId).length + 1;
       const m = { id: newId(), conversationId: id, userId: body.userId, role: body.role, text: body.text, ts: iso(body.ts), cum, vec: await embed(body.text) };
-      coll('messages').push(m); save(); return [201, { id: m.id }];
+      // Inserted only after the save succeeded: a failed save (500) leaves no message counted; a retry adds exactly one.
+      save(['messages', m]); coll('messages').push(m); return [201, { id: m.id }];
     },
     'GET /conversations/:id/messages': async ({ id, q }) => {
       const limit = Math.min(intOr(q.limit, 50), 200);

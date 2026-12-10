@@ -139,12 +139,17 @@ async function health(appUrl, reqTimeoutMs) {
 // every `_` read as `-` (Node accepts the option quoted, even partly: `--use-"env"-proxy`, and with `_` for `-`; no
 // option parsing is attempted). Whether a proxy variable is set is not read: the switch alone refuses. Measured on
 // Node 22.22: with it on and HTTP_PROXY set, fetch to http://127.0.0.1:<port> opens a CONNECT tunnel through the proxy.
+// A Node configuration file can carry the same option without it showing on the command line or in the environment,
+// so a server started with any config-file option (`--experimental-config-file[=...]`,
+// `--experimental-default-config-file`, also spelled with `_`; Node 22.22 refuses both in NODE_OPTIONS, which is read
+// the same way all the same) is refused too: the effective setting is not established from the file.
 export function envProxyApplies(env = process.env, execArgv = process.execArgv) {
-  const named = s => s.replace(/["'\\]/g, '').replaceAll('_', '-').includes('use-env-proxy');
+  const norm = s => s.replace(/["'\\]/g, '').replaceAll('_', '-');
+  const named = s => { const n = norm(s); return n.includes('use-env-proxy') || n.includes('config-file'); };
   return env.NODE_USE_ENV_PROXY !== undefined || execArgv.some(named) || named(env.NODE_OPTIONS || '');
 }
 // Constant: it names the settings, never their values.
-export const ENV_PROXY_REFUSED = 'run refused: Node\'s environment proxy is switched on for this server process (NODE_USE_ENV_PROXY or --use-env-proxy), so fetch could send the run to a proxy instead of your app on this machine. Start the server without NODE_USE_ENV_PROXY / --use-env-proxy and run again. No request was sent.';
+export const ENV_PROXY_REFUSED = 'run refused: Node\'s environment proxy is switched on for this server process, or may be (NODE_USE_ENV_PROXY, --use-env-proxy, or a Node config-file option such as --experimental-config-file / --experimental-default-config-file, whose file can switch it on), so fetch could send the run to a proxy instead of your app on this machine. Start the server without NODE_USE_ENV_PROXY, --use-env-proxy and any config-file option, and run again. No request was sent.';
 
 export class Cancelled extends Error {}
 const CANCELLED = 'the run was cancelled: no request was sent after the cancel, the requests in flight settled (a write that timed out may still be committed by the app)';

@@ -62,10 +62,10 @@ function t01App(opts = {}) {
       if (opts.recallHook) { const r = opts.recallHook(q, phase, { mem, deleted }); if (r) return r; }
       const mine = [...mem.values()].filter(m => m.agentId === q.agentId);
       const own = mine.find(m => m.text === q.q);
-      if (own) return reply(200, { results: [{ id: own.id }] });
+      if (own) return reply(200, { results: [{ id: own.id, text: own.text }] });
       const qv = embed(q.q);
       const vec = m => { if (!vecs.has(m.text)) vecs.set(m.text, embed(m.text)); return vecs.get(m.text); };
-      const ranked = mine.map(m => [m, cosine(qv, vec(m))]).sort((a, b) => b[1] - a[1]).slice(0, Number(q.k)).map(([m]) => ({ id: m.id }));
+      const ranked = mine.map(m => [m, cosine(qv, vec(m))]).sort((a, b) => b[1] - a[1]).slice(0, Number(q.k)).map(([m]) => ({ id: m.id, text: m.text }));
       return reply(200, { results: ranked });
     }
     return reply(404, {});
@@ -102,7 +102,7 @@ test('t01 delete checks: a recall that returns ANOTHER deleted memory fails (har
         const own = [...mem.values()].find(m => m.agentId === q.agentId && m.text === q.q);
         if (!own || !deleted.has(own.id)) return null;
         const other = [...deleted].find(id => id !== own.id && mem.get(id)?.agentId === q.agentId);
-        return reply(200, { results: other ? [{ id: other }] : [] });
+        return reply(200, { results: other ? [{ id: other, text: mem.get(other).text }] : [] });
       },
     });
     const ctx = await runTask(task, data, app);
@@ -173,7 +173,7 @@ test('t01 delete checks: a survivor answered under a deleted id fails (hard and 
       if (method === 'DELETE') { n++; return reply(204); }
       if (method === 'GET' && path === '/memories/recall' && q.agentId === owner) {
         const i = del.findIndex(m => m.text === q.q);
-        return reply(200, { results: i < 0 || i % 2 === 0 ? [] : [{ id: del[i].id }] });
+        return reply(200, { results: i < 0 || i % 2 === 0 ? [] : [{ id: del[i].id, text: del[i].text }] });
       }
       return base(method, path, q, body, headers, phase);
     };
@@ -194,7 +194,7 @@ test('t06 hard named folder: second-folder notes that replace first-folder notes
     const tenant = headers['x-tenant'];
     if (method === 'PUT') return reply(200, {});
     if (method === 'POST' && path === '/notes') {
-      const rec = { tenant, tags: body.tags || [], folder: body.folder ?? null, text: `${body.title} ${body.body}`, vec: null };
+      const rec = { tenant, tags: body.tags || [], folder: body.folder ?? null, title: body.title, body: body.body, text: `${body.title} ${body.body}`, vec: null };
       if (body.folder === other) { const victim = notes.filter(x => x.tenant === tenant && x.folder === first)[replaced++]; Object.assign(victim, rec); return reply(201, { id: victim.id }); }
       const id = `n${++n}`; notes.push({ id, ...rec }); return reply(201, { id });
     }
@@ -204,7 +204,7 @@ test('t06 hard named folder: second-folder notes that replace first-folder notes
       if (q.folder !== undefined) mine = mine.filter(x => (q.folder === '' ? x.folder === null : x.folder !== null));
       const qv = embed(q.q);
       const ranked = mine.map(x => { x.vec ||= embed(x.text); return [x, cosine(qv, x.vec)]; }).sort((a, b) => b[1] - a[1]).map(([x]) => x);
-      return reply(200, { results: ranked.slice(0, Number(q.k)).map(x => ({ id: x.id, authorName: null })) });
+      return reply(200, { results: ranked.slice(0, Number(q.k)).map(x => ({ id: x.id, title: x.title, body: x.body, authorName: null })) });
     }
     if (method === 'GET' && path.startsWith('/notes/')) return reply(200, { folder: null });
     return reply(404, {});
@@ -270,7 +270,7 @@ test('t01 delete checks: two kept memories saved under one id fail (hard and pro
       if (method === 'DELETE') { gone.add(decodeURIComponent(path.split('/').pop())); return reply(204); }
       if (method === 'GET' && path === '/memories/recall' && q.agentId === owner) {
         const m = del.find(x => x.text === q.q);
-        return reply(200, { results: !m || gone.has(m.id) ? [] : [{ id: m.id }] });
+        return reply(200, { results: !m || gone.has(m.id) ? [] : [{ id: m.id, text: m.text }] });
       }
       return base(method, path, q, body, headers, phase);
     };
@@ -290,7 +290,7 @@ test('t06 hard folder check: unfiled notes saved over the second-folder notes, u
     const tenant = headers['x-tenant'];
     if (method === 'PUT') return reply(200, {});
     if (method === 'POST' && path === '/notes') {
-      const rec = { tenant, tags: body.tags || [], folder: body.folder ?? null, text: `${body.title} ${body.body}`, vec: null };
+      const rec = { tenant, tags: body.tags || [], folder: body.folder ?? null, title: body.title, body: body.body, text: `${body.title} ${body.body}`, vec: null };
       const victim = rec.folder === null && notes.find(x => x.tenant === tenant && x.folder === other);
       if (victim) { Object.assign(victim, rec); return reply(201, { id: victim.id }); }
       const id = `n${++n}`; notes.push({ id, ...rec }); return reply(201, { id });
@@ -301,7 +301,7 @@ test('t06 hard folder check: unfiled notes saved over the second-folder notes, u
       if (q.folder !== undefined) mine = mine.filter(x => (q.folder === '' ? x.folder === null : x.folder !== null));
       const qv = embed(q.q);
       const ranked = mine.map(x => { x.vec ||= embed(x.text); return [x, cosine(qv, x.vec)]; }).sort((a, b) => b[1] - a[1]).map(([x]) => x);
-      return reply(200, { results: ranked.slice(0, Number(q.k)).map(x => ({ id: x.id, authorName: null })) });
+      return reply(200, { results: ranked.slice(0, Number(q.k)).map(x => ({ id: x.id, title: x.title, body: x.body, authorName: null })) });
     }
     if (method === 'GET' && path.startsWith('/notes/')) return reply(200, { folder: null });
     return reply(404, {});
@@ -334,40 +334,50 @@ test('t06 probe author-names prints no name: neither on a PASS nor with one wron
 });
 
 test('no detail prints a value the app returned (ids, names, folder values, response bodies); a failed request is recorded as method, path and status only', async () => {
-  // Every value this app returns carries a RET marker; every answer is wrong, so each check takes its red path.
+  // Pass 1: every value this app returns carries a RET marker, in the fields each endpoint reads (results for recall
+  // and search, days for activity, conversations for top-conversations); every answer is wrong, so each check takes its
+  // red path. Pass 2: every read answers 500 with a marked body: each check fails as a failed request, method, path and
+  // status only. Every case must reach the read phase and record every declared check.
   let n = 0;
   const marked = (method, path) => {
-    if (method === 'POST' && (path === '/memories' || path === '/notes')) return reply(201, { id: `RETv${++n}` });
     if (method === 'POST') return reply(201, { id: `RETv${++n}` });
     if (method === 'PUT') return reply(200, {});
     if (method === 'DELETE') return reply(418, { body: 'RETBODY' });
-    if (path === '/memories/recall' || path === '/notes/search') return reply(200, { results: [{ id: 'RETvzzz', authorName: 'RETNAME' }] });
+    if (path === '/memories/recall' || path === '/notes/search') return reply(200, { results: [{ id: 'RETvzzz', text: 'RETTEXT', title: 'RETTITLE', body: 'RETB', authorName: 'RETNAME' }] });
+    if (path.endsWith('/activity')) return reply(200, { days: [{ date: 'RETDATE', messages: 'RETCOUNT', runningTotal: 'RETRUN' }] });
+    if (path.endsWith('/top-conversations')) return reply(200, { conversations: [{ conversationId: 'RETCONV', messages: 'RETCOUNT', rank: 'RETRANK' }] });
     if (path.startsWith('/notes/')) return reply(200, { folder: 'RETFOLDER' });
-    return reply(500, { error: 'RETBODY' });
+    return reply(404, {});
   };
+  const failing = (method, path, q, body, headers, phase) => (phase === 'read' && method === 'GET' ? reply(500, { error: 'RETBODY' }) : marked(method, path));
   // The one form a failed request (a non-2xx answer) leaves in a detail: method, path, status; no body, no value.
   const FAILED_REQUEST = /^error: (GET|POST|PUT|DELETE) \/\S* -> \d{3}$/;
-  let failedRequests = 0;
-  for (const make of [t01Hard, t01Probe, t06Hard, t06Probe, t07Hard, t07Probe]) {
-    const { task, data } = await make();
-    const ctx = await runTask(task, data, marked);
-    for (const r of ctx.results.values()) {
-      const d = String(r.detail);
-      assert.equal(r.pass, false, r.id);
-      assert.doesNotMatch(d, /RET/, `${r.id}: ${d}`);
-      if (/ -> \d{3}/.test(d)) { assert.match(d, FAILED_REQUEST, `${r.id}: ${d}`); failedRequests++; }
+  for (const [pass, app] of [['marked', marked], ['500 reads', failing]]) {
+    for (const make of [t01Hard, t01Probe, t06Hard, t06Probe, t07Hard, t07Probe]) {
+      const { task, data } = await make();
+      const ctx = await runTask(task, data, app);
+      assert.deepEqual([...ctx.results.keys()].sort(), [...task.checks].sort(), `${pass} ${task.id}: every declared check recorded`);
+      for (const r of ctx.results.values()) {
+        const d = String(r.detail);
+        assert.equal(r.pass, false, `${pass} ${r.id}`);
+        assert.doesNotMatch(d, /RET/, `${pass} ${r.id}: ${d}`);
+        // read-your-writes and fresh-write are graded on write-phase recalls only: they send no read-phase request.
+        if (pass === '500 reads' && !['read-your-writes', 'fresh-write'].includes(r.id)) assert.match(d, FAILED_REQUEST, `${pass} ${r.id}: ${d}`);
+        else assert.doesNotMatch(d, / -> \d{3}/, `${pass} ${r.id}: ${d}`);
+      }
     }
   }
-  assert.ok(failedRequests > 0, 'the 500 reads (t07) left failed-request details');
 });
 
 test('a returned primitive where an object is expected leaves no returned value in any detail (all six suites)', async () => {
-  // Results entries, a whole results field and a GET body that are primitives: a TypeError over one of them quotes it.
+  // Primitive entries, and whole list fields that are primitives, in the fields each endpoint reads (results for recall
+  // and search, days for activity, conversations for top-conversations), and a GET body that is one: a TypeError over
+  // one of them quotes it.
   const variants = {
-    stringEntry: { results: { results: ['SECRET-NAME-Alice'] }, get: { folder: 'SECRET-FOLDER' } },
-    numberEntry: { results: { results: [424242] }, get: { folder: null } },
-    resultsString: { results: { results: 'SECRET-RESULTS-STRING' }, get: 'SECRET-GET-STRING' },
-    getNumber: { results: { results: [] }, get: 987654 },
+    stringEntry: { list: ['SECRET-NAME-Alice'], get: { folder: 'SECRET-FOLDER' } },
+    numberEntry: { list: [424242], get: { folder: null } },
+    listString: { list: 'SECRET-LIST-STRING', get: 'SECRET-GET-STRING' },
+    getNumber: { list: [], get: 987654 },
   };
   for (const [name, v] of Object.entries(variants)) {
     let n = 0;
@@ -375,21 +385,110 @@ test('a returned primitive where an object is expected leaves no returned value 
       if (method === 'POST') return reply(201, { id: `ok${++n}` });
       if (method === 'PUT') return reply(200, {});
       if (method === 'DELETE') return reply(204);
-      if (method === 'GET' && /\/(recall|search)$/.test(path)) return reply(200, v.results);
+      if (method === 'GET' && /\/(recall|search)$/.test(path)) return reply(200, { results: v.list });
+      if (method === 'GET' && path.endsWith('/activity')) return reply(200, { days: v.list });
+      if (method === 'GET' && path.endsWith('/top-conversations')) return reply(200, { conversations: v.list });
       if (method === 'GET' && path.startsWith('/notes/')) return reply(200, v.get);
-      return reply(200, v.results);
+      return reply(404, {});
     };
     for (const make of [t01Hard, t01Probe, t06Hard, t06Probe, t07Hard, t07Probe]) {
       const { task, data } = await make();
-      // A write-phase read that cannot use the answer ends the run (the runner reports a sanitised run error, no
-      // detail); only the details of runs that reach the read phase are inspected.
-      let ctx; try { ctx = await runTask(task, data, app); } catch { continue; }
+      const ctx = contract.makeCtx({ base: 'http://fake.invalid', data, embedUrl: null, ns: 'ns0' });
+      let phase = 'write';
+      ctx.req = async (method, path, opts = {}) => app(method, path.split('?')[0], qsOf(path), opts.body, opts.headers || {}, phase);
+      // Only the write phase may end the run, and only where the grader reads an answer while writing (t01's
+      // write-phase recall over a results field that is a string): the runner then reports a sanitised run error and
+      // there is no detail. Every other case must reach the read phase, and a read-phase throw fails this test.
+      try { await task.write(ctx); } catch (e) {
+        assert.ok(task.id === 't01-agent-memory' && name === 'listString', `${name} ${task.id}: write phase threw (${e.message})`);
+        continue;
+      }
+      phase = 'read';
+      await task.read(ctx);
+      assert.deepEqual([...ctx.results.keys()].sort(), [...task.checks].sort(), `${name} ${task.id}: every declared check recorded`);
       for (const r of ctx.results.values()) {
         const d = String(r.detail);
         assert.doesNotMatch(d, /SECRET|424242|987654/, `${name} ${r.id}: ${d}`);
         if (d.startsWith('error:')) assert.match(d, /^error: ((GET|POST|PUT|DELETE) \/\S* -> \d{3}|unexpected response shape)$/, `${name} ${r.id}: ${d}`);
       }
     }
+  }
+});
+
+test('t06 hard folder check: a search that answers every named folder with the first folder\'s notes fails', async () => {
+  const { task, data } = await t06Hard();
+  const first = `${data.folder.folder}-ns0`;
+  const inner = t06App();
+  // Correct for folder= (empty) and for the first folder; any other named folder gets the first folder's notes.
+  const app = (method, path, q, body, headers, phase) => {
+    if (method === 'GET' && path === '/notes/search' && q.folder && q.folder !== first) return inner(method, path, { ...q, folder: first }, body, headers, phase);
+    return inner(method, path, q, body, headers, phase);
+  };
+  const ctx = await runTask(task, data, app);
+  assert.equal(ctx.results.get('folder-null-or-absent').pass, false, ctx.results.get('folder-null-or-absent').detail);
+});
+
+test('t06 search checks: another tenant\'s notes returned under matching ids fail (tag, hard and probe)', async () => {
+  for (const [make, check, foreignOf] of [
+    [t06Probe, 'tagged-search', d => `${d.tagged.foreignTenant}-ns0`],
+    [t06Hard, 'tag-topk-large-tenant', d => `${d.tag.foreign[0].tenant}-ns0`],
+  ]) {
+    const { task, data } = await make();
+    // Ids are allocated from 1 per tenant; the search ranks this tenant's notes correctly but loads each row's title
+    // and body by id alone, from the foreign tenant.
+    const perTenantApp = () => { const perTenant = new Map(); return t06App({ idFor: tenant => { const k = (perTenant.get(tenant) || 0) + 1; perTenant.set(tenant, k); return `n${k}`; } }); };
+    const inner = perTenantApp();
+    const notesOf = new Map();
+    const app = (method, path, q, body, headers, phase) => {
+      const r = inner(method, path, q, body, headers, phase);
+      if (method === 'POST' && path === '/notes') { const t = headers['x-tenant']; if (!notesOf.has(t)) notesOf.set(t, new Map()); notesOf.get(t).set(r.json.id, body); }
+      if (method === 'GET' && path === '/notes/search' && q.tag) {
+        const foreign = notesOf.get(foreignOf(data));
+        return reply(200, { results: r.json.results.map(x => ({ ...x, title: foreign.get(x.id)?.title, body: foreign.get(x.id)?.body })) });
+      }
+      return r;
+    };
+    const ok = await runTask(task, data, perTenantApp());
+    assert.equal(ok.results.get(check).pass, true, `control ${check}: ${ok.results.get(check).detail}`);
+    const ctx = await runTask(task, data, app);
+    assert.equal(ctx.results.get(check).pass, false, check);
+  }
+});
+
+test('t01 top-k checks: another agent\'s memories returned under matching ids fail (hard and probe)', async () => {
+  for (const [make, check, ownerOf, foreignOf] of [
+    [t01Probe, 'owner-topk', d => `${d.topk.owner}-ns0`, d => `${d.topk.foreign[0].owner}-ns0`],
+    [t01Hard, 'filtered-topk-scale', d => `${d.scale.owner}-ns0`, d => `${d.scale.foreign[0].owner}-ns0`],
+  ]) {
+    const { task, data } = await make();
+    // Ids per agent from 1 (stored per agent); recall ranks the asking agent's memories correctly. With `leak`, the
+    // owner's rows carry the text loaded by id alone, from a foreign agent.
+    const perAgentApp = leak => {
+      const byAgent = new Map(); const vecs = new Map();
+      const vec = t => { if (!vecs.has(t)) vecs.set(t, embed(t)); return vecs.get(t); };
+      return (method, path, q, body, headers, phase) => {
+        if (method === 'POST' && path === '/memories') {
+          if (!byAgent.has(body.agentId)) byAgent.set(body.agentId, new Map());
+          const mine = byAgent.get(body.agentId); const id = `m${mine.size + 1}`; mine.set(id, body.text);
+          return reply(201, { id });
+        }
+        if (method === 'DELETE') return reply(204);
+        if (method === 'GET' && path === '/memories/recall') {
+          const mine = [...(byAgent.get(q.agentId) || new Map()).entries()];
+          const own = mine.find(([, t]) => t === q.q);
+          const qv = vec(q.q);
+          const rows = own ? [own] : mine.map(m => [m, cosine(qv, vec(m[1]))]).sort((a, b) => b[1] - a[1]).slice(0, Number(q.k)).map(([m]) => m);
+          const foreign = byAgent.get(foreignOf(data));
+          const text = id => (leak && phase === 'read' && q.agentId === ownerOf(data) ? foreign.get(id) : byAgent.get(q.agentId).get(id));
+          return reply(200, { results: rows.map(([id]) => ({ id, text: text(id) })) });
+        }
+        return reply(404, {});
+      };
+    };
+    const ok = await runTask(task, data, perAgentApp(false));
+    assert.equal(ok.results.get(check).pass, true, `control ${check}: ${ok.results.get(check).detail}`);
+    const ctx = await runTask(task, data, perAgentApp(true));
+    assert.equal(ctx.results.get(check).pass, false, check);
   }
 });
 
@@ -410,7 +509,7 @@ function t06App({ folderMode = 'ok', unfiledOrder = 'rank', idFor } = {}) {
     if (method === 'POST' && path === '/notes') {
       n++;
       const id = idFor ? idFor(tenant, n) : `n${n}`;
-      notes.push({ id, tenant, tags: body.tags || [], folder: body.folder ?? null, authorId: body.authorId ?? null, text: `${body.title} ${body.body}`, vec: null });
+      notes.push({ id, tenant, tags: body.tags || [], folder: body.folder ?? null, authorId: body.authorId ?? null, title: body.title, body: body.body, text: `${body.title} ${body.body}`, vec: null });
       return reply(201, id === undefined ? {} : { id });
     }
     if (method === 'GET' && path === '/notes/search') {
@@ -420,7 +519,7 @@ function t06App({ folderMode = 'ok', unfiledOrder = 'rank', idFor } = {}) {
       const qv = embed(q.q);
       const ranked = q.folder === '' && unfiledOrder === 'creation' ? mine
         : mine.map(x => { x.vec ||= embed(x.text); return [x, cosine(qv, x.vec)]; }).sort((a, b) => b[1] - a[1]).map(([x]) => x);
-      const row = x => ({ id: x.id, authorName: x.authorId == null ? null : authors.get(`${tenant}\u0000${x.authorId}`) ?? null });
+      const row = x => ({ id: x.id, title: x.title, body: x.body, authorName: x.authorId == null ? null : authors.get(`${tenant}\u0000${x.authorId}`) ?? null });
       return reply(200, { results: ranked.slice(0, Number(q.k)).map(row) });
     }
     if (method === 'GET' && path.startsWith('/notes/')) return reply(200, { folder: null });

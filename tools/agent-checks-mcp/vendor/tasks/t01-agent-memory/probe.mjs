@@ -35,6 +35,12 @@ const WRITE_PARALLEL = 16;
 // to the collection or the root, so no request is ever built from them.
 const idOf = v => ((typeof v === 'string' && v !== '' && v !== '.' && v !== '..') || (typeof v === 'number' && Number.isFinite(v)) ? String(v) : null);
 const allValid = ids => ids.every(id => id !== null);
+// The id of a recalled row when the row is the memory written under that id for this agent (same text); otherwise null,
+// so another agent's memory under an overlapping id, or a changed text, never counts as this agent's memory.
+const ownId = (state, agentId, r) => {
+  const id = idOf(r !== null && typeof r === 'object' ? r.id : undefined);
+  return id !== null && state.written.get(`${agentId}\u0000${id}`) === r.text ? id : null;
+};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export function makeProbeTask() {
@@ -44,8 +50,15 @@ export function makeProbeTask() {
     checks: PROBE_CHECKS,
     async write(ctx) {
       const { data, state } = ctx;
-      const post = async (agentId, text) => idOf((await ctx.ok('POST', '/memories', { body: { agentId, text, tags: [] } }))?.id);
-      const recall = async (agentId, q, k) => ((await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k })))?.results || []).map(r => idOf(r?.id));
+      // Each create's text is kept under (agentId, id): a recalled row counts as that agent's memory only when its text is
+      // the one written under that id for that agent (ids may overlap across agents); any other row reads as no id.
+      state.written = new Map();
+      const post = async (agentId, text) => {
+        const id = idOf((await ctx.ok('POST', '/memories', { body: { agentId, text, tags: [] } }))?.id);
+        if (id !== null) state.written.set(`${agentId}\u0000${id}`, text);
+        return id;
+      };
+      const recall = async (agentId, q, k) => ((await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k })))?.results || []).map(r => ownId(state, agentId, r));
       const isOnly = (got, id) => id !== null && got.length === 1 && got[0] === id;
 
       const T = data.topk;
@@ -91,7 +104,7 @@ export function makeProbeTask() {
     },
     async read(ctx) {
       const { data, state } = ctx;
-      const recall = async (agentId, q, k) => resultsOf(await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k }))).map(r => idOf(r?.id));
+      const recall = async (agentId, q, k) => resultsOf(await ctx.ok('GET', '/memories/recall' + qs({ agentId, q, k }))).map(r => ownId(state, agentId, r));
 
       await ctx.check('owner-topk', async () => {
         const T = data.topk;
