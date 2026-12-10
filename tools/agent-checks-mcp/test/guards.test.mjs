@@ -16,7 +16,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -411,6 +411,26 @@ test('reference app: a write whose log append fails is never returned by recall'
     assert.equal(w.status, 500);
     const r = await (await fetch(`${url}/memories/recall?agentId=lost&k=5&q=billing`)).json();
     assert.deepEqual(r.results, [], 'recall returned a memory whose write answered 500');
+  } finally { await ref.stop(); rmSync(dir, { recursive: true, force: true }); await new Promise(r => emb.server.close(r)); }
+});
+
+test('reference app: a DELETE whose log append fails keeps the memory readable, and the DELETE can be retried', async () => {
+  const emb = await startFixtureEmbedder();
+  const dir = tmpDir();
+  const ref = spawnRef({ task: 't01-agent-memory', dir, embedUrl: emb.url });
+  const log = join(dir, 't01-agent-memory.log');
+  const recall = async url => (await (await fetch(`${url}/memories/recall?agentId=keep&k=5&q=billing`)).json()).results.map(x => x.id);
+  try {
+    const url = `http://127.0.0.1:${await ref.port}`;
+    const w = await fetch(url + '/memories', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId: 'keep', text: 'billing reminder' }) });
+    assert.equal(w.status, 201);
+    const { id } = await w.json();
+    chmodSync(log, 0o444); // the append now fails (the log is read-only)
+    assert.equal((await fetch(`${url}/memories/${encodeURIComponent(id)}`, { method: 'DELETE' })).status, 500);
+    assert.deepEqual(await recall(url), [id], 'the memory left recall although its DELETE answered 500');
+    chmodSync(log, 0o644);
+    assert.equal((await fetch(`${url}/memories/${encodeURIComponent(id)}`, { method: 'DELETE' })).status, 204, 'the retried DELETE did not find the memory');
+    assert.deepEqual(await recall(url), []);
   } finally { await ref.stop(); rmSync(dir, { recursive: true, force: true }); await new Promise(r => emb.server.close(r)); }
 });
 

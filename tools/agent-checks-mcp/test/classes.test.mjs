@@ -306,7 +306,8 @@ test('review row: a cancel in the read phase keeps the finished checks and leave
   const realFetch = globalThis.fetch;
   const ac = new AbortController();
   let reading = false, reads = 0;
-  // The second read request (running-sum) is dispatched, then the run is cancelled while it is in flight.
+  // The second read request (running-sum) is dispatched, then the run is cancelled while it is in flight: running-sum
+  // had not finished when the cancel came, so it is NOT RUN even though its answer arrives afterwards.
   globalThis.fetch = (...a) => { if (reading && ++reads === 2) ac.abort(); return realFetch(...a); };
   try {
     const r = await runChecks({ appUrl: ref.url, task: 't07', suite: 'probe', settleMs: 0 },
@@ -314,7 +315,28 @@ test('review row: a cancel in the read phase keeps the finished checks and leave
     const status = Object.fromEntries(r.checks.map(c => [c.id, c.status]));
     assert.equal(r.verdict, 'NOT COMPLETE');
     assert.match(r.error, /cancelled/);
+    assert.deepEqual(status, { 'daily-counts': 'PASS', 'running-sum': 'NOT RUN', 'top-groups': 'NOT RUN' });
+  } finally { globalThis.fetch = realFetch; await ref.stop(); await new Promise(r => emb.server.close(r)); }
+});
+
+test('recheck-1: a cancel while the final read is in flight leaves that check NOT RUN, never FAIL', async () => {
+  const { runChecks } = await import('../checks.mjs');
+  const emb = await startFixtureEmbedder();
+  // Defect rownumber: an answered top-groups read would grade FAIL. No request follows the final read.
+  const ref = await startReference({ task: 't07-chat-history', defect: 'rownumber', embedUrl: emb.url });
+  const realFetch = globalThis.fetch;
+  const ac = new AbortController();
+  let reading = false, reads = 0;
+  globalThis.fetch = (...a) => { if (reading && ++reads === 3) ac.abort(); return realFetch(...a); };
+  try {
+    const r = await runChecks({ appUrl: ref.url, task: 't07', suite: 'probe', settleMs: 0 },
+      { signal: ac.signal, env: {}, execArgv: [], progress: m => { if (m === 'read phase') reading = true; } });
+    assert.equal(reads, 3, 'the final read was dispatched');
+    const status = Object.fromEntries(r.checks.map(c => [c.id, c.status]));
+    assert.equal(r.verdict, 'NOT COMPLETE');
+    assert.match(r.error, /cancelled/);
     assert.deepEqual(status, { 'daily-counts': 'PASS', 'running-sum': 'PASS', 'top-groups': 'NOT RUN' });
+    assert.ok(r.checks.every(c => c.status !== 'FAIL' && (c.status === 'NOT RUN' || c.symptom === null)), 'no app-defect symptom');
   } finally { globalThis.fetch = realFetch; await ref.stop(); await new Promise(r => emb.server.close(r)); }
 });
 

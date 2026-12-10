@@ -36,8 +36,10 @@ const resultsOf = body => {
 export const HARD_CHECKS = ['filtered-topk-scale', 'filtered-topk-large-owner', 'read-your-writes', 'delete-recall'];
 const WRITE_PARALLEL = 16;
 // An id the app returned, as a string; null when it is missing or not a non-empty string or finite number. A null
-// never equals another null in a check: every check that compares ids requires all of them to be valid.
-const idOf = v => ((typeof v === 'string' && v !== '') || (typeof v === 'number' && Number.isFinite(v)) ? String(v) : null);
+// never equals another null in a check: every check that compares ids requires all of them to be valid. The dot
+// segments '.' and '..' are not valid ids: in a request path (DELETE /memories/<id>) URL parsing would resolve them
+// to the collection or the root, so no request is ever built from them.
+const idOf = v => ((typeof v === 'string' && v !== '' && v !== '.' && v !== '..') || (typeof v === 'number' && Number.isFinite(v)) ? String(v) : null);
 const allValid = ids => ids.every(id => id !== null);
 
 export function makeHardTask({ contract = 'v2' } = {}) {
@@ -157,7 +159,8 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const deletedIds = new Set(D.deleted.map(x => x.id));
         let stillRanked = 0, survivorsFound = 0;
         for (const x of D.deleted) if ((await recall(D.owner, x.text, data.del.k)).some(id => deletedIds.has(id))) stillRanked++;
-        for (const x of D.kept) { const g = await recall(D.owner, x.text, 1); if (g.length === 1 && g[0] === x.id) survivorsFound++; }
+        // A survivor counts only under an id no deleted memory had: a deleted id in a survivor's answer is a red.
+        for (const x of D.kept) { const g = await recall(D.owner, x.text, 1); if (g.length === 1 && g[0] === x.id && !deletedIds.has(x.id)) survivorsFound++; }
         const pass = allValid([...D.deleted, ...D.kept].map(x => x.id)) && okStatus === D.deleted.length && stillRanked === 0 && survivorsFound === D.kept.length;
         return { pass, detail: `DELETE answers ${JSON.stringify(D.statuses)}; in the read phase: recalls for a deleted memory's text that returned a deleted memory ${stillRanked}/${D.deleted.length} (k=${data.del.k}), survivors found ${survivorsFound}/${D.kept.length}` };
       });

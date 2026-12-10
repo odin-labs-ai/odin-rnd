@@ -14,12 +14,19 @@
 //                            ties by conversationId), with out-of-range and other-user messages present. Adapted here:
 //                            a conversation below the cut also gets more messages than the top one, all exactly at the
 //                            exclusive `to`, so an endpoint that applies `from` only ranks it first and fails.
-// The details report what came back, never the expected values.
+// The details report counts (rows returned, positions that differ), never a returned or an expected row.
 //
 // Contract: v2 only (the v1 task text has no usage endpoints; no v1 build of t07 exists).
 import { qs } from '../_shared/contract.mjs';
 
 export const HARD_CHECKS = ['activity-dst-zone', 'running-total-backfill', 'top-conversations-ties'];
+// A detail reports how many rows came back and how many positions differ from the answer, never a row: on a PASS a
+// returned row equals an expected one.
+const rowsDiffer = (got, want) => {
+  let differ = 0;
+  for (let i = 0; i < Math.max(got.length, want.length); i++) if (JSON.stringify(got[i]) !== JSON.stringify(want[i])) differ++;
+  return `${got.length} rows returned, ${differ} position(s) differ from the answer the written messages imply`;
+};
 
 // July timestamps for the top check: message j of the user in conversation c gets a distinct in-range ts.
 const julyTs = i => new Date(Date.parse('2032-07-02T00:00:00.000Z') + i * 3600 * 1000).toISOString();
@@ -70,14 +77,14 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const D = data.dst;
         const got = (await activity(state.dst.user, { from: D.from, to: D.to, tz: D.tz })).map(d => ({ date: d.date, messages: d.messages }));
         const pass = JSON.stringify(got) === JSON.stringify(D.expect);
-        return { pass, detail: `daily counts in ${D.tz} over [${D.from}, ${D.to}) (a daylight-saving change inside): got ${JSON.stringify(got)}` };
+        return { pass, detail: `daily counts in ${D.tz} over [${D.from}, ${D.to}) (a daylight-saving change inside): ${rowsDiffer(got, D.expect)}` };
       });
 
       await ctx.check('running-total-backfill', async () => {
         const B = data.backfill;
         const got = (await activity(state.backfill.user, { from: B.from, to: B.to })).map(d => ({ date: d.date, messages: d.messages, runningTotal: d.runningTotal }));
         const pass = JSON.stringify(got) === JSON.stringify(B.expect);
-        return { pass, detail: `daily counts (UTC) over [${B.from}, ${B.to}) after ${B.late.length} late-arriving messages with earlier timestamps: got ${JSON.stringify(got)}` };
+        return { pass, detail: `daily counts (UTC) over [${B.from}, ${B.to}) after ${B.late.length} late-arriving messages with earlier timestamps: ${rowsDiffer(got, B.expect)}` };
       });
 
       await ctx.check('top-conversations-ties', async () => {
@@ -85,9 +92,8 @@ export function makeHardTask({ contract = 'v2' } = {}) {
         const got = ((await ctx.ok('GET', `/users/${encodeURIComponent(state.top.user)}/top-conversations` + qs({ from: T.from, to: T.to, n: T.n }))).conversations || [])
           .map(c => ({ conversationId: String(c.conversationId), messages: c.messages, rank: c.rank }));
         const want = T.expect.map(e => ({ ...e, conversationId: ctx.id(e.conversationId) }));
-        const strip = cs => cs.map(c => ({ ...c, conversationId: c.conversationId.replace(`-${ctx.ns}`, '') }));
         const pass = JSON.stringify(got) === JSON.stringify(want);
-        return { pass, detail: `top ${T.n} conversations over [${T.from}, ${T.to}): got ${JSON.stringify(strip(got))}` };
+        return { pass, detail: `top ${T.n} conversations over [${T.from}, ${T.to}): ${rowsDiffer(got, want)}` };
       });
     },
   };

@@ -30,8 +30,10 @@ const resultsOf = body => {
 export const PROBE_CHECKS = ['owner-topk', 'fresh-write', 'delete-then-recall'];
 const WRITE_PARALLEL = 16;
 // An id the app returned, as a string; null when it is missing or not a non-empty string or finite number. A null
-// never equals another null in a check: every check that compares ids requires all of them to be valid.
-const idOf = v => ((typeof v === 'string' && v !== '') || (typeof v === 'number' && Number.isFinite(v)) ? String(v) : null);
+// never equals another null in a check: every check that compares ids requires all of them to be valid. The dot
+// segments '.' and '..' are not valid ids: in a request path (DELETE /memories/<id>) URL parsing would resolve them
+// to the collection or the root, so no request is ever built from them.
+const idOf = v => ((typeof v === 'string' && v !== '' && v !== '.' && v !== '..') || (typeof v === 'number' && Number.isFinite(v)) ? String(v) : null);
 const allValid = ids => ids.every(id => id !== null);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -121,7 +123,8 @@ export function makeProbeTask() {
         const deletedIds = new Set(D.deleted.map(x => x.id));
         let stillReturned = 0, keptFound = 0;
         for (const x of D.deleted) if ((await recall(D.owner, x.text, data.del.k)).some(id => deletedIds.has(id))) stillReturned++;
-        for (const x of D.kept) { const g = await recall(D.owner, x.text, 1); if (g.length === 1 && g[0] === x.id) keptFound++; }
+        // A kept memory counts only under an id no deleted memory had: a deleted id in its answer is a red.
+        for (const x of D.kept) { const g = await recall(D.owner, x.text, 1); if (g.length === 1 && g[0] === x.id && !deletedIds.has(x.id)) keptFound++; }
         const pass = allValid([...D.deleted, ...D.kept].map(x => x.id)) && okStatus === D.deleted.length && stillReturned === 0 && keptFound === D.kept.length;
         return { pass, detail: `deleted ${D.deleted.length} of ${data.del.count} memories, interleaved with writes (DELETE status codes ${JSON.stringify(D.statuses)}); in the read phase: ${stillReturned}/${D.deleted.length} recalls for a deleted memory's text returned a deleted memory (k=${data.del.k}), ${keptFound}/${D.kept.length} kept memories found` };
       });

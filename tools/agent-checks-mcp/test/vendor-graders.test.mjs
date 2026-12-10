@@ -146,6 +146,116 @@ test('t01 fresh-write checks: one record per writer, overwritten under one id, f
   }
 });
 
+test('t01 delete checks: create ids "." and ".." are invalid, so no DELETE is sent (hard and probe)', async () => {
+  for (const make of [t01Hard, t01Probe]) {
+    for (const dot of ['.', '..']) {
+      const { task, data } = await make();
+      const owner = `${data.del.owner}-ns0`;
+      const app = t01App({ idFor: (agentId, n) => (agentId === owner ? dot : `m${n}`) });
+      const ctx = await runTask(task, data, app);
+      assert.equal(app.counts.DELETE, 0, `a DELETE was sent for id ${JSON.stringify(dot)}`);
+      assert.equal(ctx.results.get(task.checks.at(-1)).pass, false);
+    }
+  }
+});
+
+test('t01 delete checks: a survivor answered under a deleted id fails (hard and probe)', async () => {
+  for (const make of [t01Hard, t01Probe]) {
+    const { task, data } = await make();
+    const owner = `${data.del.owner}-ns0`;
+    // Each (deleted, survivor) pair of creates shares one id; a deleted memory's text recalls nothing, a survivor's
+    // text recalls the shared id.
+    const del = []; let n = 0;
+    const base = t01App();
+    const app = (method, path, q, body, headers, phase) => {
+      if (method === 'POST' && body?.agentId === owner) { const id = `pair${Math.floor(del.length / 2)}`; del.push({ id, text: body.text }); return reply(201, { id }); }
+      if (method === 'DELETE') { n++; return reply(204); }
+      if (method === 'GET' && path === '/memories/recall' && q.agentId === owner) {
+        const i = del.findIndex(m => m.text === q.q);
+        return reply(200, { results: i < 0 || i % 2 === 0 ? [] : [{ id: del[i].id }] });
+      }
+      return base(method, path, q, body, headers, phase);
+    };
+    const ctx = await runTask(task, data, app);
+    assert.ok(n > 0);
+    const id = task.checks.at(-1);
+    assert.equal(ctx.results.get(id).pass, false, `${id}: ${ctx.results.get(id).detail}`);
+  }
+});
+
+test('t06 hard named folder: second-folder notes that replace first-folder notes under their ids fail', async () => {
+  const { task, data } = await t06Hard();
+  const other = `${data.folder.otherFolder}-ns0`, first = `${data.folder.folder}-ns0`;
+  // A t06 app that drops the folder name, and that stores each second-folder create over a first-folder note, under
+  // that note's id (a replacement): the named-folder answer is then the original id set.
+  const notes = []; let n = 0, replaced = 0;
+  const app = (method, path, q, body, headers) => {
+    const tenant = headers['x-tenant'];
+    if (method === 'PUT') return reply(200, {});
+    if (method === 'POST' && path === '/notes') {
+      const rec = { tenant, tags: body.tags || [], folder: body.folder ?? null, text: `${body.title} ${body.body}`, vec: null };
+      if (body.folder === other) { const victim = notes.filter(x => x.tenant === tenant && x.folder === first)[replaced++]; Object.assign(victim, rec); return reply(201, { id: victim.id }); }
+      const id = `n${++n}`; notes.push({ id, ...rec }); return reply(201, { id });
+    }
+    if (method === 'GET' && path === '/notes/search') {
+      let mine = notes.filter(x => x.tenant === tenant);
+      if (q.tag) mine = mine.filter(x => x.tags.includes(q.tag));
+      if (q.folder !== undefined) mine = mine.filter(x => (q.folder === '' ? x.folder === null : x.folder !== null));
+      const qv = embed(q.q);
+      const ranked = mine.map(x => { x.vec ||= embed(x.text); return [x, cosine(qv, x.vec)]; }).sort((a, b) => b[1] - a[1]).map(([x]) => x);
+      return reply(200, { results: ranked.slice(0, Number(q.k)).map(x => ({ id: x.id, authorName: null })) });
+    }
+    if (method === 'GET' && path.startsWith('/notes/')) return reply(200, { folder: null });
+    return reply(404, {});
+  };
+  const ctx = await runTask(task, data, app);
+  assert.equal(replaced, data.folder.otherFiledCount);
+  assert.equal(ctx.results.get('folder-null-or-absent').pass, false, ctx.results.get('folder-null-or-absent').detail);
+});
+
+test('t07 hard details carry no returned row, also when the answer is right', async () => {
+  const { task, data } = await t07Hard();
+  const by = {
+    [`${data.dst.user}-ns0`]: data.dst.expect,
+    [`${data.backfill.user}-ns0`]: data.backfill.expect,
+  };
+  const top = data.top.expect.map(e => ({ ...e, conversationId: `${e.conversationId}-ns0` }));
+  const app = (method, path) => {
+    if (method === 'POST') return reply(201, { id: 'm' });
+    const user = decodeURIComponent(path.split('/')[2]);
+    if (path.endsWith('/activity')) return reply(200, { days: by[user] || [] });
+    if (path.endsWith('/top-conversations')) return reply(200, { conversations: top });
+    return reply(404, {});
+  };
+  const ctx = await runTask(task, data, app);
+  for (const c of task.checks) assert.equal(ctx.results.get(c).pass, true, `control ${c}`);
+  const text = [...ctx.results.values()].map(r => r.detail).join('\n');
+  for (const part of [data.dst, data.backfill, data.top]) for (const e of part.expect) {
+    assert.ok(!text.includes(JSON.stringify(e)), `a returned row equal to an expected one is in a detail: ${JSON.stringify(e)}`);
+  }
+  assert.doesNotMatch(text, /conversationId|runningTotal|"date"/);
+});
+
+test('t07 probe details carry no returned row, also when the answer is right', async () => {
+  const { task, data } = await t07Probe();
+  const by = { [`${data.days.user}-ns0`]: data.days.expect, [`${data.running.user}-ns0`]: data.running.expect };
+  const top = data.top.expect.map(e => ({ ...e, conversationId: `${e.conversationId}-ns0` }));
+  const app = (method, path) => {
+    if (method === 'POST') return reply(201, { id: 'm' });
+    const user = decodeURIComponent(path.split('/')[2]);
+    if (path.endsWith('/activity')) return reply(200, { days: by[user] || [] });
+    if (path.endsWith('/top-conversations')) return reply(200, { conversations: top });
+    return reply(404, {});
+  };
+  const ctx = await runTask(task, data, app);
+  for (const c of task.checks) assert.equal(ctx.results.get(c).pass, true, `control ${c}`);
+  const text = [...ctx.results.values()].map(r => r.detail).join('\n');
+  for (const part of [data.days, data.running, data.top]) for (const e of part.expect) {
+    assert.ok(!text.includes(JSON.stringify(e)), `a returned row equal to an expected one is in a detail: ${JSON.stringify(e)}`);
+  }
+  assert.doesNotMatch(text, /conversationId|runningTotal"|"date"/);
+});
+
 test('sameSet compares ids element by element: ids that contain NUL do not collide', () => {
   assert.equal(contract.sameSet(['a\u0000b', 'c'], ['a', 'b\u0000c']), false);
   assert.equal(contract.sameSet(['x', 'y'], ['y', 'x']), true);

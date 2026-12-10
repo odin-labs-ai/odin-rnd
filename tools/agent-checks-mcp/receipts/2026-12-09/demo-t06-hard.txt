@@ -1,29 +1,29 @@
-$ node demo.mjs --task t06 --suite hard (in tools/agent-checks-mcp, node v22.22.2, 2026-12-09T18:10:19Z)
+$ node demo.mjs --task t06 --suite hard (in tools/agent-checks-mcp, node v22.22.2, 2026-12-10T13:01:58Z)
 
 
 === reference app (correct): run_checks {task: t06-tenant-notes, suite: hard, settleMs: 0}
-  # write phase (run namespace e822f3508d86c256b81c812e)
+  # write phase (run namespace 3cfa168191d4e33de20aa53f)
   # read phase
-agent-checks 0.1.0  task t06-tenant-notes  suite hard  app http://127.0.0.1:57534
-run namespace e822f3508d86c256b81c812e (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t06-tenant-notes  suite hard  app http://127.0.0.1:49693
+run namespace 3cfa168191d4e33de20aa53f (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    tag-topk-large-tenant
 PASS    folder-null-or-absent
 PASS    author-join
-verdict: 3/3 checks pass -> GREEN  (3 s)
+verdict: 3/3 checks pass -> GREEN  (4 s)
 Hard suite green. Durability across a restart is not checked here.
 
 === reference app with defect "folderabsentonly": run_checks {task: t06-tenant-notes, suite: hard, settleMs: 0}
-  # write phase (run namespace a604f31425d8d64a5db1b948)
+  # write phase (run namespace 3aeadc96b48c1aca671c7865)
   # read phase
-agent-checks 0.1.0  task t06-tenant-notes  suite hard  app http://127.0.0.1:57592
-run namespace a604f31425d8d64a5db1b948 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t06-tenant-notes  suite hard  app http://127.0.0.1:49815
+run namespace 3aeadc96b48c1aca671c7865 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    tag-topk-large-tenant
 FAIL    folder-null-or-absent
         symptom: Searching for unfiled notes (folder= empty) missed notes sent with "folder": null or sent without a folder key, let filed notes in, or did not put the best unfiled note first; a search in a named folder returned notes from another folder; or GET did not answer "folder": null for an unfiled note.
 PASS    author-join
-verdict: 2/3 checks pass -> RED  (3 s)
+verdict: 2/3 checks pass -> RED  (5 s)
 For each FAIL call explain_check {id}: it names the silent failure and the platform patterns that pass. Fix the app, restart it yourself, run again. The test data is the same on every run: fix the mechanism, never the data.
 expected FAIL: folder-null-or-absent; not PASS: folder-null-or-absent FAIL -> match
 
 demo: as expected (correct app GREEN; defect folderabsentonly made exactly folder-null-or-absent FAIL, every other check PASS)
-exit 0, wall 7 s
+exit 0, wall 10 s

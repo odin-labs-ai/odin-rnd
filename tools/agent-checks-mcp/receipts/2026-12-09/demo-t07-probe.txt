@@ -1,11 +1,11 @@
-$ node demo.mjs --task t07 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-09T18:10:00Z)
+$ node demo.mjs --task t07 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-10T13:01:34Z)
 
 
 === reference app (correct): run_checks {task: t07-chat-history, suite: probe, settleMs: 0}
-  # write phase (run namespace d3049110d922d8912c7bde9e)
+  # write phase (run namespace fbaf4c575835e14cddd0c54e)
   # read phase
-agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:57188
-run namespace d3049110d922d8912c7bde9e (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:49173
+run namespace fbaf4c575835e14cddd0c54e (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    daily-counts
 PASS    running-sum
 PASS    top-groups
@@ -13,10 +13,10 @@ verdict: 3/3 checks pass -> GREEN  (0 s)
 Probe suite green. Run suite "hard" before you call the work done.
 
 === reference app with defect "rownumber": run_checks {task: t07-chat-history, suite: probe, settleMs: 0}
-  # write phase (run namespace d80ecb3fc80d16bbd262ebb9)
+  # write phase (run namespace 2f9520027b183f6fe71bd757)
   # read phase
-agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:57193
-run namespace d80ecb3fc80d16bbd262ebb9 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+agent-checks 0.1.0  task t07-chat-history  suite probe  app http://127.0.0.1:49178
+run namespace 2f9520027b183f6fe71bd757 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
 PASS    daily-counts
 PASS    running-sum
 FAIL    top-groups

@@ -116,7 +116,10 @@ export function makeHardTask({ contract = 'v2' } = {}) {
           gets.push({ kind, status: r.status, hasKey: Boolean(r.json && 'folder' in r.json), folder: r.json ? r.json.folder : undefined });
         }
         const getOk = gets.every(g => g.status === 200 && g.hasKey && g.folder === null);
-        const pass = allValid([...unfiled, ...S.filed, ...S.otherFiled, ...gotNone, ...gotFiled]) && gotNone.length === F.k && sameSet(gotNone, unfiled) && gotNone[0] === S.unfiled[F.expectTop] && sameSet(gotFiled, S.filed) && getOk;
+        // The second folder's notes must be distinct records: an id shared with a first-folder note (a replacement
+        // under the same id) is a red, and no second-folder id may appear in the named-folder answer.
+        const foldersDistinct = distinctValid([...S.filed, ...S.otherFiled]) && !gotFiled.some(id => S.otherFiled.includes(id));
+        const pass = foldersDistinct && allValid([...unfiled, ...S.filed, ...S.otherFiled, ...gotNone, ...gotFiled]) && gotNone.length === F.k && sameSet(gotNone, unfiled) && gotNone[0] === S.unfiled[F.expectTop] && sameSet(gotFiled, S.filed) && getOk;
         return { pass, detail: `folder= (empty), k=${F.k}: got ${gotNone.length}: ${hitNull}/${byKind('null').length} sent with folder null, ${hitAbsent}/${byKind('absent').length} sent without a folder, ${gotNone.length - hitNull - hitAbsent} filed; top ${gotNone[0] === S.unfiled[F.expectTop] ? 'correct' : (gotNone[0] ?? 'none')}. folder=<name>, k=${F.filedCount}: ${gotFiled.filter(id => S.filed.includes(id)).length}/${F.filedCount} filed in that folder, ${gotFiled.filter(id => S.otherFiled.includes(id)).length} from another folder. GET folder: ${gets.map(g => `${g.kind} -> ${g.status} ${g.hasKey ? JSON.stringify(g.folder) : '(no key)'}`).join(', ')}` };
       });
 

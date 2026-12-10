@@ -167,12 +167,15 @@ export async function runChecks(args, { progress = () => {}, signal, env = proce
   const ctx = makeCtx({ base: appUrl, data, embedUrl: null, ns });
   const dispatch = ctx.req;
   // The driver's request throws only when no answer arrived (connection refused or reset, a timeout, a redirect).
-  // ctx.check records any throw as a failed check. So the first such throw, or the first request asked for after a
-  // cancel, stops the run: `stopped` keeps the run error, the checks finished by then are kept, the others are
+  // ctx.check records any throw as a failed check. So the first such throw, or the cancel itself (the moment the
+  // abort signal fires, even with no request asked for after it), stops the run: `stopped` keeps the run error, the
+  // checks finished by then are kept, the others (including one whose request was in flight and answers later) are
   // reported NOT RUN, and every later request throws before it is dispatched (a grader that catches the throw and
   // moves on to the next check sends nothing). The requests already in flight are awaited by the vendored drivers.
   let stopped = null, finishedBefore = null;
   const stop = reason => { if (!stopped) { stopped = reason; finishedBefore = new Set(ctx.results.keys()); } };
+  const onAbort = () => stop(CANCELLED);
+  signal?.addEventListener('abort', onAbort, { once: true });
   ctx.req = async (...a) => {
     if (signal?.aborted) stop(CANCELLED);
     if (stopped) throw new Cancelled(stopped);
@@ -197,6 +200,8 @@ export async function runChecks(args, { progress = () => {}, signal, env = proce
       });
     } catch (e) { error = stopped ?? (e instanceof Cancelled ? CANCELLED : sanitizeError(errorText(e))); }
   }
+  // The run is over: a cancel from here on changes nothing.
+  signal?.removeEventListener('abort', onAbort);
   // A read that got no answer, or a cancel, is a failed run, never a failed check.
   if (!error && stopped) error = stopped;
   if (!error && signal?.aborted) error = CANCELLED;

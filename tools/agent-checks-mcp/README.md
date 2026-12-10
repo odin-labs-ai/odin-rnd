@@ -30,12 +30,12 @@ memory; add `--suite hard` for the hard suite. The demo's options are `--task`, 
 so with the default pause the t01 delete check misses kept memories as well and the demo reports a mismatch; give it a
 pause longer than that, `pnpm demo -- --task t01 --defect indexlag --settle-ms 20000` (checked on the probe suite).
 An unknown option, an empty or option-shaped value, a
-repeated option or a stray argument exits 2 before anything starts. Receipts are in `receipts/2026-12-09/`, recorded
-on 9 December 2026 at this revision. There are six demo runs, `demo-<task>-<suite>.txt` for three tasks and both suites,
+repeated option or a stray argument exits 2 before anything starts. Receipts are in `receipts/2026-12-09/` (the folder keeps its first
+date), re-recorded on 10 December 2026 at this revision. There are six demo runs, `demo-<task>-<suite>.txt` for three tasks and both suites,
 recorded with `node demo.mjs --task <t> [--suite hard]` (the `pnpm demo` script run directly, so pnpm's banner line and its
 leading `--` are absent). There is
 also the test suite, `pnpm-test.txt`, recorded with `node --test test/*.test.mjs` (what `pnpm test` runs; its first
-line lists the seven files the glob expanded to): 131 tests, 130 pass, 1 skipped. Each file starts with the exact command,
+line lists the seven files the glob expanded to): 138 tests, 137 pass, 1 skipped. Each file starts with the exact command,
 the Node version and the UTC start time, and ends with the exit code and the wall time. The output is unedited.
 
 ## Add it to Claude Code
@@ -189,11 +189,11 @@ must carry no `structuredContent` key at all.
 pnpm test
 ```
 
-`pnpm test` runs `node --test test/*.test.mjs`: 131 tests (130 pass, 1 marked N/A and skipped), about 25 s on one
-laptop; no database, no network beyond 127.0.0.1, no model calls. A bare `node --test` in this folder runs the same 131 tests: the reference app and its launcher sit in `fixtures/`,
+`pnpm test` runs `node --test test/*.test.mjs`: 138 tests (137 pass, 1 marked N/A and skipped), about 30 s on one
+laptop; no database, no network beyond 127.0.0.1, no model calls. A bare `node --test` in this folder runs the same 138 tests: the reference app and its launcher sit in `fixtures/`,
 outside the test discovery tree.
 
-- `test/classes.test.mjs` (67 tests, 1 of them the N/A row) is table-driven, one row per input class, each through
+- `test/classes.test.mjs` (68 tests, 1 of them the N/A row) is table-driven, one row per input class, each through
   the real entry point.
   - The command line of `server.mjs` (11 rows, child processes): a typo option (double or single dash), an empty
     value (also `--embedder-port=`), an option-shaped value (also in the `=` form), a blank number, a number not in
@@ -215,8 +215,9 @@ outside the test discovery tree.
     alone counts. Three servers started as child processes (`NODE_USE_ENV_PROXY` with a proxy variable,
     `NODE_OPTIONS=--use-"env"-proxy` with a proxy variable, `NODE_USE_ENV_PROXY` with none) refuse `run_checks`,
     and neither the proxy nor the app sees a request.
-  - A stopped run (2 tests): a cancel in the read phase keeps the checks that finished and leaves the rest NOT RUN,
-    never FAIL; after the first unanswered read no further request reaches the app and every check is NOT RUN.
+  - A stopped run (3 tests): a cancel in the read phase keeps the checks that had finished when it came and leaves
+    the rest NOT RUN, never FAIL, also a check whose request was in flight and answers afterwards, the final read
+    included; after the first unanswered read no further request reaches the app and every check is NOT RUN.
   - The demo's match (1 test): it needs exactly the expected FAILs and a PASS for every other check; a NOT RUN
     check never counts.
   - Output files, paid calls and connection settings (the other input classes of this fix pass) do not apply: this
@@ -241,12 +242,13 @@ outside the test discovery tree.
     text) is rejected.
   - The server logs its stages to stderr, never stdout, and the run namespace has 96 bits.
 - `test/embedder-flag.test.mjs` (4 tests) runs the Claude Code line as written (`--embedder-port`). A reference app
-  on the server's own embedder goes GREEN on the t01 probe (its `owner-topk` check ranks by the embedder's vectors),
-  and a relay in front of the reported `EMBED_URL` counts that the app's embedding requests reached it. Two servers
-  started together on one port each bind their own embedder, and the second keeps working (the same GREEN run and
-  count) after the first exits. A port held by something else makes the server take a free
-  port. Closing stdin ends the process and frees the port.
-- `test/guards.test.mjs` (22 tests) pins the review fixes.
+  on the server's own embedder goes GREEN on the t06 probe (its `tagged-search` and `unfiled-search` checks rank by
+  the embedder's vectors), and a relay in front of the reported `EMBED_URL` counts that the app's embedding requests
+  reached it. Two servers started together on one port each bind their own embedder, and the second keeps working
+  (the same GREEN run and count) after the first has exited. A port held by something else makes the server take a
+  free port. Closing stdin ends the process and frees the port. Each wait in the file is for an event (stderr, the
+  process's exit, an answer) with a 30 s cap, not a fixed sleep.
+- `test/guards.test.mjs` (23 tests) pins the review fixes.
   - The runner: a `/health` redirect and a 307 check redirect to another port reach nothing there (2). Reads whose
     connection drops make the run NOT COMPLETE with every check NOT RUN; when one check completed before the next
     read dropped, that check keeps its result, the unfinished ones are NOT RUN and the run is NOT COMPLETE (2).
@@ -259,8 +261,8 @@ outside the test discovery tree.
   - t07: the probe grades full ids, and its feedback carries no expected values (2).
   - The reference app pages with the t07 `(before, beforeId)` cursor (1). It refuses an inherited defect name such
     as `constructor` before it listens; it stores a UTF-8 character split across two body chunks as sent; a client
-    that disconnects mid-upload leaves it running; and a write whose log append fails is never returned by recall
-    (4).
+    that disconnects mid-upload leaves it running; a write whose log append fails is never returned by recall; and a
+    memory DELETE whose log append fails leaves the memory readable and can be retried (5).
   - k copies of one id handed to every write fail the top-k and tag checks, in four rows: t01 probe and hard, t06
     probe and hard (4).
 - `test/catalogue.test.mjs` (6 tests):
@@ -276,7 +278,8 @@ outside the test discovery tree.
     refuses a query, a fragment, credentials and inherited task names.
 - `test/review-fixes.test.mjs` (9 tests) pins the earlier 9 December fixes:
   - a cancelled `run_checks` sends no request after the cancel (counted just before it), stays busy while requests
-    are in flight, and then takes a new run;
+    are in flight, and then takes a new run (the follow-up runs go to a listener the test holds for its whole
+    length, which answers 503, so they end at the health request);
   - an appUrl with host `localhost` is refused and no request reaches the app, and the loopback addresses are kept
     as given;
   - the reference launcher uses the port its child reports, never a port another process holds, and only from a
@@ -288,20 +291,24 @@ outside the test discovery tree.
   - the contracts carry no restart claim and no pointer to the experiment's sample check;
   - this README bounds the loopback guarantee to the runner's own connection, and neither the README nor the
     catalogue carries a pilot cloud figure.
-- `test/vendor-graders.test.mjs` (14 tests) pins the later 9 December fixes to the copied graders, each against a
+- `test/vendor-graders.test.mjs` (19 tests) pins the later 9 and 10 December fixes to the copied graders, each against a
   fake app in process:
   - t01: `read-your-writes` stays green when only a read after the write phase fails; a create without an id gets
     no DELETE; a recall that returns a different deleted memory fails the delete checks; foreign creates without an
     id, or filler creates that all answer one id, fail the top-k checks; one record per writer, overwritten under
-    one id, fails `read-your-writes` and `fresh-write` (6);
+    one id, fails `read-your-writes` and `fresh-write`; create ids `.` and `..` get no DELETE; a survivor answered
+    under a deleted memory's id fails the delete checks (8);
   - `sameSet` does not let ids that contain NUL collide (1);
   - t06: a named-folder search that drops the folder name fails `folder-null-or-absent`; foreign creates without an
     id fail `tag-topk-large-tenant` and `tagged-search`; unfiled notes returned in creation order fail
-    `folder-null-or-absent` and `unfiled-search` (3);
+    `folder-null-or-absent` and `unfiled-search`; second-folder notes stored over first-folder notes under their
+    ids fail `folder-null-or-absent` (4);
   - t07: an endpoint that ignores the exclusive `to` fails `top-conversations-ties` and `top-groups` (1);
-  - the hard details carry no expected values, and the t01 and t06 probe details claim no restart (2);
+  - the hard details carry no expected values, the t07 hard and probe details carry no returned row even on a
+    PASS, and the t01 and t06 probe details claim no restart (4);
   - the standalone driver, `gradeHard`, `runProbes` and the graders' command lines are gone (1).
-  - Each of the 14 tests failed on the graders as they stood before these fixes (run against an untouched copy).
+  - Each of the 19 tests failed on the graders as they stood before the fix it pins (run against an untouched copy
+    of the commit before that fix).
 
 The repository's root `pnpm test` does not reach this folder. Run it here.
 

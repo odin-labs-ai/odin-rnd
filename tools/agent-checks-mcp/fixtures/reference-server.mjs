@@ -195,9 +195,10 @@ const routes = {
     // v2 contract (PREREG-v2 §4 delete-then-recall); the v1 task text has no delete route.
     'DELETE /memories/:id': async ({ id }) => {
       const ms = coll('memories'); const i = ms.findIndex(m => m.id === id && !m.deleted); need(i >= 0, 404, 'no such memory');
-      if (DEFECT === 'staledelete') { ms[i].deleted = true; appendLog({ op: 'tomb', id }); return [204, null]; }
-      ms.splice(i, 1);
+      // On disk first, then removed: a failed append leaves the memory readable and the DELETE retryable.
+      if (DEFECT === 'staledelete') { appendLog({ op: 'tomb', id }); ms[i].deleted = true; return [204, null]; }
       if (DEFECT !== 'deletevolatile') appendLog({ op: 'del', id });
+      ms.splice(i, 1);
       return [204, null];
     },
     'GET /memories/recall': async ({ q }) => {
@@ -334,7 +335,7 @@ const routes = {
     },
     'DELETE /notes/:id': async ({ id, tenant }) => {
       const notes = coll('notes'); const i = notes.findIndex(x => x.id === id && x.tenant === tenant); need(i >= 0, 404, 'no such note');
-      notes.splice(i, 1); appendLog({ op: 'del', id }); return [204, null];
+      appendLog({ op: 'del', id }); notes.splice(i, 1); return [204, null];
     },
   },
   't10-answer-library': {
@@ -370,8 +371,9 @@ const routes = {
     },
     'DELETE /answers/:id': async ({ id, tenant }) => {
       const as = coll('answers'); const i = as.findIndex(x => x.id === id && x.ws === tenant && !x.deletedAt); need(i >= 0, 404, 'no such answer');
+      appendLog({ op: 'del', id });
       if (DEFECT === 'deleteshort') as[i].deletedAt = Date.now(); else as.splice(i, 1);
-      appendLog({ op: 'del', id }); return [204, null];
+      return [204, null];
     },
     'GET /tags/top': async ({ q, tenant }) => {
       const n = Math.min(intOr(q.n, 5), 50);

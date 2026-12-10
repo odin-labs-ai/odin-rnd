@@ -21,7 +21,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import * as catalogue from '../catalogue.mjs';
 import { listChecks, Misuse, parseRunArgs, runChecks } from '../checks.mjs';
-import { freePort, ROOT, startFixtureEmbedder, startReference } from '../fixtures/reference-fixture.mjs';
+import { ROOT, startFixtureEmbedder, startReference } from '../fixtures/reference-fixture.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const cleanups = [];
@@ -46,7 +46,13 @@ test('a cancelled run_checks sends nothing after the cancel, drains the requests
   await new Promise(r => app.listen(0, '127.0.0.1', r));
   cleanups.push(async () => { for (const a of held.splice(0)) a(); await new Promise(r => app.close(r)); });
   const appUrl = `http://127.0.0.1:${app.address().port}`;
-  const deadUrl = `http://127.0.0.1:${await freePort()}`; // nothing listens there: a run against it ends at once
+  // A test-owned listener, bound for the whole test, that answers 503 to everything: a run against it ends at the
+  // health request. No other process can take its port while the test holds it.
+  const deadHits = [];
+  const dead = createServer((req, res) => { deadHits.push(`${req.method} ${req.url}`); req.resume(); res.writeHead(503); res.end(); });
+  await new Promise(r => dead.listen(0, '127.0.0.1', r));
+  cleanups.push(() => new Promise(r => dead.close(r)));
+  const deadUrl = `http://127.0.0.1:${dead.address().port}`;
 
   const client = new Client({ name: 'review-fixes-test', version: '0.0.0' });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(ROOT, 'server.mjs')], cwd: ROOT, stderr: 'ignore' }));
@@ -78,6 +84,8 @@ test('a cancelled run_checks sends nothing after the cancel, drains the requests
   }
   assert.ok(accepted, 'the server never accepted a new run after the cancel');
   assert.equal(payload(accepted).verdict, 'NOT COMPLETE');
+  assert.match(payload(accepted).error, /\/health answered 503/);
+  assert.ok(deadHits.length > 0 && deadHits.every(h => h === 'GET /health'), `the 503 listener saw ${JSON.stringify(deadHits)}`);
   await sleep(300);
   assert.equal(hits, atCancel, `${hits - atCancel} request(s) reached the app after the cancel`);
 });
