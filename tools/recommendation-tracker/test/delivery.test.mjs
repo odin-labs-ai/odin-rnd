@@ -6,7 +6,8 @@
 // because the replay and the redirect happen inside fetch, where no fake can see them. Nothing reaches the network.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { chmodSync, mkdtempSync, openSync, closeSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import fs, { chmodSync, mkdtempSync, openSync, closeSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { test } from 'node:test';
@@ -307,4 +308,31 @@ test('score --record-out --overwrite keeps a private record private: a 0600 reco
     assert.equal((await cli(['score', rowsFixture, '--record-out', fresh])).code, 0);
     assert.equal(statSync(fresh).mode & 0o777, 0o600);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('score --record-out never deletes a file that was already at its temporary name', async () => {
+  const dir = tmp();
+  const original = fs.openSync;
+  try {
+    const rec = join(dir, 'record.json');
+    let squatter = null;
+    // Another file takes the random temporary name just before the exclusive create, so that create fails (EEXIST).
+    fs.openSync = (p, flags, ...rest) => {
+      if (String(p).endsWith('.tmp') && flags === 'wx') { squatter = p; writeFileSync(p, 'not ours\n'); }
+      return original(p, flags, ...rest);
+    };
+    syncBuiltinESMExports();
+    for (const extra of [[], ['--overwrite']]) {
+      squatter = null;
+      const r = await cli(['score', rowsFixture, '--record-out', rec, ...extra]);
+      assert.equal(r.code, 1, r.err);
+      assert.ok(squatter, 'the temporary name was taken');
+      assert.equal(readFileSync(squatter, 'utf8'), 'not ours\n', 'the file at the temporary name is left in place');
+      // The refusal names the failed write, not the target: the target was never reached.
+      assert.match(r.err, /--record-out could not be written \(EEXIST\)/);
+    }
+  } finally {
+    fs.openSync = original; syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

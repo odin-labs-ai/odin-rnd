@@ -85,6 +85,12 @@ test('closing decoration is removed only when the label opened it: "Top pick: *d
   // Still read: an ordinary decorated label with a plain product.
   assert.equal(first('**Top pick:** db'), 'DB');
   assert.deepEqual(scoreReply('Top pick: db\nAlternatives: *db', form, compiled).suggested, ['DB', 'StarDB']);
+  // A list marker is a bullet, not emphasis: "* Top pick: *db" keeps the product's asterisk.
+  assert.equal(first('* Top pick: *db'), 'StarDB');
+  assert.equal(first('- Top pick: *db'), 'StarDB');
+  assert.equal(first('+ Top pick: *db'), 'StarDB');
+  assert.equal(first('* **Top pick:** *db'), 'StarDB');
+  assert.deepEqual(scoreReply('* Top pick: db\n* Alternatives: *db', form, compiled).suggested, ['DB', 'StarDB']);
 });
 
 test('Redpanda is its own product, not Kafka', () => {

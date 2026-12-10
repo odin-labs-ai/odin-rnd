@@ -2,7 +2,8 @@
 // record of `score --record-out`.
 //
 //   - A new file is created exclusively (flag 'wx'): a path that already exists (a file, a directory, a link, even a
-//     dangling one) is refused, and so is a second process racing for the same path.
+//     dangling one) is refused, and so is a second process racing for the same path. A claimed file is never removed
+//     afterwards, even when the run is refused: it is left in place and named for the user to remove.
 //   - The record of `score --record-out` is published only once complete (publishFile): written in full to a new
 //     0600 temporary file beside the target, then linked to a new path (no-clobber) or, with `--overwrite`, renamed
 //     over the old file with the old file's permission bits. A failed write leaves no file, or the old file
@@ -13,7 +14,7 @@
 //     not exist yet, the real path of its directory plus its name) or the same device and inode (a hard link).
 //   - Messages name the option, never the path.
 import { randomBytes } from 'node:crypto';
-import { closeSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'; // unlinkSync: publishFile's own temporary file only
 import { basename, dirname, join, resolve } from 'node:path';
 
 export class OutputError extends Error {}
@@ -74,7 +75,8 @@ export function claimFile(path, { label, inputs = [] }) {
  *   - with `overwrite`: renamed over `path`. The old file is never truncated, so a failed write leaves it
  *     byte-identical. When the old file is a regular file, the new one gets its permission bits (a 0600 record stays
  *     0600). A link at the target is replaced by the new file; the file it pointed to is not written.
- * The temporary file is removed in every case.
+ * The temporary file (a random-suffix name in the target's folder) is removed afterwards only when this call's
+ * exclusive create of it succeeded: a file that was already at that name is never removed.
  */
 export function publishFile(path, text, { label, inputs = [], overwrite = false, writeImpl = writeSync }) {
   refuseInputs(path, label, inputs);
@@ -84,44 +86,43 @@ export function publishFile(path, text, { label, inputs = [], overwrite = false,
   if (old && !overwrite) throw new OutputError(`${label} already exists; nothing was written. Name a new file (score also takes --overwrite; a run log is never overwritten)`);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString('hex')}.tmp`);
-  let fd = null, published = false;
+  let fd = null, opened = false, published = false;
   try {
     fd = openSync(tmp, 'wx', 0o600);
+    opened = true;
     writeAll(fd, text, writeImpl);
     if (overwrite && old?.isFile()) fchmodSync(fd, old.mode & 0o7777);
     closeSync(fd); fd = null;
     if (overwrite) { renameSync(tmp, path); published = true; } else linkSync(tmp, path);
   } catch (e) {
     if (fd !== null) { try { closeSync(fd); } catch { /* closed */ } }
-    if (e.code === 'EEXIST') throw new OutputError(`${label} already exists; nothing was written. Name a new file (score also takes --overwrite; a run log is never overwritten)`);
+    // EEXIST after the temporary file was opened can only come from the no-clobber link: the target exists.
+    if (opened && e.code === 'EEXIST') throw new OutputError(`${label} already exists; nothing was written. Name a new file (score also takes --overwrite; a run log is never overwritten)`);
     throw new OutputError(`${label} could not be written (${e.code ?? 'error'}); ${overwrite ? 'the existing file is unchanged' : 'nothing was written'}`);
   } finally {
-    if (!published) { try { unlinkSync(tmp); } catch { /* gone */ } }
+    // Only a temporary file this call created is removed.
+    if (opened && !published) { try { unlinkSync(tmp); } catch { /* gone */ } }
   }
 }
 
 /**
- * Claim several new files at once (the run log, its record and its report), before any network request. On a refusal
- * the files this call created are removed and the error is thrown. Returns { fds, release }: `release()` closes them
- * and removes them again (used when the run is refused after the claim and before any request). A path is removed only
- * while it is still the claimed file (same device and inode); a replacement at that path is never removed.
+ * Claim several new files at once (the run log, its record and its report), before any network request. A claimed
+ * path is NEVER removed: between checking that a path is still the claimed file and removing it, another file can
+ * take the name, and POSIX offers no way to remove a path only if it is a given file. So on a refusal the descriptors
+ * are closed, the files this call created stay where they are, and their paths are attached to the error as
+ * `createdFiles`. Returns { fds, release }: `release()` closes the descriptors and returns the paths of the files this
+ * call created, which stay in place (used when the run is refused after the claim and before any request). The caller
+ * names them: "created by this run, remove it if unwanted".
  */
 export function claimFiles(targets, inputs = []) {
   const made = [];
-  // Undo one claim: the path is unlinked only while it is still the file this call created (the same device and inode
-  // as the claimed descriptor). A file that took the name since (a rotation, another process) is left in place.
-  const undo = m => {
-    try { const mine = fstatSync(m.fd), now = lstatSync(m.path); if (mine.dev === now.dev && mine.ino === now.ino) unlinkSync(m.path); } catch { /* gone or unreadable: leave it */ }
-    try { closeSync(m.fd); } catch { /* closed */ }
-  };
+  const leave = () => { for (const m of made) { try { closeSync(m.fd); } catch { /* closed */ } } return made.map(m => m.path); };
   try {
     for (const t of targets) made.push({ path: t.path, fd: claimFile(t.path, { label: t.label, inputs }) });
   } catch (e) {
-    for (const m of made) undo(m);
+    const created = leave();
+    if (created.length && e && typeof e === 'object') e.createdFiles = created;
     throw e;
   }
-  return {
-    fds: made.map(m => m.fd),
-    release() { for (const m of made) undo(m); },
-  };
+  return { fds: made.map(m => m.fd), release: leave };
 }

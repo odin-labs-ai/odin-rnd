@@ -78,7 +78,11 @@ test('F39: a run whose listing prices are whitespace is refused before any model
     assert.match(r.err, /lists a prompt price that is not a number >= 0; the budget guard cannot bound it/);
     assert.ok(!r.err.includes('" "'), 'the listed value is not quoted');
     assert.equal(f.chats.length, 0);
-    assert.throws(() => readFileSync(out), /ENOENT/);
+    // The three empty outputs claimed before the refusal stay in place and are named; nothing is deleted.
+    for (const p of [out, join(dir, 'rows.record.json'), join(dir, 'rows.report.md')]) {
+      assert.equal(readFileSync(p, 'utf8'), '');
+      assert.ok(r.err.includes(`created by this run, remove it if unwanted: ${p}`), r.err);
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -145,7 +149,7 @@ test('F42: a retry log that concatenates two sessions is refused before any cell
   assert.equal(buildQueue({ cfg, pinned, reps: 1, retryEmptyFrom: one }).queue.length, 2);
 });
 
-test('F42: a paid retry from a concatenated two-session log sends nothing and claims no output', async () => {
+test('F42: a paid retry from a concatenated two-session log sends nothing; its claimed outputs stay empty and are named', async () => {
   const { dir, keyFile } = keyDir();
   try {
     const twice = join(dir, 'twice.jsonl');
@@ -157,7 +161,9 @@ test('F42: a paid retry from a concatenated two-session log sends nothing and cl
     assert.equal(r.code, 1, r.err);
     assert.match(r.err, /holds 2 session rows/);
     assert.equal(f.chats.length, 0);
-    assert.throws(() => readFileSync(out), /ENOENT/);
+    // The outputs claimed before the refusal stay empty and are named, never deleted.
+    assert.equal(readFileSync(out, 'utf8'), '');
+    assert.ok(r.err.includes(`created by this run, remove it if unwanted: ${out}`), r.err);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

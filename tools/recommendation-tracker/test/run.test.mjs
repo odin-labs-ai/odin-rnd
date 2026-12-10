@@ -211,16 +211,17 @@ test('the log claim is an exclusive create: a file that appears between any exis
   }
 });
 
-test('a reserved output path that exists refuses the run before any request, and leaves no log behind', async () => {
+test('a reserved output path that exists refuses the run before any request; the empty log it claimed is left and named', async () => {
   const dir = tmp();
   try {
     const out = join(dir, 'rows.jsonl'), recordPath = join(dir, 'rows.record.json');
     writeFileSync(recordPath, 'earlier record\n');
     const fetchImpl = fakeFetch(ok('x'));
-    await assert.rejects(runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 10, budgetUsd: 1, fetchImpl, reserve: [recordPath, join(dir, 'rows.report.md')] }), /already exists/);
+    await assert.rejects(runCalls({ cfg, pinned: [pinned[0]], key: FAKE_KEY, out, reps: 1, maxTokens: 10, budgetUsd: 1, fetchImpl, reserve: [recordPath, join(dir, 'rows.report.md')] }),
+      e => /already exists/.test(e.message) && JSON.stringify(e.createdFiles) === JSON.stringify([out]));
     assert.equal(fetchImpl.seen.length, 0);
     assert.equal(readFileSync(recordPath, 'utf8'), 'earlier record\n');
-    assert.throws(() => readFileSync(out), /ENOENT/);
+    assert.equal(readFileSync(out, 'utf8'), '', 'nothing was written to the log, and it is never deleted');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -288,7 +289,7 @@ test('calls are sent one at a time, in queue order: no second request is in flig
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('a claim rollback or release never removes a file that took a claimed path after a rotation', async () => {
+test('a claim rollback or release never deletes anything: created files stay and are named, a replacement stays', async () => {
   const { claimFiles } = await import('../lib/safe-write.mjs');
   const dir = tmp();
   const original = fs.openSync;
@@ -302,19 +303,23 @@ test('a claim rollback or release never removes a file that took a claimed path 
       return original(p, ...rest);
     };
     syncBuiltinESMExports();
-    assert.throws(() => claimFiles(targets), /already exists/);
+    assert.throws(() => claimFiles(targets), e => /already exists/.test(e.message) && JSON.stringify(e.createdFiles) === JSON.stringify([log]));
     fs.openSync = original; syncBuiltinESMExports();
     assert.equal(readFileSync(log, 'utf8'), 'the replacement log\n', 'the replacement at the claimed path is left in place');
     assert.equal(readFileSync(record, 'utf8'), 'an earlier record\n');
-    // Release: all three claimed, then the log is rotated and replaced; release() removes only the files still claimed.
+    // Rollback without a rotation: the claimed log itself is left (empty), not deleted.
+    rmSync(log); rmSync(join(dir, 'rotated-1.jsonl'));
+    assert.throws(() => claimFiles(targets), /already exists/);
+    assert.equal(readFileSync(log, 'utf8'), '', 'the empty log this claim created is left in place');
+    // Release: all three claimed; release() closes them, deletes nothing and returns the three paths.
     rmSync(log); rmSync(record);
     const claim = claimFiles(targets);
     fs.renameSync(log, join(dir, 'rotated-2.jsonl'));
     writeFileSync(log, 'another replacement\n');
-    claim.release();
+    assert.deepEqual(claim.release(), [log, record, report]);
     assert.equal(readFileSync(log, 'utf8'), 'another replacement\n');
-    assert.throws(() => readFileSync(record), /ENOENT/, 'a claimed file still at its path is removed');
-    assert.throws(() => readFileSync(report), /ENOENT/);
+    assert.equal(readFileSync(record, 'utf8'), '', 'a claimed file is never deleted');
+    assert.equal(readFileSync(report, 'utf8'), '');
   } finally {
     fs.openSync = original; syncBuiltinESMExports();
     rmSync(dir, { recursive: true, force: true });

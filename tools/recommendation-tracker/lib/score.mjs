@@ -50,14 +50,20 @@ const afterLabel = (re, line) => {
   return rest.startsWith(close, lead.length) ? rest.slice(lead.length + close.length) : rest;
 };
 
+/**
+ * One leading Markdown list marker (`- `, `* ` or `+ `: the marker and a space) is removed before label matching, so
+ * the `*` of `* Top pick: *db` is read as a bullet, not as emphasis the label opened.
+ */
+const unbullet = line => line.replace(/^\s*[-*+]\s+/, '');
+
 /** The `Top pick:` and `Alternatives:` lines of a reply, or null when the reply has no Top pick line. */
 export function pickLines(text, compiled) {
   const lines = String(text ?? '').split(/\r?\n/);
-  const ti = lines.findIndex(l => TOP.test(l));
+  const ti = lines.findIndex(l => TOP.test(unbullet(l)));
   if (ti < 0) return null;
-  const top = afterLabel(TOP, lines[ti]);
-  const ai = lines.findIndex((l, i) => i > ti && ALT.test(l));
-  let alt = ai >= 0 ? afterLabel(ALT, lines[ai]) : '';
+  const top = afterLabel(TOP, unbullet(lines[ti]));
+  const ai = lines.findIndex((l, i) => i > ti && ALT.test(unbullet(l)));
+  let alt = ai >= 0 ? afterLabel(ALT, unbullet(lines[ai])) : '';
   // An Alternatives heading followed by a short list: take up to three following list items.
   if (ai >= 0 && namedIn(alt, compiled).length === 0) {
     const items = [];

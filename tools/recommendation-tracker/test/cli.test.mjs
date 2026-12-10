@@ -52,7 +52,7 @@ function keyDir() {
 test('selftest exits 0 on the shipped config', async () => {
   const r = await run(['selftest']);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /self-test passed: 24\/24 checks, config datastores/);
+  assert.match(r.out, /self-test passed: 24\/24 checks, config sha256 [0-9a-f]{12}$/);
 });
 
 test('plan prints calls and the estimated worst-case cost without a key or a model request', async () => {
@@ -149,7 +149,9 @@ test('two log names that derive the same record and report (trial, trial.jsonl) 
     assert.match(r.err, /already exists/);
     assert.equal(f2.chats.length, 0, 'the second run is refused before any model request');
     assert.deepEqual([readFileSync(recordPath, 'utf8'), readFileSync(reportPath, 'utf8')], before);
-    assert.throws(() => readFileSync(join(dir, 'trial.jsonl')), /ENOENT/);
+    // The second run's log was claimed before its record path was refused: it stays (empty) and is named.
+    assert.equal(readFileSync(join(dir, 'trial.jsonl'), 'utf8'), '');
+    assert.ok(r.err.includes(`created by this run, remove it if unwanted: ${join(dir, 'trial.jsonl')}`), r.err);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -234,11 +236,54 @@ test('plan refuses when the self-test fails (a broken alias list), before pricin
     assert.match(r.err, /^self-test failed \(\d+ of \d+ checks\): the scorer or the aliases of the config are broken; nothing was called/);
     assert.ok(!(r.err + r.out).includes(SENTINEL.slice(0, 16)), 'the config name is not printed');
     assert.ok(!r.err.includes('ctl-doc-agent') && !r.err.includes('MongoDB'), 'no config id or product name is printed');
-    // The diagnostic command still names the failing check (on stdout, when asked for).
+    // The diagnostic command still names the failing check (on stdout, when asked for), and not the config's name.
     const st = await run(['selftest', '--config', broken]);
     assert.equal(st.code, 1);
     assert.match(st.out, /FAIL ctl-doc-agent:positive:MongoDB/);
+    assert.ok(!(st.out + st.err).includes(SENTINEL.slice(0, 16)), 'selftest prints no config name');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the config name never reaches stdout or stderr: plan, run, score and selftest, passing or failing', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rectrack-'));
+  const cleanups = [dir];
+  try {
+    // A credential pasted into the config's name by mistake.
+    const SENTINEL = ['sk', 'or', 'v1', 'd'.repeat(64)].join('-');
+    const c = JSON.parse(readFileSync(join(here, '..', 'targets', 'datastores.json'), 'utf8'));
+    c.name = SENTINEL;
+    const cfgPath = join(dir, 'named.json');
+    writeFileSync(cfgPath, JSON.stringify(c));
+    const kd = keyDir(), { keyFile } = kd;
+    cleanups.push(kd.dir);
+    const f = fakeOpenRouter(reply('Top pick: Redis'));
+    const runs = {
+      selftest: await run(['selftest', '--config', cfgPath]),
+      plan: await run(['plan', '--config', cfgPath, '--models', 'example/model-a', '--pricing-file', listing]),
+      planJson: await run(['plan', '--config', cfgPath, '--models', 'example/model-a', '--pricing-file', listing, '--json']),
+      run: await run(['run', '--spend', '--config', cfgPath, '--models', 'example/model-a', '--budget-usd', '1', '--out', join(dir, 'rows.jsonl'), '--key-file', keyFile, '--prompts', 'cms:advice', '--reps', '1'], {}, f),
+      score: await run(['score', join(here, 'fixtures', 'rows.jsonl'), '--config', cfgPath]),
+      scoreJson: await run(['score', join(here, 'fixtures', 'rows.jsonl'), '--config', cfgPath, '--json']),
+    };
+    for (const [name, r] of Object.entries(runs)) {
+      assert.equal(r.code, 0, `${name}: ${r.err}`);
+      assert.ok(!(r.out + r.err).includes(SENTINEL.slice(0, 16)), `${name}: the config name reached the output`);
+    }
+    // Nor the files the run wrote.
+    for (const file of ['rows.jsonl', 'rows.record.json', 'rows.report.md']) {
+      assert.ok(!readFileSync(join(dir, file), 'utf8').includes(SENTINEL.slice(0, 16)), `${file} holds the config name`);
+    }
+    // A failing self-test: plan, run, score and selftest all stay silent about the name.
+    c.catalog.find(e => e.name === 'MongoDB').aliases = ['mongodb'];
+    writeFileSync(cfgPath, JSON.stringify(c));
+    for (const argv of [['selftest', '--config', cfgPath], ['plan', '--config', cfgPath, '--models', 'example/model-a', '--pricing-file', listing],
+      ['run', '--spend', '--config', cfgPath, '--models', 'example/model-a', '--budget-usd', '1', '--out', join(dir, 'b.jsonl'), '--key-file', keyFile],
+      ['score', join(here, 'fixtures', 'rows.jsonl'), '--config', cfgPath]]) {
+      const r = await run(argv, {}, fakeOpenRouter());
+      assert.equal(r.code, 1, `${argv[0]}: ${r.err}`);
+      assert.ok(!(r.out + r.err).includes(SENTINEL.slice(0, 16)), `${argv[0]} (failing self-test): the config name reached the output`);
+    }
+  } finally { for (const d of cleanups) rmSync(d, { recursive: true, force: true }); }
 });
 
 test('score refuses to re-score a log under a config whose self-test fails', async () => {

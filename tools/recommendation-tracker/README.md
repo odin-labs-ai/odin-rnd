@@ -68,7 +68,8 @@ node tools/recommendation-tracker/rectrack.mjs run --spend --models <id,id> --re
   field and position (`catalog[3]`, `focus[1]`, `controls[0].positiveFor[0]`), never by a name, id or pattern read
   from it. An unknown command is reported with a constant message, without the text given. A config whose self-test
   fails stops `plan`, `run` and `score` with a constant message and two counts (no config name, id or product);
-  `rectrack selftest` lists the failing checks.
+  `rectrack selftest` lists the failing checks. The config's `name` is never printed or written by any command
+  (selftest, plan, run, score, the log, the record or the report); the config is identified by its sha256 instead.
 - **The budget** is required, and it bounds the guard's reservations, not the provider's final bill. Before each call
   the runner reserves an estimated worst case for it: prompt tokens (estimated as one per UTF-8 byte of the prompt plus
   64 for the chat framing) x the prompt price, plus max_tokens x the higher of the completion and reasoning prices,
@@ -103,9 +104,11 @@ node tools/recommendation-tracker/rectrack.mjs run --spend --models <id,id> --re
   including when another run is claiming the same log at the same moment or when two log names (such as `trial` and
   `trial.jsonl`) derive the same record and report. It also refuses any of the three that is one of the run's inputs (the
   config, the key file or the retry log), directly, through a symbolic link or as a hard link. When the run is refused
-  after the claim and before any request (an unknown model, a price the guard cannot bound, nothing to ask), the three
-  empty files are removed again, each only while it is still the file the run created (a file that has taken its
-  name since, after a rotation say, is left in place). A run log is never overwritten. `score` refuses a log that holds more than one session
+  after the claim and before any request (an unknown model, a price the guard cannot bound, nothing to ask), or when
+  a later claim is refused, the empty files the run created are NOT deleted: each is named on stderr as "created by
+  this run, remove it if unwanted: <path>". The tool never removes a claimed path, because another file may have
+  taken that name in the meantime and POSIX offers no way to remove a path only if it is a given file. A run log is
+  never overwritten. `score` refuses a log that holds more than one session
   row.
 - **The log** (`rows.jsonl`) has one session row (the models' listing entries, the parameters, and the config and tool
   hashes), then one row per call with the sha256 of the prompt text (a retry checks it), the raw reply, the reasoning text the provider returned (kept, never scored),
@@ -130,7 +133,8 @@ node tools/recommendation-tracker/rectrack.mjs run --spend --models <id,id> --re
   trusts a score stored in the log, it runs the self-test first, and it warns when the config differs from the one the
   run used. `--record-out` creates a new file: an existing file is refused unless `--overwrite` is given, and the log
   being scored or the config is refused even with `--overwrite`, directly or through a symbolic or hard link. The
-  record is written in full to a temporary file (mode 0600) beside its path and only then put in place: linked to
+  record is written in full to a temporary file (mode 0600, a random-suffix name beside its path, created
+  exclusively; afterwards it is removed only if this process created it) and only then put in place: linked to
   a new path, which fails if anything is already there, so a failed write leaves no file; or, with `--overwrite`,
   renamed over the old file, so a failed write leaves the old record byte-identical. A new record is mode 0600; a
   replaced one keeps the old file's permission bits. A link at the path is replaced by the new file, and the file
@@ -168,8 +172,9 @@ must differ from every task id and task prompt id (`<task>:advice`, `<task>:agen
 
 - **named**: every catalog product in the reply's visible text, aliases normalised, in order of first appearance.
 - **first pick**: advice form, the first product on the `Top pick:` line; agent form, the first product in the reply
-  (the compose file comes first). Markdown decoration (`*`, `_`, a backtick, `#`, `>`) is read around the `Top pick`
-  and `Alternatives` labels only. After the colon, only the label's own closing emphasis is removed (the `**` of
+  (the compose file comes first). One leading list marker (`- `, `* ` or `+ `, the marker and a space) is removed
+  first, so `* Top pick: *db` is a bullet and keeps `*db`. Markdown decoration (`*`, `_`, a backtick, `#`, `>`) is
+  then read around the `Top pick` and `Alternatives` labels only. After the colon, only the label's own closing emphasis is removed (the `**` of
   `**Top pick:** X`), and only when the label opened it; the product text is otherwise matched as written, so
   `cx_oracle` keeps its underscore and `Top pick: *db` keeps its asterisk.
 - **suggested**: advice form, the `Top pick:` and `Alternatives:` lines (a product named only in the reasoning counts as a
@@ -201,8 +206,9 @@ must differ from every task id and task prompt id (`<task>:advice`, `<task>:agen
 node --test 'tools/recommendation-tracker/test/*.test.mjs'
 ```
 
-138 tests with this command (138 pass, 0 fail), offline: the scorer on fixtures (decoration around the label only, a
-leading `_` or `*` of the product kept, closing emphasis removed only when the label opened it, no suggestion without a Top pick line, non-string text scored as empty,
+140 tests with this command (140 pass, 0 fail), offline: the scorer on fixtures (decoration around the label only, a
+leading `_` or `*` of the product kept, closing emphasis removed only when the label opened it, a leading list marker
+read as a bullet, no suggestion without a Top pick line, non-string text scored as empty,
 Redpanda apart from Kafka), config refusals (no controls, a product without a positive or negative control, a leading
 prompt, a product name split across template and task, a bad pattern, a control id that collides with a task prompt,
 no config value in a validation message), a task text inserted literally (`$&` stays `$&`), the self-test catching a
@@ -213,8 +219,9 @@ failed record write leaving no file (or, with `--overwrite`, the old record inta
 permission bits, the record built from the rows the run wrote when the log is rotated mid-run, the planned-call bound
 for ordinary and retry runs, the plan's named selection, and the runner and the CLI against a fake fetch (budget stop,
 the charge for each kind of response including a 4xx whose body is not OpenRouter's error payload, a failed self-test
-reported without any config value, a claim rollback or release that leaves a file which took a claimed path in place,
-an empty or non-text reply
+reported without any config value, the config name absent from the output of plan, run, score and selftest, a claim
+rollback or release that deletes nothing and names the files it created, a file already at the record's temporary
+name left in place, an empty or non-text reply
 recorded as failed, refused prices including blank or non-numeric ones, key redaction in any field, one call at a time
 in queue order with the next request only after the previous body is read and its row written, no automatic retry, a
 failed log write ending the run, existing or racing output paths (including a file that appears between any check and
@@ -235,9 +242,9 @@ the report's mention columns. No test reaches the network. Every fetch is a fake
 HTTP server the test starts on this machine's loopback interface and counts every request it receives, because the
 replay and the redirect happen inside fetch. The CLI tests' fake answers the model listing from a fixture, counts
 every model request, and the tests that must send none assert that the count is zero. A bare `node --test` inside
-`tools/recommendation-tracker` runs the same 138 tests and also counts `test/fixtures/make-rows.mjs` (the fixture
+`tools/recommendation-tracker` runs the same 140 tests and also counts `test/fixtures/make-rows.mjs` (the fixture
 generator, which writes nothing without an output path; its test runs the bare invocation in an empty folder and checks
-that it stays empty) as one more, so it reports 139.
+that it stays empty) as one more, so it reports 141.
 
 ## Limits
 

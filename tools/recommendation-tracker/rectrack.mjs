@@ -213,7 +213,7 @@ export async function main(argv, { out = s => console.log(s), err = s => console
       const cfg = configFrom(values);
       const st = selftest(cfg);
       for (const r of st.results) out(`${r.pass ? 'pass' : 'FAIL'} ${r.id}: ${r.why}`);
-      out(`${st.ok ? 'self-test passed' : 'self-test FAILED'}: ${st.results.filter(r => r.pass).length}/${st.results.length} checks, config ${cfg.name}`);
+      out(`${st.ok ? 'self-test passed' : 'self-test FAILED'}: ${st.results.filter(r => r.pass).length}/${st.results.length} checks, config sha256 ${String(cfg.sha256).slice(0, 12)}`);
       return st.ok ? 0 : 1;
     }
 
@@ -284,8 +284,9 @@ export async function main(argv, { out = s => console.log(s), err = s => console
       plan = buildPlan({ cfg, pinned, reps, maxTokens, budgetUsd, calls });
       if (!calls.queue.length) throw new Error('nothing to ask: the selected prompts (or the retry log) give no calls; nothing was called or written');
     } catch (e) {
-      // Refused before any model request: the three empty files this run created are removed again.
-      claim.release();
+      // Refused before any model request: the three empty files this run created are left in place (a path is never
+      // removed by name; another file may have taken it) and named below, for the user to remove.
+      e.createdFiles = claim.release();
       throw e;
     }
     const [logFd, recordFd, reportFd] = claim.fds;
@@ -304,6 +305,8 @@ export async function main(argv, { out = s => console.log(s), err = s => console
       return 0;
     } finally { closeSync(recordFd); closeSync(reportFd); }
   } catch (e) {
+    // Output files this run created before it was refused are never removed by the tool: they are named here.
+    for (const p of Array.isArray(e?.createdFiles) ? e.createdFiles : []) err(`created by this run, remove it if unwanted: ${p}`);
     if (e instanceof UsageError) { err(`${e.message}\n${USAGE}`); return 2; }
     if (e instanceof KeySourceError) { err(e.message); return 2; }
     if (e instanceof ConfigError || e instanceof OutputError) { err(e.message); return 1; }

@@ -137,7 +137,8 @@ export function record(log, cfg, agg = aggregate(log, cfg)) {
   const spendMatches = endSpentUsd == null ? null : Math.abs(endSpentUsd - callsSpentUsd) <= tolerance;
   return {
     schema: RECORD_SCHEMA, label: LABEL, generatedAt: new Date().toISOString(),
-    config: { name: cfg.name, version: cfg.version, sha256: cfg.sha256 ?? null, focus: cfg.focus, matchesRun: configMatches },
+    // The config is identified by its sha256: its `name` is config text and is never written to any output.
+    config: { version: cfg.version, sha256: cfg.sha256 ?? null, focus: cfg.focus, matchesRun: configMatches },
     log: { file: log.file ?? null, sha256: log.sha256 ?? null, startedAt: s.at ?? null, toolSha256: s.toolSha256 ?? null, params: s.params ?? null, reps: s.reps ?? null,
       spentUsd: callsSpentUsd, endSpentUsd, spendMatches, stoppedByBudget: end?.stoppedByBudget ?? null },
     models: agg.models,
@@ -150,7 +151,7 @@ const fmt = (k, n) => { if (!n) return 'n/a'; const [lo, hi] = wilson(k, n); ret
 /** The Markdown report. */
 export function markdown(rec) {
   const L = [];
-  L.push(`# Recommendation tracker: ${rec.config.name} (${rec.config.version ?? 'unversioned'})`, '', `Label: ${rec.label}.`, '');
+  L.push(`# Recommendation tracker (config ${rec.config.version ?? 'unversioned'}, sha256 ${String(rec.config.sha256).slice(0, 12)})`, '', `Label: ${rec.label}.`, '');
   if (rec.config.matchesRun === false) L.push('**Warning:** the config scored here is not the config the run used (sha256 differs).', '');
   L.push(`Log: ${rec.log.file ?? '(in memory)'} · spend (sum of the call rows): $${rec.log.spentUsd}${rec.log.stoppedByBudget ? ' (stopped by budget)' : ''}`, '');
   if (rec.log.spendMatches === false) L.push(`**Warning:** the log's end row records $${rec.log.endSpentUsd}, but its call rows sum to $${rec.log.spentUsd}; the log is inconsistent.`, '');

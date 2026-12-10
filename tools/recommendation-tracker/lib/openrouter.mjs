@@ -139,7 +139,8 @@ export function buildPlan({ cfg, pinned, reps, maxTokens, budgetUsd = null, only
   }
   // "Fits" means the guard, every call at its full-precision reservation, would admit every call: the same sum the
   // runner checks, so the plan's decision and callsWithinBudget can never disagree.
-  return { config: cfg.name, configSha256: cfg.sha256 ?? null, prompts: prompts.length, tasks: cfg.tasks.length, controls: cfg.controls.length,
+  // The config is identified by its sha256 only: its `name` is config text and is never printed or written.
+  return { configSha256: cfg.sha256 ?? null, prompts: prompts.length, tasks: cfg.tasks.length, controls: cfg.controls.length,
     promptIds: prompts.map(p => p.promptId), retryCells: retry ? queue.map(x => ({ model: x.m.id, promptId: x.p.promptId, rep: x.rep })) : null,
     reps: retry ? null : reps, retry, maxTokens, models: perModel, calls: queue.length, totalWorstUsd, budgetUsd, fitsBudget: budgetUsd == null ? null : callsWithinBudget === queue.length,
     callsWithinBudget, completeRepsWithinBudget };
@@ -147,8 +148,8 @@ export function buildPlan({ cfg, pinned, reps, maxTokens, budgetUsd = null, only
 
 export function planText(plan) {
   const L = [plan.retry
-    ? `plan: config ${plan.config} (sha256 ${String(plan.configSha256).slice(0, 12)}), retry of the earlier log's failed or empty cells: ${plan.retry.queued} of ${plan.retry.cells} match these models and prompts, each at its original rep (--reps not used), max_tokens ${plan.maxTokens}`
-    : `plan: config ${plan.config} (sha256 ${String(plan.configSha256).slice(0, 12)}), ${plan.tasks} tasks x 2 forms + ${plan.controls} controls = ${plan.prompts} prompts, ${plan.reps} reps, max_tokens ${plan.maxTokens}`];
+    ? `plan: config sha256 ${String(plan.configSha256).slice(0, 12)}, retry of the earlier log's failed or empty cells: ${plan.retry.queued} of ${plan.retry.cells} match these models and prompts, each at its original rep (--reps not used), max_tokens ${plan.maxTokens}`
+    : `plan: config sha256 ${String(plan.configSha256).slice(0, 12)}, ${plan.tasks} tasks x 2 forms + ${plan.controls} controls = ${plan.prompts} prompts, ${plan.reps} reps, max_tokens ${plan.maxTokens}`];
   // The selection, named: every retry cell, or the prompt ids when --prompts selected fewer than the config has.
   if (plan.retryCells) for (const c of plan.retryCells) L.push(`  retry cell: ${c.model} ${c.promptId} rep ${c.rep}`);
   else if (plan.prompts < plan.tasks * 2 + plan.controls) L.push(`  prompts: ${plan.promptIds.join(', ')}`);
@@ -246,7 +247,8 @@ async function call({ fetchImpl, key, model, text, maxTokens, timeoutMs }) {
 /**
  * Claim the log `out` and the `reserve` paths (the record and the report) with an exclusive create before any request
  * (lib/safe-write.mjs): a path that already exists, or that is one of `inputs`, is refused, and so is a second process
- * racing for the same path. On a refusal the files this call created are removed and nothing is sent.
+ * racing for the same path. On a refusal nothing is sent; the files this call created are left in place and their
+ * paths are on the error as `createdFiles` (claimFiles never removes a claimed path).
  * Returns the open descriptor of the log (the reserve files are closed).
  */
 export function claimOutputs(out, reserve = [], inputs = []) {
@@ -283,7 +285,7 @@ export async function runCalls({ cfg, pinned, key, out, fd: claimedFd = null, re
     write({ kind: 'session', at: new Date().toISOString(), label: 'indicative, not a result', api: API, models: pinned,
       params: { max_tokens: maxTokens, temperature: 'model default', reasoning: 'model default', usage: { include: true } },
       reps: retry ? null : reps, budgetUsd, prompts: prompts.length, queued: queue.length, retryEmptyFrom: retry ? 'yes' : null,
-      config: cfg.name, configVersion: cfg.version, configSha256: cfg.sha256 ?? null, toolSha256 });
+      configVersion: cfg.version, configSha256: cfg.sha256 ?? null, toolSha256 });
 
     let spent = 0, stopped = false, done = 0, usable = 0;
     for (const [i, { rep, m, p }] of queue.entries()) {

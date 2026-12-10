@@ -197,7 +197,9 @@ test('class 2, output = connection file: run --spend --out naming the key file, 
     assert.match(d.err, /the record path derived from --out names the config/);
     assert.equal(d.f.chats + d.f.listings, 0);
     assert.equal(readFileSync(cfg, 'utf8'), readFileSync(shippedConfig, 'utf8'));
-    gone(s.out);
+    // The log claimed before the refusal is never deleted by the tool: it stays empty and is named.
+    assert.equal(readFileSync(s.out, 'utf8'), '');
+    assert.ok(d.err.includes(`created by this run, remove it if unwanted: ${s.out}`), d.err);
   } finally { rmSync(s.dir, { recursive: true, force: true }); }
 });
 
