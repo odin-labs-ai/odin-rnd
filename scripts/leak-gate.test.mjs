@@ -754,7 +754,14 @@ function workflowGrammarViolations(text) {
     if (line.includes('\\')) { bad.push(line); continue; }
     const value = (m[4] ?? '').replace(/\s+#.*$/, '').trim();
     const flow = PR_TEXT_FLOW_VALUES.get(m[3]);
-    if (/^[&*!|>{\[]/.test(value) && !(flow && flow.test(value))) bad.push(line);
+    if (/^[&*!|>{\[]/.test(value) && !(flow && flow.test(value))) { bad.push(line); continue; }
+    // A value that opens a quoted scalar must close it on this same line (odin-labs recheck row 78c64408, #4): a
+    // multi-line quoted scalar would carry its continuation lines past this per-line reader, and a continuation
+    // starting with '#' is scalar content, not a comment, so the comment skip above would hide it.
+    // Read on the RAW value (a '#' inside quotes is content, so the comment strip above does not apply to it).
+    const raw = (m[4] ?? '').trim();
+    if (/^"/.test(raw) && !/^"[^"]*"(?:\s+#.*)?$/.test(raw)) { bad.push(line); continue; }
+    if (/^'/.test(raw) && !/^'(?:[^']|'')*'(?:\s+#.*)?$/.test(raw)) bad.push(line);
   }
   return bad;
 }
@@ -768,9 +775,14 @@ test('the workflow grammar refuses a condition in every YAML spelling, and anyth
     '      - name: x\n        If: always()', '      - name: x\n        continue-on-error: true', '---',
     '        run: "\\x24{{ github.event.workflow_run.head_branch }}"', '        run: echo "\\u0024{{ toJSON(github.event) }}"',
     '        GH_TOKEN: "\\${{ github.token }}"',
+    // multi-line quoted scalars: the continuation is content even when it starts with '#'
+    '      - name: "x\n        # ${{ github.event.workflow_run.head_branch }}"',
+    "      - name: 'x\n        # ${{ github.event.workflow_run.head_branch }}'",
+    '        run: "echo x', "        run: 'echo x",
   ]) assert.notDeepEqual(workflowGrammarViolations(steps(bad)), [], bad);
   for (const ok of ['      - name: Lay out the title', '        run: echo "if: not a key" && true # comment', '      # if: a comment',
-    'permissions: {}', "    workflows: ['Pull request text request']", '    types: [opened, edited, synchronize, reopened]'])
+    'permissions: {}', "    workflows: ['Pull request text request']", '    types: [opened, edited, synchronize, reopened]',
+    '      - name: "a complete quoted name"', "      - name: 'it''s complete'"])
     assert.deepEqual(workflowGrammarViolations(steps(ok)), [], ok);
 });
 
