@@ -103,18 +103,25 @@ export function publishFile(path, text, { label, inputs = [], overwrite = false,
 /**
  * Claim several new files at once (the run log, its record and its report), before any network request. On a refusal
  * the files this call created are removed and the error is thrown. Returns { fds, release }: `release()` closes them
- * and removes them again (used when the run is refused after the claim and before any request).
+ * and removes them again (used when the run is refused after the claim and before any request). A path is removed only
+ * while it is still the claimed file (same device and inode); a replacement at that path is never removed.
  */
 export function claimFiles(targets, inputs = []) {
   const made = [];
+  // Undo one claim: the path is unlinked only while it is still the file this call created (the same device and inode
+  // as the claimed descriptor). A file that took the name since (a rotation, another process) is left in place.
+  const undo = m => {
+    try { const mine = fstatSync(m.fd), now = lstatSync(m.path); if (mine.dev === now.dev && mine.ino === now.ino) unlinkSync(m.path); } catch { /* gone or unreadable: leave it */ }
+    try { closeSync(m.fd); } catch { /* closed */ }
+  };
   try {
     for (const t of targets) made.push({ path: t.path, fd: claimFile(t.path, { label: t.label, inputs }) });
   } catch (e) {
-    for (const m of made) { try { closeSync(m.fd); } catch { /* closed */ } try { unlinkSync(m.path); } catch { /* gone */ } }
+    for (const m of made) undo(m);
     throw e;
   }
   return {
     fds: made.map(m => m.fd),
-    release() { for (const m of made) { try { closeSync(m.fd); } catch { /* closed */ } try { unlinkSync(m.path); } catch { /* gone */ } } },
+    release() { for (const m of made) undo(m); },
   };
 }

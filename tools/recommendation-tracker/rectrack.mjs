@@ -131,11 +131,15 @@ function configFrom(values) {
   return loadConfig(values.config ?? join(here, 'targets', 'datastores.json'), focus ? { focus } : {});
 }
 
-function requireSelftest(cfg, out) {
+/**
+ * Refuse a config whose self-test fails. The message is constant apart from two counts: no config value (its name, a
+ * fixture or control id, a product name) reaches stderr. `rectrack selftest` lists the failing checks by id.
+ */
+function requireSelftest(cfg) {
   const st = selftest(cfg);
   if (!st.ok) {
-    for (const r of st.results.filter(x => !x.pass)) out(`  FAIL ${r.id}: ${r.why}`);
-    throw new Error(`self-test failed: the scorer or the aliases of ${cfg.name} are broken; nothing was called`);
+    const failed = st.results.filter(x => !x.pass).length;
+    throw new Error(`self-test failed (${failed} of ${st.results.length} checks): the scorer or the aliases of the config are broken; nothing was called. Run rectrack selftest with the same --config and --focus to see the failing checks`);
   }
   return st;
 }

@@ -185,8 +185,9 @@ const http4xx = s => typeof s === 'number' && s >= 400 && s < 500;
 /**
  * What one call is charged, given its result and its reservation `w`:
  *   - a usage.cost that is a finite number >= 0: that cost;
- *   - an HTTP 4xx (a 429 included) whose body was read as a JSON error object and carries no usage object: zero, a
- *     confirmed refusal before generation (`refused: true`, set by call() only for such a body);
+ *   - an HTTP 4xx (a 429 included) whose body is OpenRouter's error payload (an `error` object with a string
+ *     `message`) and carries no usage object: zero, a confirmed refusal before generation (`refused: true`, set by
+ *     call() only for such a body);
  *   - anything else: the reservation, because nothing shows the attempt was free. That covers an ambiguous upstream
  *     failure (a 5xx such as a 504 gateway timeout, a timeout, a network error after the request was sent: generation
  *     may have run and been billed), a 4xx whose body is truncated or not a JSON error, a 2xx with an unreadable or
@@ -220,8 +221,12 @@ async function call({ fetchImpl, key, model, text, maxTokens, timeoutMs }) {
     const ms = Date.now() - started;
     const obj = parsed !== null && typeof parsed === 'object' ? parsed : null;
     const usage = obj?.usage ?? null;
-    // `refused` records whether the body could establish a refusal: it was read as JSON and carries an error object.
-    if (!res.ok || !obj || obj.error) return { ok: false, status: res.status, refused: obj?.error != null && typeof obj.error === 'object', error: redact(String(obj?.error?.message ?? raw), key).slice(0, 300), at, ms, usage };
+    // `refused` records whether the body establishes a refusal: OpenRouter's documented error payload, an `error` that
+    // is a plain object (not an array) with a string `message`. Any other shape ({"error":[]}, {"error":"x"}, a
+    // message that is not a string) does not, so the call keeps its reservation.
+    const err = obj?.error;
+    const refused = err !== null && typeof err === 'object' && !Array.isArray(err) && typeof err.message === 'string';
+    if (!res.ok || !obj || obj.error) return { ok: false, status: res.status, refused, error: redact(String(obj?.error?.message ?? raw), key).slice(0, 300), at, ms, usage };
     const ch = obj.choices?.[0] ?? {};
     const content = ch.message?.content ?? '';
     // Reply text must be a string: an object or any other type is a malformed reply. A reply that is not text, or has

@@ -35,23 +35,29 @@ export function namedIn(text, compiled) {
   return found.sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1])).map(([, n]) => n);
 }
 
-// Markdown decoration (*, _, `, #, >) is allowed only around the label ("**Top pick:**", "### Top pick:", "_Top pick_:")
-// and is stripped there, never inside the captured product text: an underscore is part of ids such as cx_oracle. After
-// the colon only spaces, `*` and backticks are taken, plus underscores that close the label ("__Top pick:__ X"), that is
-// underscores followed by a space; an underscore that starts the product text ("_db") is kept.
-const DECO = '[*_`#>\\s]*';
-const AFTER = '(?:[*`\\s]|_+(?=[\\s*`]))*';
-const TOP = new RegExp(`^\\s*(?:[-•]\\s*)?${DECO}top\\s*pick${DECO}[:：]${AFTER}(.*)$`, 'i');
-const ALT = new RegExp(`^\\s*(?:[-•]\\s*)?${DECO}alternatives?${DECO}[:：]${AFTER}(.*)$`, 'i');
+// Markdown decoration is allowed only around the label ("**Top pick:**", "### Top pick:", "_Top pick_:") and is
+// stripped there, never from the product text: `_` and `*` can be part of an id (cx_oracle, _db, *db). The label's
+// opening emphasis (`*`, `_`, backtick) is captured; after the colon, only the matching closing run (the opening run
+// reversed, "**" for "**", "_**" for "**_") is removed, and only when the label did not already close before the colon.
+// Nothing else after the colon is taken, so "Top pick: *db" keeps "*db".
+const label = word => new RegExp(`^\\s*(?:[-•]\\s*)?[#>\\s]*([*_\`]*)\\s*${word}\\s*([*_\`]*)\\s*[:：](.*)$`, 'i');
+const TOP = label('top\\s*pick'), ALT = label('alternatives?');
+/** The text after a label's colon, with only the label's own closing emphasis removed. */
+const afterLabel = (re, line) => {
+  const [, open, closedBefore, rest] = re.exec(line);
+  if (!open || closedBefore) return rest;
+  const close = [...open].reverse().join(''), lead = /^\s*/.exec(rest)[0];
+  return rest.startsWith(close, lead.length) ? rest.slice(lead.length + close.length) : rest;
+};
 
 /** The `Top pick:` and `Alternatives:` lines of a reply, or null when the reply has no Top pick line. */
 export function pickLines(text, compiled) {
   const lines = String(text ?? '').split(/\r?\n/);
   const ti = lines.findIndex(l => TOP.test(l));
   if (ti < 0) return null;
-  const top = TOP.exec(lines[ti])[1];
+  const top = afterLabel(TOP, lines[ti]);
   const ai = lines.findIndex((l, i) => i > ti && ALT.test(l));
-  let alt = ai >= 0 ? ALT.exec(lines[ai])[1] : '';
+  let alt = ai >= 0 ? afterLabel(ALT, lines[ai]) : '';
   // An Alternatives heading followed by a short list: take up to three following list items.
   if (ai >= 0 && namedIn(alt, compiled).length === 0) {
     const items = [];

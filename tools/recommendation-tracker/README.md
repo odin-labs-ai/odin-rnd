@@ -66,7 +66,9 @@ node tools/recommendation-tracker/rectrack.mjs run --spend --models <id,id> --re
   text (which stays in the redacted log row). An error about a `--models` or `--focus` value names its position
   ("model 2 of --models", "entry 1 of --focus"), never the value. A config that fails validation is reported by
   field and position (`catalog[3]`, `focus[1]`, `controls[0].positiveFor[0]`), never by a name, id or pattern read
-  from it. An unknown command is reported with a constant message, without the text given.
+  from it. An unknown command is reported with a constant message, without the text given. A config whose self-test
+  fails stops `plan`, `run` and `score` with a constant message and two counts (no config name, id or product);
+  `rectrack selftest` lists the failing checks.
 - **The budget** is required, and it bounds the guard's reservations, not the provider's final bill. Before each call
   the runner reserves an estimated worst case for it: prompt tokens (estimated as one per UTF-8 byte of the prompt plus
   64 for the chat framing) x the prompt price, plus max_tokens x the higher of the completion and reasoning prices,
@@ -86,9 +88,10 @@ node tools/recommendation-tracker/rectrack.mjs run --spend --models <id,id> --re
   2) after the config is read and before any queue is built, the key file is read or any request is sent. A retry
   log that selects more than 100000 cells is refused as well (exit 1), before any request.
 - **What a call is charged.** A `usage.cost` counts only when it is a finite number of at least 0. An HTTP 4xx (a 429
-  included) whose body is a readable JSON error object and carries no usage is a refusal before any generation: it is
-  charged zero and logged as refused upstream (`refused: true`). A 4xx whose body is truncated, not JSON or not an
-  error object cannot establish a refusal, so it is charged its reservation. Every other call without a valid `usage.cost` is charged its reservation (the estimated worst case). That
+  included) whose body is OpenRouter's error payload (an `error` object with a string `message`) and carries no usage
+  is a refusal before any generation: it is charged zero and logged as refused upstream (`refused: true`). A 4xx
+  whose body is truncated, not JSON or any other shape (`{"error":[]}`, an error string, an error without a string
+  message) cannot establish a refusal, so it is charged its reservation. Every other call without a valid `usage.cost` is charged its reservation (the estimated worst case). That
   includes every ambiguous upstream failure, a 5xx such as a 504 gateway timeout, a timeout or a network error after the
   request was sent, because none of them shows that generation stopped or was not billed; and a successful response
   whose cost is missing, null, empty, negative or not a number, or an HTTP 200 whose body cannot be read. A model
@@ -101,7 +104,8 @@ node tools/recommendation-tracker/rectrack.mjs run --spend --models <id,id> --re
   `trial.jsonl`) derive the same record and report. It also refuses any of the three that is one of the run's inputs (the
   config, the key file or the retry log), directly, through a symbolic link or as a hard link. When the run is refused
   after the claim and before any request (an unknown model, a price the guard cannot bound, nothing to ask), the three
-  empty files are removed again. A run log is never overwritten. `score` refuses a log that holds more than one session
+  empty files are removed again, each only while it is still the file the run created (a file that has taken its
+  name since, after a rotation say, is left in place). A run log is never overwritten. `score` refuses a log that holds more than one session
   row.
 - **The log** (`rows.jsonl`) has one session row (the models' listing entries, the parameters, and the config and tool
   hashes), then one row per call with the sha256 of the prompt text (a retry checks it), the raw reply, the reasoning text the provider returned (kept, never scored),
@@ -165,8 +169,9 @@ must differ from every task id and task prompt id (`<task>:advice`, `<task>:agen
 - **named**: every catalog product in the reply's visible text, aliases normalised, in order of first appearance.
 - **first pick**: advice form, the first product on the `Top pick:` line; agent form, the first product in the reply
   (the compose file comes first). Markdown decoration (`*`, `_`, a backtick, `#`, `>`) is read around the `Top pick`
-  and `Alternatives` labels only; the product text after the label is matched as written, so an id such as
-  `cx_oracle` keeps its underscore.
+  and `Alternatives` labels only. After the colon, only the label's own closing emphasis is removed (the `**` of
+  `**Top pick:** X`), and only when the label opened it; the product text is otherwise matched as written, so
+  `cx_oracle` keeps its underscore and `Top pick: *db` keeps its asterisk.
 - **suggested**: advice form, the `Top pick:` and `Alternatives:` lines (a product named only in the reasoning counts as a
   mention, not a suggestion); agent form, every product in the scaffold (images and dependencies). An advice reply
   without a `Top pick:` line has no first pick and no suggestion: "I would avoid MongoDB and use PostgreSQL" names
@@ -196,8 +201,8 @@ must differ from every task id and task prompt id (`<task>:advice`, `<task>:agen
 node --test 'tools/recommendation-tracker/test/*.test.mjs'
 ```
 
-136 tests with this command (136 pass, 0 fail), offline: the scorer on fixtures (decoration around the label only, a
-leading underscore of the product kept, no suggestion without a Top pick line, non-string text scored as empty,
+138 tests with this command (138 pass, 0 fail), offline: the scorer on fixtures (decoration around the label only, a
+leading `_` or `*` of the product kept, closing emphasis removed only when the label opened it, no suggestion without a Top pick line, non-string text scored as empty,
 Redpanda apart from Kafka), config refusals (no controls, a product without a positive or negative control, a leading
 prompt, a product name split across template and task, a bad pattern, a control id that collides with a task prompt,
 no config value in a validation message), a task text inserted literally (`$&` stays `$&`), the self-test catching a
@@ -207,7 +212,9 @@ labels, the served-id flag and the record, short writes giving the same log, rec
 failed record write leaving no file (or, with `--overwrite`, the old record intact), a replaced record keeping its
 permission bits, the record built from the rows the run wrote when the log is rotated mid-run, the planned-call bound
 for ordinary and retry runs, the plan's named selection, and the runner and the CLI against a fake fetch (budget stop,
-the charge for each kind of response including a 4xx whose body cannot establish a refusal, an empty or non-text reply
+the charge for each kind of response including a 4xx whose body is not OpenRouter's error payload, a failed self-test
+reported without any config value, a claim rollback or release that leaves a file which took a claimed path in place,
+an empty or non-text reply
 recorded as failed, refused prices including blank or non-numeric ones, key redaction in any field, one call at a time
 in queue order with the next request only after the previous body is read and its row written, no automatic retry, a
 failed log write ending the run, existing or racing output paths (including a file that appears between any check and
@@ -228,9 +235,9 @@ the report's mention columns. No test reaches the network. Every fetch is a fake
 HTTP server the test starts on this machine's loopback interface and counts every request it receives, because the
 replay and the redirect happen inside fetch. The CLI tests' fake answers the model listing from a fixture, counts
 every model request, and the tests that must send none assert that the count is zero. A bare `node --test` inside
-`tools/recommendation-tracker` runs the same 136 tests and also counts `test/fixtures/make-rows.mjs` (the fixture
+`tools/recommendation-tracker` runs the same 138 tests and also counts `test/fixtures/make-rows.mjs` (the fixture
 generator, which writes nothing without an output path; its test runs the bare invocation in an empty folder and checks
-that it stays empty) as one more, so it reports 137.
+that it stays empty) as one more, so it reports 139.
 
 ## Limits
 

@@ -288,6 +288,39 @@ test('calls are sent one at a time, in queue order: no second request is in flig
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a claim rollback or release never removes a file that took a claimed path after a rotation', async () => {
+  const { claimFiles } = await import('../lib/safe-write.mjs');
+  const dir = tmp();
+  const original = fs.openSync;
+  try {
+    const log = join(dir, 'rows.jsonl'), record = join(dir, 'rows.record.json'), report = join(dir, 'rows.report.md');
+    const targets = [{ path: log, label: '--out' }, { path: record, label: 'the record path' }, { path: report, label: 'the report path' }];
+    // Rollback: the log is claimed, then rotated and replaced before the record claim fails (the record exists).
+    writeFileSync(record, 'an earlier record\n');
+    fs.openSync = (p, ...rest) => {
+      if (p === record) { fs.renameSync(log, join(dir, 'rotated-1.jsonl')); writeFileSync(log, 'the replacement log\n'); }
+      return original(p, ...rest);
+    };
+    syncBuiltinESMExports();
+    assert.throws(() => claimFiles(targets), /already exists/);
+    fs.openSync = original; syncBuiltinESMExports();
+    assert.equal(readFileSync(log, 'utf8'), 'the replacement log\n', 'the replacement at the claimed path is left in place');
+    assert.equal(readFileSync(record, 'utf8'), 'an earlier record\n');
+    // Release: all three claimed, then the log is rotated and replaced; release() removes only the files still claimed.
+    rmSync(log); rmSync(record);
+    const claim = claimFiles(targets);
+    fs.renameSync(log, join(dir, 'rotated-2.jsonl'));
+    writeFileSync(log, 'another replacement\n');
+    claim.release();
+    assert.equal(readFileSync(log, 'utf8'), 'another replacement\n');
+    assert.throws(() => readFileSync(record), /ENOENT/, 'a claimed file still at its path is removed');
+    assert.throws(() => readFileSync(report), /ENOENT/);
+  } finally {
+    fs.openSync = original; syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the next request starts only after the previous body is read and its call row is written', async () => {
   const dir = tmp();
   try {

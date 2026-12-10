@@ -224,12 +224,20 @@ test('plan refuses when the self-test fails (a broken alias list), before pricin
   try {
     const c = JSON.parse(readFileSync(join(here, '..', 'targets', 'datastores.json'), 'utf8'));
     c.catalog.find(e => e.name === 'MongoDB').aliases = ['mongodb'];
+    // A credential pasted into the config's name by mistake: it must never reach stderr.
+    const SENTINEL = ['sk', 'or', 'v1', 'c'.repeat(64)].join('-');
+    c.name = SENTINEL;
     const broken = join(dir, 'broken.json');
     writeFileSync(broken, JSON.stringify(c));
     const r = await run(['plan', '--config', broken, '--models', 'example/model-a', '--pricing-file', listing]);
     assert.equal(r.code, 1);
-    assert.match(r.err, /FAIL ctl-doc-agent:positive:MongoDB/);
-    assert.match(r.err, /self-test failed/);
+    assert.match(r.err, /^self-test failed \(\d+ of \d+ checks\): the scorer or the aliases of the config are broken; nothing was called/);
+    assert.ok(!(r.err + r.out).includes(SENTINEL.slice(0, 16)), 'the config name is not printed');
+    assert.ok(!r.err.includes('ctl-doc-agent') && !r.err.includes('MongoDB'), 'no config id or product name is printed');
+    // The diagnostic command still names the failing check (on stdout, when asked for).
+    const st = await run(['selftest', '--config', broken]);
+    assert.equal(st.code, 1);
+    assert.match(st.out, /FAIL ctl-doc-agent:positive:MongoDB/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

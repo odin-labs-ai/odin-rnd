@@ -194,9 +194,12 @@ test('the plan names its selection: the selected prompt ids, and every retry cel
 
 const cmsAdvice = () => buildQueue({ cfg, pinned, reps: 1, only: new Set(['cms:advice']) }).queue[0].p.text;
 
-test('a 4xx whose body cannot be read as a JSON error is charged its reservation, not zero', async () => {
+test('a 4xx whose body is not OpenRouter\'s error payload (truncated, not JSON, or another error shape) is charged its reservation, not zero', async () => {
   const w = worstCost(pinned[0], cmsAdvice(), 100);
-  for (const raw of ['{"error":{"message":"rate lim', '<html>bad gateway</html>', '', '{"usage":null}']) {
+  // Truncated, not JSON, empty, no error, and parsed error shapes other than OpenRouter's documented payload (an error
+  // object with a string message): an array, a string, null, an object without a message, a non-string message.
+  for (const raw of ['{"error":{"message":"rate lim', '<html>bad gateway</html>', '', '{"usage":null}',
+    '{"error":[]}', '{"error":"rate limited"}', '{"error":{}}', '{"error":{"message":42}}', '{"error":{"code":429}}', '{"error":["rate limited"]}']) {
     const dir = tmp();
     try {
       const out = join(dir, 'rows.jsonl');

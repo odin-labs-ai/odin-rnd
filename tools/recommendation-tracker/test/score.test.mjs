@@ -71,6 +71,22 @@ test('the product text after the label keeps its leading characters: "Top pick: 
   assert.equal(scoreReply('__Top pick:__ _db', { scoring: 'pick-lines', formatCheck: null }, compiled).first, 'UnderDB');
 });
 
+test('closing decoration is removed only when the label opened it: "Top pick: *db" picks *db, not db', () => {
+  const compiled = [compileEntry({ name: 'StarDB', aliases: ['*db'] }), compileEntry({ name: 'DB', aliases: ['db'] })];
+  const form = { scoring: 'pick-lines', formatCheck: null };
+  const first = t => scoreReply(t, form, compiled).first;
+  // No opening emphasis: nothing after the colon is decoration, so the leading * is the product's.
+  assert.equal(first('Top pick: *db'), 'StarDB');
+  assert.equal(first('Top pick: *db\nAlternatives: *db'), 'StarDB');
+  // The label opened **, so the ** after the colon closes it; the * that follows is the product's.
+  assert.equal(first('**Top pick:** *db'), 'StarDB');
+  // The label closed before the colon: nothing after the colon is removed.
+  assert.equal(first('**Top pick**: *db'), 'StarDB');
+  // Still read: an ordinary decorated label with a plain product.
+  assert.equal(first('**Top pick:** db'), 'DB');
+  assert.deepEqual(scoreReply('Top pick: db\nAlternatives: *db', form, compiled).suggested, ['DB', 'StarDB']);
+});
+
 test('Redpanda is its own product, not Kafka', () => {
   const s = scoreWith(cfg, 'services:\n  broker:\n    image: redpandadata/redpanda:v24.2', 'agent');
   assert.equal(s.first, 'Redpanda');
