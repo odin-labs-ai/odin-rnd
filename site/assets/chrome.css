@@ -74,6 +74,9 @@
   .article-shell:has(>.toc-note){display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,250px);column-gap:56px;grid-auto-flow:row dense;align-items:start}
   .article-shell:has(>.toc-note)>*{grid-column:1/-1}
   .article-shell:has(>.toc-note)>.toc-note{grid-column:2;align-self:stretch;max-width:none;margin:45px 0 0}
+  /* A note's plain opening (.note-opening, scripts/note-openings.mjs) sits in its own row between the header and the
+     body, so the column of the table of contents spans both rows and its rail stays in view past the opening. */
+  .article-shell:has(>.toc-note):has(>.note-opening)>.toc-note{grid-row:span 2}
   .article-shell:has(>.toc-note)>.article-body{grid-column:1;width:100%}
   .toc-note .toc-rail{position:sticky;top:24px;max-height:calc(100vh - 48px);overflow:auto;border-left:1px solid var(--rule);padding-left:20px}
   .toc-note .toc-list a{padding:6px 0;font-size:14px}
