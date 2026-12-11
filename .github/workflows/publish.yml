@@ -258,6 +258,8 @@ jobs:
       - name: The shards ran every test file, each exactly once
         run: node scripts/check-shard-coverage.mjs --shards 4 shards/*/shard-files.txt
       - name: Build and validate public site
+        env:
+          RND_PUBLIC_DOMAIN: ${{ vars.RND_PUBLIC_DOMAIN }}
         run: |
           pnpm build
           pnpm check

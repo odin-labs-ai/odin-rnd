@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>if (typeof HTMLDialogElement === 'function' && 'showModal' in HTMLDialogElement.prototype && 'noModule' in HTMLScriptElement.prototype && CSS.supports('selector(:modal)')) document.documentElement.classList.add('agent-door-js');</script>
   <meta name="theme-color" content="#102b22">
   <meta name="description" content="Odin Labs R&amp;D tests selected AI models and tools on bounded examples and research tasks. Read dated results, methods and limits, or discuss a private engagement and the partner programme.">
   <meta property="og:title" content="Odin Labs R&amp;D — models and tools, tested with stated limits">
@@ -20,6 +21,7 @@
   <meta name="twitter:image" content="https://odin-labs-ai.github.io/odin-rnd/assets/og/odin-rnd-og-image.png">
   <meta name="twitter:image:alt" content="Odin R&amp;D factory cutaway with six stations and the question: What should an agent’s work have to prove?">
   <link rel="canonical" href="https://odin-labs-ai.github.io/odin-rnd/">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="Site summary for agents">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/SpaceGrotesk-Variable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/style.css">
@@ -31,6 +33,7 @@
   <link rel="stylesheet" href="assets/gate-suite.css">
   <script type="module" src="assets/app.js"></script>
   <script type="module" src="assets/motion.mjs"></script>
+  <script type="module" src="assets/agent-door.mjs" onerror="document.documentElement.classList.remove('agent-door-js')"></script>
   <script type="module" src="assets/home-film.mjs"></script>
   <title>Odin Labs R&amp;D — models and tools, tested with stated limits</title>
 </head>
@@ -44,18 +47,30 @@
   <main id="main">
     <section class="hero cutaway dark-surface" id="floor" aria-labelledby="hero-title">
       <div class="factory-premise">
-        <div class="film-entrance">
+        <div class="film-entrance" data-film-src="assets/home-film/inside-odin.mp4">
           <img class="film-still" src="assets/home-film/audit-chain.webp" srcset="assets/home-film/audit-chain-800.webp 800w, assets/home-film/audit-chain.webp 1920w" sizes="100vw" width="1920" height="1080" fetchpriority="high" alt="Glowing links in Odin’s rendered audit chain.">
           <div class="film-intro">
             <h1 id="hero-title">Inside <span>Odin R&amp;D</span></h1>
             <p class="film-purpose">Models and tools, tested with stated limits.</p>
             <div class="film-actions">
-              <a class="play-film" href="assets/home-film/inside-odin.mp4"><span class="play-mark" aria-hidden="true">▶</span> Play film <span class="film-runtime" aria-label="10 seconds">0:10</span></a>
+              <button class="agent-open" type="button" aria-haspopup="dialog" aria-controls="agent-panel" hidden>Send to your agent</button>
               <a class="film-results" href="#tool-results">See the results <span aria-hidden="true">↓</span></a>
+              <a class="watch-film" href="assets/home-film/inside-odin.mp4">Watch the film (0:10)</a>
             </div>
           </div>
           <button class="film-motion" type="button" hidden>Pause background film</button>
         </div>
+        <dialog open id="agent-panel" aria-labelledby="agent-title">
+          <h2 id="agent-title">Send to your agent</h2>
+          <label for="agent-prompt">Paste this into Claude, Codex or Cursor:</label>
+          <textarea id="agent-prompt" rows="3" readonly>Read https://research.odin-labs.ai/llms.txt and tell me which Odin tool fits my repo.</textarea>
+          <div class="agent-controls" hidden>
+            <button type="button" class="agent-copy">Copy</button>
+            <span role="status" aria-live="polite"></span>
+            <form method="dialog"><button>Close</button></form>
+          </div>
+          <p>For agents: <a href="llms.txt">llms.txt</a> · <a href="agents.json">agents.json</a></p>
+        </dialog>
         <dialog class="home-film-player" aria-labelledby="home-film-title" aria-describedby="home-film-description">
           <header><h2 id="home-film-title">Inside Odin R&amp;D</h2><form method="dialog"><button type="submit" autofocus>Close <span aria-hidden="true">×</span></button></form></header>
           <video controls preload="none" playsinline width="1920" height="1080" poster="assets/home-film/audit-chain-800.webp" aria-labelledby="home-film-title" aria-describedby="home-film-description"></video>
@@ -136,7 +151,7 @@
     <!-- updates: rendered by scripts/updates.mjs --write from site/data/updates.json; do not edit by hand -->
     <section class="updates-feed content-section" id="updates" aria-labelledby="updates-title">
       <div class="section-heading"><h2 id="updates-title">Latest from <br>the floor.</h2><p>What we published most recently: plans written down before a run, results, corrections and new tools. <a href="updates/">See all updates</a></p></div>
-      <ol class="update-list" aria-labelledby="updates-title"><li class="update-item" data-reveal><a href="./journal/record-lander-backlog-results.html"><time datetime="2026-12-05">5 Dec 2026</time><span class="update-kind technical">FIELD NOTE</span><span class="update-title">EXP 023: Once the record lander's cap defers a day, how long does the backlog take to clear?</span><span class="update-text">A pre-registered 30-day read of this repository's own public pull-request history. Rogue and review land every day (30/30, coverage 1.0) and are current. Red-build (10/30, coverage 0.333) and measured-blind (8/30, coverage 0.267) are backlogged. One amendment and three errata correct the record after publication; none changes a counted number.</span></a></li><li class="update-item" data-reveal><a href="./journal/record-lander-backlog-results.html"><time datetime="2026-11-30">30 Nov 2026</time><span class="update-kind technical">RESULTS · EXP 023</span><span class="update-title">Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?</span><span class="update-text">A pre-registered 30-day read of this repository's own public pull-request history. Rogue and review land every day (30/30, coverage 1.0) and are current. Red-build (10/30, coverage 0.333) and measured-blind (8/30, coverage 0.267) are backlogged. One amendment and three errata correct the record after publication; none changes a counted number.</span></a></li><li class="update-item" data-reveal><a href="./journal/record-lander-backlog-results.html"><time datetime="2026-11-28">28 Nov 2026</time><span class="update-kind technical">ERRATUM · EXP 023</span><span class="update-title">Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?</span><span class="update-text">Erratum 01: a wrong published count, an undisclosed post-capture edit, and an overclaim about the backlog's age.</span></a></li><li class="update-item" data-reveal><a href="./journal/record-lander-backlog-results.html"><time datetime="2026-11-28">28 Nov 2026</time><span class="update-kind technical">ERRATUM · EXP 023</span><span class="update-title">Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?</span><span class="update-text">Erratum 02: ten defects from a second independent review -- three real code fixes (all verified to leave results.json unchanged), one metric's text corrected to match the frozen script it was always inconsistent with, and six disclosures.</span></a></li></ol>
+      <ol class="update-list" aria-labelledby="updates-title"><li class="update-item" data-reveal><a href="./projects/agent-checks-mcp/"><time datetime="2026-12-09">9 Dec 2026</time><span class="update-kind technical">TOOL</span><span class="update-title">Agent Checks MCP server</span><span class="update-text">An MCP server that lets a coding agent run held-back checks against its own running app before it says done. It returns pass or fail with a plain symptom, never the expected answers; a run whose requests go unanswered is reported NOT COMPLETE, with the unfinished checks NOT RUN. Pilot tooling.</span></a></li><li class="update-item" data-reveal><a href="./journal/record-lander-backlog-results.html"><time datetime="2026-12-05">5 Dec 2026</time><span class="update-kind technical">FIELD NOTE</span><span class="update-title">EXP 023: Once the record lander's cap defers a day, how long does the backlog take to clear?</span><span class="update-text">A pre-registered 30-day read of this repository's own public pull-request history. Rogue and review land every day (30/30, coverage 1.0) and are current. Red-build (10/30, coverage 0.333) and measured-blind (8/30, coverage 0.267) are backlogged. One amendment and three errata correct the record after publication; none changes a counted number.</span></a></li><li class="update-item" data-reveal><a href="./journal/record-lander-backlog-results.html"><time datetime="2026-11-30">30 Nov 2026</time><span class="update-kind technical">RESULTS · EXP 023</span><span class="update-title">Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?</span><span class="update-text">A pre-registered 30-day read of this repository's own public pull-request history. Rogue and review land every day (30/30, coverage 1.0) and are current. Red-build (10/30, coverage 0.333) and measured-blind (8/30, coverage 0.267) are backlogged. One amendment and three errata correct the record after publication; none changes a counted number.</span></a></li><li class="update-item" data-reveal><a href="./journal/record-lander-backlog-results.html"><time datetime="2026-11-28">28 Nov 2026</time><span class="update-kind technical">ERRATUM · EXP 023</span><span class="update-title">Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?</span><span class="update-text">Erratum 01: a wrong published count, an undisclosed post-capture edit, and an overclaim about the backlog's age.</span></a></li></ol>
     </section>
     <!-- /updates -->
     <section class="floor-story content-section" id="how-it-works" aria-labelledby="story-title" data-story>

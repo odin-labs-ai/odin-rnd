@@ -11,6 +11,7 @@ import { relative, dirname, resolve, sep } from 'node:path';
 // A URL or key built from a native path uses '/' on every OS (relative() gives '\' on Windows).
 const urlPath = path => path.split(sep).join('/');
 import { apiOrigin } from '../site/assets/activity.mjs';
+import { agentGuide, writeAgentGuide } from './agent-guide.mjs';
 import { factoryFloor } from './floor.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -77,6 +78,8 @@ if (exp007Census) copyFileSync(exp007ResultsPath, exp007PublishedResultsPath);
 const exp011 = assertExp011SiteCurrent();
 rmSync('dist', { recursive: true, force: true });
 cpSync('site', 'dist', { recursive: true });
+// Publish this build's observations while preserving the source edition of the guide.
+writeAgentGuide('dist', agentGuide(report, witnesses.reports, new Date().toISOString()));
 if (sha256(readFileSync('dist/data/jev-gate/preregistration.json')) !== preregistration.sha256) throw new Error('Published pre-registration differs from '+recordPath);
 if (sha256(readFileSync('dist/data/jev-gate/amendment-01.json')) !== amendment.sha256) throw new Error('Published amendment differs from '+amendmentPath);
 if (sha256(readFileSync('dist/data/jev-gate/amendment-02.json')) !== amendment02.sha256) throw new Error('Published amendment 02 differs from '+amendment02Path);
@@ -317,6 +320,13 @@ for (const file of htmlFiles('dist')) {
   const { checkSite } = await import('./number-provenance.mjs');
   const problems = checkSite('dist');
   if (problems.length) throw new Error('Number provenance failed:\n' + problems.join('\n'));
+}
+
+// The default artifact still serves the project URL until the coordinated Pages/DNS cutover.
+if (process.env.RND_PUBLIC_DOMAIN) {
+  const { researchOrigin, useResearchDomain } = await import('./research-domain.mjs');
+  if (process.env.RND_PUBLIC_DOMAIN !== new URL(researchOrigin).hostname) throw new Error('Unexpected RND_PUBLIC_DOMAIN');
+  useResearchDomain('dist');
 }
 
 // Check the complete rendered sharing surface without changing the checker frozen into older experiments.

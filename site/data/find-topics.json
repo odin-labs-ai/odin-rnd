@@ -81,6 +81,7 @@
   "why-open-the-floor": ["evaluation", "agents"]
  },
  "tools": {
+  "agent-checks-mcp": ["agents", "databases", "evaluation"],
   "ci-witness": ["infrastructure", "evaluation"],
   "laya-browser": ["models"],
   "migration-witness": ["evaluation", "architecture"],

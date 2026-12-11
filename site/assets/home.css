@@ -59,16 +59,44 @@
 }
 .film-intro h1 span { display: block; }
 .film-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px clamp(18px, 2.2vw, 38px); margin-top: clamp(24px, 3vw, 46px); }
-#floor .film-actions a, #floor .private-study a {
+#floor .film-actions button, #floor .film-actions a, #floor .private-study a {
   display: inline-flex; gap: 10px; align-items: center; min-height: 46px;
   margin: 0; font: 600 17px/1.25 var(--display); text-underline-offset: 5px;
 }
-#floor .play-film { padding: 0 18px; border-radius: 3px; color: #18251f; background: #f3f4e9; text-decoration: none; }
-#floor .play-film:hover { background: white; }
-.play-mark { font: 14px/1 system-ui, sans-serif; }
-.film-runtime { border-left: 1px solid #adb8a9; padding-left: 10px; font: 500 14px/1.15 var(--mono); }
-#floor .film-results { color: #fafbf4; text-decoration-thickness: 1px; }
-#floor .film-actions a:focus-visible { outline: 3px solid white; outline-offset: 5px; }
+#floor .agent-open { padding: 0 18px; border: 0; border-radius: 3px; color: #18251f; background: #f3f4e9; cursor: pointer; }
+#floor .agent-open:hover { background: white; }
+#floor .film-results, #floor .watch-film {
+  padding: 0 10px; border-radius: 3px; color: #fafbf4; background: rgb(12 27 21 / 88%);
+  text-decoration-thickness: 1px;
+}
+#floor .watch-film { font-size: 15px; }
+#floor .film-actions :focus-visible, #agent-panel :focus-visible { outline: 3px solid white; outline-offset: 3px; }
+#floor .film-actions [hidden], #agent-panel [hidden] { display: none; }
+/* Pages that show the panel inline (no JavaScript, a failed module, a browser without :modal) keep the link visible
+   while the background film plays: the row is never an empty gap above the panel, and it never changes size. */
+html:not(.agent-door-js) #floor .watch-film { visibility: visible !important; }
+/* Inline, the panel sits under the film, outside it, so it never makes the hero taller and never meets the pause button. */
+#agent-panel {
+  box-sizing: border-box; width: min(28rem, 86vw); max-height: 90dvh; overflow: auto;
+  position: static; margin: 12px var(--home-gutter) 0; padding: clamp(18px, 3vw, 28px);
+  color: #eef6ed; background: #142f27; border: 1px solid #648070; border-radius: 8px;
+}
+#agent-panel:modal { position: fixed; inset: 0; margin: auto; }
+/* Pages the head script marks as enhanceable (modal dialog + :modal) keep the inline panel off screen until the trigger opens it as a modal. */
+.agent-door-js #agent-panel:not(:modal) { display: none; }
+#agent-panel::backdrop { background: rgb(3 9 7 / 78%); }
+#agent-panel h2 { margin: 0 0 18px; font: 600 28px/1.15 var(--display); color: inherit; }
+#agent-panel label, #agent-panel p { font: 500 16px/1.5 Manrope, sans-serif; }
+#agent-panel textarea {
+  display: block; box-sizing: border-box; width: 100%; min-height: 7em; margin: 8px 0 12px; padding: 10px 12px;
+  resize: vertical; border: 1px solid #648070; border-radius: 3px; background: #10231d; color: inherit; font: 15px/1.5 var(--mono);
+}
+.agent-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.agent-controls form { margin-left: auto; }
+#agent-panel button { min-height: 44px; padding: 0 16px; border: 1px solid #648070; border-radius: 3px; color: inherit; background: transparent; cursor: pointer; font: 600 16px var(--display); }
+#agent-panel .agent-copy { color: #18251f; background: #f3f4e9; }
+#agent-panel p { margin: 16px 0 0; color: #c1d4c8; }
+#agent-panel p a { margin: 0; color: inherit; text-underline-offset: 3px; }
 #floor .home-studies {
   display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
   gap: clamp(28px, 5.5vw, 100px); max-width: none;

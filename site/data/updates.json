@@ -4,6 +4,16 @@
   "about": "Every record this site publishes, newest first. A date is the record's own date, or the day it was first published in this repository.",
   "updates": [
     {
+      "key": "tool-agent-checks-mcp",
+      "experiment": null,
+      "title": "Agent Checks MCP server",
+      "kind": "Tool",
+      "text": "An MCP server that lets a coding agent run held-back checks against its own running app before it says done. It returns pass or fail with a plain symptom, never the expected answers; a run whose requests go unanswered is reported NOT COMPLETE, with the unfinished checks NOT RUN. Pilot tooling.",
+      "href": "projects/agent-checks-mcp/",
+      "source": "projects/agent-checks-mcp/",
+      "date": "2026-12-09"
+    },
+    {
       "key": "note-record-lander-backlog-results",
       "experiment": null,
       "title": "EXP 023: Once the record lander's cap defers a day, how long does the backlog take to clear?",
