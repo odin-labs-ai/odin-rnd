@@ -89,7 +89,7 @@ const htmlFiles = directory => readdirSync(directory, { withFileTypes: true }).f
   entry.isDirectory() ? htmlFiles(join(directory, entry.name)) : entry.name.endsWith('.html') ? [join(directory, entry.name)] : []);
 const meta = (html, attr, key) => { const m = new RegExp(`<meta ${attr}="${key}" content="([^"]*)">`).exec(html.split('</head>')[0]); return m ? fragmentText(m[1]) : null; };
 
-test('every built page that has a description: at most 160 characters, no two the same (404.html has none by design; at least 60 pages and the nine audited pages must have one); the nine audited pages keep their full committed og:description', { timeout: 600_000 }, () => {
+test('every built page that has a description: at most 160 characters, no two the same (404.html has none by design; at least 60 pages and the nine audited pages must have one); on the nine audited pages og:description is the full text the description was cut from', { timeout: 600_000 }, () => {
   const root = builtCopy();
   const dist = join(root, 'dist');
   const seen = new Map();
