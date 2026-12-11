@@ -44,6 +44,16 @@
       "date": "2026-12-09"
     },
     {
+      "key": "tool-verify-before-done-search",
+      "experiment": null,
+      "title": "Verify before done",
+      "kind": "Tool",
+      "text": "A Claude Code skill that teaches a coding agent to test a search feature against the running app and to say done only when every probe passes, with the counts. Pilot material; whether Claude Code picks it up on its own is not yet tested.",
+      "href": "projects/verify-before-done-search/",
+      "source": "projects/verify-before-done-search/",
+      "date": "2026-12-09"
+    },
+    {
       "key": "exp-021-results",
       "experiment": "EXP 021",
       "title": "Kill the database mid-session, does anyone notice?",

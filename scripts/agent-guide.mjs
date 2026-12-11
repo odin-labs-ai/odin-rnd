@@ -16,10 +16,11 @@ export const witnessMeasures = {
 };
 
 // Pilot tools that have no dated data file on this site yet. The agent guide lists only tools whose latest result it
-// can cite, so these are left out by name, but only while no witness record names them: once one does, the tool is
-// listed and its result is required. Any other tool without a recorded result still stops the build.
+// can cite, so these are left out by name, but only while no witness record names them. A record alone does not list
+// the tool: the build stops until a witness measure is also registered for it, and with both the tool is listed with
+// its dated result. Any other tool without a recorded result still stops the build.
 export const unrecordedTools = new Set([
-  'agent-checks-mcp', 'recommendation-tracker', 'search-settle-meter', 'pgvector-filter-recall',
+  'agent-checks-mcp', 'verify-before-done-search', 'recommendation-tracker', 'search-settle-meter', 'pgvector-filter-recall',
 ]);
 
 function required(value, what) {

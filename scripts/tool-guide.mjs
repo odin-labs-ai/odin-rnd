@@ -63,6 +63,16 @@ export const toolGuide = {
     sourceLabel: 'Server source',
     sourceHref: researchRepo + '/tree/main/tools/agent-checks-mcp',
   },
+  'verify-before-done-search': {
+    title: 'Verify before done',
+    group: 'Odin tools',
+    what: 'A Claude Code skill that has an agent test search on a same-version store, scratch data only, before saying done.',
+    use: 'Catch a missing filter, a new note search cannot find yet, or a deleted item that comes back.',
+    startLabel: 'Install the skill',
+    startHref: 'projects/verify-before-done-search/#first-step',
+    sourceLabel: 'Skill source',
+    sourceHref: researchRepo + '/tree/main/tools/skills/verify-before-done-search',
+  },
   'recommendation-tracker': {
     title: 'Recommendation tracker',
     group: 'Odin tools',
