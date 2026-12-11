@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { agentGuide, renderLlms } from './agent-guide.mjs';
+import { agentGuide, renderLlms, unrecordedTools, witnessMeasures } from './agent-guide.mjs';
 import { projects } from './witness-records.mjs';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -21,7 +21,7 @@ import { idOf, openAround } from '../site/assets/home-fold.mjs';
 const OPENED_BY_SCRIPT = ['all-experiments'];
 // Keep the first read short. Limits and correction text are required disclosures and counted separately below.
 // The former 720-word limit included a measured 158 words in Tools. Retain the remainder
-// for the rest of the homepage and limit each of the nine actionable summaries independently.
+// for the rest of the homepage and limit each tool's actionable summary independently.
 const NON_DIRECTORY_WORDS = 562;
 const WORDS_PER_TOOL = 48;
 // Measured 74 on 3 November 2026: Lane B's /journal/ redirect (PR #173) removed 46 old #journal links,
@@ -69,7 +69,7 @@ test('the built homepage exposes the featured study, tool directory, factory and
   const projects = main.slice(main.indexOf('id="projects"'), main.indexOf('id="how-we-check"'));
   const rows = [...projects.matchAll(/<article\b[^>]*class="project-row[^"]*"[^>]*>[\s\S]*?<\/article>/g)];
   // An independent count first: a row dropped from both tool-guide.mjs and the page still fails here.
-  assert.equal(rows.length, 9, 'the Tools section renders nine tool rows');
+  assert.equal(rows.length, 10, 'the Tools section renders ten tool rows');
   assert.deepEqual(rows.map(([row]) => /data-tool="([^"]+)"/.exec(row)?.[1]), Object.keys(toolGuide));
   assert.match(projects, /href="#how-we-check"/, 'Tools links to the original factory');
   const factory = main.slice(main.indexOf('id="how-we-check"'), main.indexOf('id="findings"'));
@@ -183,14 +183,14 @@ test('the enhanced home a visitor sees without opening anything is short: under 
     checked.push(key);
   }
   // Every tool row was held to its own bound: none skipped, none missing.
-  assert.equal(checked.length, 9, `the per-tool bound checked nine rows (${checked.join(', ')})`);
+  assert.equal(checked.length, 10, `the per-tool bound checked ten rows (${checked.join(', ')})`);
   assert.deepEqual(checked, Object.keys(toolGuide));
   assert.ok(all > words * 4, `under a quarter of the home's words show unopened (${words} of ${all})`);
 });
 
 test('with the agent panel inline (no JavaScript, a failed agent-door.mjs, no :modal) the home stays short: the panel has its own bound and the rest keeps the word bound', () => {
   // These pages show the handoff that the enhanced home keeps behind its trigger. The panel is one actionable block, so
-  // it gets the bound each of the nine tool rows has (WORDS_PER_TOOL); everything else is held to the same
+  // it gets the bound each tool row has (WORDS_PER_TOOL); everything else is held to the same
   // NON_DIRECTORY_WORDS as the enhanced home, so the panel never makes room for more copy elsewhere. Elements that
   // app.js may show (the drawing's two buttons, the station-unavailable note) count here as on the enhanced home; a
   // visitor without JavaScript never sees them, so that view has fewer words than this one.
@@ -394,11 +394,54 @@ test('both agent guides cite the dated measurements in the published data, in di
   const guide = JSON.parse(read('agents.json'));
   const markdown = read('llms.txt');
   const lines = markdown.split('\n').filter(line => line.startsWith('- '));
-  const tools = Object.values(toolGuide).filter(tool => tool.group === 'Odin tools');
+  // The pilot tools with no dated data file on this site are left out by name, and only those.
+  assert.deepEqual([...unrecordedTools].sort(),
+    ['agent-checks-mcp']);
+  for (const key of unrecordedTools) assert.equal(toolGuide[key]?.group, 'Odin tools', key);
+  // The exclusion holds only while no witness record names the tool. Synthetic records (never the published ones) show
+  // both sides: with a record and no measure the build stops; with a record and a measure the tool is listed in both
+  // guides with its dated result. A measure registered for the check is removed again, and any existing one restored.
+  const experiments = JSON.parse(read('data/experiments.json'));
+  const witnesses = projects.map(key => JSON.parse(read(`data/witnesses/${key}.json`)));
+  for (const key of unrecordedTools) {
+    if (witnesses.some(record => record.project === key)) continue;
+    const record = { project: key, completedAt: '2026-12-09T00:00:00Z', metrics: [{ id: 'transition-check', numerator: 1, denominator: 2 }] };
+    const had = Object.hasOwn(witnessMeasures, key), prior = witnessMeasures[key];
+    if (!had) {
+      assert.throws(() => agentGuide(experiments, [...witnesses, { project: key, metrics: [] }], guide.generatedAt),
+        new RegExp(`the witness measure for tool '${key}' is missing`), key);
+    }
+    witnessMeasures[key] = ['transition-check', 'transition checks passed'];
+    try {
+      const synthetic = agentGuide(experiments, [...witnesses, record], guide.generatedAt);
+      const listed = synthetic.tools.find(tool => tool.name === toolGuide[key].title);
+      assert.equal(listed?.latestResult.recordedAt, record.completedAt, key);
+      assert.equal(listed?.latestResult.text, '1 of 2 transition checks passed.', key);
+      const row = `- [${listed.name}](${listed.url}): ${listed.checks} [Recorded ${record.completedAt}](${listed.latestResult.dataUrl}): 1 of 2 transition checks passed.`;
+      assert.ok(renderLlms(synthetic).split('\n').includes(row), key);
+    } finally {
+      if (had) witnessMeasures[key] = prior; else delete witnessMeasures[key];
+    }
+  }
+  // The expected list follows the same rule as the guide, from the loaded witness records.
+  const tools = Object.entries(toolGuide)
+    .filter(([key, tool]) => tool.group === 'Odin tools' && !(unrecordedTools.has(key) && !witnesses.some(record => record.project === key)))
+    .map(([, tool]) => tool);
   assert.deepEqual(guide.tools.map(tool => tool.name), tools.map(tool => tool.title));
   assert.ok(markdown.startsWith('# Odin Labs R&D\n\n> ' + guide.summary));
   assert.ok(Number.isFinite(Date.parse(guide.generatedAt)));
+  // The expected metric of each published witness tool, pinned here independently of the guide's own table.
   const metricIds = { 'Test Witness': 'defects-detected', 'Migration Witness': 'declared-preservation', 'CI Witness': 'controlled-corrections' };
+  // Known-red: a guide table that points a published tool at another metric fails here.
+  assert.deepEqual(Object.fromEntries(projects.map(key => [toolGuide[key].title, witnessMeasures[key]?.[0]])), metricIds);
+  // A tool's witness result must come from that tool's own record: the record's project is the tool's key.
+  const citesOwnRecord = (tool, record) => record.project === Object.keys(toolGuide).find(key => toolGuide[key].title === tool.name);
+  const witnessCited = guide.tools.filter(tool => tool.latestResult.dataUrl.includes('data/witnesses/'));
+  assert.ok(witnessCited.length >= 2, 'at least two tools cite witness records');
+  // Known-red: two tools that cite each other's records fail the tie.
+  const recordOf = tool => JSON.parse(read(tool.latestResult.dataUrl.slice(guide.site.length)));
+  assert.equal(citesOwnRecord(witnessCited[0], recordOf(witnessCited[1])), false);
+  assert.equal(citesOwnRecord(witnessCited[1], recordOf(witnessCited[0])), false);
   for (const [i, tool] of guide.tools.entries()) {
     const { text, dataUrl, recordedAt } = tool.latestResult;
     assert.ok(dataUrl.startsWith(guide.site + 'data/'));
@@ -411,6 +454,7 @@ test('both agent guides cite the dated measurements in the published data, in di
     } else if (tool.name === 'Odin R&D experiment runner') {
       numbers = [record.runs.filter(run => run.passed).length, record.runs.length];
     } else {
+      assert.ok(citesOwnRecord(tool, record), tool.name);
       const metric = record.metrics.find(metric => metric.id === metricIds[tool.name]);
       numbers = [metric.numerator, metric.denominator];
     }
