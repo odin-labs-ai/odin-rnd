@@ -52,16 +52,16 @@ test('the glossary: at least the plan\'s terms, each a plain definition of one o
   assert.match(entries.find(e => e.id === 'record-hash').definition, /does not show that the experiment was right or that a claim is true|not that the experiment was right/);
 });
 
-test('every glossary anchor exists and is linked: the index lists each entry once, and every glossary link lands on one', () => {
+test('every glossary anchor exists and is linked: the index lists each entry once, and every glossary link on the methods page and the home page lands on one', () => {
   const ids = new Set(glossaryEntries(html).map(e => e.id));
   const index = html.match(/<nav class="glossary-index"[\s\S]*?<\/nav>/)?.[0] ?? '';
   const listed = [...index.matchAll(/href="#glossary-([a-z0-9-]+)"/g)].map(m => m[1]);
   assert.deepEqual([...listed].sort(), [...ids].sort(), 'the index links every entry, and only entries');
   assert.equal(new Set(listed).size, listed.length, 'each entry once in the index');
-  // Every glossary link in the sources: the methods page itself and the home.
+  // The glossary links in two sources only: the methods page itself and the home (the as-built test below covers the rest).
   const home = readFileSync('site/index.html', 'utf8');
   const links = [...html.matchAll(/href="#glossary-([a-z0-9-]+)"/g), ...home.matchAll(/href="methods\/#glossary-([a-z0-9-]+)"/g)].map(m => m[1]);
-  assert.deepEqual(links.filter(id => !ids.has(id)), [], 'glossary links with no entry');
+  assert.deepEqual(links.filter(id => !ids.has(id)), [], 'glossary links on the methods page or the home page with no entry');
 });
 
 test('the page opens in plain words: none of the banned lab words, short sentences, and the five things it must say', () => {
