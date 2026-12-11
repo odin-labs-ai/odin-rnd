@@ -746,7 +746,7 @@ function workflowGrammarViolations(text) {
   const bad = [];
   for (const line of text.split('\n')) {
     if (/^\s*(#.*)?$/.test(line)) continue;
-    const m = /^(\s*)(-\s+)?([A-Za-z_][A-Za-z0-9_-]*):(?:\s+(.*))?$/.exec(line);
+    const m = /^(\s*)(-\s+)?([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$/.exec(line); // YAML's value separator is space/tab only
     if (!m || !PR_TEXT_KEYS.has(m[3])) { bad.push(line); continue; }
     // No backslash on any key line: a YAML escape ("\x24{{", "$") is the only way a scalar's DECODED value can
     // differ from its source text here (single quotes only fold '' to ', and multi-line scalars fail the line form
@@ -754,7 +754,15 @@ function workflowGrammarViolations(text) {
     if (line.includes('\\')) { bad.push(line); continue; }
     const value = (m[4] ?? '').replace(/\s+#.*$/, '').trim();
     const flow = PR_TEXT_FLOW_VALUES.get(m[3]);
-    if (/^[&*!|>{\[]/.test(value) && !(flow && flow.test(value))) bad.push(line);
+    if (/^[&*!|>{\[]/.test(value) && !(flow && flow.test(value))) { bad.push(line); continue; }
+    // A value that opens a quoted scalar must close it on this same line (odin-labs recheck row 78c64408, #4): a
+    // multi-line quoted scalar would carry its continuation lines past this per-line reader, and a continuation
+    // starting with '#' is scalar content, not a comment, so the comment skip above would hide it.
+    // Read on the RAW value (a '#' inside quotes is content, so the comment strip above does not apply to it).
+    // YAML separates with spaces and tabs only: a no-break space (U+00A0) is scalar content, so never String#trim().
+    const raw = (m[4] ?? '').replace(/^[ \t]+|[ \t]+$/g, '');
+    if (/^"/.test(raw) && !/^"[^"]*"(?:\s+#.*)?$/.test(raw)) { bad.push(line); continue; }
+    if (/^'/.test(raw) && !/^'(?:[^']|'')*'(?:\s+#.*)?$/.test(raw)) bad.push(line);
   }
   return bad;
 }
@@ -768,9 +776,15 @@ test('the workflow grammar refuses a condition in every YAML spelling, and anyth
     '      - name: x\n        If: always()', '      - name: x\n        continue-on-error: true', '---',
     '        run: "\\x24{{ github.event.workflow_run.head_branch }}"', '        run: echo "\\u0024{{ toJSON(github.event) }}"',
     '        GH_TOKEN: "\\${{ github.token }}"',
+    // multi-line quoted scalars: the continuation is content even when it starts with '#'
+    '      - name: "x\n        # ${{ github.event.workflow_run.head_branch }}"',
+    "      - name: 'x\n        # ${{ github.event.workflow_run.head_branch }}'",
+    '        run: "echo x', "        run: 'echo x",
   ]) assert.notDeepEqual(workflowGrammarViolations(steps(bad)), [], bad);
   for (const ok of ['      - name: Lay out the title', '        run: echo "if: not a key" && true # comment', '      # if: a comment',
-    'permissions: {}', "    workflows: ['Pull request text request']", '    types: [opened, edited, synchronize, reopened]'])
+    'permissions: {}', "    workflows: ['Pull request text request']", '    types: [opened, edited, synchronize, reopened]',
+    '      - name: "a complete quoted name"', "      - name: 'it''s complete'", '      - name: "Build #42"',
+    '      - name: \u00a0"Draft'])
     assert.deepEqual(workflowGrammarViolations(steps(ok)), [], ok);
 });
 
