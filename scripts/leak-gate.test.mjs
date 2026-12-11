@@ -746,7 +746,7 @@ function workflowGrammarViolations(text) {
   const bad = [];
   for (const line of text.split('\n')) {
     if (/^\s*(#.*)?$/.test(line)) continue;
-    const m = /^(\s*)(-\s+)?([A-Za-z_][A-Za-z0-9_-]*):(?:\s+(.*))?$/.exec(line);
+    const m = /^(\s*)(-\s+)?([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$/.exec(line); // YAML's value separator is space/tab only
     if (!m || !PR_TEXT_KEYS.has(m[3])) { bad.push(line); continue; }
     // No backslash on any key line: a YAML escape ("\x24{{", "$") is the only way a scalar's DECODED value can
     // differ from its source text here (single quotes only fold '' to ', and multi-line scalars fail the line form
@@ -759,7 +759,8 @@ function workflowGrammarViolations(text) {
     // multi-line quoted scalar would carry its continuation lines past this per-line reader, and a continuation
     // starting with '#' is scalar content, not a comment, so the comment skip above would hide it.
     // Read on the RAW value (a '#' inside quotes is content, so the comment strip above does not apply to it).
-    const raw = (m[4] ?? '').trim();
+    // YAML separates with spaces and tabs only: a no-break space (U+00A0) is scalar content, so never String#trim().
+    const raw = (m[4] ?? '').replace(/^[ \t]+|[ \t]+$/g, '');
     if (/^"/.test(raw) && !/^"[^"]*"(?:\s+#.*)?$/.test(raw)) { bad.push(line); continue; }
     if (/^'/.test(raw) && !/^'(?:[^']|'')*'(?:\s+#.*)?$/.test(raw)) bad.push(line);
   }
@@ -782,7 +783,8 @@ test('the workflow grammar refuses a condition in every YAML spelling, and anyth
   ]) assert.notDeepEqual(workflowGrammarViolations(steps(bad)), [], bad);
   for (const ok of ['      - name: Lay out the title', '        run: echo "if: not a key" && true # comment', '      # if: a comment',
     'permissions: {}', "    workflows: ['Pull request text request']", '    types: [opened, edited, synchronize, reopened]',
-    '      - name: "a complete quoted name"', "      - name: 'it''s complete'"])
+    '      - name: "a complete quoted name"', "      - name: 'it''s complete'", '      - name: "Build #42"',
+    '      - name: \u00a0"Draft'])
     assert.deepEqual(workflowGrammarViolations(steps(ok)), [], ok);
 });
 
