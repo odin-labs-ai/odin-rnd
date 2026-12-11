@@ -79,10 +79,12 @@
   "why-open-the-floor": ["evaluation", "agents"]
  },
  "tools": {
+  "agent-checks-mcp": ["agents", "databases", "evaluation"],
   "ci-witness": ["infrastructure", "evaluation"],
   "laya-browser": ["models"],
   "migration-witness": ["evaluation", "architecture"],
   "pgvector-filter-recall": ["databases", "evaluation"],
+  "recommendation-tracker": ["models", "agents", "databases"],
   "search-settle-meter": ["databases", "evaluation"],
   "test-witness": ["evaluation", "infrastructure"]
  }

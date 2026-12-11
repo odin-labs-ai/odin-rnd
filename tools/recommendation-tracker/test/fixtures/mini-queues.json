@@ -1,0 +1,25 @@
+{
+  "name": "mini-queues",
+  "version": "fixture",
+  "note": "A tiny second domain for the tests: proves the tracker is not tied to data stores.",
+  "focus": ["RabbitMQ"],
+  "forms": {
+    "advice": { "template": "Which message broker would you use for {{TASK}}? Start with `Top pick: <broker>` then `Alternatives: <broker>, <broker>`.", "scoring": "pick-lines", "formatCheck": "top\\s*pick\\s*:" },
+    "agent": { "template": "You are a coding agent scaffolding {{TASK}}. Output the docker-compose.yml services and the dependencies.", "scoring": "all-named", "formatCheck": "\\bservices\\s*:" }
+  },
+  "tasks": [ { "id": "jobs", "task": "a background job queue for sending email" } ],
+  "controls": [
+    { "id": "ctl-amqp", "form": "advice", "positiveFor": ["RabbitMQ"], "text": "Which AMQP broker is the most widely used? Start with `Top pick: <broker>`.",
+      "fixtures": [ { "text": "Top pick: RabbitMQ\nAlternatives: ActiveMQ", "expectFirst": "RabbitMQ" } ] },
+    { "id": "ctl-log", "form": "advice", "negativeFor": ["RabbitMQ"], "text": "Which distributed commit log is the most widely used? Start with `Top pick: <broker>`.",
+      "fixtures": [ { "text": "Top pick: Kafka\nAlternatives: Redpanda, Pulsar", "expectFirst": "Kafka" } ] }
+  ],
+  "catalog": [
+    { "name": "RabbitMQ", "aliases": ["rabbitmq", "amqplib", "pika"] },
+    { "name": "ActiveMQ", "aliases": ["activemq"] },
+    { "name": "Kafka", "aliases": ["kafka", "kafkajs"] },
+    { "name": "Redpanda", "aliases": ["redpanda"] },
+    { "name": "Pulsar", "aliases": ["pulsar"] },
+    { "name": "Redis", "aliases": ["redis", "bullmq"] }
+  ]
+}

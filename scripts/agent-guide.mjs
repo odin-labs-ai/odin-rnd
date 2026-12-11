@@ -2,9 +2,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { projects } from './witness-records.mjs';
-import { SITE_ORIGIN as site } from './site-header.mjs';
 import { toolGuide } from './tool-guide.mjs';
 
+// The guide names the research host, where the site lives since 2026-12-07 (the legacy Pages origin redirects there),
+// whichever build made the page: an agent given the prompt should never take a redirect to reach a data file.
+export const GUIDE_ORIGIN = 'https://research.odin-labs.ai/';
+const site = GUIDE_ORIGIN;
 const source = 'https://github.com/odin-labs-ai/odin-rnd';
 export const witnessMeasures = {
   'test-witness': ['defects-detected', 'seeded invoice defects caught by the strong test suite'],
@@ -16,7 +19,7 @@ export const witnessMeasures = {
 // can cite, so these are left out by name, but only while no witness record names them: once one does, the tool is
 // listed and its result is required. Any other tool without a recorded result still stops the build.
 export const unrecordedTools = new Set([
-  'search-settle-meter', 'pgvector-filter-recall',
+  'agent-checks-mcp', 'recommendation-tracker', 'search-settle-meter', 'pgvector-filter-recall',
 ]);
 
 function required(value, what) {
@@ -26,19 +29,22 @@ function required(value, what) {
 
 function latestResult(key, experiments, witnesses) {
   if (key === '001' || key === '000') {
-    const run = required(experiments.runs.find(run => run.id === 'module-layering'), "experiments run 'module-layering'");
+    const runs = required(experiments.runs, 'the experiments runs');
+    const recordedAt = required(experiments.completedAt, 'completedAt of the experiments record');
+    const run = required(runs.find(run => run.id === 'module-layering'), "experiments run 'module-layering'");
     const text = key === '001'
-      ? `TypeScript import fixture: GREEN ${run.cleanScore} on the clean tree, RED ${run.driftScore} on the forbidden import.`
-      : `${experiments.runs.filter(run => run.passed).length} of ${experiments.runs.length} packaged examples distinguished clean and rule-breaking inputs.`;
-    return { text, dataUrl: site + 'data/experiments.json', recordedAt: experiments.completedAt };
+      ? `TypeScript import fixture: GREEN ${required(run.cleanScore, "cleanScore of experiments run 'module-layering'")} on the clean tree, RED ${required(run.driftScore, "driftScore of experiments run 'module-layering'")} on the forbidden import.`
+      : `${runs.filter(run => run.passed).length} of ${runs.length} packaged examples distinguished clean and rule-breaking inputs.`;
+    return { text, dataUrl: site + 'data/experiments.json', recordedAt };
   }
   const [metricId, description] = required(witnessMeasures[key], `the witness measure for tool '${key}'`);
   const record = required(witnesses.find(record => record.project === key), `witness record '${key}'`);
-  const metric = required(record.metrics.find(metric => metric.id === metricId), `metric '${metricId}' in witness record '${key}'`);
+  const what = `metric '${metricId}' in witness record '${key}'`;
+  const metric = required(required(record.metrics, `metrics of witness record '${key}'`).find(metric => metric.id === metricId), what);
   return {
-    text: `${metric.numerator} of ${metric.denominator} ${description}.`,
+    text: `${required(metric.numerator, 'numerator of ' + what)} of ${required(metric.denominator, 'denominator of ' + what)} ${description}.`,
     dataUrl: site + `data/witnesses/${key}.json`,
-    recordedAt: record.completedAt,
+    recordedAt: required(record.completedAt, `completedAt of witness record '${key}'`),
   };
 }
 
