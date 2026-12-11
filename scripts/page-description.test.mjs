@@ -89,13 +89,14 @@ const htmlFiles = directory => readdirSync(directory, { withFileTypes: true }).f
   entry.isDirectory() ? htmlFiles(join(directory, entry.name)) : entry.name.endsWith('.html') ? [join(directory, entry.name)] : []);
 const meta = (html, attr, key) => { const m = new RegExp(`<meta ${attr}="${key}" content="([^"]*)">`).exec(html.split('</head>')[0]); return m ? fragmentText(m[1]) : null; };
 
-test('every built page: a description of at most 160 characters, no two the same; og:description keeps the full text', { timeout: 600_000 }, () => {
+test('every built page that has a description: at most 160 characters, no two the same (404.html has none by design; at least 60 pages and the nine audited pages must have one); og:description keeps the full text', { timeout: 600_000 }, () => {
   const root = builtCopy();
   const dist = join(root, 'dist');
   const seen = new Map();
   for (const file of htmlFiles(dist)) {
     const label = relative(dist, file).split(sep).join('/');
     const description = meta(readFileSync(file, 'utf8'), 'name', 'description');
+    // Deliberate skip: site-chrome addOpenGraph builds og:description from the title, or a fixed 404 sentence, for a page with no description.
     if (description === null) continue;
     assert(description.length > 0 && description.length <= DESCRIPTION_LIMIT, `${label}: ${description.length} characters: ${description}`);
     assert(!seen.has(description), `${label} and ${seen.get(description)} have the same description`);
