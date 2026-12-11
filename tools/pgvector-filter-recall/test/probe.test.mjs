@@ -208,8 +208,9 @@ test('the probe refuses a schema that already exists and an old pgvector with it
   assert.doesNotMatch(renderText(r0), /remove it/);
   const r2 = await runProbe(fakePg({ pgvector: '0.7.4' }), small());
   assert.match(r2.error, /no hnsw.iterative_scan/);
-  assert.equal(r2.schemaCreated, true, 'this refusal comes after CREATE SCHEMA, so the schema is the run\'s own');
-  assert.match(renderText(r2), /scratch schema pgfr_test was created by this run and is left in place: remove it/);
+  // code round pos 13: the version is known before any DDL, so this refusal creates nothing
+  assert.equal(r2.schemaCreated, false, 'the iterative-scan refusal comes before CREATE SCHEMA');
+  assert.match(renderText(r2), /this run created no scratch schema/);
   const r3 = await runProbe(fakePg({ pgvector: '0.7.4' }), small({ iterative: ['off'] }));
   assert.equal(r3.error, undefined);
 });
@@ -225,7 +226,8 @@ test('connections: env or file, never argv; the report names the source, never t
   assert.throws(() => resolvePgUri({ env: { PG_URI: 'postgresql://a@env/d' }, connectionFile: '/c', readFile }), /two connection sources; unset one \(env PG_URI and --connection-file\)$/);
   assert.throws(() => resolvePgUri({ env: { PG_URI: 'postgresql://a@env/d', PG_CONNECTION_FILE: '/c' }, readFile }), /two connection sources; unset one \(env PG_URI and env PG_CONNECTION_FILE\)$/);
   assert.deepEqual(reads, [], 'refused before reading the file');
-  assert.equal(resolvePgUri({ env: { PG_CONNECTION_FILE: '/c' }, connectionFile: '/d', readFile }).source, '--connection-file');
+  assert.throws(() => resolvePgUri({ env: { PG_CONNECTION_FILE: '/c' }, connectionFile: '/d', readFile }), /two connection sources; unset one \(--connection-file and env PG_CONNECTION_FILE\)$/);
+  assert.equal(resolvePgUri({ env: {}, connectionFile: '/d', readFile }).source, '--connection-file');
   assert.equal(resolvePgUri({ env: { PG_CONNECTION_FILE: 'c.env' }, readFile }).file, 'c.env', 'the file path is returned for the output check, not printed');
   assert.ok(argvCarriesSecret([('--x=' + cred('postgres', 'u', 'p') + 'h/d')]) && !argvCarriesSecret(['--connection-file', 'c.env']));
 });

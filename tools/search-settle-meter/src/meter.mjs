@@ -93,7 +93,15 @@ export async function measureSettle(adapter, {
       firstSearches++;
       for (;;) {
         const pending = adapter.probe(i, v);
-        const found = await within(pending, deadline - now());
+        let found;
+        try {
+          found = await within(pending, deadline - now());
+        } catch (e) {
+          // A search that fails after its deadline (before the deadline timer fired) is a timeout sample too; the run
+          // then stops with the search's error, as when the failure arrives during the grace period.
+          if (now() > deadline) { timeouts.push(i); onProbe({ i, timeout: true }); }
+          throw e;
+        }
         const t = now();
         const dt = t - t0;
         if (found === LATE) {
@@ -175,7 +183,7 @@ export function renderText(r) {
     // The create was sent but its reply was lost: the name may belong to another run (if the schema already existed
     // and the lost reply was the refusal), so it is named for inspection only and no removal is recommended.
     const { creation, ...name } = r.scratch;
-    lines.push(`  scratch NOT confirmed (inspect it, do not remove it on the strength of this report): ${Object.entries(name).map(([k, v]) => `${k} ${v}`).join(', ')}. The create was sent but got no reply. That it exists does not prove this run created it (another run may own the name); confirm ownership independently before removing anything.`);
+    lines.push(`  scratch NOT confirmed (inspect it, do not remove it on the strength of this report): ${Object.entries(name).map(([k, v]) => `${k} ${v}`).join(', ')}. The create ended without a confirmed result (a lost reply or a session-ending error). That it exists does not prove this run created it (another run may own the name); confirm ownership independently before removing anything.`);
   } else if (r.scratch) lines.push(`  scratch left in place (remove it when done): ${Object.entries(r.scratch).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   if (r.timeouts.length) lines.push(`  timeouts: ${r.timeouts.length} (${r.timeouts.slice(0, 10).join(', ')}${r.timeouts.length > 10 ? ', ...' : ''})`);
   if (r.teardownError) lines.push(`  teardown: ${r.teardownError} (the connection may still be open)`);

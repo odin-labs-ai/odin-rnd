@@ -151,6 +151,9 @@ export function parseArgs(argv, { now = Date.now(), rand = Math.random } = {}) {
 // A driver error code is safe to show (ECONNREFUSED, 28P01); the driver's message can carry the host or user.
 const safeCode = (e) => (/^[A-Z0-9_]{2,40}$/.test(e?.code ?? '') ? ` (${e.code})` : '');
 export const CONNECT_TIMEOUT_MS = 10_000;
+// The close at the end of a run waits at most this long before the socket is destroyed and the close is reported
+// as failed (could not close the connection ... (CLOSE_TIMEOUT)).
+export const CLOSE_TIMEOUT_MS = 10_000;
 // Every statement of the run is bounded. lock_timeout: a statement waiting on another session's lock (a CREATE
 // SCHEMA behind an open transaction) fails after 30 s. statement_timeout: the server cancels any statement after
 // 1 h (an HNSW build is the longest; the defaults take about 80 s in all). query_timeout: the driver gives up a
@@ -162,7 +165,7 @@ export const SESSION_TIMEOUTS = { lock_timeout: SESSION.lock_timeout, statement_
 // win). `options` carries search_path = pg_catalog, public as a startup parameter (src/sql.mjs SESSION).
 export const clientConfig = (uri) => ({ connectionString: uri, connectionTimeoutMillis: CONNECT_TIMEOUT_MS, ...SESSION_TIMEOUTS, options: SESSION_OPTIONS });
 
-export async function main(argv, { env = process.env, log = console.log, err = console.error, makeClient } = {}) {
+export async function main(argv, { env = process.env, log = console.log, err = console.error, makeClient, closeTimeoutMs = CLOSE_TIMEOUT_MS } = {}) {
   const p = parseArgs(argv);
   if (p.help) { log('see the header of bin/pgvector-filter-recall.mjs or README.md'); return 0; }
   if (p.error) { err(p.error); return 2; }
@@ -197,13 +200,21 @@ export async function main(argv, { env = process.env, log = console.log, err = c
   let report;
   let closeError = null;
   try { report = await runProbe(client, p.cfg, { log: (s) => err(s) }); } finally {
-    try { await client.end(); } catch (e) { closeError = `could not close the connection from ${r.source}${safeCode(e)}`; }
+    // The close is bounded: a peer that stops answering during shutdown cannot keep the report from being written.
+    // After closeTimeoutMs the socket is destroyed and the close counts as failed.
+    let timer;
+    try {
+      await Promise.race([client.end(), new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error('close timed out'), { code: 'CLOSE_TIMEOUT' })), closeTimeoutMs); })]);
+    } catch (e) {
+      closeError = `could not close the connection from ${r.source}${safeCode(e)}`;
+      if (e?.code === 'CLOSE_TIMEOUT') client.connection?.stream?.destroy?.();
+    } finally { clearTimeout(timer); }
   }
   // the driver rejects the pending query with the same error it emits, so the run's own error text is replaced.
-  // A close that fails after a clean run is the run's error (exit 1): the measured cells stay in the report, but
-  // the session's end was not confirmed, so the gate does not pass.
+  // A close that fails is an error too (exit 1), kept next to any earlier error: the measured cells stay in the
+  // report, but the session's end was not confirmed, so the gate does not pass.
   if (lost) report.error = lost;
-  else if (closeError && !report.error) report.error = closeError;
+  if (closeError) report.error = report.error ? `${report.error}; ${closeError}` : closeError;
   report.target = target;
   report.gateFailures = report.error ? [] : gate(report.rows, p.gate);
   log(renderText(report));

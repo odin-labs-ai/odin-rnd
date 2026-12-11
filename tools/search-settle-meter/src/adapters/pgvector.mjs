@@ -8,9 +8,10 @@
 // The settings are made once at the end of setup, for the session of the run's own connection, so a probe times its
 // SELECT alone. The plan is NOT checked: a hit shows the query returned the row, not which plan served it. This is a
 // lag meter, not an index tester.
-// The session starts with search_path = pg_catalog, public (a startup parameter, like the timeouts), so the `<=>`,
-// `::vector` and `=` that the DDL and the search name unqualified resolve in pg_catalog or public only; the README's
-// Limits line states the assumption that public is not writable by an untrusted user.
+// The session starts with search_path = pg_catalog, public (a startup parameter, like the timeouts), so the `<=>` and
+// `=` that the search names unqualified resolve in pg_catalog or public only (functions and operators are never looked
+// up in the temporary schema); every type and operator class is schema-qualified. The README's Limits line states the
+// assumption that public is not writable by an untrusted user.
 // Prerequisite: the `vector` extension must already be installed in the database, in schema public, and the `vector`
 // type that resolves on the connection's search_path must be that extension's type (checked by OID). The meter does not install it (an extension is database-wide, outside the scratch
 // schema); setup fails with a clear message, before any scratch is created, when either is not the case.
@@ -38,8 +39,8 @@ export const SERVER_VERSION = "SELECT pg_catalog.current_setting('server_version
 export const NOT_IN_PUBLIC = 'the vector extension is not installed in schema public; the tool connects with search_path pg_catalog, public and requires it there. Nothing was created.';
 // The session the meter asks for at connect, as startup parameters (source: client, so a role or database default
 // cannot override them). search_path is pg_catalog first, then public, where the vector extension must live: every
-// unqualified name (`<=>`, `::vector`, `=` in the search, any function) resolves in pg_catalog or public and nowhere
-// else. checkSession() reads all three back on the meter's own session before any DDL.
+// unqualified operator or function (`<=>`, `=` in the search) resolves in pg_catalog or public and nowhere else. The
+// SHOW check reads all three back on the meter's own session before any DDL.
 export const SESSION_OPTIONS = '-c search_path=pg_catalog,public';
 // The one accepted `SHOW search_path` value: the exact string PostgreSQL echoes for the startup value above. No
 // trim, no split, no quote stripping (a trim would also drop a non-ASCII space such as U+00A0, which PostgreSQL
@@ -133,9 +134,12 @@ export function pgvectorAdapter({ uri, dims, schema = `settle_meter_${Date.now()
           throw e;
         }
         created = { schema };
-        await setupQuery(`CREATE TABLE ${T} (probe integer NOT NULL, embedding vector(${dims}) NOT NULL)`);
+        // Every type and operator class is schema-qualified (pg_catalog.int4, public.vector), as in
+        // tools/pgvector-filter-recall: a session's temporary schema is searched first for type names, so an
+        // unqualified type could resolve there.
+        await setupQuery(`CREATE TABLE ${T} (probe pg_catalog.int4 NOT NULL, embedding public.vector(${dims}) NOT NULL)`);
         const t0 = Date.now();
-        await setupQuery(`CREATE INDEX ON ${T} USING hnsw (embedding vector_cosine_ops)`);
+        await setupQuery(`CREATE INDEX ON ${T} USING hnsw (embedding public.vector_cosine_ops)`);
         const indexReadyMs = Date.now() - t0;
         // The server version through the qualified read; the extension version is the one already read above.
         const serverVersion = (await setupQuery(SERVER_VERSION)).rows[0]?.v;
@@ -147,12 +151,12 @@ export function pgvectorAdapter({ uri, dims, schema = `settle_meter_${Date.now()
     },
     async write(id, vector) {
       try {
-        await client.query(`INSERT INTO ${T} (probe, embedding) VALUES ($1, $2::vector)`, [id, lit(vector)]);
+        await client.query(`INSERT INTO ${T} (probe, embedding) VALUES ($1, $2::public.vector)`, [id, lit(vector)]);
       } catch (e) { throw fail('write', e); }
     },
     async probe(id, vector) {
       try {
-        const r = await client.query(`SELECT probe FROM ${T} WHERE probe = $1 ORDER BY embedding <=> $2::vector LIMIT 1`, [id, lit(vector)]);
+        const r = await client.query(`SELECT probe FROM ${T} WHERE probe = $1 ORDER BY embedding <=> $2::public.vector LIMIT 1`, [id, lit(vector)]);
         return r.rows.length === 1 && r.rows[0].probe === id;
       } catch (e) { throw fail('search', e); }
     },

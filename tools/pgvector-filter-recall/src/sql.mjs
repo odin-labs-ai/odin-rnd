@@ -56,7 +56,9 @@ export function ddl({ schema, dims }) {
   assertInt('dims', dims, 1, 16000);
   return [
     `CREATE SCHEMA ${schema}`,
-    `CREATE TABLE ${schema}.items (id integer PRIMARY KEY, scope text NOT NULL, embedding vector(${dims}) NOT NULL)`,
+    // every type name is schema-qualified: PostgreSQL searches the session's temporary schema first for an
+    // unqualified type name, so a temporary type named text (or int4, or vector) could otherwise stand in
+    `CREATE TABLE ${schema}.items (id pg_catalog.int4 PRIMARY KEY, scope pg_catalog.text NOT NULL, embedding public.vector(${dims}) NOT NULL)`,
     // A plain btree on the filter column, as a real table has: it gives the planner arm a non-vector path.
     `CREATE INDEX ON ${schema}.items (scope)`,
   ];
@@ -74,7 +76,7 @@ export function buildIndexSql({ schema, build, m, efConstruction }) {
   return [
     `CREATE TABLE ${t} (LIKE ${schema}.items INCLUDING ALL)`,
     `INSERT INTO ${t} SELECT * FROM ${schema}.items ORDER BY id`,
-    `CREATE INDEX ${buildTable(build)}_hnsw ON ${t} USING hnsw (embedding vector_cosine_ops) WITH (m = ${m}, ef_construction = ${efConstruction})`,
+    `CREATE INDEX ${buildTable(build)}_hnsw ON ${t} USING hnsw (embedding public.vector_cosine_ops) WITH (m = ${m}, ef_construction = ${efConstruction})`,
     `ANALYZE ${t}`,
   ];
 }
@@ -88,8 +90,8 @@ export function query({ schema, table, form, scoped }) {
   const where = scoped ? 'WHERE scope = $2' : '';
   const kParam = scoped ? '$3' : '$2';
   const from = `${schema}.${table}`;
-  if (form === 'exact') return `SELECT id, (embedding <=> $1::vector) AS d FROM ${from} ${where} ORDER BY d, id LIMIT ${kParam}`.replace(/\s+/g, ' ');
-  if (form === 'index') return `SELECT id, (embedding <=> $1::vector) AS d FROM ${from} ${where} ORDER BY embedding <=> $1::vector LIMIT ${kParam}`.replace(/\s+/g, ' ');
+  if (form === 'exact') return `SELECT id, (embedding <=> $1::public.vector) AS d FROM ${from} ${where} ORDER BY d, id LIMIT ${kParam}`.replace(/\s+/g, ' ');
+  if (form === 'index') return `SELECT id, (embedding <=> $1::public.vector) AS d FROM ${from} ${where} ORDER BY embedding <=> $1::public.vector LIMIT ${kParam}`.replace(/\s+/g, ' ');
   throw new ProbeError(`unknown form ${form}`);
 }
 
@@ -99,7 +101,7 @@ export function query({ schema, table, form, scoped }) {
 export function postFilterQuery({ schema, table }) {
   assertIdent(schema);
   assertIdent(table);
-  return `SELECT id, d FROM (SELECT id, scope, (embedding <=> $1::vector) AS d FROM ${schema}.${table} ORDER BY embedding <=> $1::vector LIMIT $3) top WHERE scope = $2 ORDER BY d`.replace(/\s+/g, ' ');
+  return `SELECT id, d FROM (SELECT id, scope, (embedding <=> $1::public.vector) AS d FROM ${schema}.${table} ORDER BY embedding <=> $1::public.vector LIMIT $3) top WHERE scope = $2 ORDER BY d`.replace(/\s+/g, ' ');
 }
 
 // Session settings for one cell. `forced` switches off the non-HNSW paths that can still produce an ordered

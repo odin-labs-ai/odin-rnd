@@ -15,19 +15,27 @@ import { main } from '../bin/search-settle-meter.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const quiet = () => { const out = []; return { out, log: (s) => out.push(s), err: (s) => out.push(s) }; };
 
-// ---- pos 23: --connection-file takes precedence over PG_CONNECTION_FILE / ATLAS_CONNECTION_FILE ------------------
-test('pos 23: with --connection-file and the target\'s connection-file variable both set, only the flag\'s file is read', () => {
+// ---- pos 23: --connection-file together with PG_CONNECTION_FILE / ATLAS_CONNECTION_FILE is two sources -----------
+test('pos 23: with --connection-file and the target\'s connection-file variable both set, neither file is read: refused', () => {
   for (const [target, key, fileVar, uri] of [
     ['pgvector', 'PG_URI', 'PG_CONNECTION_FILE', 'postgresql://flag.example:5432/flagdb'],
     ['atlas', 'ATLAS_URI', 'ATLAS_CONNECTION_FILE', 'mongodb://flag.example:27017/'],
   ]) {
     const reads = [];
     const files = { 'flag.env': `${key}=${uri}\n`, 'var.env': `${key}=${uri.replace('flag', 'other')}\n` };
-    const r = resolveUri(target, { env: { [fileVar]: 'var.env' }, connectionFile: 'flag.env', readFile: (p) => { reads.push(p); return files[p]; } });
-    assert.deepEqual(reads, ['flag.env'], `${target}: read ${JSON.stringify(reads)}`);
-    assert.equal(r.uri, uri);
-    assert.equal(r.source, '--connection-file');
+    assert.throws(
+      () => resolveUri(target, { env: { [fileVar]: 'var.env' }, connectionFile: 'flag.env', readFile: (p) => { reads.push(p); return files[p]; } }),
+      new RegExp(`^Error: two connection sources \\(--connection-file and env ${fileVar}\\); unset one$`),
+    );
+    assert.deepEqual(reads, [], `${target}: read ${JSON.stringify(reads)}`);
   }
+});
+
+test('pos 23: the CLI exits 2 for two connection files, before the report file is claimed', async () => {
+  const q = quiet();
+  const code = await main(['--target', 'pgvector', '--connection-file', 'flag.env'], { ...q, env: { PG_CONNECTION_FILE: 'var.env' } });
+  assert.equal(code, 2);
+  assert.equal(q.out.join('\n'), 'two connection sources (--connection-file and env PG_CONNECTION_FILE); unset one');
 });
 
 // ---- pos 34: the CLI wires --give-up-ms into the client's statement_timeout ------------------------------------
@@ -84,16 +92,39 @@ test('pos 28: lock_timeout and statement_timeout are still the configured values
 });
 
 // ---- pos 35: the live shadow cleanup is a RESET after the SET, and it is verified --------------------------------
-test('pos 35: the live shadow case runs exactly one IN DATABASE SET, then one IN DATABASE RESET, then checks the setting', () => {
+test('pos 35 / 27 (e4a5f19): the live shadow case refuses an existing setting, sets the shadow, RESETs only, and verifies none is left', () => {
   const src = readFileSync(join(here, 'live-support.mjs'), 'utf8');
   const code = src.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
-  const sets = [...code.matchAll(/ALTER ROLE CURRENT_USER IN DATABASE \$\{db\} SET search_path/g)];
-  const resets = [...code.matchAll(/ALTER ROLE CURRENT_USER IN DATABASE \$\{db\} RESET search_path/g)];
-  assert.equal(sets.length, 1, 'expected exactly one SET');
-  assert.equal(resets.length, 1, 'expected exactly one RESET');
-  assert.ok(sets[0].index < resets[0].index, 'the RESET must come after the SET');
-  const verify = code.indexOf('leftover = await other.query(ROLE_DB_SEARCH_PATH)');
-  assert.ok(verify > resets[0].index, 'the cleanup is not verified after the RESET');
-  assert.match(code, /assert\.equal\(leftover, 0,/);
-  assert.match(code, /pg_catalog\.pg_db_role_setting/);
+  const at = (s) => { const i = code.indexOf(s); assert.ok(i >= 0, `missing: ${s}`); return i; };
+  const refuse = at('refuseExistingRolePath(await readRolePath(other));');
+  const firstCreate = at('CREATE SCHEMA ${shadow}');
+  const setShadow = at('ALTER ROLE CURRENT_USER IN DATABASE ${db} SET search_path = ${shadow}, pg_catalog, public');
+  const reset = at('await other.query(`ALTER ROLE CURRENT_USER IN DATABASE ${db} RESET search_path`);');
+  const verify = at('restored = await readRolePath(other);');
+  assert.ok(refuse < firstCreate, 'the refusal comes before the first CREATE');
+  assert.ok(firstCreate < setShadow && setShadow < reset && reset < verify, 'the order is refuse, create, set, reset, verify');
+  // exactly one ALTER ROLE that sets the shadow and one that resets it, and none after the verification read
+  // every ALTER ROLE the helper sends (any client's .query); the reset diagnostic's text only quotes the command
+  const alters = [...code.matchAll(/\.query\(`ALTER ROLE ([^`]*)`/g)];
+  assert.deepEqual(alters.map((m) => m[1].replace(/ search_path.*$/, '')), ['CURRENT_USER IN DATABASE ${db} SET', 'CURRENT_USER IN DATABASE ${db} RESET'], 'the ALTER ROLE statements are exactly one SET, then one RESET');
+  assert.ok(alters.every((m) => m.index < verify), 'an ALTER ROLE follows the verification read');
+  // no replay of a prior value, no character check
+  assert.doesNotMatch(code, /SET search_path = \$\{prior\}/);
+  assert.doesNotMatch(code, /\[A-Za-z0-9_\$", \]/);
+  // a failed reset is reported at once and still fails the test; the verified value is "none"
+  assert.ok(at('t.diagnostic(resetFailedDiagnostic({ db, shadow }));') > reset);
+  assert.match(code, /assert\.equal\(restoreError, null,/);
+  assert.match(code, /assert\.equal\(restored, null,/);
+  assert.match(code, /pg_catalog\.starts_with\(c, 'search_path='::pg_catalog\.text\)/);
+  assert.doesNotMatch(code, /LIKE 'search/);
+});
+
+test('e4a5f19 A/B: a role with any per-database search_path is refused; none passes; the reset diagnostic names the manual command', async () => {
+  const { ROLE_PATH_REFUSED, refuseExistingRolePath, resetFailedDiagnostic } = await import('./live-support.mjs');
+  for (const prior of ['"$user", public', 'settleshadow_abc_1, pg_catalog, public', '']) {
+    assert.throws(() => refuseExistingRolePath(prior), (e) => e.message === ROLE_PATH_REFUSED, JSON.stringify(prior));
+  }
+  assert.doesNotThrow(() => refuseExistingRolePath(null));
+  assert.equal(ROLE_PATH_REFUSED, 'this role already has a per-database search_path in this database; run the live test on a throwaway database');
+  assert.equal(resetFailedDiagnostic({ db: 'scratch', shadow: 'settleshadow_x' }), "the role's per-database search_path was NOT reset: database scratch, shadow schema settleshadow_x still first on it. Reset it by hand: ALTER ROLE CURRENT_USER IN DATABASE scratch RESET search_path");
 });

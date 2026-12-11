@@ -39,9 +39,9 @@ export const argvCarriesSecret = (argv) => argv.some((a) => /(postgres(ql)?|mong
 // host as a PostgreSQL host), so anything else is refused before a client exists.
 export const PG_SCHEME = /^postgres(ql)?:\/\//i;
 
-// Exactly one source: PG_URI in the environment, OR a connection file (--connection-file, else
-// PG_CONNECTION_FILE). PG_URI together with a connection file is refused before anything is read or connected,
-// so an inherited PG_URI can never silently win over the file the operator named (or the other way round).
+// Exactly one source: PG_URI in the environment, OR --connection-file, OR PG_CONNECTION_FILE. Any two together
+// are refused before anything is read or connected, so an inherited setting can never silently win over the one
+// the operator named (or the other way round).
 // A setting that is present but blank (an unset shell variable) is refused, never skipped: skipping it would
 // fall through to whatever other setting the environment happens to carry.
 // Returns { uri, source, file }: file is the connection file's path (null for PG_URI), so the caller can keep
@@ -54,6 +54,8 @@ export function resolvePgUri({ env = process.env, connectionFile = null, readFil
   if (connectionFile !== null && String(connectionFile).trim() === '') throw new Error('--connection-file needs a value, got an empty string');
   const fileSetting = connectionFile !== null ? '--connection-file' : isSet('PG_CONNECTION_FILE') ? 'PG_CONNECTION_FILE' : null;
   if (isSet('PG_URI') && fileSetting) throw new Error(`two connection sources; unset one (env PG_URI and ${connectionFile !== null ? '--connection-file' : 'env PG_CONNECTION_FILE'})`);
+  // two files are two sources as well: refused before either is read, never one silently chosen
+  if (connectionFile !== null && isSet('PG_CONNECTION_FILE')) throw new Error('two connection sources; unset one (--connection-file and env PG_CONNECTION_FILE)');
   let uri; let source; let file = null;
   if (isSet('PG_URI')) {
     uri = env.PG_URI; source = 'env PG_URI';

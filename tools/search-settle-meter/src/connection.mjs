@@ -57,6 +57,11 @@ export function resolveUri(target, { env = process.env, readFile = readConnectio
   for (const k of [spec.key, spec.fileVar]) {
     if (blank(env[k])) throw new Error(`${k} is set but empty; unset it or give it a value`);
   }
+  // Two connection FILES (the flag and the target's file variable) are two sources too: refused before either is
+  // read, so the meter never silently picks one of two stores.
+  if (fromFlag && env[spec.fileVar] !== undefined) {
+    throw new Error(`two connection sources (--connection-file and env ${spec.fileVar}); unset one`);
+  }
   const file = fromFlag ? connectionFile : env[spec.fileVar];
   // Two sources would let an ambient URI silently point the meter at a different database than the file the
   // operator chose. Refuse before connecting; the message names the sources, never a value.

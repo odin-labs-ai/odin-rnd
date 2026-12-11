@@ -25,32 +25,41 @@ What it runs, on seeded synthetic data (clustered unit vectors, rows assigned to
 
 ## First step
 
+From the root of the clone, install first. The parentheses keep your shell at the root:
+
 ```
-cd tools/pgvector-filter-recall && pnpm install --frozen-lockfile && node -e "require('fs').closeSync(require('fs').openSync('pg.env', 'wx', 0o600))"
+(cd tools/pgvector-filter-recall && pnpm install --frozen-lockfile)
 ```
 
-The last step runs only when the `cd` and the install succeeded, so pg.env is created inside this folder (whose
-`.gitignore` keeps `*.env` out of git). It is an exclusive create (`wx`), owner-only (mode 0600): any path named
-pg.env that already exists, a FIFO or a link included, makes it stop with an `EEXIST` error and nothing changed.
-Enter credentials ONLY when this line exited 0 (no error printed). If it failed, enter nothing. Only when the error
-is Node's own message for the create, `Error: EEXIST: file already exists, open 'pg.env'` (it names pg.env), and
-`pwd` shows the tool folder, is an existing pg.env in the way: it keeps its own owner, type and permissions, which
-may expose a password typed into it, so rename it to a name that still ends in .env, such as
-`mv pg.env pg-old.env` (the folder's .gitignore ignores `*.env`; a name like pg.env.old or pg.env.bak is NOT
-ignored and could be committed with the password in it), then go back to the root of the clone and run the line
-again. An EEXIST from pnpm install, or any other failure (the `cd`, the install, or anything else), is not about
-pg.env: change nothing, rename nothing; go back to the root of the clone, fix the cause and run the line again.
-Reusing an existing file is not supported. After
-the line exited 0, open pg.env in an editor and add one line
+If the install failed, fix that and run it again; create nothing yet. When it exited 0, create the connection
+file on its own, also from the root of the clone:
+
+```
+cd tools/pgvector-filter-recall && node -e "require('fs').closeSync(require('fs').openSync('pg.env', 'wx', 0o600))"
+```
+
+The create runs only when the `cd` succeeded, so pg.env is created inside the tool folder (whose `.gitignore` keeps
+`*.env` out of git). It is an exclusive create (`wx`), owner-only (mode 0600): any path named pg.env that already
+exists, a FIFO or a link included, makes it stop with an `EEXIST` error and nothing changed. Enter credentials ONLY
+when this line exited 0 (no error printed). If it failed, enter nothing. Only when the error is Node's own message
+for the create, `Error: EEXIST: file already exists, open 'pg.env'` (it names pg.env; it can only come after the
+`cd` succeeded, so your shell is in the tool folder), is an existing pg.env in the way: it keeps its own owner,
+type and permissions, which may expose a password typed into it, so rename it to a name that still ends in .env,
+such as `mv pg.env pg-old.env` (the folder's .gitignore ignores `*.env`; a name like pg.env.old or pg.env.bak is
+NOT ignored and could be committed with the password in it), then go back to the root of the clone and run the
+create line again. Any other failure (the `cd`) is not about pg.env: change nothing, rename nothing; go back to
+the root of the clone, fix the cause and run the create line again. Reusing an existing file is not supported.
+After the create line exited 0, open pg.env in an editor and add one line
 `PG_URI=postgresql://<user>:<password>@localhost:5432/db`, with your scratch server's port in place of 5432 (the
 host, the port and the database must all be in it, each once). Point it at a THROWAWAY database with pgvector >= 0.8 already
 installed in schema `public`: run `CREATE EXTENSION vector;` yourself (on a default database it lands in public).
 The probe connects with `search_path` set to `pg_catalog,public` as a startup parameter (it overrides any role or
-database default). An unqualified operator such as `<=>` is then looked up in pg_catalog and public only. A type
-name such as `::vector` is looked up the same way, except that PostgreSQL first searches the session's temporary
-schema (pg_temp) when one exists, so `vector` is not guaranteed to resolve in public: the membership check below
-confirms that the type it resolves to is the vector extension's own and refuses anything else. The probe's
-catalog reads are qualified with `pg_catalog`. Right after connecting it reads
+database default). An unqualified operator such as `<=>` is then looked up in pg_catalog and public only. Every
+type name the probe writes is schema-qualified (`pg_catalog.int4`, `pg_catalog.text`, `public.vector`, the
+operator class `public.vector_cosine_ops`, every cast), because PostgreSQL searches the session's temporary schema
+(pg_temp) first for an unqualified type name whatever the search_path says: a temporary type named `text` cannot
+stand in for the scratch table's column type. The membership check below still confirms that the type named
+`vector` on the path is the vector extension's own. The probe's catalog reads are qualified with `pg_catalog`. Right after connecting it reads
 `lock_timeout`, `statement_timeout` and `search_path` back on its own session and stops (exit 1, "the connection's
 session settings differ from what the tool set at connect (...)") if any differs from what it set: the timeouts
 by value (`30s` and `30000ms` are the same), `search_path` only as the exact text `pg_catalog,public` that
@@ -81,9 +90,9 @@ run refuses that name too: pick a new one.
 Connection: a connection string on the command line is refused (exit 2). Use exactly one source: `PG_URI`, or a
 connection file (`--connection-file`, else `PG_CONNECTION_FILE`). `PG_URI` together with a connection file is
 refused before connecting (exit 2, "two connection sources; unset one"), so an inherited `PG_URI` never overrides
-the file you named. When both `--connection-file` and `PG_CONNECTION_FILE` are set (and `PG_URI` is not), the
-probe reads only the `--connection-file` file and ignores `PG_CONNECTION_FILE` without a message; the report
-names `--connection-file` as the source. A setting that is set but empty (`--connection-file ""`, `PG_URI=`, `PG_CONNECTION_FILE=`) is
+the file you named. `--connection-file` together with `PG_CONNECTION_FILE` is two sources as well: refused (exit
+2, "two connection sources; unset one (--connection-file and env PG_CONNECTION_FILE)") before either file is read.
+A setting that is set but empty (`--connection-file ""`, `PG_URI=`, `PG_CONNECTION_FILE=`) is
 refused (exit 2), so an unset shell variable never falls through to another source. So are a connection file that
 is not a regular file (a FIFO or a directory: the file is opened non-blocking and checked on that descriptor before
 it is read, so a FIFO is refused at once instead of blocking), a connection file that cannot be read, a file with
@@ -105,11 +114,12 @@ message (<code>)` when the error carries no message), because a database message
 user. A connection attempt that has not completed
 PostgreSQL startup after 10 seconds is abandoned and prints `could not connect using <source>` (exit 1). A connection lost during the run ends it with
 exit 1 and the error `lost the connection from <source>` plus the driver's error code; the report (and the
-`--json` file) is still written and names the scratch schema. A close of the connection that fails after an
-otherwise clean run is an error too: exit 1 with `could not close the connection from <source>` plus the code;
-the measured cells stay in the report and the gate is not evaluated. When the run already failed (an error, or a
-lost connection), the report keeps that first error only and a later close failure is not added; the exit is 1
-either way. The report names the connection source, not a host.
+`--json` file) is still written and names the scratch schema. A close of the connection that fails is an error
+too: exit 1 with `could not close the connection from <source>` plus the code, appended after `; ` to any earlier
+error (a probe error or a lost connection), so both are in the text and the JSON; the measured cells stay in the
+report and the gate is not evaluated. The close is bounded: if it has not finished after 10 seconds, the socket is
+destroyed and the close counts as failed (`(CLOSE_TIMEOUT)`), so a peer that stops answering at the end cannot
+keep the report from being written. The report names the connection source, not a host.
 
 Timeouts: the session starts with `lock_timeout` 30 s (a statement waiting on another session's lock, such as a
 `CREATE SCHEMA` behind an open transaction, fails) and `statement_timeout` 1 hour (the defaults take about 80 s
@@ -181,18 +191,8 @@ sizes before relying on it.
 ## Limits
 
 - The probes assume the database's public schema is not writable by an untrusted user.
-- The probe assumes a direct connection to a fresh PostgreSQL backend. Behind a pooler that hands out used
-  backends, a temporary type left by another client (PostgreSQL searches pg_temp first for type names) can change
-  what an unqualified type such as `text` in the scratch table means; do not run it through such a pooler.
-- If the server or network stops responding while the probe closes its connection, the run can hang at the end
-  without writing the report (the close is not bounded by the probe's timeouts); interrupt it and rerun.
-- On pgvector older than 0.8, a run with an iterative mode (the default grid includes them) creates its scratch
-  schema, base table and scope index before it refuses with exit 1; the report names that schema. Use
-  `--iterative off` there.
 - The HNSW-plan check reads a separate `EXPLAIN` of each query, not the plan of the scored execution; a statistics
   change between the two could in principle plan them differently.
-- The live shadow test's cleanup ignores a failed `RESET search_path` (the test still passes); together with the
-  lost per-database default noted under Known-red proof, this is why it must only run on a throwaway database.
 
 ## Known-red proof
 
@@ -240,9 +240,16 @@ sizes before relying on it.
   live case, and each live case must fail on the driver's connect timeout (`timeout expired`) within the
   10-second limit, so a live file that crashes before connecting does not pass (on the code before this change
   it hung).
-- Docs round: `test/docs-round.test.mjs` (3 tests) pins that `--connection-file` wins over `PG_CONNECTION_FILE`
-  (only the flag's file is read, without a message) and that the live diagnostic names an unconfirmed scratch
-  schema as inspection only.
+- Docs round: `test/docs-round.test.mjs` (6 tests) pins that `--connection-file` with `PG_CONNECTION_FILE` is
+  refused before either file is read (exit 2, no client, no path printed); that the live diagnostic names an
+  unconfirmed scratch schema as inspection only; and, offline, the live shadow test's rule: any existing
+  per-database search_path is refused before the first CREATE, the read matches with `starts_with`, the cleanup
+  is RESET only with a null readback, and a failed reset is reported at once with the manual command.
+- Code round: `test/code-round.test.mjs` (5 tests) checks that every type name in every statement of a full run is
+  schema-qualified (column types, casts, the HNSW operator class); that pgvector 0.7 with an iterative mode is
+  refused before any `CREATE`; that a client whose close never finishes still gets its report written (exit 1,
+  `(CLOSE_TIMEOUT)`, the cells kept); and that a close failure is kept next to an earlier probe error or lost
+  connection, in the text and the JSON.
 - Membership, cleanup wording, FIFO, control characters: `test/recheck-membership-fifo-tabs.test.mjs` (13 tests)
   checks that the `vector` check asks `pg_catalog.pg_depend` for an extension-membership record (deptype `e`) and
   that a type that is not a member stops the run before `CREATE SCHEMA`; that every relation, function, operator
@@ -280,7 +287,7 @@ sizes before relying on it.
   named `vector`, a `current_setting(text)`, `=` operators for `(oid, oid)`, `(name, name)` and
   `("char", "char")`, and a `<=>` for two `public.vector` values. Every planted function records its call in a
   table there. That session puts the shadow first for every new session of the role in this database, and on its
-  own session, where the qualified guard must return false. The role default is set with `ALTER ROLE CURRENT_USER IN DATABASE <current database> SET search_path`, and put back with `... RESET search_path` in the test's cleanup. It never reaches another database. A per-database default the role had before is not restored. As a control, a plain new session of the role must call the planted
+  own session, where the qualified guard must return false. The role default is set with `ALTER ROLE CURRENT_USER IN DATABASE <current database> SET search_path`. The live shadow test refuses to run when the role already has a per-database search_path in that database ("this role already has a per-database search_path in this database; run the live test on a throwaway database"); it never changes or restores another value. It sets the role's search_path for that database only, resets it in its cleanup and checks that none is left; a failed reset is reported at once with the manual ALTER ROLE ... RESET command and fails the test. As a control, a plain new session of the role must call the planted
   `current_setting`, and the unqualified membership guard must return true there. The probe's own connection must
   still show `search_path` exactly `pg_catalog,public`, run normally, and call no planted function or operator (the
   recorded call count does not move). The shadow schema is left in place and named in a test diagnostic; nothing
@@ -288,6 +295,9 @@ sizes before relying on it.
   its own role (the owner of the throwaway database).
 - Live session check: a `SET lock_timeout = 0` on the probe's connection after connect makes the probe stop
   before any DDL with "the connection's session settings differ from what the tool set at connect (lock_timeout)".
+- Live temporary type: on the probe's own session, `CREATE TYPE pg_temp.text` is planted first; as a control an
+  unqualified `text` must resolve to it, and the probe must still run and give its scratch table's `scope`
+  column the type `pg_catalog.text`.
 - Limits of the offline proof: the fake models plans and HNSW candidate sets coarsely (an HNSW plan needs an
   HNSW index the run created on that table, then follows the session settings, not a cost model; its
   non-iterative candidate cap is not applied to every query form), and the create-only check matches statement
@@ -299,7 +309,7 @@ sizes before relying on it.
 node --test test/*.test.mjs
 ```
 
-That runs 171 tests (about 30 s: one of them waits out the 10-second connect timeout of each live case); the three live ones skip unless `PGFR_LIVE=1`. To run it against the throwaway database in pg.env:
+That runs 180 tests (about 45 s: one of them waits out the 10-second connect timeout of each live case); the four live ones skip unless `PGFR_LIVE=1`. To run it against the throwaway database in pg.env:
 
 ```
 PGFR_LIVE=1 PG_CONNECTION_FILE=./pg.env node --test test/*.test.mjs

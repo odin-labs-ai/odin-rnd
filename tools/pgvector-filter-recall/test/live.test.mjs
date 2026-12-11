@@ -4,7 +4,7 @@ import { clientConfig, CONNECT_TIMEOUT_MS } from '../bin/pgvector-filter-recall.
 import { resolvePgUri } from '../src/connection.mjs';
 import { scratchSchemaName, SHOWN_SEARCH_PATH, VECTOR_TYPE_CHECK } from '../src/sql.mjs';
 import { runProbe } from '../src/run.mjs';
-import { nameScratch } from './live-names.mjs';
+import { nameScratch, refuseExistingRolePath, resetFailedDiagnostic, ROLE_PATH } from './live-names.mjs';
 
 // Live test: skipped unless PGFR_LIVE=1 and PG_URI / PG_CONNECTION_FILE point at a THROWAWAY PostgreSQL with
 // pgvector >= 0.8 installed in schema public. It creates a new scratch schema, leaves it in place (README §Cleanup)
@@ -51,10 +51,12 @@ test('live pgvector: iterative scan fills a 20-row scope; KNOWN-RED: iterative o
 // THE PROBE: its own connection (clientConfig: search_path = pg_catalog, public as a startup parameter) must show
 // search_path exactly 'pg_catalog,public' despite the role default, run normally, and call no planted name (the count in
 // <shadow>.calls does not move). The shadow schema is left in place and named in a diagnostic; nothing is
-// dropped. The role default is put back with ALTER ROLE CURRENT_USER IN DATABASE <current database> RESET
-// search_path in the cleanup block; it never reaches another database (a per-database default the role had
-// before is not restored). Needs a role that may CREATE
+// dropped. The test never replays a prior setting: a role that already has a per-database search_path in this
+// database is refused before any CREATE or ALTER (ROLE_PATH_REFUSED, live-names.mjs). The test's own setting never
+// reaches another database; its cleanup is RESET only, the readback must be null, and a failed reset is reported at
+// once (resetFailedDiagnostic) and fails the test. Needs a role that may CREATE
 // SCHEMA / TABLE / DOMAIN / FUNCTION / OPERATOR and ALTER ROLE itself (the owner of a throwaway database).
+const readRolePath = async (c) => (await c.query(ROLE_PATH)).rows[0]?.v ?? null;
 const UNQUALIFIED_GUARD = "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid WHERE d.classid = 'pg_catalog.pg_type'::regclass AND d.objid = pg_catalog.to_regtype('vector')::oid AND d.refclassid = 'pg_catalog.pg_extension'::regclass AND d.deptype = 'e' AND e.extname = 'vector') AS ok";
 test('live pgvector: names planted in a schema the role puts first on its search_path are never called by the probe', { skip: !live, timeout: 300000 }, async (t) => {
   const pg = (await import('pg')).default;
@@ -64,10 +66,12 @@ test('live pgvector: names planted in a schema the role puts first on its search
   const shadow = `pgfrshadow_${Date.now().toString(36)}_${Math.floor(Math.random() * 36 ** 4).toString(36)}`;
   const schema = scratchSchemaName();
   const calls = async (c) => Number((await c.query(`SELECT pg_catalog.count(*) AS n FROM ${shadow}.calls`)).rows[0].n);
-  let roleAltered = false; let db = null;
+  let roleAltered = false; let db = null; let restored; let restoreError = null;
   let controlCalls; let controlGuard; let otherGuard; let baseline; let after; let toolPath; let r;
   try {
     await other.connect();
+    // before any CREATE or ALTER: a role that already has a per-database search_path here is refused
+    refuseExistingRolePath(await readRolePath(other));
     await other.query(`CREATE SCHEMA ${shadow}`);
     t.diagnostic(`shadow schema left in place: ${shadow} (created by this test; nothing is dropped)`);
     await other.query(`CREATE TABLE ${shadow}.calls (what pg_catalog.text NOT NULL)`);
@@ -112,9 +116,20 @@ test('live pgvector: names planted in a schema the role puts first on its search
     } finally { await tool.end().catch(() => {}); }
     after = await calls(other);
   } finally {
-    if (roleAltered) await other.query(`ALTER ROLE CURRENT_USER IN DATABASE ${db} RESET search_path`).catch(() => {});
+    // RESET only (there was no prior value: refused above), never swallowed; a failure is reported at once
+    if (roleAltered) {
+      try {
+        await other.query(`ALTER ROLE CURRENT_USER IN DATABASE ${db} RESET search_path`);
+        restored = await readRolePath(other);
+      } catch (e) {
+        restoreError = e;
+        t.diagnostic(resetFailedDiagnostic({ db, shadow }));
+      }
+    }
     await other.end().catch(() => {});
   }
+  assert.equal(restoreError, null, `resetting the role's per-database search_path failed: ${restoreError?.code ?? ''}`);
+  assert.equal(restored, null, 'the role has no per-database search_path after the test');
   assert.ok(controlCalls > 0, 'CONTROL: a plain session of the role must call the planted current_setting (its own recorder row, read before the guard), or the shadow did not take effect');
   assert.equal(controlGuard, true, 'CONTROL: the unqualified guard must be fooled by the planted =');
   assert.equal(otherGuard, false, 'the qualified guard (VECTOR_TYPE_CHECK) refuses the planted vector on the shadow-first path');
@@ -146,4 +161,34 @@ test('live pgvector: a lock_timeout changed on the probe\'s connection after con
   assert.equal(r.error, "the connection's session settings differ from what the tool set at connect (lock_timeout); refusing before any DDL. Nothing was created.");
   assert.equal(r.schemaCreated, false);
   assert.equal(probeSchemaRows, 0, `no scratch schema ${schema} exists`);
+});
+
+// Code round pos 10, same session: PostgreSQL searches the session's temporary schema first for an unqualified type
+// name, whatever search_path says. A temporary type named text, planted on the probe's OWN connection before it
+// runs, must not become the scratch table's scope column type: the probe writes pg_catalog.text (and
+// pg_catalog.int4, public.vector). CONTROL: on that session an unqualified `text` does resolve to the temporary
+// type, or the plant proved nothing. The temporary type ends with the session; the scratch schema is named.
+test('live pgvector: a temporary type named text on the probe\'s own session does not reach its scratch table', { skip: !live, timeout: 120000 }, async (t) => {
+  const pg = (await import('pg')).default;
+  const client = new pg.Client(clientConfig(resolvePgUri().uri));
+  const schema = scratchSchemaName();
+  let r; let resolvedNs; let scopeType;
+  try {
+    await client.connect();
+    await client.query("CREATE TYPE pg_temp.text AS ENUM ('shadow')");
+    resolvedNs = (await client.query("SELECT n.nspname FROM pg_catalog.pg_type ty JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) ty.typnamespace WHERE ty.oid OPERATOR(pg_catalog.=) pg_catalog.to_regtype('text'::pg_catalog.text)::pg_catalog.oid")).rows[0]?.nspname;
+    r = await runProbe(client, {
+      schema, rows: 200, dims: 8, scopeSizes: [20], broad: true, nq: 2, k: 10, builds: 1,
+      arms: ['forced'], iterative: ['relaxed_order'], efSearch: [40], m: 16, efConstruction: 64,
+      seed: 1, topics: 5, noise: 0.35,
+    });
+    nameScratch(t, r, schema);
+    if (r.schemaCreated) {
+      scopeType = (await client.query("SELECT n.nspname OPERATOR(pg_catalog.||) '.'::pg_catalog.text OPERATOR(pg_catalog.||) ty.typname AS t FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_type ty ON ty.oid OPERATOR(pg_catalog.=) a.atttypid JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) ty.typnamespace WHERE a.attrelid OPERATOR(pg_catalog.=) $1::pg_catalog.regclass AND a.attname OPERATOR(pg_catalog.=) 'scope'::pg_catalog.name", [`${schema}.items`])).rows[0]?.t;
+    }
+  } finally { await client.end().catch(() => {}); }
+  assert.match(resolvedNs ?? '', /^pg_temp_\d+$/, 'CONTROL: an unqualified text resolves to the temporary type on this session');
+  assert.equal(r.error, undefined, r.error);
+  assert.equal(r.schemaCreated, true);
+  assert.equal(scopeType, 'pg_catalog.text', 'the scratch table\'s scope column is pg_catalog.text, not the temporary type');
 });

@@ -69,8 +69,10 @@ The meter's session starts with `search_path` set to `pg_catalog,public` as a st
 and `pg_catalog` resolves first for every operator and function: the `<=>` and `=` that the search names
 unqualified resolve in `pg_catalog` or `public` (PostgreSQL never looks up functions or operators in the session's
 temporary schema). Type names are different: when the session has a temporary schema, PostgreSQL searches it first
-for types too, so `::vector` is not guaranteed to resolve in `pg_catalog` or `public`; the membership guard below
-refuses the run unless the `vector` that resolves is the `vector` extension's own type. Right after connect and
+for types too, so the meter names every type and operator class in its DDL and queries with its schema
+(`pg_catalog.int4`, `public.vector`, `public.vector_cosine_ops`, `$2::public.vector`), as `tools/pgvector-filter-recall`
+does; the membership guard below also refuses the run unless the `vector` that resolves on the path is the
+`vector` extension's own type. Right after connect and
 before any other statement or DDL, the meter reads `SHOW lock_timeout`, `SHOW statement_timeout` and
 `SHOW search_path` on its own session and stops with exit 1 if any differs from what it set (a pooler that dropped
 the startup options, an init script or a `SET` by someone else). The check covers the backend that answers it, so
@@ -120,11 +122,10 @@ ends up in shell history. The CLI exits 2 if it sees one: a `postgres://`, `post
 `mongodb+srv://` scheme anywhere in an argument, also pasted onto an option name, without printing it. Use `ATLAS_URI` / `PG_URI`, a KEY=VALUE file named by
 `ATLAS_CONNECTION_FILE` / `PG_CONNECTION_FILE`, or `--connection-file`, and set exactly one source per target:
 when `ATLAS_URI` / `PG_URI` is set together with a connection file (the variable or the flag), the CLI exits 2
-with `two connection sources (...); unset one` before connecting. Two FILES are not refused: when
-`--connection-file` and the target's `ATLAS_CONNECTION_FILE` / `PG_CONNECTION_FILE` are both set, the flag takes
-precedence. Only the file the flag names is read; the variable's file is not read (it is still never written as a
-`--json` report), and the report's source says `--connection-file`. Unset the variable if that is not what you
-want. A setting that is given but cannot be used is
+with `two connection sources (...); unset one` before connecting. Two connection FILES are two sources too: when
+`--connection-file` and the target's `ATLAS_CONNECTION_FILE` / `PG_CONNECTION_FILE` are both set, the CLI exits 2
+with `two connection sources (--connection-file and env PG_CONNECTION_FILE); unset one` before either file is
+read. A setting that is given but cannot be used is
 refused with exit 2 and never replaced by another source: an empty `--connection-file`, an `ATLAS_URI` / `PG_URI` /
 `ATLAS_CONNECTION_FILE` / `PG_CONNECTION_FILE` that is set but empty (`PG_URI is set but empty; unset it or give it
 a value`), a connection file that cannot be read (`could not read the file named by PG_CONNECTION_FILE`, never the
@@ -194,7 +195,9 @@ comparison (the text report rounds to 0.1 ms only when it prints). After a poll 
 deadline no further search is started (one exactly at the deadline still runs). For a search still running at the
 deadline, the meter then waits up to 10 s for it to finish before the next write; it stops the run with exit 1 if
 the search is still running then, or if it ends in an error (the timeout sample stays, and the run reports the
-search's error by class and code instead of carrying on). A write that the store does not
+search's error by class and code instead of carrying on). A search that fails after its deadline but before the
+meter's deadline timer fired is recorded as a timeout of that probe too, and the run stops with its error. A
+search that fails inside its window stops the run with its error and no timeout sample. A write that the store does not
 acknowledge within 30 s stops the run with exit 1, and so does a teardown (closing the connection) that fails or
 does not finish within 10 s: such a run is reported as an error with the reason, never OK, and suggests no settle
 time. Setup (connect, scratch creation, index build) that does not finish within 11 minutes stops the run the same
@@ -251,13 +254,6 @@ or connection configuration, 3 p95 over `--expect-max-ms`.
   on a different backend, so the meter's session checks (the `SHOW` of both timeouts and `search_path`, and the
   membership guard) only cover the backend that answered them, not necessarily the one that later runs
   `CREATE SCHEMA`, the planner `SET`s or the searches.
-- On `atlas`, if the server creates the scratch collection but the reply to `createCollection` is lost, the run
-  ends in ERROR with exit 1 and the report does not name that collection (only a successful create lists it); look
-  for the store's `settle_meter_` databases yourself.
-- If a search fails right as its give-up window ends (the failure arrives after the deadline but before the meter's
-  timer fires), the run still ends in ERROR with exit 1, but that probe's id may be missing from the timeouts list.
-- The live shadow test (`SETTLE_LIVE=1`) sets and then resets the role's per-database `search_path`; a value the
-  role had there before is not restored. Run it only against a throwaway database.
 
 ## Measured (2026-12-07, one laptop, Docker, loopback, no other load)
 
@@ -342,11 +338,20 @@ the search alone.
   DDL with the fixed text; with a non-default give-up window the session must show that window's
   `statement_timeout`; a connection-ending `FATAL` during `CREATE SCHEMA` is an unknown outcome; and the live
   diagnostic names unconfirmed scratch for inspection only.
-- `test/review-fixes-9.test.mjs` (4 rows, no database; tests only, each pinning shipped behaviour so that a mutated
-  copy fails it): `--connection-file` takes precedence over `PG_CONNECTION_FILE` / `ATLAS_CONNECTION_FILE` and only
-  its file is read; the CLI with `--give-up-ms 45000` builds a client that requests `statement_timeout` 115000 (the
-  real driver, its connect replaced); both timeouts are still the configured values when `CREATE SCHEMA` arrives
-  (a stateful fake); the live shadow cleanup is exactly one `SET`, then one `RESET`, then a verified setting. In
+- `test/review-fixes-10.test.mjs` (5 rows, no database; 4 red on the previous head bbdc817, 1 guard): an Atlas create
+  whose reply is lost names the collection as not confirmed (an "already exists" clears it, a successful create
+  confirms it); a search that fails after its deadline, before the deadline timer fires, is recorded as a timeout
+  of that probe; a search that fails inside its window is not (the guard); every type and operator class in the
+  DDL, writes and searches is schema-qualified; the unconfirmed-create text says the create ended without a
+  confirmed result, never "got no reply".
+- `test/review-fixes-9.test.mjs` (6 rows, no database; tests only, each pinning shipped behaviour so that a mutated
+  copy fails it): `--connection-file` together with `PG_CONNECTION_FILE` / `ATLAS_CONNECTION_FILE` is refused
+  before either file is read, and the CLI exits 2 (since the code round); the CLI with `--give-up-ms 45000` builds a
+  client that requests `statement_timeout` 115000 (the real driver, its connect replaced); both timeouts are still
+  the configured values when `CREATE SCHEMA` arrives (a stateful fake); the live shadow helper refuses a role that
+  already has a per-database search_path before its first CREATE, sends exactly one `ALTER ROLE … SET` and then one
+  `ALTER ROLE … RESET` (none after the verification read, no replay of a prior value), reports a failed reset at
+  once and requires none to be left; the refusal and the reset diagnostic texts are pinned. In
   `test/meter.test.mjs` the Atlas fake now answers a repeated create with identical options OK and refuses
   differing ones, and records every create and insert, so the race and `w=0` rows can fail.
 - `test/review-fixes-8.test.mjs` (6 rows, no database, each red on the previous head): a `SHOW search_path` with a
@@ -388,20 +393,21 @@ the search alone.
   recorder row is counted before the guard runs), and the unqualified membership guard is fooled. The meter's own
   connection must still show `search_path` `pg_catalog,public`, run normally (verdict OK), and call no planted name
   (the recorded count does not move); right before its `CREATE SCHEMA`, the test reads `lock_timeout` (`30s`) and
-  `statement_timeout` (`80s`, for its 10 s give-up window) on that same connection. The per-database setting is
-  removed with `ALTER ROLE CURRENT_USER IN DATABASE <db> RESET search_path`, and the test then checks
-  `pg_db_role_setting` and fails if a `search_path` setting is still there for the role in this database (a
-  per-database setting the role had there before is not restored, so use a throwaway database). The shadow schema is named in a
-  diagnostic and left in place; nothing is dropped.
+  `statement_timeout` (`80s`, for its 10 s give-up window) on that same connection. The live shadow test refuses to
+  run when the role already has a per-database search_path in that database ("this role already has a per-database
+  search_path in this database; run the live test on a throwaway database"); it never changes or restores another
+  value. It sets the role's search_path for that database only, resets it in its cleanup and checks that none is
+  left; a failed reset is reported at once with the manual ALTER ROLE ... RESET command and fails the test. The
+  shadow schema is named in a diagnostic and left in place; nothing is dropped.
 - A fourth live test (pgvector) sets `lock_timeout = 0` on the meter's own connection right after connect: the meter
   must refuse with the `SHOW` check text naming `lock_timeout`, exit 1, and create no scratch schema.
 - The shadow test needs a role that may create a schema, a table, a domain, functions and operators and alter its
-  own role (the owner of a throwaway database); all pgvector live tests need the `vector` extension in schema
-  `public`.
+  own role (the owner of a throwaway database), and no per-database search_path for that role in that database;
+  all pgvector live tests need the `vector` extension in schema `public`.
 
 ## Tests
 
-The first command runs all 176 tests; the 4 live ones skip without `SETTLE_LIVE=1` and a configured store. The
+The first command runs all 183 tests; the 4 live ones skip without `SETTLE_LIVE=1` and a configured store. The
 second runs the live ones too; replace each `...` with the path of your connection file.
 
 ```
@@ -414,15 +420,17 @@ SETTLE_LIVE=1 ATLAS_CONNECTION_FILE=... PG_CONNECTION_FILE=... node --test test/
 The meter only creates, and only inside its scratch object: it never installs an extension. Each run writes into
 a new, uniquely named scratch database (Atlas) or scratch schema (pgvector), and the report names what this run
 acquired exclusively, and only that (`scratch left in place: ...`). On pgvector that is the schema: `CREATE SCHEMA`
-fails when it already exists. If the statement was sent but its reply was lost (a timeout or a dropped connection),
-the report names the schema on a separate line, `scratch NOT confirmed (inspect it, do not remove it on the strength
+fails when it already exists. If the statement ended without a confirmed result (a lost reply, a timeout, or a
+session-ending error), the report names the schema on a separate line, `scratch NOT confirmed (inspect it, do not remove it on the strength
 of this report)`, and recommends no removal: the server may have created it for this run, but if the schema already
 existed and the lost reply was the "already exists" refusal, the name belongs to someone else. That the schema
 exists does not prove this run created it; confirm ownership independently (who created it, what it holds) before
 anyone removes it. On Atlas it
 is the `probes` collection in the scratch database: the run claims it with an explicit `createCollection`, which
-the server refuses when the collection already exists (created by another client or run after the meter checked),
-and only a successful create lists it. The create's options carry a validator (switched off, so it checks
+the server refuses when the collection already exists (created by another client or run after the meter checked).
+The name is recorded as not confirmed before the create is sent: a successful create lists it as this run's, the
+server's "already exists" clears it, and a create that ended without a confirmed result (a lost reply) leaves it
+listed as `NOT confirmed`, for inspection only. The create's options carry a validator (switched off, so it checks
 nothing) named after a random id drawn for each run, so two runs never send identical options: even a server that
 answers a repeated create with identical options OK refuses the second run's. A name the store refused (an Atlas database that already holds
 collections, a `probes` collection that already exists, a pgvector schema that already exists) is never listed. The meter never removes anything. The

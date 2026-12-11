@@ -4,8 +4,8 @@ import { pgvectorAdapter, statementTimeoutFor } from '../src/adapters/pgvector.m
 
 // Shared by the live tests (not itself a test file). A live run leaves its scratch in place, so the name of that
 // scratch is emitted BEFORE any assertion: a run that fails its verdict still tells the operator what to remove.
-// Scratch whose CREATE got no reply is NOT this run's for certain (the lost reply may have been the refusal of a
-// name another run owns): it is named for inspection only, never under the routine-cleanup label.
+// Scratch whose CREATE ended without a confirmed result is NOT this run's for certain (a lost reply may have been
+// the refusal of a name another run owns): it is named for inspection only, never under the routine-cleanup label.
 export function scratchDiagnostic(r) {
   if (r?.scratch?.creation === 'not confirmed') {
     const { creation, ...name } = r.scratch;
@@ -40,9 +40,9 @@ const LIVE_GIVE_UP_MS = 10000;
 // THE METER: its own connection (search_path = pg_catalog, public as a startup parameter) must show search_path
 // pg_catalog, public despite the role default, run normally (verdict OK), and call no planted name (the count in
 // <shadow>.calls does not move; the planted `<=>` would be recorded by every search). The shadow schema is left in
-// place and named in a diagnostic; nothing is dropped. The per-database role setting is removed with ALTER ROLE
-// CURRENT_USER IN DATABASE <db> RESET search_path in the cleanup block (on a throwaway database: a per-database
-// search_path setting the role had there before is not restored). Needs a role that may CREATE SCHEMA / TABLE / DOMAIN / FUNCTION / OPERATOR and ALTER ROLE itself (the
+// place and named in a diagnostic; nothing is dropped. A role that already has a per-database search_path in this
+// database is refused before any CREATE or ALTER (nothing else is ever changed or restored); the cleanup RESETs the
+// setting and checks that none is left, and a failed reset is reported at once and fails the test. Needs a role that may CREATE SCHEMA / TABLE / DOMAIN / FUNCTION / OPERATOR and ALTER ROLE itself (the
 // owner of a throwaway database), with the vector extension in schema public.
 const UNQUALIFIED_GUARD = "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid WHERE d.classid = 'pg_catalog.pg_type'::regclass AND d.objid = pg_catalog.to_regtype('vector')::oid AND d.refclassid = 'pg_catalog.pg_extension'::regclass AND d.deptype = 'e' AND e.extname = 'vector') AS ok";
 
@@ -55,9 +55,13 @@ export async function shadowCaseThenAssertNeverCalled(t, uri) {
   const calls = async (c) => Number((await c.query(`SELECT pg_catalog.count(*) AS n FROM ${shadow}.calls`)).rows[0].n);
   let roleAltered = false;
   let db;
-  let controlCalls; let controlGuard; let baseline; let after; let toolPath; let r; let beforeDdl; let leftover;
+  let controlCalls; let controlGuard; let baseline; let after; let toolPath; let r; let beforeDdl;
+  let restored; let restoreError = null;
   try {
     await other.connect();
+    // right after connect, before any CREATE or ALTER: a role that already has a per-database search_path here is
+    // refused (that includes a leftover settleshadow_ path from an overlapping run); nothing is changed or restored
+    refuseExistingRolePath(await readRolePath(other));
     await other.query(`CREATE SCHEMA ${shadow}`);
     t.diagnostic(`shadow schema left in place: ${shadow} (created by this test; nothing is dropped)`);
     await other.query(`CREATE TABLE ${shadow}.calls (what pg_catalog.text NOT NULL)`);
@@ -108,14 +112,20 @@ export async function shadowCaseThenAssertNeverCalled(t, uri) {
     after = await calls(other);
   } finally {
     if (roleAltered) {
-      await other.query(`ALTER ROLE CURRENT_USER IN DATABASE ${db} RESET search_path`).catch(() => {});
-      // verify the cleanup instead of trusting it: no search_path setting is left for this role in this database
-      // (every name qualified: this session still has the shadow first on its own search_path)
-      leftover = await other.query(ROLE_DB_SEARCH_PATH).then((res) => Number(res.rows[0].n), () => 'the cleanup check failed');
+      try {
+        await other.query(`ALTER ROLE CURRENT_USER IN DATABASE ${db} RESET search_path`);
+        restored = await readRolePath(other);
+      } catch (e) {
+        restoreError = e;
+        t.diagnostic(resetFailedDiagnostic({ db, shadow }));
+      }
     }
     await other.end().catch(() => {});
   }
-  assert.equal(leftover, 0, 'the role\'s per-database search_path is still set after cleanup: reset it by hand');
+  if (roleAltered) {
+    assert.equal(restoreError, null, `resetting the role's per-database search_path failed: ${restoreError?.code ?? ''}`);
+    assert.equal(restored, null, 'the role has no per-database search_path after the test');
+  }
   assert.ok(controlCalls > 0, 'CONTROL: a plain session of the role must call the planted current_setting, or the shadow did not take effect');
   assert.equal(controlGuard, true, 'CONTROL: the unqualified guard must be fooled by the planted =');
   assert.deepEqual(String(toolPath).split(',').map((x) => x.trim()), ['pg_catalog', 'public'], 'the meter\'s own session keeps its startup search_path');
@@ -126,7 +136,12 @@ export async function shadowCaseThenAssertNeverCalled(t, uri) {
   assert.deepEqual(beforeDdl, { lock_timeout: '30s', statement_timeout: `${statementTimeoutFor(LIVE_GIVE_UP_MS) / 1000}s` });
 }
 
-const ROLE_DB_SEARCH_PATH = "SELECT pg_catalog.count(*) AS n FROM pg_catalog.pg_db_role_setting s CROSS JOIN LATERAL pg_catalog.unnest(s.setconfig) AS c(v) WHERE s.setrole OPERATOR(pg_catalog.=) (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname OPERATOR(pg_catalog.=) CURRENT_USER) AND s.setdatabase OPERATOR(pg_catalog.=) (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname OPERATOR(pg_catalog.=) pg_catalog.current_database()) AND pg_catalog.starts_with(c.v, 'search_path='::pg_catalog.text)";
+// the role's per-database search_path in THIS database (null when none is set)
+export const ROLE_PATH = "SELECT pg_catalog.substr(c, 13) AS v FROM pg_catalog.pg_db_role_setting s CROSS JOIN LATERAL pg_catalog.unnest(s.setconfig) AS c WHERE s.setrole OPERATOR(pg_catalog.=) (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname OPERATOR(pg_catalog.=) CURRENT_USER) AND s.setdatabase OPERATOR(pg_catalog.=) (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname OPERATOR(pg_catalog.=) pg_catalog.current_database()) AND pg_catalog.starts_with(c, 'search_path='::pg_catalog.text)";
+export const ROLE_PATH_REFUSED = 'this role already has a per-database search_path in this database; run the live test on a throwaway database';
+export function refuseExistingRolePath(prior) { if (prior !== null) throw new Error(ROLE_PATH_REFUSED); }
+export const resetFailedDiagnostic = ({ db, shadow }) => `the role's per-database search_path was NOT reset: database ${db}, shadow schema ${shadow} still first on it. Reset it by hand: ALTER ROLE CURRENT_USER IN DATABASE ${db} RESET search_path`;
+const readRolePath = async (c) => (await c.query(ROLE_PATH)).rows[0]?.v ?? null;
 
 // The session check on real PostgreSQL: a SET on the meter's own connection after connect (someone or something
 // changing it) makes the meter refuse before any DDL, with exit-1 text naming the setting.

@@ -57,6 +57,9 @@ export async function runProbe(client, cfg, { log = () => {} } = {}) {
     if (ext.nspname !== 'public') throw new ProbeError('the vector extension is not installed in schema public; the tool connects with search_path pg_catalog, public and requires it there. Nothing was created.');
     report.pgvector = ext.extversion;
     if (!(await q(VECTOR_TYPE_CHECK)).rows[0]?.ok) throw new ProbeError("the type `vector` on this connection's search_path is not the vector extension's type (no extension-membership record links the type named vector on the path pg_catalog, public to the vector extension). Nothing was created.");
+    // the version is known here: an iterative mode this pgvector lacks is refused before any DDL
+    const iterativeSupported = supportsIterative(report.pgvector);
+    if (iterative.some((it) => it !== 'off') && !iterativeSupported) throw new ProbeError(`pgvector ${report.pgvector} has no hnsw.iterative_scan; run with --iterative off. Nothing was created.`);
     for (const s of ddl({ schema, dims })) {
       if (s !== `CREATE SCHEMA ${schema}`) { await q(s); continue; }
       try { await q(s); } catch (e) {
@@ -71,8 +74,6 @@ export async function runProbe(client, cfg, { log = () => {} } = {}) {
       }
       report.schemaCreated = true;
     }
-    const iterativeSupported = supportsIterative(report.pgvector);
-    if (iterative.some((it) => it !== 'off') && !iterativeSupported) throw new ProbeError(`pgvector ${report.pgvector} has no hnsw.iterative_scan; run with --iterative off`);
 
     // 1. load
     const tLoad = hr();
@@ -80,7 +81,7 @@ export async function runProbe(client, cfg, { log = () => {} } = {}) {
     const flush = async () => {
       if (!batch.length) return;
       const params = []; const vals = [];
-      for (const r of batch) { const p = params.length; params.push(r.id, r.scope, vecLiteral(r.vec)); vals.push(`($${p + 1}, $${p + 2}, $${p + 3}::vector)`); }
+      for (const r of batch) { const p = params.length; params.push(r.id, r.scope, vecLiteral(r.vec)); vals.push(`($${p + 1}, $${p + 2}, $${p + 3}::public.vector)`); }
       await q(`INSERT INTO ${schema}.items (id, scope, embedding) VALUES ${vals.join(',')}`, params);
       batch = [];
     };

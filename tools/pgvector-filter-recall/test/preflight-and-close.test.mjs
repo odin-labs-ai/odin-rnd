@@ -220,7 +220,7 @@ test('#19 live test: a stalled server fails the live test within the connect tim
     let out = '';
     child.stdout.on('data', (b) => { out += b; });
     child.stderr.on('data', (b) => { out += b; });
-    // each live case waits out its own 10 s connect timeout (three cases: about 30 s)
+    // each live case waits out its own 10 s connect timeout (four cases: about 40 s)
     const kill = setTimeout(() => child.kill('SIGKILL'), 90000);
     child.on('close', (code, signal) => { clearTimeout(kill); res({ code, signal, out }); });
   });
@@ -232,7 +232,7 @@ test('#19 live test: a stalled server fails the live test within the connect tim
   assert.ok(secs < 60, `took ${secs.toFixed(1)} s`);
   // every live case fails on the stalled connect, and on nothing else: the server saw one connection per live case
   // (an import failure or any other early crash opens none), and each failure is the driver's connect timeout
-  const LIVE_CASES = 3;
+  const LIVE_CASES = 4;
   assert.equal(sockets.size, LIVE_CASES, `the stalled server saw ${sockets.size} connections, expected one per live case`);
   assert.equal((result.out.match(/^not ok \d+ - live pgvector: /gm) ?? []).length, LIVE_CASES, result.out.slice(0, 600));
   assert.equal((result.out.match(/^ {2}error: 'timeout expired'$/gm) ?? []).length, LIVE_CASES, 'each live case failed on the connect timeout');

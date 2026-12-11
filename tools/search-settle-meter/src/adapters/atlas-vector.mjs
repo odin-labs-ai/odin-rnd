@@ -55,15 +55,18 @@ export function atlasVectorAdapter({ uri, dims, indexReadyTimeoutMs = 600000, db
         // when the collection already exists, e.g. created by another client after the check above. The options carry
         // this run's own validator (with validation off, so it checks nothing), so they can never be identical to an
         // existing collection's: a server that accepts a repeated create with identical options still refuses this one.
+        // Named before the create is sent, as not confirmed: a create the server carried out but whose reply was lost
+        // still leaves the name in the report, for inspection only. The server's "already exists" (code 48) clears it.
+        created = { collection: `${dbName}.probes`, creation: 'not confirmed' };
         try {
           coll = await client.db(dbName).createCollection('probes', {
             validator: { [CLAIM_FIELD]: { $exists: false } }, validationLevel: 'off', maxTimeMS: setupStepTimeoutMs,
           });
         } catch (e) {
-          if (e?.code === 48) throw new MeterError(`collection ${dbName}.probes already exists (another client or run created it); the meter only writes into a new scratch collection`);
+          if (e?.code === 48) { created = null; throw new MeterError(`collection ${dbName}.probes already exists (another client or run created it); the meter only writes into a new scratch collection`); }
           throw e;
         }
-        created = { collection: `${dbName}.probes` }; // only after the create succeeded: the probes collection is this run's
+        created = { collection: `${dbName}.probes` }; // the create succeeded: the probes collection is this run's
         const t0 = Date.now();
         await coll.createSearchIndex({
           name: INDEX,
