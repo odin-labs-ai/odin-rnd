@@ -10,6 +10,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative } from 'node:path';
 import { builtCopy } from './test-build.mjs';
 import { toolGuide } from './tool-guide.mjs';
+import { SITE_ORIGIN } from './site-header.mjs';
 import { stripBlocks, stripTags } from './test-html-text.mjs';
 import { checkSite } from './number-provenance.mjs';
 import { FOLDS, FURTHER, HOME_CSS, HOME_JS, OPEN_ORDER } from './home-shape.mjs';
@@ -68,7 +69,7 @@ test('the built homepage exposes the featured study, tool directory, factory and
   const projects = main.slice(main.indexOf('id="projects"'), main.indexOf('id="how-we-check"'));
   const rows = [...projects.matchAll(/<article\b[^>]*class="project-row[^"]*"[^>]*>[\s\S]*?<\/article>/g)];
   // An independent count first: a row dropped from both tool-guide.mjs and the page still fails here.
-  assert.equal(rows.length, 10, 'the Tools section renders ten tool rows');
+  assert.equal(rows.length, 11, 'the Tools section renders eleven tool rows');
   assert.deepEqual(rows.map(([row]) => /data-tool="([^"]+)"/.exec(row)?.[1]), Object.keys(toolGuide));
   assert.match(projects, /href="#how-we-check"/, 'Tools links to the original factory');
   const factory = main.slice(main.indexOf('id="how-we-check"'), main.indexOf('id="findings"'));
@@ -182,7 +183,7 @@ test('the enhanced home a visitor sees without opening anything is short: under 
     checked.push(key);
   }
   // Every tool row was held to its own bound: none skipped, none missing.
-  assert.equal(checked.length, 10, `the per-tool bound checked ten rows (${checked.join(', ')})`);
+  assert.equal(checked.length, 11, `the per-tool bound checked eleven rows (${checked.join(', ')})`);
   assert.deepEqual(checked, Object.keys(toolGuide));
   assert.ok(all > words * 4, `under a quarter of the home's words show unopened (${words} of ${all})`);
 });
@@ -365,7 +366,7 @@ test('the agent handoff is readable before JavaScript and discoverable without r
   const panel = /<dialog open id="agent-panel"[^>]*>([\s\S]*?)<\/dialog>/.exec(home)[1];
   assert.match(home, /<button class="agent-open"[^>]*aria-controls="agent-panel" hidden>Send to your agent<\/button>/);
   assert.match(panel, /<label for="agent-prompt">Paste this into Claude, Codex or Cursor:<\/label>/);
-  assert.match(panel, /<textarea id="agent-prompt"[^>]* readonly>Read https:\/\/odin-labs-ai\.github\.io\/odin-rnd\/llms\.txt and tell me which Odin tool fits my repo\.<\/textarea>/);
+  assert.match(panel, /<textarea id="agent-prompt"[^>]* readonly>Read https:\/\/research\.odin-labs\.ai\/llms\.txt and tell me which Odin tool fits my repo\.<\/textarea>/);
   assert.match(panel, /<div class="agent-controls" hidden>/);
   assert.match(panel, /<span role="status" aria-live="polite">/);
   assert.match(panel, /For agents: <a href="llms\.txt">llms\.txt<\/a> · <a href="agents\.json">agents\.json<\/a>/);
@@ -395,7 +396,7 @@ test('both agent guides cite the dated measurements in the published data, in di
   const lines = markdown.split('\n').filter(line => line.startsWith('- '));
   // The pilot tools with no dated data file on this site are left out by name, and only those.
   assert.deepEqual([...unrecordedTools].sort(),
-    ['recommendation-tracker']);
+    ['agent-checks-mcp', 'recommendation-tracker']);
   for (const key of unrecordedTools) assert.equal(toolGuide[key]?.group, 'Odin tools', key);
   // The exclusion holds only while no witness record names the tool. Synthetic records (never the published ones) show
   // both sides: with a record and no measure the build stops; with a record and a measure the tool is listed in both
@@ -464,7 +465,11 @@ test('both agent guides cite the dated measurements in the published data, in di
     assert.ok(markdown.includes(`](${url}):`));
   }
   assert.match(read('robots.txt'), /User-agent: \*\s+Allow: \/\s/);
-  for (const file of ['agents.json', 'llms.txt']) assert.ok(read('sitemap.xml').includes(guide.site + file + '</loc>'));
+  // The guide names the research host in every build; the sitemap names the build's own origin (the branded build
+  // moves it to the research host as well).
+  assert.equal(guide.site, 'https://research.odin-labs.ai/');
+  assert.doesNotMatch(markdown + read('agents.json'), /odin-labs-ai\.github\.io/);
+  for (const file of ['agents.json', 'llms.txt']) assert.ok(read('sitemap.xml').includes(SITE_ORIGIN + file + '</loc>'));
 });
 
 test('the source edition describes the historical recordings in the checkout', () => {

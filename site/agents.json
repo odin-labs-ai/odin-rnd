@@ -1,63 +1,63 @@
 {
-  "site": "https://odin-labs-ai.github.io/odin-rnd/",
+  "site": "https://research.odin-labs.ai/",
   "summary": "Odin Labs R&D tests tools on bounded examples. Match a repository’s task to a tool below and cite its dated data file. The results describe the recorded fixtures.",
   "tools": [
     {
       "name": "Blueprint Conformance Engine",
-      "url": "https://odin-labs-ai.github.io/odin-rnd/experiments/",
+      "url": "https://research.odin-labs.ai/experiments/",
       "checks": "Odin’s command-line checker for software architecture rules. Catch a code change that imports across a boundary you defined.",
       "latestResult": {
         "text": "TypeScript import fixture: GREEN 100 on the clean tree, RED 60 on the forbidden import.",
-        "dataUrl": "https://odin-labs-ai.github.io/odin-rnd/data/experiments.json",
+        "dataUrl": "https://research.odin-labs.ai/data/experiments.json",
         "recordedAt": "2026-11-26T00:09:07.241Z"
       }
     },
     {
       "name": "Test Witness",
-      "url": "https://odin-labs-ai.github.io/odin-rnd/projects/test-witness/#recording",
+      "url": "https://research.odin-labs.ai/projects/test-witness/#recording",
       "checks": "A Java demo for checking whether a test catches a known mistake. Compare two test suites on the same invoice rounding error.",
       "latestResult": {
         "text": "3 of 3 seeded invoice defects caught by the strong test suite.",
-        "dataUrl": "https://odin-labs-ai.github.io/odin-rnd/data/witnesses/test-witness.json",
+        "dataUrl": "https://research.odin-labs.ai/data/witnesses/test-witness.json",
         "recordedAt": "2026-11-26T00:09:01.340Z"
       }
     },
     {
       "name": "Migration Witness",
-      "url": "https://odin-labs-ai.github.io/odin-rnd/projects/migration-witness/#recording",
+      "url": "https://research.odin-labs.ai/projects/migration-witness/#recording",
       "checks": "A Java demo for checking old and new code against the same expected results. Spot a bug that both versions of an invoice formatter share.",
       "latestResult": {
         "text": "7 of 7 preservation cases met the expected invoice output in both versions.",
-        "dataUrl": "https://odin-labs-ai.github.io/odin-rnd/data/witnesses/migration-witness.json",
+        "dataUrl": "https://research.odin-labs.ai/data/witnesses/migration-witness.json",
         "recordedAt": "2026-11-26T00:09:03.880Z"
       }
     },
     {
       "name": "CI Witness",
-      "url": "https://odin-labs-ai.github.io/odin-rnd/projects/ci-witness/#recording",
+      "url": "https://research.odin-labs.ai/projects/ci-witness/#recording",
       "checks": "A demo that replays a failed build check under controlled conditions. Compare a locale fix with a patch that passes the original check but breaks another.",
       "latestResult": {
         "text": "4 of 4 authored CI corrections passed their declared assertions.",
-        "dataUrl": "https://odin-labs-ai.github.io/odin-rnd/data/witnesses/ci-witness.json",
+        "dataUrl": "https://research.odin-labs.ai/data/witnesses/ci-witness.json",
         "recordedAt": "2026-11-26T00:09:06.001Z"
       }
     },
     {
       "name": "Odin R&D experiment runner",
-      "url": "https://odin-labs-ai.github.io/odin-rnd/projects/#odin-tools",
+      "url": "https://research.odin-labs.ai/projects/#odin-tools",
       "checks": "The scripts Odin uses to run its public blueprint experiments. Run the clean and rule-breaking examples locally and compare their results.",
       "latestResult": {
         "text": "3 of 3 packaged examples distinguished clean and rule-breaking inputs.",
-        "dataUrl": "https://odin-labs-ai.github.io/odin-rnd/data/experiments.json",
+        "dataUrl": "https://research.odin-labs.ai/data/experiments.json",
         "recordedAt": "2026-11-26T00:09:07.241Z"
       }
     }
   ],
   "studies": {
-    "closedDoor": "https://odin-labs-ai.github.io/odin-rnd/partners/#closed-door",
-    "contact": "https://odin-labs-ai.github.io/odin-rnd/work-with-us/"
+    "closedDoor": "https://research.odin-labs.ai/partners/#closed-door",
+    "contact": "https://research.odin-labs.ai/work-with-us/"
   },
-  "methods": "https://odin-labs-ai.github.io/odin-rnd/methods/",
+  "methods": "https://research.odin-labs.ai/methods/",
   "source": "https://github.com/odin-labs-ai/odin-rnd",
   "licence": "https://github.com/odin-labs-ai/odin-rnd/blob/main/LICENSE",
   "generatedAt": "2026-11-28T01:43:12.098Z"
