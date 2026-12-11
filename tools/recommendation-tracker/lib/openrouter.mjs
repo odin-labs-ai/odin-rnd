@@ -107,10 +107,14 @@ export function buildQueue({ cfg, pinned, reps, only = null, retryEmptyFrom = nu
   // Every call row is checked (ok, rep, costUsd) and no cell may appear twice, failed or not, before any is selected.
   checkCallRows(rows.filter(x => x.row.kind === 'call').map(x => x.row), 'the retry log');
   const prior = rows.filter(({ row: r }) => r.kind === 'call' && (!r.ok || typeof r.text !== 'string' || !r.text.trim()));
+  // A cell is retried only when the log's own session row pinned its model (a non-empty string id in its models list):
+  // a log whose session pins nothing, pins other models, or has no session row selects no cell.
+  const session = rows.find(x => x.row.kind === 'session')?.row;
+  const logPins = new Set((Array.isArray(session?.models) ? session.models : []).map(x => x?.id).filter(id => typeof id === 'string' && id.trim()));
   const retryQueue = [];
   for (const { line, row: r } of prior) {
     const m = pinned.find(x => x.id === r.model), p = prompts.find(x => x.promptId === r.promptId);
-    if (!m || !p) continue;
+    if (!m || !p || !logPins.has(r.model)) continue;
     if (r.promptSha256 !== sha256(p.text)) throw new Error(`the retry log's line ${line} was asked with a prompt text other than the one the config gives today (its promptSha256 differs or is missing); the task or template changed, so no cell is retried`);
     // The same ceiling as an ordinary run: a retry log cannot select more calls than one run may plan.
     if (retryQueue.length >= MAX_CALLS) throw new Error(`the retry log selects more than ${MAX_CALLS} calls; at most ${MAX_CALLS} are planned in one run, so no cell is retried`);
@@ -183,8 +187,8 @@ const http4xx = s => typeof s === 'number' && s >= 400 && s < 500;
  * What one call is charged, given its result and its reservation `w`:
  *   - a usage.cost that is a finite number >= 0: that cost;
  *   - an HTTP 4xx (a 429 included) whose body is OpenRouter's error payload (an `error` object with a string
- *     `message`) and carries no usage object: zero, a confirmed refusal before generation (`refused: true`, set by
- *     call() only for such a body);
+ *     `message`) and carries no usage object and no generated content (no non-empty `choices`): zero, a confirmed
+ *     refusal before generation (`refused: true`, set by call() only for such a body);
  *   - anything else: the reservation, because nothing shows the attempt was free. That covers an ambiguous upstream
  *     failure (a 5xx such as a 504 gateway timeout, a timeout, a network error after the request was sent: generation
  *     may have run and been billed), a 4xx whose body is truncated or not a JSON error, a 2xx with an unreadable or
@@ -223,8 +227,11 @@ async function call({ fetchImpl, key, model, text, maxTokens, timeoutMs }) {
     // `refused` records whether the body establishes a refusal: OpenRouter's documented error payload, an `error` that
     // is a plain object (not an array) with a string `message`. Any other shape ({"error":[]}, {"error":"x"}, a
     // message that is not a string) does not, so the call keeps its reservation.
+    // A body that also carries generated content (a non-empty `choices`) does not establish a refusal either: generation
+    // began, so the call keeps its reservation.
     const err = obj?.error;
-    const refused = err !== null && typeof err === 'object' && !Array.isArray(err) && typeof err.message === 'string';
+    const noGeneration = obj?.choices == null || (Array.isArray(obj.choices) && obj.choices.length === 0);
+    const refused = err !== null && typeof err === 'object' && !Array.isArray(err) && typeof err.message === 'string' && noGeneration;
     if (!res.ok || !obj || obj.error) return { ok: false, status: res.status, refused, error: redact(String(obj?.error?.message ?? raw), key).slice(0, 300), at, ms, usage };
     const ch = obj.choices?.[0] ?? {};
     const content = ch.message?.content ?? '';

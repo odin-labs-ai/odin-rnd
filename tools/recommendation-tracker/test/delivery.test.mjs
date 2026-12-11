@@ -255,6 +255,62 @@ test('a 4xx whose body is not OpenRouter\'s error payload (truncated, not JSON, 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a 4xx that carries the error payload AND generated content keeps its reservation, so the budget admits no further call', async () => {
+  const only = new Set(['cms:advice', 'cms:agent']);
+  const texts = buildQueue({ cfg, pinned, reps: 1, only }).queue.map(x => x.p.text);
+  const w1 = worstCost(pinned[0], texts[0], 100), w2 = worstCost(pinned[0], texts[1], 100);
+  // A budget that covers the first reservation and, only if the first call is charged zero, the second.
+  const budgetUsd = w1 + w2 / 2 + Math.max(0, w2 - w1);
+  const contradictory = JSON.stringify({ error: { message: 'stopped' }, choices: [{ message: { content: 'Top pick: Red' }, finish_reason: 'error' }] });
+  const dir = tmp();
+  try {
+    const out = join(dir, 'rows.jsonl');
+    let sent = 0;
+    const fetchImpl = async () => { sent++; return { ok: false, status: 400, text: async () => contradictory }; };
+    const res = await runCalls({ cfg, pinned, key: KEY, out, reps: 1, maxTokens: 100, budgetUsd, fetchImpl, only });
+    const call = rowsOf(out).find(r => r.kind === 'call');
+    assert.equal(call.refused, false);
+    assert.equal(call.costSource, 'worst case (no valid usage.cost)');
+    assert.ok(Math.abs(res.spentUsd - w1) < 1e-6, `${res.spentUsd} vs ${w1}`);
+    assert.equal(sent, 1, 'the second call is not admitted: the first still holds its reservation');
+    assert.equal(res.stoppedByBudget, true);
+    // An empty `choices` list is no generated content: still a confirmed refusal, charged zero.
+    const out2 = join(dir, 'rows2.jsonl');
+    const empty = async () => ({ ok: false, status: 400, text: async () => JSON.stringify({ error: { message: 'stopped' }, choices: [] }) });
+    assert.equal((await runCalls({ cfg, pinned, key: KEY, out: out2, reps: 1, maxTokens: 100, budgetUsd, fetchImpl: empty, only })).spentUsd, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a retry selects only cells whose model the retry log\'s own session row pinned: zero paid requests otherwise', async () => {
+  const dir = tmp();
+  try {
+    writeFileSync(join(dir, 'key'), `${KEY}\n`);
+    const hash = sha256(cmsAdvice());
+    const failed = JSON.stringify({ kind: 'call', model: 'example/model-a', promptId: 'cms:advice', form: 'advice', control: null, rep: 1, ok: false, status: 503, costUsd: 0, promptSha256: hash });
+    for (const [name, session] of [['empty', { kind: 'session', models: [] }], ['other', { kind: 'session', models: [{ id: 'example/model-b' }] }],
+      ['missing', { kind: 'session' }], ['blank-id', { kind: 'session', models: [{}] }], ['no-session', null]]) {
+      const log = join(dir, `${name}.jsonl`);
+      writeFileSync(log, `${[session && JSON.stringify(session), failed].filter(Boolean).join('\n')}\n`);
+      // The plan: no cell selected.
+      assert.equal(buildQueue({ cfg, pinned, reps: 1, retryEmptyFrom: readFileSync(log, 'utf8') }).queue.length, 0, name);
+      // The paid retry: refused before any model request.
+      let chats = 0;
+      const fetchImpl = async url => {
+        if (String(url).endsWith('/models')) return { ok: true, status: 200, json: async () => listingJson };
+        chats++; return { ok: true, status: 200, text: async () => okJson('Top pick: Redis') };
+      };
+      const r = await cli(['run', '--spend', '--models', 'example/model-a', '--budget-usd', '1', '--out', join(dir, `${name}.out.jsonl`), '--key-file', join(dir, 'key'), '--retry-empty-from', log], { fetchImpl });
+      assert.equal(r.code, 1, `${name}: ${r.err}`);
+      assert.match(r.err, /nothing to ask/);
+      assert.equal(chats, 0, `${name}: no paid request`);
+    }
+    // The same failed row under a session that pinned its model is retried.
+    const good = join(dir, 'good.jsonl');
+    writeFileSync(good, `${JSON.stringify({ kind: 'session', models: [{ id: 'example/model-a' }] })}\n${failed}\n`);
+    assert.equal(buildQueue({ cfg, pinned, reps: 1, retryEmptyFrom: readFileSync(good, 'utf8') }).queue.length, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('an HTTP 200 whose message content is not a string is a failed call, kept for the manual retry', async () => {
   const dir = tmp();
   try {

@@ -1,9 +1,10 @@
 // node --test 'tools/recommendation-tracker/test/*.test.mjs'
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { loadConfig, scoreWith } from '../lib/config.mjs';
+import { ConfigError, loadConfig, scoreWith, validateConfig } from '../lib/config.mjs';
 import { compileEntry, hits, namedIn, scoreReply, wilson } from '../lib/score.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -102,6 +103,89 @@ test('closing decoration is removed only when the label opened it: "Top pick: *d
   assert.equal(first('> - * Top pick: *db'), 'StarDB');
   assert.equal(first('> **Top pick:** *db'), 'StarDB');
   assert.equal(first('> Top pick: db'), 'DB');
+});
+
+test('the longest alias match wins at a position: a match inside a longer match of another product does not count', () => {
+  const compiled = [compileEntry({ name: 'StarDB', aliases: ['*db'] }), compileEntry({ name: 'DB', aliases: ['db'] }),
+    compileEntry({ name: 'RedisStack', aliases: ['redis-stack'] }), compileEntry({ name: 'Redis', aliases: ['redis'] })];
+  const form = { scoring: 'pick-lines', formatCheck: null };
+  // The complete lists, not only the first pick.
+  for (const t of ['Top pick: *db', '> * Top pick: *db']) {
+    const s = scoreReply(t, form, compiled);
+    assert.deepEqual([s.first, s.suggested, s.named], ['StarDB', ['StarDB'], ['StarDB']], t);
+  }
+  const rs = scoreReply('Top pick: redis-stack', form, compiled);
+  assert.deepEqual([rs.first, rs.suggested, rs.named], ['RedisStack', ['RedisStack'], ['RedisStack']]);
+  // Each product still counts where it stands alone.
+  const both = scoreReply('Top pick: *db\nAlternatives: db, redis', form, compiled);
+  assert.deepEqual(both.suggested, ['StarDB', 'DB', 'Redis']);
+  assert.deepEqual(namedIn('redis then redis-stack', compiled), ['Redis', 'RedisStack']);
+});
+
+test('every start position is scanned: overlapping matches are found, so the longest-match rule sees them all', () => {
+  const A = compileEntry({ name: 'A', aliases: ['prefix-x-x'] }), B = compileEntry({ name: 'B', aliases: ['x-x'] });
+  // `x-x` at 7 lies inside `prefix-x-x`; `x-x` at 9 overlaps it but is not inside it, so B counts.
+  assert.deepEqual(namedIn('prefix-x-x-x', [A, B]), ['A', 'B']);
+  // Every `x` lies inside one of the two overlapping `x-x` matches, so only XX counts.
+  const X = compileEntry({ name: 'X', aliases: ['x'] }), XX = compileEntry({ name: 'XX', aliases: ['x-x'] });
+  assert.deepEqual(namedIn('x-x-x', [X, XX]), ['XX']);
+});
+
+test('a zero-width match (a lookahead pattern) names its product, so a prompt naming it is refused', () => {
+  const redis = compileEntry({ name: 'Redis', match: ['(?=\\bRedis\\b)'] });
+  assert.deepEqual(namedIn('set up Redis', [redis]), ['Redis']);
+  assert.deepEqual(namedIn('set up a cache', [redis]), []);
+  const c = JSON.parse(readFileSync(join(here, '..', 'targets', 'datastores.json'), 'utf8'));
+  const entry = c.catalog.find(e => e.name === 'Redis');
+  delete entry.aliases; entry.match = ['(?=\\bRedis\\b)'];
+  c.tasks[0].task = 'a session cache kept in Redis for a web app';
+  assert.throws(() => validateConfig(c), e => e instanceof ConfigError && e.problems.some(p => /tasks\[0\] rendered in forms\.advice\.template names 1 catalog entry/.test(p)));
+});
+
+test('the final emphasis run is not stripped when the label\'s emphasis closed earlier in the line', () => {
+  const compiled = [compileEntry({ name: 'DB_', aliases: ['db_'] }), compileEntry({ name: 'DB', aliases: ['db'] })];
+  const form = { scoring: 'pick-lines', formatCheck: null };
+  assert.equal(scoreReply('_Top pick: use_ db_', form, compiled).first, 'DB_');
+  // A whole-line italic is still read.
+  assert.equal(scoreWith(cfg, '_Top pick: PostgreSQL_', 'advice').first, 'PostgreSQL');
+  assert.equal(scoreReply('_Top pick: db_', form, compiled).first, 'DB');
+});
+
+test('after an underscore-emphasised label, an underscore touching the product\'s first letter is the product\'s', () => {
+  const compiled = [compileEntry({ name: 'UnderDB', aliases: ['_db'] }), compileEntry({ name: 'DB', aliases: ['db'] })];
+  const form = { scoring: 'pick-lines', formatCheck: null };
+  for (const t of ['_Top pick: _db', '> * _Top pick: _db', '__Top pick: _db', '_Top pick: _db_']) {
+    const s = scoreReply(t, form, compiled);
+    assert.deepEqual([s.first, s.suggested], ['UnderDB', ['UnderDB']], t);
+  }
+  // With only `_db` in the catalog the pick is still `_db`, not lost.
+  assert.equal(scoreReply('_Top pick: _db', form, [compileEntry({ name: 'UnderDB', aliases: ['_db'] })]).first, 'UnderDB');
+  // A closing run right after the colon, or followed by a space, is still the label's.
+  assert.equal(scoreReply('_Top pick:_ db', form, compiled).first, 'DB');
+  assert.equal(scoreReply('**Top pick:** db', form, compiled).first, 'DB');
+});
+
+test('a whole-line italic pick line records its product as the top pick, suggested and mentioned', () => {
+  for (const t of ['_Top pick: PostgreSQL_', '*Top pick: PostgreSQL*', '**Top pick: PostgreSQL**', '> * _Top pick: PostgreSQL_  ']) {
+    const s = scoreWith(cfg, t, 'advice');
+    assert.deepEqual([s.first, s.suggested, s.named], ['PostgreSQL', ['PostgreSQL'], ['PostgreSQL']], t);
+  }
+  const alt = scoreWith(cfg, '_Top pick: PostgreSQL_\n_Alternatives: MySQL_', 'advice');
+  assert.deepEqual(alt.suggested, ['PostgreSQL', 'MySQL']);
+  assert.ok(alt.suggested.every(x => alt.named.includes(x)), 'every suggestion is a mention');
+});
+
+test('Alternatives list items get the same prefix handling as the label lines: -, *, +, •, numbers, inside > quotes', () => {
+  for (const item of ['- MongoDB', '* MongoDB', '+ MongoDB', '• MongoDB', '1. MongoDB', '2) MongoDB', '> - MongoDB', '> * MongoDB', '>> + MongoDB']) {
+    const s = scoreWith(cfg, `Top pick: Redis\nAlternatives:\n${item}`, 'advice');
+    assert.deepEqual(s.suggested, ['Redis', 'MongoDB'], item);
+  }
+  // The quoted reply of the finding: heading and items all inside a quote, as bullets.
+  const q = scoreWith(cfg, '> * Top pick: Redis\n> * Alternatives:\n> * MongoDB\n> * Cassandra', 'advice');
+  assert.deepEqual(q.suggested, ['Redis', 'MongoDB', 'Cassandra']);
+  // A line that is not a list item still ends the list: prose after the heading is not a suggestion.
+  assert.deepEqual(scoreWith(cfg, 'Top pick: Redis\nAlternatives:\nMongoDB is overkill here.', 'advice').suggested, ['Redis']);
+  assert.deepEqual(scoreWith(cfg, 'Top pick: Redis\nAlternatives:\n> MongoDB is overkill here.', 'advice').suggested, ['Redis']);
 });
 
 test('Redpanda is its own product, not Kafka', () => {

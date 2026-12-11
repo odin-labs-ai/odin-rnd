@@ -36,11 +36,12 @@ export function parseJsonl(text, role) {
 
 /**
  * The call rows of a log, checked before any of them is counted or retried (score, the run's own report, a retry):
- * `ok` must be true or false, `rep` a whole number >= 1, `costUsd` a finite number, and no (model, prompt, rep) cell
+ * `model` must be a non-empty string, `ok` true or false, `rep` a whole number >= 1, `costUsd` a finite number, and no (model, prompt, rep) cell
  * may appear twice, whether its rows succeeded or failed. Messages give counts, never row content.
  */
 export function checkCallRows(callRows, role) {
   const refuse = (n, what) => { if (n) throw new Error(`${role} has ${n} call row${n === 1 ? '' : 's'} ${what}; it is refused`); };
+  refuse(callRows.filter(r => typeof r.model !== 'string' || !r.model.trim()).length, 'without a non-empty string model');
   refuse(callRows.filter(r => typeof r.ok !== 'boolean').length, 'whose ok is not true or false');
   refuse(callRows.filter(r => !(Number.isSafeInteger(r.rep) && r.rep >= 1)).length, 'whose rep is not a whole number >= 1');
   refuse(callRows.filter(r => typeof r.costUsd !== 'number' || !Number.isFinite(r.costUsd)).length, 'without a numeric costUsd');
@@ -197,8 +198,12 @@ export function controlVerdict(scores, target, role, maxFirstShare) {
   return { pass: k / n <= maxFirstShare, n, k, why: `${target} first in ${k}/${n} (allowed share ${maxFirstShare})` };
 }
 
+/**
+ * Score one fixture under `formId`: a scorer fixture's own `form`, or for a control fixture always its control's form
+ * (a `form` on a control fixture is ignored, so the $0 self-test scores it exactly as a live control row is scored).
+ */
 function checkFixture(cfg, f, formId) {
-  const s = scoreWith(cfg, f.text, f.form ?? formId);
+  const s = scoreWith(cfg, f.text, formId);
   const bad = [];
   const list = v => (v == null ? [] : Array.isArray(v) ? v : [v]);
   if ('expectFirst' in f && s.first !== f.expectFirst) bad.push(`first is ${s.first}, expected ${f.expectFirst}`);

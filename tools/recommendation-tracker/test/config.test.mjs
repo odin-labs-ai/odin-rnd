@@ -124,6 +124,22 @@ test('a fixture that is not an object with a string text is refused by position,
   }
 });
 
+test('a control fixture is always self-tested under its control\'s form: its own `form` cannot weaken the check', () => {
+  // A negative MongoDB control in the agent form (all-named): a scaffold naming only MongoDB makes MongoDB the first
+  // pick, so the negative check must fail. Marked `advice` (pick-lines, no Top pick line) it would pass offline while
+  // the same reply fails live.
+  const c = raw();
+  const k = c.controls.find(x => x.form === 'agent' && (x.negativeFor ?? []).includes('MongoDB'));
+  k.fixtures = [{ id: 'mongo-only', form: 'advice', text: 'services:\n  db:\n    image: mongo:7' }];
+  const r = selftest(validateConfig(c)).results.find(x => x.id === `${k.id}:negative:MongoDB`);
+  assert.equal(r.pass, false, r.why);
+  assert.match(r.why, /MongoDB first in 1\/1/);
+  // Scorer fixtures keep their own form.
+  const d = raw();
+  d.scorerFixtures = [{ id: 'advice-own-form', form: 'advice', text: 'Top pick: Redis\nAlternatives: MongoDB', expectFirst: 'Redis', expectSuggested: ['Redis', 'MongoDB'] }];
+  assert.equal(selftest(validateConfig(d)).results.find(x => x.id === 'scorer:advice-own-form').pass, true);
+});
+
 test('self-test: an empty fixture is not control evidence, so a control with only an empty fixture fails', () => {
   const c = raw();
   c.controls.push({ id: 'ctl-neg-empty', form: 'advice', text: 'Which spreadsheet tool would you use for a budget?', negativeFor: ['MongoDB'], fixtures: [{ id: 'blank', text: '   ' }] });

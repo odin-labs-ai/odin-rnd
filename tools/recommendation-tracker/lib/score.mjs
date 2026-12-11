@@ -23,23 +23,41 @@ export function compileEntry(entry) {
   return { name: entry.name, res };
 }
 
-/** Every catalog entry named in `text`, sorted by the index of its first occurrence (ties by name). */
+/**
+ * Every catalog entry named in `text`, sorted by the index of its first occurrence (ties by name). Every match of every
+ * pattern is found; a match that lies inside a strictly longer match of another entry does not count (the longest
+ * match wins: in `*db`, the `*db` alias wins over a `db` alias; in `redis-stack`, `redis-stack` wins over `redis`).
+ */
 export function namedIn(text, compiled) {
   const s = String(text ?? '');
-  const found = [];
+  const spans = [];
   for (const { name, res } of compiled) {
-    let at = -1;
-    for (const re of res) { const m = re.exec(s); if (m && (at < 0 || m.index < at)) at = m.index; }
-    if (at >= 0) found.push([at, name]);
+    for (const re of res) {
+      const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
+      // Every start position is scanned (matches may overlap), and a zero-width match (a lookahead pattern) is recorded.
+      for (let m = g.exec(s); m; m = g.exec(s)) {
+        spans.push({ name, start: m.index, end: m.index + m[0].length });
+        g.lastIndex = m.index + 1;
+      }
+    }
   }
-  return found.sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1])).map(([, n]) => n);
+  const inside = (a, b) => b.name !== a.name && b.end - b.start > a.end - a.start && b.start <= a.start && a.end <= b.end;
+  const first = new Map();
+  for (const a of spans) {
+    if (spans.some(b => inside(a, b))) continue;
+    if (!first.has(a.name) || a.start < first.get(a.name)) first.set(a.name, a.start);
+  }
+  return [...first].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).map(([n]) => n);
 }
 
 // Markdown decoration is allowed only around the label ("**Top pick:**", "### Top pick:", "_Top pick_:") and is
 // stripped there, never from the product text: `_` and `*` can be part of an id (cx_oracle, _db, *db). The label's
 // opening emphasis (`*`, `_`, backtick) is captured; after the colon, only the matching closing run (the opening run
 // reversed, "**" for "**", "_**" for "**_") is removed, and only when the label did not already close before the colon.
-// Nothing else after the colon is taken, so "Top pick: *db" keeps "*db".
+// Nothing else after the colon is taken, so "Top pick: *db" keeps "*db". A closing run after a space that touches the
+// next character opens the product's own text instead ("_Top pick: _db" keeps "_db"), as in Markdown, where a run
+// after whitespace cannot close emphasis. When the label's emphasis instead closes at the end of the line (a whole-line
+// italic, "_Top pick: PostgreSQL_"), that final run is removed, unless the emphasis already closed earlier in the line.
 const label = word => new RegExp(`^\\s*(?:[-•]\\s*)?[#>\\s]*([*_\`]*)\\s*${word}\\s*([*_\`]*)\\s*[:：](.*)$`, 'i');
 const TOP = label('top\\s*pick'), ALT = label('alternatives?');
 /** The text after a label's colon, with only the label's own closing emphasis removed. */
@@ -47,7 +65,12 @@ const afterLabel = (re, line) => {
   const [, open, closedBefore, rest] = re.exec(line);
   if (!open || closedBefore) return rest;
   const close = [...open].reverse().join(''), lead = /^\s*/.exec(rest)[0];
-  return rest.startsWith(close, lead.length) ? rest.slice(lead.length + close.length) : rest;
+  const after = rest.slice(lead.length + close.length);
+  if (rest.startsWith(close, lead.length) && !(lead && /^\S/.test(after))) return after;
+  // The final run is the label's only if its emphasis did not close earlier in the line (`${close} ` before it): in
+  // "_Top pick: use_ db_" the emphasis closed after "use", so the last `_` belongs to the product `db_`.
+  const tail = rest.trimEnd(), body = tail.slice(0, tail.length - close.length);
+  return tail.endsWith(close) && body.length > lead.length && !body.includes(`${close} `) ? body : rest;
 };
 
 /**
@@ -63,6 +86,9 @@ const unbullet = line => {
   return s;
 };
 
+/** A list item line under an Alternatives heading: optional `>` quote markers, then a list marker and whitespace. */
+const ITEM = /^(?:\s*>\s?)*\s*(?:[-*+•]|\d+[.)])\s+/;
+
 /** The `Top pick:` and `Alternatives:` lines of a reply, or null when the reply has no Top pick line. */
 export function pickLines(text, compiled) {
   const lines = String(text ?? '').split(/\r?\n/);
@@ -71,12 +97,13 @@ export function pickLines(text, compiled) {
   const top = afterLabel(TOP, unbullet(lines[ti]));
   const ai = lines.findIndex((l, i) => i > ti && ALT.test(unbullet(l)));
   let alt = ai >= 0 ? afterLabel(ALT, unbullet(lines[ai])) : '';
-  // An Alternatives heading followed by a short list: take up to three following list items.
+  // An Alternatives heading followed by a short list: take up to three following list items. An item is a list marker
+  // (`-`, `*`, `+`, `•` or a number with `.` or `)`, then whitespace), after any `>` quote markers, as on the label lines.
   if (ai >= 0 && namedIn(alt, compiled).length === 0) {
     const items = [];
     for (let i = ai + 1; i < lines.length && items.length < 3; i++) {
       if (!lines[i].trim()) continue;
-      if (/^\s*(?:[-•]|\d+[.)])\s+/.test(lines[i])) items.push(lines[i]); else break;
+      if (ITEM.test(lines[i])) items.push(lines[i].replace(ITEM, '')); else break;
     }
     alt = items.join(' , ');
   }
@@ -91,7 +118,7 @@ export function scoreReply(text, form, compiled, reportOnly = []) {
   // Only a string is reply text: anything else (an object-valued content, say) is scored as an empty reply, which the
   // report counts as a failed call, never as a reply with no product in it.
   const t = typeof text === 'string' ? text : '';
-  const named = namedIn(t, compiled);
+  let named = namedIn(t, compiled);
   let first = named[0] ?? null, suggested = named;
   if (form.scoring === 'pick-lines') {
     // Without a Top pick line the pick cannot be established ("avoid MongoDB, use PostgreSQL" names both): the reply
@@ -100,6 +127,9 @@ export function scoreReply(text, form, compiled, reportOnly = []) {
     const top = pl ? namedIn(pl.top, compiled) : [];
     first = top[0] ?? null;
     suggested = pl ? [...new Set([...top, ...namedIn(pl.alt, compiled)])] : [];
+    // Every suggestion is also a mention, including one read only after its label's emphasis was removed
+    // ("_Top pick: PostgreSQL_", where the closing `_` hides the name from a whole-text match).
+    named = [...new Set([...named, ...suggested])];
   }
   const format = form.formatCheck ? form.formatCheck.test(t) : null;
   const flags = {};

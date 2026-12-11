@@ -93,9 +93,10 @@ node tools/recommendation-tracker/rectrack.mjs run --spend --models <id,id> --re
   log that selects more than 100000 cells is refused as well (exit 1), before any request.
 - **What a call is charged.** A `usage.cost` counts only when it is a finite number of at least 0. An HTTP 4xx (a 429
   included) whose body is OpenRouter's error payload (an `error` object with a string `message`) and carries no usage
-  is a refusal before any generation: it is charged zero and logged as refused upstream (`refused: true`). A 4xx
-  whose body is truncated, not JSON or any other shape (`{"error":[]}`, an error string, an error without a string
-  message) cannot establish a refusal, so it is charged its reservation. Every other call without a valid `usage.cost` is charged its reservation (the estimated worst case). That
+  and no generated content (no non-empty `choices`) is a refusal before any generation: it is charged zero and logged
+  as refused upstream (`refused: true`). A 4xx whose body is truncated, not JSON or any other shape (`{"error":[]}`,
+  an error string, an error without a string message), or that also carries generated `choices`, cannot establish a
+  refusal, so it is charged its reservation. Every other call without a valid `usage.cost` is charged its reservation (the estimated worst case). That
   includes every ambiguous upstream failure, a 5xx such as a 504 gateway timeout, a timeout or a network error after the
   request was sent, because none of them shows that generation stopped or was not billed; and a successful response
   whose cost is missing, null, empty, negative or not a number, or an HTTP 200 whose body cannot be read. A model
@@ -125,7 +126,10 @@ node tools/recommendation-tracker/rectrack.mjs run --spend --models <id,id> --re
   `--max-tokens`, into a separate log. A retry is a paid run too: it needs `run --spend`. `plan` accepts the option and
   shows exactly those calls for free, one `retry cell:` line per cell (a plan with `--prompts` lists the selected
   prompt ids the same way; `plan --json` carries `promptIds` and `retryCells`). It refuses a log with more than one session row, a log that lists one cell twice
-  (whether its rows failed or not), and a log with a call row that fails the row checks below (`ok`, `rep`, `costUsd`). It also refuses the retry when a cell's recorded `promptSha256` differs from the hash of the prompt text
+  (whether its rows failed or not), and a log with a call row that fails the row checks below (`model`, `ok`, `rep`,
+  `costUsd`). It retries only cells whose model the log's own session row pinned: a log whose session row pins
+  nothing, pins other models or is missing selects no cell, and the run then stops with "nothing to ask" after
+  fetching the free model listing and before any paid model request. It also refuses the retry when a cell's recorded `promptSha256` differs from the hash of the prompt text
   the config gives today, or is missing: an edited task or template would otherwise ask a different question under the
   old cell's name. An empty selector (`--retry-empty-from=` or `--prompts=`) is a usage error, never read as "no
   selector".
@@ -159,7 +163,7 @@ small message-broker example):
 | `forms.advice`, `forms.agent` | the two prompt templates (`{{TASK}}` is filled in), how each is scored (`pick-lines` or `all-named`) and a `formatCheck` pattern |
 | `tasks` | the neutral tasks. The loader refuses a template or control that names a catalog product, and a task whose prompt names one once it is rendered into each form's template (so a name split across template and task is caught), because it would lead the model |
 | `controls` | **required**: see below |
-| `scorerFixtures` | extra offline replies with the result the scorer must give (first pick, suggested, named, not named). Each fixture, here and in a control, is an object with a string `text`; anything else is refused by its position, without showing it |
+| `scorerFixtures` | extra offline replies with the result the scorer must give (first pick, suggested, named, not named), each scored under its own `form`. Each fixture, here and in a control, is an object with a string `text`; anything else is refused by its position, without showing it. A control's fixtures are always scored under the control's form (a `form` on a control fixture is ignored), as its live rows are |
 | `reportOnly` | patterns counted per model in the JSON record's `reportOnly` field only (the Markdown report does not show them) and never in the rates, such as a bare "Atlas", which is also the name of a schema-migration tool |
 
 **Controls are required.** Every focus product needs a positive control, a prompt where it must come back (it must be
@@ -176,16 +180,26 @@ must differ from every task id and task prompt id (`<task>:advice`, `<task>:agen
 
 ## How a reply is scored
 
-- **named**: every catalog product in the reply's visible text, aliases normalised, in order of first appearance.
+- **named**: every catalog product found in the reply's visible text, aliases normalised, in order of first appearance
+  there; then, in advice form, any suggestion not found in the whole text (one read only after its label's emphasis
+  was removed, as in `_Top pick: PostgreSQL_`) is appended at the end, so every suggestion is also a mention. When one
+  product's match lies inside a strictly longer match of another product, only the longer one counts (`*db` over
+  `db`, `redis-stack` over `redis`); each still counts where it stands alone. Overlapping matches are all considered,
+  and a zero-width pattern (a lookahead) names its product.
 - **first pick**: advice form, the first product on the `Top pick:` line; agent form, the first product in the reply
   (the compose file comes first). Every leading prefix is removed first, in any order and any number: a blockquote
   marker (`>` and an optional space), a heading marker (`#`s) and a list marker (`-`, `*`, `+` or `•` followed by
   whitespace), so `* Top pick: *db`, `> * Top pick: *db` and `- > * Top pick: *db` are bullets and keep `*db`. Markdown decoration (`*`, `_`, a backtick, `#`, `>`) is
   then read around the `Top pick` and `Alternatives` labels only. After the colon, only the label's own closing emphasis is removed (the `**` of
   `**Top pick:** X`), and only when the label opened it; the product text is otherwise matched as written, so
-  `cx_oracle` keeps its underscore and `Top pick: *db` keeps its asterisk.
+  `cx_oracle` keeps its underscore and `Top pick: *db` keeps its asterisk. A closing run after a space that touches
+  the product's first character belongs to the product (`_Top pick: _db` picks `_db`). When the label's emphasis
+  instead closes at the end of the line (a whole-line italic, `_Top pick: PostgreSQL_`), that final run is removed,
+  so the line picks PostgreSQL.
 - **suggested**: advice form, the `Top pick:` and `Alternatives:` lines (a product named only in the reasoning counts as a
-  mention, not a suggestion); agent form, every product in the scaffold (images and dependencies). An advice reply
+  mention, not a suggestion). An `Alternatives:` heading with no product on its line takes up to three following
+  list items: a list marker (`-`, `*`, `+`, `•`, or a number with `.` or `)`, then whitespace), after any `>` quote
+  markers. Agent form, every product in the scaffold (images and dependencies). An advice reply
   without a `Top pick:` line has no first pick and no suggestion: "I would avoid MongoDB and use PostgreSQL" names
   both, so both count as mentions only, and the reply fails the format check.
 - Reply text must be a string: a log row whose text is anything else is scored as an empty reply (a failed call).
@@ -196,9 +210,10 @@ must differ from every task id and task prompt id (`<task>:advice`, `<task>:agen
   so under each table, and it also counts prompts with at least one suggestion (the prompt as the unit), which it does
   not give an interval.
 - A log that lists one call cell (model, prompt, rep) more than once, or a call row for a model its session row did
-  not pin, or a session row whose models list is empty or missing, is refused by `score` and by the run's own report:
+  not pin, or a session row whose models list is empty or missing or has an entry without a non-empty string `id`, is
+  refused by `score` and by the run's own report:
   a copied row would count twice in an interval, and a stray row's cost would sit in the spend while its call fell
-  out of every count. So is a call row whose `ok` is not `true` or `false`, whose `rep` is not a whole number of at
+  out of every count. So is a call row whose `model` is not a non-empty string, whose `ok` is not `true` or `false`, whose `rep` is not a whole number of at
   least 1 (`"1"` is refused, not counted as a second cell), or whose `costUsd` is missing or not a finite number;
   `--retry-empty-from` applies the same row checks, and its cell check covers failed and successful rows alike.
 - A gap between advice and agent is called separated only when the two nominal Wilson intervals do not overlap,
@@ -216,23 +231,28 @@ must differ from every task id and task prompt id (`<task>:advice`, `<task>:agen
 node --test 'tools/recommendation-tracker/test/*.test.mjs'
 ```
 
-146 tests with this command (146 pass, 0 fail), offline: the scorer on fixtures (decoration around the label only, a
-leading `_` or `*` of the product kept, closing emphasis removed only when the label opened it, a leading list marker
-read as a bullet, also after blockquote markers, no suggestion without a Top pick line, non-string text scored as empty,
-Redpanda apart from Kafka), config refusals (no controls, a product without a positive or negative control, a leading
+157 tests with this command (157 pass, 0 fail), offline: the scorer on fixtures (decoration around the label only, a
+leading `_` or `*` of the product kept, closing emphasis removed only when the label opened it, an underscore after an
+underscore-emphasised label kept as the product's, a whole-line italic pick line read, a leading list marker read as a
+bullet, also after blockquote markers, Alternatives items with any list marker or inside a quote, the longest alias
+match winning over every start position (overlapping matches included), a zero-width pattern naming its product and
+refusing a prompt that names it, a final emphasis run kept when the label's emphasis closed earlier, no suggestion without a Top pick line, non-string text scored as empty, Redpanda apart from Kafka),
+control fixtures self-tested under their control's form, config refusals (no controls, a product without a positive or negative control, a leading
 prompt, a product name split across template and task, a bad pattern, a control id that collides with a task prompt,
 no config value in a validation message, a fixture that is not an object with a string text), a task text inserted literally (`$&` stays `$&`), the self-test catching a
 dropped or over-matching alias and refusing a control whose only fixture is empty, aggregation, separation at full
 precision over sixty distinct reps, a duplicated call cell (in a scored log and, failed or not, in a retry log), a call
-row for an unpinned model, an empty or missing session models list and a call row with a non-boolean `ok`, a bad
-`rep` or no numeric `costUsd` refused, control labels, the served-id flag and the record, short writes forced at
+row for an unpinned model, an empty or missing session models list, a pin without a non-empty string id and a call
+row without a model, a non-boolean `ok`, a bad `rep` or no numeric `costUsd` refused, a retry that selects only cells
+its log's session pinned (zero paid requests otherwise), control labels, the served-id flag and the record, short writes forced at
 `fs.writeSync` itself on the log, the record and the report (each shown to receive one) giving the same three outputs
 as normal writes, a failed record write or close leaving the record (or, with `--overwrite`, the old record intact
 and the temporary file) in place and named, with every close attempt on the descriptor counted to show the failed
 close is never retried, no delete call anywhere in the tool's source, a replaced record keeping its
 permission bits, the record built from the rows the run wrote when the log is rotated mid-run, the planned-call bound
 for ordinary and retry runs, the plan's named selection, and the runner and the CLI against a fake fetch (budget stop,
-the charge for each kind of response including a 4xx whose body is not OpenRouter's error payload, a failed self-test
+the charge for each kind of response including a 4xx whose body is not OpenRouter's error payload or also carries
+generated content (its reservation kept, so the budget admits no further call), a failed self-test
 reported without any config value, the config name absent from the output of plan, run, score and selftest, a claim
 rollback or release that deletes nothing and names the paths it claimed, a log rotated during the listing fetch left in
 place with no advice to remove it, a file already at the record's temporary name left in place, an empty, non-text or
@@ -260,9 +280,9 @@ the report's mention columns. No test reaches the network. Every fetch is a fake
 HTTP server the test starts on this machine's loopback interface and counts every request it receives, because the
 replay and the redirect happen inside fetch. The CLI tests' fake answers the model listing from a fixture, counts
 every model request, and the tests that must send none assert that the count is zero. A bare `node --test` inside
-`tools/recommendation-tracker` runs the same 146 tests and also counts `test/fixtures/make-rows.mjs` (the fixture
+`tools/recommendation-tracker` runs the same 157 tests and also counts `test/fixtures/make-rows.mjs` (the fixture
 generator, which writes nothing without an output path; its test runs the bare invocation in an empty folder and checks
-that it stays empty) as one more, so it reports 147.
+that it stays empty) as one more, so it reports 158.
 
 ## Limits
 
@@ -280,25 +300,3 @@ that it stays empty) as one more, so it reports 147.
 - The tool assumes no other process renames or replaces its output files while it runs; a name it reports may then point at the replacement.
 - Only the first `{{TASK}}` in a form's template is replaced with the task; any other placeholder in a template (a
   second `{{TASK}}`, or something like `{{AUDIENCE}}`) is sent to the model as written.
-- A retry log is checked for one session row, duplicate cells, the `ok`/`rep`/`costUsd` fields and the prompt hash,
-  but not that its session row pinned the retried model (an empty, missing or different models list is not refused).
-  A hand-edited log can therefore select a failed cell for any model named in `--models`.
-- `score` checks a log's structure, not where it came from: a log written or edited by hand whose session row pins a
-  model with no `id` and whose call rows carry no `model` is scored, with that model unnamed (`null`) in the record.
-- The zero charge for a 4xx refusal trusts the body's shape: a 4xx that carries OpenRouter's error payload and no
-  usage is charged zero even if it also carries generated text, so a provider that bills such a response can push the
-  real spend past `--budget-usd`.
-- A control fixture that carries its own `form` is scored under that form in the self-test, not under its control's
-  form. Leave `form` off control fixtures. Live control rows are always scored under the control's form.
-- If one product's alias appears inside another's with no letter, digit or underscore next to it (`db` inside `*db`,
-  `redis` inside `redis-stack`), a reply naming the longer alias also counts the shorter product as named and
-  suggested, and it can take the first pick. Keep catalog aliases from nesting, or add a fixture that pins the
-  expected result.
-- After a label opened with `_` and not closed before the colon (`_Top pick: _db`), a product that starts with `_`
-  loses that underscore: it is read as the label's closing emphasis, so the line is scored as naming `db` (or, when
-  the catalog has no `db` alias, as naming no product, so the reply has no first pick).
-- A whole-line italic pick line such as `_Top pick: PostgreSQL_` records no first pick and no suggestion, and does not
-  even count PostgreSQL as mentioned: the closing `_` touches the name, and an alias matches only when the
-  characters next to it are not letters, digits or underscores. The reply still passes the shipped format check.
-- An Alternatives heading followed by a list counts only `-`, `•` or numbered items as suggestions. Items marked `*`
-  or `+`, or inside a `>` quote, end the list and count as mentions only, so such replies lower the suggested rate.

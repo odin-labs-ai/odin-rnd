@@ -175,6 +175,26 @@ test('a call row for a model the session did not pin is refused, not dropped fro
   assert.throws(() => scoreRows([{ kind: 'session', models: [] }], cfg), /pins no model/);
 });
 
+test('every session pin needs a non-empty string id, and every call row a non-empty string model that is one of them', () => {
+  const call = extra => ({ kind: 'call', model: 'm', promptId: 'cms:advice', form: 'advice', control: null, rep: 1, ok: true, costUsd: 0, text: 'Top pick: Redis', ...extra });
+  // The finding's case: `models: [{}]` and a call row without a model. Refused (the call row's missing model is
+  // caught first); and `models: [{}]` with a call row that does name a model is refused for the pin.
+  const { model, ...noModel } = call({});
+  assert.throws(() => scoreRows([{ kind: 'session', models: [{}] }, noModel], cfg), /without a non-empty string model|pins a model without a non-empty string id/);
+  assert.throws(() => scoreRows([{ kind: 'session', models: [{}] }, call({})], cfg), /pins a model without a non-empty string id/);
+  for (const pin of [{}, { id: '' }, { id: '  ' }, { id: 5 }, null]) {
+    assert.throws(() => scoreRows([{ kind: 'session', models: [{ id: 'm' }, pin] }, call({})], cfg), /pins a model without a non-empty string id/, JSON.stringify(pin));
+  }
+  // A call row without a model is refused even when the pins are good, and even without a session row.
+  for (const bad of [undefined, '', 7]) {
+    assert.throws(() => scoreRows([{ kind: 'session', models: [{ id: 'm' }] }, call({ model: bad })], cfg), /without a non-empty string model/, String(bad));
+    assert.throws(() => scoreRows([call({ model: bad })], cfg), /without a non-empty string model/, String(bad));
+  }
+  // Good pins and a pinned model: scored, the model named in the record.
+  const rec = record({ ...scoreRows([{ kind: 'session', models: [{ id: 'm' }] }, call({})], cfg), file: 'ok.jsonl' }, cfg);
+  assert.deepEqual(rec.models.map(m => m.model), ['m']);
+});
+
 test('a call row with a non-boolean ok, a rep that is not a whole number >= 1, or a missing or non-numeric costUsd is refused', () => {
   const good = { kind: 'call', model: 'm', promptId: 'cms:advice', form: 'advice', control: null, rep: 1, ok: true, costUsd: 0.001, text: 'Top pick: Redis' };
   const log = row => [{ kind: 'session', models: [{ id: 'm' }] }, row];
