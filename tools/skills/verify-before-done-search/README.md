@@ -12,17 +12,19 @@ The evidence it cites is private until a publication decision; the vendor and pr
 From the root of the project you want the skill in, with this repository cloned next to it as `../odin-rnd`:
 
 ```sh
-mkdir -p .claude/skills/verify-before-done-search
+[ ! -h .claude ] && [ ! -h .claude/skills ] && [ ! -h .claude/skills/verify-before-done-search ] && mkdir -p .claude/skills/verify-before-done-search &&
 cat ../odin-rnd/tools/skills/verify-before-done-search/SKILL.md > /dev/null && [ ! -e .claude/skills/verify-before-done-search/SKILL.md ] && [ ! -h .claude/skills/verify-before-done-search/SKILL.md ] && (set -C && cat ../odin-rnd/tools/skills/verify-before-done-search/SKILL.md > .claude/skills/verify-before-done-search/SKILL.md)
 ```
 
 The copy reads the source first, so a missing clone stops it before `SKILL.md` is created (the empty folder from
 `mkdir` stays). It refuses (exit 1, no message) if anything is already at that path (a file, a link, a pipe),
-so it never overwrites local edits; compare the two files before you replace one by hand. An empty `SKILL.md` left there by an older version of this block is not a skill: delete it,
+so it never overwrites local edits; compare the two files before you replace one by hand. The refusal also
+covers a link at any level of `.claude/skills/verify-before-done-search`. An empty `SKILL.md` left there by an older version of this block is not a skill: delete it,
 then run the block again.
 
 Claude Code reads project skills from `.claude/skills/<name>/SKILL.md`. To have it in every project, copy the
-file to `~/.claude/skills/verify-before-done-search/` instead. Copy `SKILL.md` only: the other files in this folder
+file to `~/.claude/skills/verify-before-done-search/` instead, after checking that none of `~/.claude`,
+`~/.claude/skills` and that folder is a link. Copy `SKILL.md` only: the other files in this folder
 are for checking the skill, not for the agent. To read the loop without installing anything, open
 [SKILL.md](SKILL.md#the-loop).
 

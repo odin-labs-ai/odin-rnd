@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -186,6 +186,44 @@ test('the install block refuses a link or a pipe at the target, and does not han
     // Release a writer an older block may have left blocked on the pipe, then clean up.
     try { closeSync(openSync(dst, constants.O_RDONLY | constants.O_NONBLOCK)); } catch { /* no pipe there */ }
     rmSync(box, { recursive: true, force: true });
+  }
+});
+
+test('the install block refuses a linked parent folder at each level, and creates nothing through it', () => {
+  const levels = ['.claude', join('.claude', 'skills'), join('.claude', 'skills', 'verify-before-done-search')];
+  for (const level of levels) {
+    const box = mkdtempSync(join(tmpdir(), 'vbds-parent-'));
+    try {
+      const proj = join(box, 'proj');
+      const outside = join(box, 'outside');
+      const src = join(box, 'odin-rnd', 'tools', 'skills', 'verify-before-done-search');
+      mkdirSync(src, { recursive: true });
+      writeFileSync(join(src, 'SKILL.md'), 'skill v1');
+      mkdirSync(outside);
+      mkdirSync(dirname(join(proj, level)), { recursive: true });
+      symlinkSync(outside, join(proj, level));
+      assert.throws(
+        () => execFileSync('sh', ['-c', installBlock()], { cwd: proj, stdio: 'pipe', timeout: 5000 }),
+        e => e.status === 1,
+        `a link at ${level} must be refused with exit 1`,
+      );
+      assert.deepEqual(readdirSync(outside), [], `nothing may be created through the link at ${level}`);
+    } finally {
+      rmSync(box, { recursive: true, force: true });
+    }
+  }
+  // Control: a normal first install, with no .claude folder at all, exits 0 and installs the source.
+  const fresh = mkdtempSync(join(tmpdir(), 'vbds-fresh-'));
+  try {
+    const proj = join(fresh, 'proj');
+    const src = join(fresh, 'odin-rnd', 'tools', 'skills', 'verify-before-done-search');
+    mkdirSync(proj);
+    mkdirSync(src, { recursive: true });
+    writeFileSync(join(src, 'SKILL.md'), 'skill v1');
+    assert.doesNotThrow(() => execFileSync('sh', ['-c', installBlock()], { cwd: proj, stdio: 'pipe', timeout: 5000 }), 'a fresh install must exit 0');
+    assert.equal(readFileSync(join(proj, '.claude', 'skills', 'verify-before-done-search', 'SKILL.md'), 'utf8'), 'skill v1');
+  } finally {
+    rmSync(fresh, { recursive: true, force: true });
   }
 });
 
