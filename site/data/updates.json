@@ -14,6 +14,76 @@
       "date": "2026-12-09"
     },
     {
+      "key": "note-record-lander-backlog-results",
+      "experiment": null,
+      "title": "EXP 023: Once the record lander's cap defers a day, how long does the backlog take to clear?",
+      "kind": "Field note",
+      "text": "A pre-registered 30-day read of this repository's own public pull-request history. Rogue and review land every day (30/30, coverage 1.0) and are current. Red-build (10/30, coverage 0.333) and measured-blind (8/30, coverage 0.267) are backlogged. One amendment and three errata correct the record after publication; none changes a counted number.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "journal/record-lander-backlog-results.html",
+      "date": "2026-12-05"
+    },
+    {
+      "key": "exp-023-results",
+      "experiment": "EXP 023",
+      "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
+      "kind": "Results",
+      "text": "A pre-registered 30-day read of this repository's own public pull-request history. Rogue and review land every day (30/30, coverage 1.0) and are current. Red-build (10/30, coverage 0.333) and measured-blind (8/30, coverage 0.267) are backlogged. One amendment and three errata correct the record after publication; none changes a counted number.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "data/record-lander-backlog/results.json",
+      "date": "2026-11-30"
+    },
+    {
+      "key": "exp-023-erratum-01",
+      "experiment": "EXP 023",
+      "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
+      "kind": "Erratum",
+      "text": "Erratum 01: a wrong published count, an undisclosed post-capture edit, and an overclaim about the backlog's age.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "data/record-lander-backlog/erratum-01.json",
+      "date": "2026-11-28"
+    },
+    {
+      "key": "exp-023-erratum-02",
+      "experiment": "EXP 023",
+      "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
+      "kind": "Erratum",
+      "text": "Erratum 02: ten defects from a second independent review -- three real code fixes (all verified to leave results.json unchanged), one metric's text corrected to match the frozen script it was always inconsistent with, and six disclosures.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "data/record-lander-backlog/erratum-02.json",
+      "date": "2026-11-28"
+    },
+    {
+      "key": "exp-023-erratum-03",
+      "experiment": "EXP 023",
+      "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
+      "kind": "Erratum",
+      "text": "Erratum 03: a verification command that could not have produced its claimed result, a mis-described input, a frozen metric rewritten instead of amended, a mis-cited correction, and an overstated certainty claim.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "data/record-lander-backlog/erratum-03.json",
+      "date": "2026-11-28"
+    },
+    {
+      "key": "exp-023-amendment-01",
+      "experiment": "EXP 023",
+      "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
+      "kind": "Amendment",
+      "text": "Amendment 01: the stillOutstanding metric is amended to the open-inclusive definition the frozen code and test already implement.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "data/record-lander-backlog/amendment-01.json",
+      "date": "2026-11-28"
+    },
+    {
+      "key": "exp-023-preregistration",
+      "experiment": "EXP 023",
+      "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
+      "kind": "Pre-registered",
+      "text": "The question and how it will be scored were published before any counted run.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "data/record-lander-backlog/preregistration.json",
+      "date": "2026-11-28"
+    },
+    {
       "key": "exp-021-results",
       "experiment": "EXP 021",
       "title": "Kill the database mid-session, does anyone notice?",

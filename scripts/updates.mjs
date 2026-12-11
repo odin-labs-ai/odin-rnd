@@ -81,11 +81,14 @@ export function candidates(root = '.') {
     const dir = join(dist, 'data', slug);
     const preregFile = join(dir, 'preregistration.json');
     if (!existsSync(preregFile)) continue;
-    const { id, title } = JSON.parse(readFileSync(preregFile, 'utf8')).experiment;
+    const { id, title, authoredOn } = JSON.parse(readFileSync(preregFile, 'utf8')).experiment;
     const listed = byId.get(id);
     const href = listed && !listed.href.startsWith('data/') ? listed.href : `data/${slug}/preregistration.json`;
     const n = String(expNumber(id)).padStart(3, '0');
-    add({ key: `exp-${n}-preregistration`, experiment: id, title, kind: 'Pre-registered', text: 'The question and how it will be scored were published before any counted run.', href, source: `data/${slug}/preregistration.json`, file: `site/data/${slug}/preregistration.json` });
+    // A frozen entry's date never moves (buildFeed's own `frozen` lookup), so this only ever dates a new entry: the
+    // record's own authoredOn when it has one, never the day this particular copy landed in site/data/ (which can
+    // be well after authoredOn and even after the record's own later amendments and errata, misordering the feed).
+    add({ key: `exp-${n}-preregistration`, experiment: id, title, kind: 'Pre-registered', text: 'The question and how it will be scored were published before any counted run.', href, source: `data/${slug}/preregistration.json`, file: `site/data/${slug}/preregistration.json`, ownDate: dayOf(authoredOn) });
     for (const file of readdirSync(dir).filter(name => /^(amendment|erratum)-\d{2}\.json$/.test(name)).sort()) {
       const record = JSON.parse(readFileSync(join(dir, file), 'utf8'));
       const kind = file.startsWith('amendment') ? 'Amendment' : 'Erratum';
