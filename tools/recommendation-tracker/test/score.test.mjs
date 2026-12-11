@@ -245,3 +245,12 @@ test('Wilson interval', () => {
   assert.equal(hi2, 1);
   assert.equal(wilson(0, 0), null);
 });
+
+test('an Alternatives line of many quote markers and tabs is scored in linear time (no exponential backtracking)', () => {
+  const line = '>' + '\t>'.repeat(40) + 'x';
+  const t0 = process.hrtime.bigint();
+  const s = scoreWith(cfg, `Top pick: Redis\nAlternatives:\n${line}`, 'advice');
+  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  assert.deepEqual(s.suggested, ['Redis']);
+  assert.ok(ms < 1000, `took ${ms} ms`);
+});

@@ -87,7 +87,7 @@ const unbullet = line => {
 };
 
 /** A list item line under an Alternatives heading: optional `>` quote markers, then a list marker and whitespace. */
-const ITEM = /^(?:\s*>\s?)*\s*(?:[-*+•]|\d+[.)])\s+/;
+const ITEM = /^[\s>]*(?:[-*+•]|\d+[.)])\s+/;
 
 /** The `Top pick:` and `Alternatives:` lines of a reply, or null when the reply has no Top pick line. */
 export function pickLines(text, compiled) {
