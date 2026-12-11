@@ -1,6 +1,6 @@
 @import url("./tool-guide.css");
 
-/* The shaped home (scripts/home-shape.mjs, mission rnd-site-ux-nav-1101 wave 5): linked by the build from the built home only.
+/* The shaped home (scripts/home-shape.mjs): linked by the build from the built home only.
    Each fold's summary is a flex row in the field notes' "earlier notes" type (small mono capitals, secondary colour, a
    ruled top) with the orange + at its far end; every target is at least 44px tall; nothing moves. */
 .home-fold{border-top:1px solid var(--rule)}
