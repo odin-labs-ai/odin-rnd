@@ -53,6 +53,16 @@ export const toolGuide = {
     sourceLabel: 'Runner source',
     sourceHref: researchRepo + '/blob/main/scripts/run-experiments.mjs',
   },
+  'agent-checks-mcp': {
+    title: 'Agent Checks MCP server',
+    group: 'Odin tools',
+    what: 'An MCP server that lets a coding agent test its own running app without seeing the expected answers.',
+    use: 'Catch a search or memory bug that the visible tests miss, before the agent says it is done.',
+    startLabel: 'Run the demo',
+    startHref: 'projects/agent-checks-mcp/#first-step',
+    sourceLabel: 'Server source',
+    sourceHref: researchRepo + '/tree/main/tools/agent-checks-mcp',
+  },
   '002': {
     title: 'Laya',
     group: 'Tools we tested',

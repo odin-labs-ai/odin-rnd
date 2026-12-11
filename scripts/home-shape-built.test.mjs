@@ -2,11 +2,15 @@
 // into the home land on something a visitor can see, the visible page is short, and the proof strip still passes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { agentGuide, renderLlms, unrecordedTools, witnessMeasures } from './agent-guide.mjs';
+import { projects } from './witness-records.mjs';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative } from 'node:path';
 import { builtCopy } from './test-build.mjs';
 import { toolGuide } from './tool-guide.mjs';
+import { SITE_ORIGIN } from './site-header.mjs';
 import { stripBlocks, stripTags } from './test-html-text.mjs';
 import { checkSite } from './number-provenance.mjs';
 import { FOLDS, FURTHER, HOME_CSS, HOME_JS, OPEN_ORDER } from './home-shape.mjs';
@@ -17,7 +21,7 @@ import { idOf, openAround } from '../site/assets/home-fold.mjs';
 const OPENED_BY_SCRIPT = ['all-experiments'];
 // Keep the first read short. Limits and correction text are required disclosures and counted separately below.
 // The former 720-word limit included a measured 158 words in Tools. Retain the remainder
-// for the rest of the homepage and limit each of the nine actionable summaries independently.
+// for the rest of the homepage and limit each tool's actionable summary independently.
 const NON_DIRECTORY_WORDS = 562;
 const WORDS_PER_TOOL = 48;
 // Measured 74 on 3 November 2026: Lane B's /journal/ redirect (PR #173) removed 46 old #journal links,
@@ -65,7 +69,7 @@ test('the built homepage exposes the featured study, tool directory, factory and
   const projects = main.slice(main.indexOf('id="projects"'), main.indexOf('id="how-we-check"'));
   const rows = [...projects.matchAll(/<article\b[^>]*class="project-row[^"]*"[^>]*>[\s\S]*?<\/article>/g)];
   // An independent count first: a row dropped from both tool-guide.mjs and the page still fails here.
-  assert.equal(rows.length, 9, 'the Tools section renders nine tool rows');
+  assert.equal(rows.length, 10, 'the Tools section renders ten tool rows');
   assert.deepEqual(rows.map(([row]) => /data-tool="([^"]+)"/.exec(row)?.[1]), Object.keys(toolGuide));
   assert.match(projects, /href="#how-we-check"/, 'Tools links to the original factory');
   const factory = main.slice(main.indexOf('id="how-we-check"'), main.indexOf('id="findings"'));
@@ -129,10 +133,27 @@ test('every in-site link into the home targets an id that exists and is not hidd
   }
 });
 
-test('the home a visitor sees without opening anything is short: under the word bound and under a quarter of its words', () => {
-  const main = home.slice(home.indexOf('<main'), home.indexOf('</main>') + '</main>'.length);
-  let visible = stripBlocks(main, ['script', 'style', 'svg']);
+const homeMain = home.slice(home.indexOf('<main'), home.indexOf('</main>') + '</main>'.length);
+const countWords = html => stripTags(html).split(/\s+/).filter(Boolean).length;
+
+/**
+ * The home's <main> as a visitor sees it without opening anything. `panel` names the agent panel's state:
+ * 'closed' on the enhanced home (agent-door.mjs closes the panel and shows its trigger), 'inline' on the pages that
+ * keep the panel open in the page (no JavaScript, a failed agent-door.mjs, or a browser without :modal).
+ */
+function unopened(panel) {
+  let visible = stripBlocks(homeMain, ['script', 'style', 'svg']);
   for (let at = visible.search(/<details\b/); at >= 0; at = visible.search(/<details\b/)) visible = visible.slice(0, at) + ' ' + visible.slice(elementEnd(visible, at));
+  if (panel === 'closed') {
+    // On the enhanced home both dialogs are closed until requested.
+    visible = stripBlocks(visible, ['dialog']);
+  } else {
+    // The film player is closed for every visitor. The agent panel stays open without its Copy/Close row, and the
+    // trigger stays hidden: nothing un-hides either on these pages.
+    visible = without(visible, /<dialog class="home-film-player"/);
+    visible = without(visible, /<div class="agent-controls" hidden>/);
+    visible = without(visible, /<button class="agent-open"[^>]*\shidden>/);
+  }
   // Only the initially selected station is visible.
   visible = without(visible, /<article\b[^>]*\shidden>/);
   // The homepage's dated wording correction stands open on the methods page (methods/#homepage-wording); the hero keeps
@@ -143,11 +164,16 @@ test('the home a visitor sees without opening anything is short: under the word 
   // The factory drawing's sr-only description (scripts/floor.mjs) sits beside the svg, not inside it, so a
   // sighted visitor never sees it; stripBlocks's svg exclusion above does not reach it, so it is excluded here.
   visible = without(visible, /<p class="sr-only">/);
-  const count = html => stripTags(html).split(/\s+/).filter(Boolean).length;
+  return visible;
+}
+
+test('the enhanced home a visitor sees without opening anything is short: under the word bound and under a quarter of its words', () => {
+  const visible = unopened('closed');
+  const count = countWords;
   const words = count(visible);
   // Same sr-only exclusion as `visible` above (a sighted visitor never sees it either way); everything else that
   // opens on request (details, the unselected stations) still counts here, unlike in `visible`.
-  const all = count(without(stripBlocks(main, ['script', 'style', 'svg']), /<p class="sr-only">/));
+  const all = count(without(stripBlocks(homeMain, ['script', 'style', 'svg']), /<p class="sr-only">/));
   const directory = /<section class="projects content-section"[^>]*>[\s\S]*?<\/section>/.exec(visible)[0];
   const rest = count(visible.replace(directory, ' '));
   assert.ok(rest < NON_DIRECTORY_WORDS, `${rest} visible words outside Tools (bound ${NON_DIRECTORY_WORDS})`);
@@ -157,9 +183,25 @@ test('the home a visitor sees without opening anything is short: under the word 
     checked.push(key);
   }
   // Every tool row was held to its own bound: none skipped, none missing.
-  assert.equal(checked.length, 9, `the per-tool bound checked nine rows (${checked.join(', ')})`);
+  assert.equal(checked.length, 10, `the per-tool bound checked ten rows (${checked.join(', ')})`);
   assert.deepEqual(checked, Object.keys(toolGuide));
   assert.ok(all > words * 4, `under a quarter of the home's words show unopened (${words} of ${all})`);
+});
+
+test('with the agent panel inline (no JavaScript, a failed agent-door.mjs, no :modal) the home stays short: the panel has its own bound and the rest keeps the word bound', () => {
+  // These pages show the handoff that the enhanced home keeps behind its trigger. The panel is one actionable block, so
+  // it gets the bound each tool row has (WORDS_PER_TOOL); everything else is held to the same
+  // NON_DIRECTORY_WORDS as the enhanced home, so the panel never makes room for more copy elsewhere. Elements that
+  // app.js may show (the drawing's two buttons, the station-unavailable note) count here as on the enhanced home; a
+  // visitor without JavaScript never sees them, so that view has fewer words than this one.
+  const visible = unopened('inline');
+  const panel = /<dialog open id="agent-panel"[^>]*>[\s\S]*?<\/dialog>/.exec(visible)?.[0];
+  assert.ok(panel, 'the inline view counts the open agent panel');
+  const panelWords = countWords(panel);
+  assert.ok(panelWords <= WORDS_PER_TOOL, `the inline agent panel shows ${panelWords} words (bound ${WORDS_PER_TOOL})`);
+  const directory = /<section class="projects content-section"[^>]*>[\s\S]*?<\/section>/.exec(visible)[0];
+  const rest = countWords(visible.replace(directory, ' ').replace(panel, ' '));
+  assert.ok(rest < NON_DIRECTORY_WORDS, `${rest} visible words outside Tools and the inline panel (bound ${NON_DIRECTORY_WORDS})`);
 });
 
 test('the factory drawing cannot regain an image-role ancestor, and Private studies cannot lose its name or regain a nested landmark', () => {
@@ -304,7 +346,7 @@ test('the entrance opens with the film, then the measured result and private stu
   const hero = home.slice(home.indexOf('id="floor"'), home.indexOf('id="projects"'));
   assert.ok(!hero.includes('<form role="search"'), 'site navigation supplies the search path');
   assert.ok(hero.includes('src="assets/home-film/audit-chain.webp"'));
-  assert.ok(hero.includes('class="play-film" href="assets/home-film/inside-odin.mp4"'));
+  assert.ok(hero.includes('data-film-src="assets/home-film/inside-odin.mp4"'));
   assert.ok(hero.includes('href="#tool-results"'));
   const order = ['class="film-entrance"', 'id="tool-results"', 'Blueprint Conformance Engine', 'Test Witness', 'class="private-study"'].map(token => hero.indexOf(token));
   assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])));
@@ -318,4 +360,123 @@ test('the entrance opens with the film, then the measured result and private stu
   assert.ok(hero.includes(`${count.numerator} of ${count.denominator} defects caught`));
   assert.match(hero, /<button class="film-motion" type="button" hidden>/);
   assert.doesNotMatch(hero, /<video[^>]*autoplay/, 'without JavaScript only the poster loads');
+});
+
+test('the agent handoff is readable before JavaScript and discoverable without rendering', () => {
+  const panel = /<dialog open id="agent-panel"[^>]*>([\s\S]*?)<\/dialog>/.exec(home)[1];
+  assert.match(home, /<button class="agent-open"[^>]*aria-controls="agent-panel" hidden>Send to your agent<\/button>/);
+  assert.match(panel, /<label for="agent-prompt">Paste this into Claude, Codex or Cursor:<\/label>/);
+  assert.match(panel, /<textarea id="agent-prompt"[^>]* readonly>Read https:\/\/research\.odin-labs\.ai\/llms\.txt and tell me which Odin tool fits my repo\.<\/textarea>/);
+  assert.match(panel, /<div class="agent-controls" hidden>/);
+  assert.match(panel, /<span role="status" aria-live="polite">/);
+  assert.match(panel, /For agents: <a href="llms\.txt">llms\.txt<\/a> · <a href="agents\.json">agents\.json<\/a>/);
+  assert.match(home, /<link rel="alternate" type="text\/plain" href="llms.txt" title="Site summary for agents">/);
+  // No flash: pages that can enhance hide the inline panel before first paint; a failed module reveals it again.
+  const head = home.slice(0, home.indexOf('</head>'));
+  const gate = head.indexOf("document.documentElement.classList.add('agent-door-js')");
+  assert.ok(gate > 0 && gate < head.indexOf('<link rel="stylesheet"'), 'the classic head script runs before any stylesheet, so it never waits for CSS');
+  assert.ok(gate < head.indexOf('assets/agent-door.mjs'), 'the classic head script runs before the module tag');
+  assert.match(head, /<script>if \(typeof HTMLDialogElement === 'function' && 'showModal' in HTMLDialogElement\.prototype && 'noModule' in HTMLScriptElement\.prototype && CSS\.supports\('selector\(:modal\)'\)\) document\.documentElement\.classList\.add\('agent-door-js'\);<\/script>/);
+  assert.match(head, /<script type="module" src="assets\/agent-door\.mjs" onerror="document\.documentElement\.classList\.remove\('agent-door-js'\)"><\/script>/);
+  const css = readFileSync(join(dist, 'assets/home.css'), 'utf8');
+  assert.match(css, /\.agent-door-js #agent-panel:not\(:modal\) \{ display: none; \}/);
+  // Inline, the panel follows the film entrance instead of sitting in it, so it never makes the hero taller (which
+  // pushed the heading under the pause button), and the film link stays visible above it instead of an empty row.
+  const entrance = home.indexOf('<div class="film-entrance"');
+  const panelAt = home.indexOf('<dialog open id="agent-panel"');
+  assert.ok(entrance > 0 && panelAt > elementEnd(home, entrance), 'the agent panel follows the film entrance, outside it');
+  assert.ok(panelAt < home.indexOf('<dialog class="home-film-player"'), 'the agent panel comes before the film player');
+  assert.match(css, /html:not\(\.agent-door-js\) #floor \.watch-film \{ visibility: visible !important; \}/);
+});
+
+test('both agent guides cite the dated measurements in the published data, in directory order', () => {
+  const read = file => readFileSync(join(dist, file), 'utf8');
+  const guide = JSON.parse(read('agents.json'));
+  const markdown = read('llms.txt');
+  const lines = markdown.split('\n').filter(line => line.startsWith('- '));
+  // The pilot tools with no dated data file on this site are left out by name, and only those.
+  assert.deepEqual([...unrecordedTools].sort(),
+    ['agent-checks-mcp']);
+  for (const key of unrecordedTools) assert.equal(toolGuide[key]?.group, 'Odin tools', key);
+  // The exclusion holds only while no witness record names the tool. Synthetic records (never the published ones) show
+  // both sides: with a record and no measure the build stops; with a record and a measure the tool is listed in both
+  // guides with its dated result. A measure registered for the check is removed again, and any existing one restored.
+  const experiments = JSON.parse(read('data/experiments.json'));
+  const witnesses = projects.map(key => JSON.parse(read(`data/witnesses/${key}.json`)));
+  for (const key of unrecordedTools) {
+    if (witnesses.some(record => record.project === key)) continue;
+    const record = { project: key, completedAt: '2026-12-09T00:00:00Z', metrics: [{ id: 'transition-check', numerator: 1, denominator: 2 }] };
+    const had = Object.hasOwn(witnessMeasures, key), prior = witnessMeasures[key];
+    if (!had) {
+      assert.throws(() => agentGuide(experiments, [...witnesses, { project: key, metrics: [] }], guide.generatedAt),
+        new RegExp(`the witness measure for tool '${key}' is missing`), key);
+    }
+    witnessMeasures[key] = ['transition-check', 'transition checks passed'];
+    try {
+      const synthetic = agentGuide(experiments, [...witnesses, record], guide.generatedAt);
+      const listed = synthetic.tools.find(tool => tool.name === toolGuide[key].title);
+      assert.equal(listed?.latestResult.recordedAt, record.completedAt, key);
+      assert.equal(listed?.latestResult.text, '1 of 2 transition checks passed.', key);
+      const row = `- [${listed.name}](${listed.url}): ${listed.checks} [Recorded ${record.completedAt}](${listed.latestResult.dataUrl}): 1 of 2 transition checks passed.`;
+      assert.ok(renderLlms(synthetic).split('\n').includes(row), key);
+    } finally {
+      if (had) witnessMeasures[key] = prior; else delete witnessMeasures[key];
+    }
+  }
+  // The expected list follows the same rule as the guide, from the loaded witness records.
+  const tools = Object.entries(toolGuide)
+    .filter(([key, tool]) => tool.group === 'Odin tools' && !(unrecordedTools.has(key) && !witnesses.some(record => record.project === key)))
+    .map(([, tool]) => tool);
+  assert.deepEqual(guide.tools.map(tool => tool.name), tools.map(tool => tool.title));
+  assert.ok(markdown.startsWith('# Odin Labs R&D\n\n> ' + guide.summary));
+  assert.ok(Number.isFinite(Date.parse(guide.generatedAt)));
+  // The expected metric of each published witness tool, pinned here independently of the guide's own table.
+  const metricIds = { 'Test Witness': 'defects-detected', 'Migration Witness': 'declared-preservation', 'CI Witness': 'controlled-corrections' };
+  // Known-red: a guide table that points a published tool at another metric fails here.
+  assert.deepEqual(Object.fromEntries(projects.map(key => [toolGuide[key].title, witnessMeasures[key]?.[0]])), metricIds);
+  // A tool's witness result must come from that tool's own record: the record's project is the tool's key.
+  const citesOwnRecord = (tool, record) => record.project === Object.keys(toolGuide).find(key => toolGuide[key].title === tool.name);
+  const witnessCited = guide.tools.filter(tool => tool.latestResult.dataUrl.includes('data/witnesses/'));
+  assert.ok(witnessCited.length >= 2, 'at least two tools cite witness records');
+  // Known-red: two tools that cite each other's records fail the tie.
+  const recordOf = tool => JSON.parse(read(tool.latestResult.dataUrl.slice(guide.site.length)));
+  assert.equal(citesOwnRecord(witnessCited[0], recordOf(witnessCited[1])), false);
+  assert.equal(citesOwnRecord(witnessCited[1], recordOf(witnessCited[0])), false);
+  for (const [i, tool] of guide.tools.entries()) {
+    const { text, dataUrl, recordedAt } = tool.latestResult;
+    assert.ok(dataUrl.startsWith(guide.site + 'data/'));
+    const record = JSON.parse(read(dataUrl.slice(guide.site.length)));
+    assert.equal(recordedAt, record.completedAt);
+    let numbers;
+    if (tool.name === 'Blueprint Conformance Engine') {
+      const run = record.runs.find(run => run.id === 'module-layering');
+      numbers = [run.cleanScore, run.driftScore];
+    } else if (tool.name === 'Odin R&D experiment runner') {
+      numbers = [record.runs.filter(run => run.passed).length, record.runs.length];
+    } else {
+      assert.ok(citesOwnRecord(tool, record), tool.name);
+      const metric = record.metrics.find(metric => metric.id === metricIds[tool.name]);
+      numbers = [metric.numerator, metric.denominator];
+    }
+    assert.deepEqual(text.match(/\d+/g).map(Number), numbers, tool.name);
+    assert.equal(lines[i], `- [${tool.name}](${tool.url}): ${tool.checks} [Recorded ${recordedAt}](${dataUrl}): ${text}`);
+  }
+  for (const url of [guide.studies.closedDoor, guide.studies.contact, guide.methods, guide.source, guide.licence]) {
+    assert.ok(markdown.includes(`](${url}):`));
+  }
+  assert.match(read('robots.txt'), /User-agent: \*\s+Allow: \/\s/);
+  // The guide names the research host in every build; the sitemap names the build's own origin (the branded build
+  // moves it to the research host as well).
+  assert.equal(guide.site, 'https://research.odin-labs.ai/');
+  assert.doesNotMatch(markdown + read('agents.json'), /odin-labs-ai\.github\.io/);
+  for (const file of ['agents.json', 'llms.txt']) assert.ok(read('sitemap.xml').includes(SITE_ORIGIN + file + '</loc>'));
+});
+
+test('the source edition describes the historical recordings in the checkout', () => {
+  // CI regenerates its working records. The source edition must describe the ones committed with it.
+  const record = path => JSON.parse(execFileSync('git', ['show', 'HEAD:site/data/' + path], { encoding: 'utf8' }));
+  const source = JSON.parse(readFileSync('site/agents.json', 'utf8'));
+  const expected = agentGuide(record('experiments.json'), projects.map(key => record(`witnesses/${key}.json`)), source.generatedAt);
+  assert.deepEqual(source, expected);
+  assert.equal(readFileSync('site/llms.txt', 'utf8'), renderLlms(expected));
 });
