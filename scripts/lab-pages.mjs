@@ -528,13 +528,18 @@ const BLOCK_TAGS = 'p|li|ul|ol|dl|dt|dd|div|section|article|header|footer|aside|
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const decodeRefs = t => t.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, r) => (r[0] === '#' ? String.fromCodePoint(/^#x/i.test(r) ? parseInt(r.slice(2), 16) : Number(r.slice(1))) : NAMED[r.toLowerCase()] ?? m));
 
-/** The text a reader sees in an HTML fragment: block tags break words, inline tags do not; scripts, styles and drawings out. */
+/** The text a reader sees in an HTML fragment: block tags break words, inline tags do not; scripts, styles and drawings out.
+ *  Input contract: the markup this repository's generators write, with no comment inside a word or number (a comment
+ *  becomes a space here, so '1<!--x-->2' reads '1 2' where a browser shows '12'); adversarial markup is out of scope.
+ *  The output is text for analysis, never written as HTML. A '<' left after the tags are stripped (an unclosed tag)
+ *  becomes a space, so no "<" from raw markup survives; an escaped &lt; is decoded after that and stays, as text. */
 export function blockText(html) {
   return decodeRefs(String(html)
     .replace(/<(script|style|svg|template)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(new RegExp(`</?(?:${BLOCK_TAGS})\\b[^>]*>`, 'gi'), ' ')
-    .replace(/<[^>]*>/g, ''))
+    .replace(/<[^>]*>/g, '')
+    .replace(/</g, ' '))
     .replace(/\s+/g, ' ').trim();
 }
 
@@ -551,7 +556,10 @@ export function elementEnd(html, at) {
 
 /** Whether `text` holds `quote` at a place whose edges are not glued to more digits: '2 tests' is not found in
  *  '12 tests' or '1.2 tests'. Only the quote's two ends are checked: one that starts (ends) with a digit may not follow
- *  (precede) a digit, nor a '.' or ',' that itself touches a digit; a sentence-ending '.' after a quote is fine. */
+ *  (precede) a digit, nor a '.' or ',' that itself touches a digit; a sentence-ending '.' after a quote is fine.
+ *  A sign before a number (−, +, ±) is not checked: '2 percent' is found in '−2 percent', so an authored quote of a
+ *  signed number must carry its sign itself. Input contract: `text` is blockText() of the repo's own page (no comment
+ *  inside a number) and `quote` comes from the repo's own openings; adversarial markup or quotes are out of scope. */
 export function quotedIn(text, quote) {
   const digit = c => c !== undefined && c >= '0' && c <= '9';
   for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1)) {
@@ -584,6 +592,8 @@ function renderSegments(read, part, ctx, where) {
     const at = `${where}[${i}]`;
     if (typeof seg === 'string') {
       if (!seg) throw new Error(`${at}: empty words`);
+      // The number check runs per authored segment and assumes each segment holds whole words: a word split across
+      // segments (['t', 'wo tests passed.'] joins to 'two') is out of scope, like any other adversarial input.
       if (statesNumber(seg)) throw new Error(`${at}: plain words state a number (a digit or a number word); quote the page or read the record`);
       return link(escape(seg));
     }
@@ -652,13 +662,17 @@ export function unfoldChecks(html) {
   return out;
 }
 
-/** The glossary entry ids that How we test (methods/index.html under `root`) holds. */
+/** The glossary entry ids that How we test (methods/index.html under `root`) holds. A build-time guard: it reads the
+ *  methods page as the repo authors it, so a <div id="glossary-…"> wrapped in an HTML comment still counts; commented-
+ *  out entries and other adversarial markup are out of scope. */
 export function glossaryIds(root = 'site') {
   const page = readFileSync(join(root, 'methods/index.html'), 'utf8');
   return new Set([...page.matchAll(/<div id="glossary-([a-z0-9-]+)">/g)].map(m => m[1]));
 }
 
-/** `href` from the page at dist-relative `rel`, as a dist-relative file path (a folder link to its index.html). */
+/** `href` from the page at dist-relative `rel`, as a dist-relative file path (a folder link to its index.html).
+ *  It resolves the page-relative hrefs the repo's generators write ('plan.html', '../journal/x.html'); a root-relative
+ *  ('/plan.html') or absolute-path href is out of scope and is read as page-relative. */
 export function resolveHref(rel, href) {
   const parts = rel.split('/').slice(0, -1);
   for (const seg of href.split('/')) { if (seg === '..') parts.pop(); else if (seg && seg !== '.') parts.push(seg); }
@@ -669,7 +683,9 @@ const GITHUB_BLOB = 'https://github.com/odin-labs-ai/odin-rnd/blob/main/';
 
 /** Whether the page `html` at dist-relative `rel` links `target`: locally, or (a record) as its experiment file on GitHub. */
 export function pageLinks(html, rel, target) {
-  // Only an <a> anchor outside an HTML comment counts: a commented-out link is no link.
+  // Only an <a> anchor outside an HTML comment counts: a commented-out link is no link. Input contract: anchors as the
+  // repo's generators write them, a double-quoted href and no href text inside another attribute's value (a
+  // title='see href="plan.html"' would be read as a link); adversarial markup is out of scope.
   const hrefs = [...String(html).replace(/<!--[\s\S]*?-->/g, ' ').matchAll(/<a\b[^>]*?\shref="([^"]*)"/gi)].map(m => m[1]);
   const local = hrefs.map(h => decodeRefs(h.replace(/[?#][\s\S]*$/, ''))).filter(h => h && !/^[a-z][a-z0-9+.-]*:/i.test(h)).map(h => resolveHref(rel, h));
   if (local.includes(target)) return true;

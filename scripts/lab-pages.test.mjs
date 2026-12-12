@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSERTS, fillClaim, frontierBlock, HOME_MARKER, num, pageLinks, placeHomeProof, renderEvidence, renderLabPages, planProblem, renderLabProof, renderOpening, renderProviderEconomics, siteReader, statesNumber } from './lab-pages.mjs';
+import { ASSERTS, blockText, fillClaim, frontierBlock, HOME_MARKER, num, pageLinks, placeHomeProof, renderEvidence, renderLabPages, planProblem, renderLabProof, renderOpening, renderProviderEconomics, siteReader, statesNumber } from './lab-pages.mjs';
 import { checkHomeProof } from './number-provenance.mjs';
 import { checkPage, recordProblem } from './number-provenance.mjs';
 import { createHash } from 'node:crypto';
@@ -408,4 +408,13 @@ test('pageLinks counts only <a> anchors outside HTML comments', () => {
   const blob = 'https://github.com/odin-labs-ai/odin-rnd/blob/main/experiments/review-frontier/preregistration.json';
   assert.equal(pageLinks(`<!-- <a href="${blob}">the plan</a> -->`, rel, 'data/review-frontier/preregistration.json'), false, 'a commented-out GitHub anchor is no link');
   assert.equal(pageLinks(`<a href="${blob}">the plan</a>`, rel, 'data/review-frontier/preregistration.json'), true, 'a GitHub anchor is a link');
+});
+
+// blockText is text for analysis, never HTML, but no tag start may survive it (CodeQL
+// js/incomplete-multi-character-sanitization on PR #371): a '<' left after the tags are stripped becomes a space,
+// while an escaped &lt; is decoded after that step and stays in the text.
+test('blockText leaves no "<" from markup, and keeps a decoded &lt; as text', () => {
+  assert.doesNotMatch(blockText('<scr<script></script>ipt>x'), /</, 'a tag rebuilt from fragments');
+  assert.doesNotMatch(blockText('x <script'), /</, 'an unclosed tag');
+  assert.equal(blockText('a &lt; b'), 'a < b');
 });
