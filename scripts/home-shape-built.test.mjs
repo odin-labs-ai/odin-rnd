@@ -481,7 +481,8 @@ test('both agent guides cite the dated measurements in the published data, in di
   // moves it to the research host as well).
   assert.equal(guide.site, 'https://research.odin-labs.ai/');
   assert.doesNotMatch(markdown + read('agents.json'), /odin-labs-ai\.github\.io/);
-  for (const file of ['agents.json', 'llms.txt']) assert.ok(read('sitemap.xml').includes(SITE_ORIGIN + file + '</loc>'));
+  const buildOrigin = process.env.RND_PUBLIC_DOMAIN ? guide.site : SITE_ORIGIN;
+  for (const file of ['agents.json', 'llms.txt']) assert.ok(read('sitemap.xml').includes(buildOrigin + file + '</loc>'));
 });
 
 test('the source edition describes the historical recordings in the checkout', () => {
