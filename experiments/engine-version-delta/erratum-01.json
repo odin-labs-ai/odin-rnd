@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "erratum",
+  "id": "erratum-01",
+  "experiment": "EXP 030",
+  "title": "Erratum 01: analysis.sha256 filled in after the harness was written",
+  "date": "2026-12-06",
+  "statusText": "Erratum 06 Dec 2026",
+  "parent": {
+    "file": "preregistration.json",
+    "sha256": "7dc08638af5d629b050609264da542e7c1bf100bd82516669f70918d605fe253",
+    "published": "This is the sha256 of preregistration.json as it was committed alone, before this erratum, in the preregistration-only commit."
+  },
+  "scope": "This erratum discloses a pure process fact, the same one EXP 023's own erratum-01 discloses for its own analysis.sha256 field: it changes no question, baseline, arm, control, decision rule or limit. No counted run has happened yet.",
+  "corrections": [
+    {
+      "where": "preregistration.json#/analysis/sha256 and preregistration.sha256",
+      "field": "process disclosure (the freeze rule says 'nothing in this record may change afterwards')",
+      "was": "PENDING-FILLED-IN-WHEN-FROZEN (preregistration.sha256: 7dc08638af5d629b050609264da542e7c1bf100bd82516669f70918d605fe253), committed alone before analyse.mjs existed, per the mission's own stopping rule (the draft pull request must be open before the harness+workflow commit, so the preregistration necessarily landed first and could not yet name a script that did not exist)",
+      "now": "62371c2dbb8e67dfcaca59551e53abede86041e2047a89b1a46450fd329f4bb1 (preregistration.sha256: 0044d60aa5667bc97a6c4ae750364b35ea10c6bb539d562d79a2f9cde5520922), changed in the harness+workflow commit that adds this erratum, written after analyse.mjs was finished and tested but before any counted CI run of bench-version-delta.yml.",
+      "evidence": "The edited field is a deterministic sha256 of analyse.mjs's own committed bytes in this same commit (recomputable: sha256sum experiments/engine-version-delta/analyse.mjs). There is no result-dependent degree of freedom in this field -- it cannot be chosen to favour any verdict, only to match or not match the script actually committed beside it. checkPins() in analyse.mjs itself refuses to run unless this pin is correct, so a future edit to analyse.mjs without updating it here fails closed rather than silently recomputing."
+    }
+  ],
+  "statement": "preregistration.json#/analysis/sha256 could not be filled in at the first (preregistration-only) commit because analyse.mjs did not exist yet; it names a placeholder there instead. This erratum discloses the fill-in, with both hashes and the exact commits, before any counted run has happened. The question, baseline, arms, reps, controls, decision rule, stopping rule and limits are all unchanged from the first commit."
+}

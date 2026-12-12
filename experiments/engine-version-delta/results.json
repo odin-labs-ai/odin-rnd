@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "experiment": "EXP 030",
+  "preregistrationSha256": "0044d60aa5667bc97a6c4ae750364b35ea10c6bb539d562d79a2f9cde5520922",
+  "arms": [
+    "0.3.1",
+    "0.6.4"
+  ],
+  "reps": 3,
+  "verdict": "SAME",
+  "perRecipe": {
+    "module-layering": {
+      "baseline": {
+        "passed": true,
+        "cleanScore": 100,
+        "driftScore": 60,
+        "violation": "domain-cannot-import-app",
+        "processExitCode": 0
+      },
+      "candidate": {
+        "passed": true,
+        "cleanScore": 100,
+        "driftScore": 60,
+        "violation": "domain-cannot-import-app",
+        "processExitCode": 0
+      },
+      "comparison": {
+        "primaryChanged": false,
+        "secondaryChanged": false,
+        "format": false
+      }
+    },
+    "python-module-layering": {
+      "baseline": {
+        "passed": true,
+        "cleanScore": 100,
+        "driftScore": 60,
+        "violation": "domain-cannot-import-api",
+        "processExitCode": 0
+      },
+      "candidate": {
+        "passed": true,
+        "cleanScore": 100,
+        "driftScore": 60,
+        "violation": "domain-cannot-import-api",
+        "processExitCode": 0
+      },
+      "comparison": {
+        "primaryChanged": false,
+        "secondaryChanged": false,
+        "format": false
+      }
+    },
+    "configuration-allowlist": {
+      "baseline": {
+        "passed": true,
+        "cleanScore": 100,
+        "driftScore": 60,
+        "violation": "no-feature-beyond-the-day-one-trio",
+        "processExitCode": 0
+      },
+      "candidate": {
+        "passed": true,
+        "cleanScore": 100,
+        "driftScore": 60,
+        "violation": "no-feature-beyond-the-day-one-trio",
+        "processExitCode": 0
+      },
+      "comparison": {
+        "primaryChanged": false,
+        "secondaryChanged": false,
+        "format": false
+      }
+    }
+  }
+}
