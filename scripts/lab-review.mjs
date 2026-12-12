@@ -234,6 +234,7 @@ export function renderAbout(record) {
 
 /** The record EXP 017's costs are read from: the published copy of its results record (number-provenance checks it). */
 export const COST_RECORD = 'data/review-frontier/results.json';
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const day = iso => `<time datetime="${escape(iso.slice(0, 10))}">${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}</time>`;
 
@@ -249,8 +250,13 @@ export function renderCosts(record, root = 'site') {
     if (i < 0) throw new Error(`Lab 06: ${COST_RECORD} has no seat ${x.seat}`);
     return num(read, `${COST_RECORD}#/seats/${i}/costPerReviewUsd`, 'usd', '../../');
   });
-  const starts = results.runs.map(r => r.start).sort(), ends = results.runs.map(r => r.end).sort();
-  if (!starts.length || starts.some(x => typeof x !== 'string') || ends.some(x => typeof x !== 'string')) throw new Error(`Lab 06: ${COST_RECORD} has no dated runs`);
+  // Every run is dated by a whole-second UTC ISO date-time (run-seat.sh writes date -u +%Y-%m-%dT%H:%M:%SZ) that names a
+  // real instant, and starts no later than it ends; anything else is refused, never rendered as a broken date.
+  const instant = x => typeof x === 'string' && ISO_UTC.test(x) && Number.isFinite(Date.parse(x)) && new Date(x).toISOString().slice(0, 19) === x.slice(0, 19);
+  const runs = Array.isArray(results.runs) ? results.runs : [];
+  if (!runs.length || runs.some(r => !instant(r?.start) || !instant(r?.end))) throw new Error(`Lab 06: ${COST_RECORD} has no dated runs`);
+  if (runs.some(r => Date.parse(r.end) < Date.parse(r.start))) throw new Error(`Lab 06: ${COST_RECORD} has a run that ends before it starts`);
+  const starts = runs.map(r => r.start).sort(), ends = runs.map(r => r.end).sort();
   const from = starts[0], to = ends.at(-1);
   const when = from.slice(0, 10) === to.slice(0, 10) ? `on ${day(from)}` : `from ${day(from)} to ${day(to)}`;
   const list = record.frontier.seats.map((x, i) => `${escape(x.name)} ${figures[i]}`).join(', ');

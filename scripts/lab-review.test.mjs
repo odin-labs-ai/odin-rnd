@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { COST_RECORD, PLAN_ONLY, RECEIPTS, RECEIPT_PRS, REVIEW_PIN, REVIEW_RECORD, REVIEW_TEMPLATE, SOURCES, maskCosts, readReview, receiptTokens, renderAbout, renderReview, renderSelfVerify, reviewProblems } from './lab-review.mjs';
+import { COST_RECORD, PLAN_ONLY, RECEIPTS, RECEIPT_PRS, REVIEW_PIN, REVIEW_RECORD, REVIEW_TEMPLATE, SOURCES, maskCosts, readReview, receiptTokens, renderAbout, renderCosts, renderReview, renderSelfVerify, reviewProblems } from './lab-review.mjs';
 import { SOURCE_COMMITS, build, serialise } from './vendor-review.mjs';
 import { pageLeaks, recordHashes } from './lab-kit.mjs';
 import { maskKit } from './lab-rerun.mjs';
@@ -166,6 +166,24 @@ test('the record is pinned: a changed byte refuses the build', () => {
     writeFileSync(join(root, REVIEW_RECORD), raw.replace('"version": 1', '"version": 1 '));
     assert.throws(() => readReview(root), /record\.sha256: does not pin the sha256/);
     assert.equal(readFileSync(join('site', REVIEW_PIN), 'utf8'), `${sha256(raw)}  record.json\n`);
+  } finally { rmSync(top, { recursive: true, force: true }); }
+});
+
+test('the cost dates: a run with an empty start, or one that ends before it starts, is refused, not rendered', () => {
+  const top = mkdtempSync(join(tmpdir(), 'lab-review-costs-')), root = join(top, 'site');
+  try {
+    const results = readFileSync(join('site', COST_RECORD), 'utf8');
+    mkdirSync(join(root, COST_RECORD, '..'), { recursive: true });
+    mkdirSync(join(top, 'experiments/review-frontier'), { recursive: true });
+    for (const file of ['preregistration.json', 'preregistration.sha256']) cpSync(join('experiments/review-frontier', file), join(top, 'experiments/review-frontier', file));
+    // The changed record is published byte for byte as the experiment's own, so only the dates can refuse it.
+    const withRuns = edit => { const r = JSON.parse(results); edit(r.runs); const text = JSON.stringify(r, null, 2); for (const at of [join(root, COST_RECORD), join(top, 'experiments/review-frontier/results.json')]) writeFileSync(at, text); };
+    withRuns(() => {});
+    assert.match(renderCosts(record, root).html, /<time datetime="2026-10-23">/, 'the unchanged runs render');
+    withRuns(runs => { runs[0].start = ''; });
+    assert.throws(() => renderCosts(record, root), /Lab 06: data\/review-frontier\/results\.json has no dated runs/);
+    withRuns(runs => { runs[0].end = '2026-10-23T05:00:00Z'; });
+    assert.throws(() => renderCosts(record, root), /Lab 06: data\/review-frontier\/results\.json has a run that ends before it starts/);
   } finally { rmSync(top, { recursive: true, force: true }); }
 });
 
