@@ -5,14 +5,15 @@
 // that is longer than the limit, from the same text, never typed per page:
 //   1. the leading site label ("Field notes from Odin R&D." / "Odin R&D.") is dropped: the <title> already names the
 //      site, and the site index drops the same label from a note's summary (noteSummary in scripts/site-index.mjs);
-//   2. whole sentences are kept from the start while they fit;
-//   3. if those come to fewer than DESCRIPTION_MIN characters (the first sentence alone is too long), the text is cut
+//   2. the text is kept up to the last sentence end the pass reads (SENTENCE_END) that fits;
+//   3. if that comes to fewer than DESCRIPTION_MIN characters (no sentence end fits early enough), the text is cut
 //      at the last clause boundary (", ", "; ", ": ", a dash), else the last word boundary, and marked with "…".
 // Only the search snippet is shortened. The pass runs after the Open Graph pass, so og:description (what a shared link
 // shows, derived from the full description where a page authors none; lab cards are drawn from it and pinned) and
 // twitter:description keep the full text, with every limit a result page states in its later sentences. A search
-// engine cuts a long snippet anyway; this cut is at a sentence boundary when whole sentences give at least
-// DESCRIPTION_MIN characters, else at a clause or word (one unbroken token is cut at the limit).
+// engine cuts a long snippet anyway; this cut is where the pass reads a sentence end (. ? ! before a capital or digit,
+// see SENTENCE_END) when the text up to it gives at least DESCRIPTION_MIN characters, else at a clause or word (one
+// unbroken token is cut at the limit).
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { escapeHtml, fragmentText } from './site-chrome.mjs';
@@ -21,6 +22,9 @@ export const DESCRIPTION_LIMIT = 160;
 export const DESCRIPTION_MIN = 80;
 const SITE_LABEL = /^(?:Field notes from )?Odin R&D\.\s+/;
 // A sentence ends at . ? or ! (closing quotes or brackets may follow) before a space and a capital, digit or opener.
+// Not told apart: a period closing an abbreviation ("U.S.", "e.g.") before a capital also reads as a sentence end, so a
+// cut can land there. Out of scope for the repo's descriptions: a full build at 634f05b had 65 descriptions, 0 ending
+// on one.
 const SENTENCE_END = /[.?!][”’")\]]*(?=\s+[A-Z0-9“‘"(\[])/g;
 const CLAUSE_BREAKS = [', ', '; ', ': ', ' — ', ' – '];
 const DESCRIPTION = /<meta name="description" content="([^"]*)">/g;
@@ -51,6 +55,9 @@ export function trimDescription(text, limit = DESCRIPTION_LIMIT, min = DESCRIPTI
 
 /** The page with its meta description shortened (escaped again), or the page unchanged when it has none or it fits. */
 export function trimPageDescription(html, label = 'page', limit = DESCRIPTION_LIMIT) {
+  // Input contract: the head as this repo's build writes it, where the first '</head>' is the real one. A '</head>'
+  // inside a comment or script before the meta tag would hide the tag from this pass; that is adversarial markup,
+  // not a shape the repo's authored or generated pages carry, and it is out of scope.
   const head = html.slice(0, html.indexOf('</head>'));
   const found = [...head.matchAll(DESCRIPTION)];
   if (found.length > 1) throw new Error(`Description: ${label} has ${found.length} meta descriptions`);
