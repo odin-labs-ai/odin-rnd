@@ -123,10 +123,14 @@ test('each built page marks its own section current in the header, and only that
 // The site footer, as scripts/site-header.mjs addFooterLinks finds it: class "site-footer" as a whole class token (not
 // "site-footer-x"), and its Partners link to this site's own partners/ page, relative to the page as the header pass
 // writes it (SITE_ORIGIN on the 404 page), never any URL that merely ends in partners/ (review be20adea item 17).
+// Input contract: partnersLinks and partnersAnchors count the anchor text shape the header pass writes into the pages
+// this repository builds, by splitting the footer string. They do not parse HTML, so an anchor inside a comment or in
+// another attribute shape still counts; hand-written adversarial markup is out of scope for this build-time check.
 const siteFooterOf = html => html.match(/<footer class="site-footer(?:"|\s[^"]*")[\s\S]*?<\/footer>/)?.[0];
 const prefixOf = rel => (rel === '404.html' ? SITE_ORIGIN : '../'.repeat(rel.split('/').length - 1));
 const partnersLinks = (footer, rel) => footer.split(`<a href="${prefixOf(rel)}partners/">Partners</a>`).length - 1;
-// Every Partners anchor in the footer, wherever it points: with partnersLinks at 1, a second one to the wrong place fails.
+// Every '>Partners</a>' in the footer string, wherever it points: with partnersLinks at 1, a second one to the wrong
+// place fails.
 const partnersAnchors = footer => footer.split('>Partners</a>').length - 1;
 
 test('the footer check holds only a real site footer with the site\'s own Partners link', () => {
@@ -155,8 +159,9 @@ test('wave 3, as built: one canonical nav on every page, journal/ and projects/ 
     const nav = html.match(/<header class="site-header[\s\S]*?<\/header>/)[0].match(/<nav\b[\s\S]*?<\/nav>/)[0];
     assert.deepEqual([...nav.matchAll(/<a\b[^>]*>([^<]*)<\/a>/g)].map(m => m[1]), CANONICAL, `${rel}: the canonical nav`);
     assert.equal(/<a href="[^"]*find\/" aria-current="page">Find<\/a>/.test(nav), rel === 'find/index.html', `${rel}: Find is current on /find/ only`);
-    // Partners left the header for the footer: every built page has a site footer, and Partners is in it once. A page
-    // with no footer fails here rather than skipping the check, so Partners can never vanish from both places.
+    // Partners left the header for the footer: every built page has a site footer, and the Partners anchor the header
+    // pass writes is in it once. A page with no footer fails here rather than skipping the check. The count is of that
+    // anchor's text shape, not of parsed links (see the input contract above partnersLinks).
     const footer = siteFooterOf(html);
     assert.ok(footer, `${rel}: a site footer`);
     assert.equal(partnersLinks(footer, rel), 1, `${rel}: Partners once in the footer, linking this site's partners/ page`);
