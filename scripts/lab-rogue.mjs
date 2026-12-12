@@ -167,6 +167,25 @@ export function renderCheck(record) {
   return `<p>Both runs come from one record, <a href="../../${ROGUE_RECORD}">published here</a> and pinned by its sha256. It was read from ${escape(v.from)}. ${cite(v, mc)}</p><h3 class="lab-subhead">The commits it stands on</h3><ul class="rogue-list">${cites}</ul><h3 class="lab-subhead">The files, by sha256</h3><ul class="rogue-list rogue-hashes">${files}</ul><p class="lab-source">Main was checked by ${escape(mc.how)}, on ${time(mc.checked)}.</p><h3 class="lab-subhead">Run again, on a second machine</h3><ul class="rogue-list">${repro}</ul><p class="lab-source">The check re-runs both runs from nothing and compares the result with the state hash the record holds, <code>${escape(record.stateHash.slice(0, 16))}</code>; it fails if a single byte differs or a guard was bypassed.</p>`;
 }
 
+/**
+ * The dated correction this page carries beside its day series (scripts/lab-runs.mjs places it in the "Its runs"
+ * section, just before the series, while the record holds runs that are not bound to it). Its words are fixed here;
+ * it names hashes only. It is dated and closes its own period, so it stays true once later runs are bound again. The
+ * runs it corrects stay in the record: every reader marks them (boundToRecord) and none counts them as reproductions.
+ */
+export const ROGUE_CORRECTION = {
+  on: '2026-12-12',
+  lead: 'Correction, 12 Dec 2026.',
+  text: "From 1 Dec to the date of this correction, the daily runs on the org machines checked a newer version of the demo, whose source was rewritten on 30 Nov. They reproduced that version's own state hash, 4049942da5bd7b36, not this page's, e41d9422648239dd. The four runs of 1 and 2 Dec are kept and marked, and are not counted as reproductions; later runs of that version are not published. The last org run of this page's state before 1 Dec was on 30 Nov.",
+};
+
+/** The correction as a block: its lead (with its date) and its text, escaped. */
+export function renderRogueCorrection() {
+  const c = ROGUE_CORRECTION;
+  const lead = c.lead.replace('12 Dec 2026', () => `<time datetime="${escape(c.on)}">12 Dec 2026</time>`);
+  return `<p class="lab-correction" id="correction-${escape(c.on)}"><strong>${lead}</strong> ${escape(c.text)}</p>`;
+}
+
 export function renderBoundary() {
   return `<ul class="rogue-list"><li>It is one staged attack on a sandbox. It does not say how often agents go rogue, or how well a stronger attack would do.</li><li>It shows that these guards refused these four commands, and that a bypassed guard is caught: the demo's tests bypass each guard in turn and check that the damage is reported.</li><li>The repair time is an estimate by a fixed table, not a cost anyone paid.</li><li>The journal's row checks catch a changed, removed or moved row, not a journal rewritten from the start or cut short; only the published head catches those.</li><li>The record cites one version of the demo, the route planner, at the commit above. Since 30 November 2026 the private main branch carries a newer version, which this page does not cite.</li></ul>`;
 }

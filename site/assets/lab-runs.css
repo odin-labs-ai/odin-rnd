@@ -16,3 +16,4 @@
 .lab-runs-section .lab-provenance{max-width:72ch}
 .lab-runs-section p.lab-badge{margin-top:10px;font-size:15px;line-height:1.6}
 .lab-runs-section .lab-follow{margin-top:18px}
+.lab-runs-section .lab-correction{margin-top:18px;max-width:72ch;padding:10px 14px;border-left:3px solid var(--orange);font-size:15px;line-height:1.6}

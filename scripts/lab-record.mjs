@@ -16,9 +16,13 @@
 //               record's main check says the commit is part of main (identical or ahead), and identical only when
 //               sha is mainHead. The org runners read the private repository AT main, so their records must say identical; only a
 //               laptop record (checked by hand against GitHub's compare, as Lab 05's vendor step does) may say ahead.
-//               One exception, by lab: Lab 06 (review) runs at a pinned, reviewed commit of this repository, so its org
-//               records name the real main head and say identical or ahead (the runner reads both from GitHub and
-//               refuses any other); behind or diverged stays refused for every org record.
+//               The exceptions, by lab (PINNED_LABS): Lab 06 (review) runs at a pinned, reviewed commit of this
+//               repository, and Lab 05 (rogue) may run the demo at the commit its record cites (vendored.commit), not
+//               at the demo's moving main. Their org records name the real main head and say identical or ahead;
+//               behind or diverged stays refused for every org record. A pinned record is still bound to what its
+//               page cites, whatever commit it names: Lab 06 by its cited sources, checked by the lab runner's
+//               publication step before it appends, and Lab 05 by its vendored files and state hash, checked by that
+//               step and again by scripts/append-rogue-runs.mjs.
 //
 //   numbers     written as plain integers only (no fraction, exponent or -0), checked on the JSON text, so the
 //               JavaScript and Python readers of one file hold the same values.
@@ -83,8 +87,12 @@ function instant(iso) {
   return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d && date.getUTCHours() === h && date.getUTCMinutes() === mi && date.getUTCSeconds() === s ? date : null;
 }
 
-/** Labs whose org runner runs a pinned, reviewed commit of this repository (not its moving main): Lab 06. */
-export const PINNED_LABS = ['review'];
+/**
+ * Labs whose org records may say "ahead": the runner checks a pinned commit, not the moving main. Lab 06 (review) runs
+ * at a pinned, reviewed commit of this repository; Lab 05 (rogue) may run the demo at the commit its record cites. A
+ * record of either still says identical when the pinned commit is the main head.
+ */
+export const PINNED_LABS = ['review', 'rogue'];
 
 /** Every way `record` is not an honest record v1, as "<where>#<json pointer>: <reason>" lines; [] when it is one. */
 export function recordProblems(record, where = 'record', now = new Date()) {
