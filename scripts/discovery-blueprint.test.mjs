@@ -1,9 +1,10 @@
 // Find's network boundary as a blueprint (.ai/blueprints/rnd-local-discovery.engineering-blueprint.json): the released
 // engine grades site/assets/find.mjs, whose one exempt request is the catalogue read
-// fetch(new URL('../data/index.json', doc.baseURI)) with no options or with the one read-only options object find.mjs
-// passes. The listed request shapes (a POST carrying the visitor's search text, options from a variable, the read
-// options with a method added, credentials included, another URL, a beacon) are each planted in a disposable copy and
-// must fail naming find.mjs (review be20adea item 1). A request shape not on that list is not tested here.
+// fetch(new URL('../data/index.json', doc.baseURI)) with the one read-only options object find.mjs passes. The listed
+// request shapes (the bare read with browser-default options, a POST carrying the visitor's search text, options from a
+// variable, the read options with a method added, credentials included, another URL, a beacon) are each planted in a
+// disposable copy and must fail naming find.mjs (review be20adea item 1). A request shape not on that list is not
+// tested here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -41,7 +42,7 @@ test('find.mjs carries the catalogue read the blueprint exempts once, and the re
   }
 });
 
-test('the listed request shapes planted in find.mjs, the catalogue URL with other options included, are refused naming find.mjs', () => {
+test('the listed request shapes planted in find.mjs, the catalogue URL with no options or other options included, are refused naming find.mjs', () => {
   const dir = mkdtempSync(join(tmpdir(), 'rnd-discovery-'));
   try {
     for (const p of ['.ai/blueprints', FIND]) {
@@ -50,12 +51,13 @@ test('the listed request shapes planted in find.mjs, the catalogue URL with othe
     }
     const original = readFileSync(join(dir, FIND), 'utf8');
     const plants = {
+      'the bare read with browser-default options': "win.fetch(new URL('../data/index.json', doc.baseURI))",
       'a POST with the search text': "win.fetch(new URL('../data/index.json', doc.baseURI), { method: 'POST', body: search.value })",
       'options from a variable': "win.fetch(new URL('../data/index.json', doc.baseURI), options)",
       'the read options with a method added': "win.fetch(new URL('../data/index.json', doc.baseURI), { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', method: 'PUT' })",
       'credentials included': "win.fetch(new URL('../data/index.json', doc.baseURI), { credentials: 'include', redirect: 'error', referrerPolicy: 'no-referrer' })",
       'another URL': "win.fetch(new URL('/collect', doc.baseURI), { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' })",
-      'a beacon': "navigator.sendBeacon('/collect', search.value); win.fetch(new URL('../data/index.json', doc.baseURI))",
+      'a beacon': `navigator.sendBeacon('/collect', search.value); ${READ}`,
     };
     for (const extractor of ['ast', 'line-scan']) {
       for (const [name, call] of Object.entries(plants)) {
@@ -68,9 +70,6 @@ test('the listed request shapes planted in find.mjs, the catalogue URL with othe
           writeFileSync(join(dir, FIND), original);
         }
       }
-      // The bare read, with no options at all, stays exempt.
-      writeFileSync(join(dir, FIND), original.replace(READ, "win.fetch(new URL('../data/index.json', doc.baseURI))"));
-      try { assert.equal(grade(dir, extractor).verdict, 'pass', `${extractor}: the bare catalogue read`); } finally { writeFileSync(join(dir, FIND), original); }
       assert.equal(grade(dir, extractor).verdict, 'pass', `${extractor}: removing the plant restores find.mjs`);
     }
   } finally {
