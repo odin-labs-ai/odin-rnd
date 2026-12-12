@@ -74,6 +74,8 @@ function resultProblem(href, lab, root) {
   return existsSync(join(root, href)) && statSync(join(root, href)).isFile() ? null : `${href} is not published on this site`;
 }
 
+// The site's name for the failover lab (the source's "Lab 02 (v1.1)", renamed by the vendor's --as).
+const FAILOVER_LAB = 'Lab 03';
 const FAILOVER_PAGE = 'journal/failover-pre-registration.html';
 const FAILOVER_RESULTS = 'data/failover/results.json';
 const FAILOVER_STUDY = 'journal/failover-results.html';
@@ -130,12 +132,23 @@ export function fitMapProblems(record, root = 'site', where = FIT_MAP_FILE) {
       if (cell.result !== null) { const why = resultProblem(cell.result, lab, root); if (why) problems.push(`${c}/result: ${why}`); }
     }
   }
-  if (record.labs.some(lab => lab.page === FAILOVER_PAGE) && existsSync(join(root, FAILOVER_RESULTS))) {
-    try {
-      const expected = withFailoverResults(record, readFileSync(join(root, FAILOVER_RESULTS)));
-      if (canonicalJson(record) !== canonicalJson(expected)) problems.push(`${where}: published failover results differ from the stage, verdicts or source digest; re-vendor the fit map`);
-    } catch (error) {
-      problems.push(`${where}: ${error.message}`);
+  // Once the site publishes the EXP 021 results, the map must show them, on its own Lab 03 row. That row is found by the
+  // site's name for the lab, not by the page the candidate map gives it, so a missing, renamed or retargeted row (a page
+  // moved to the results study, say, with its verdicts blanked) is refused instead of skipping the re-derivation
+  // (review be20adea item 44).
+  if (existsSync(join(root, FAILOVER_RESULTS))) {
+    const rows = record.labs.filter(lab => lab.lab === FAILOVER_LAB);
+    const paged = record.labs.filter(lab => lab.page === FAILOVER_PAGE);
+    if (rows.length !== 1) problems.push(`${where}: the site publishes ${FAILOVER_RESULTS}, so the map needs exactly one ${FAILOVER_LAB} row to show them (found ${rows.length})`);
+    else if (rows[0].page !== FAILOVER_PAGE) problems.push(`${where}: ${FAILOVER_LAB} links ${JSON.stringify(rows[0].page)}, not its pre-registration ${FAILOVER_PAGE}, so the published failover results would go unchecked`);
+    if (paged.some(lab => lab.lab !== FAILOVER_LAB)) problems.push(`${where}: ${FAILOVER_PAGE} is the page of ${paged.map(lab => lab.lab).join(', ')}, not of ${FAILOVER_LAB} alone`);
+    if (rows.length === 1 && rows[0].page === FAILOVER_PAGE && paged.length === 1) {
+      try {
+        const expected = withFailoverResults(record, readFileSync(join(root, FAILOVER_RESULTS)));
+        if (canonicalJson(record) !== canonicalJson(expected)) problems.push(`${where}: published failover results differ from the stage, verdicts or source digest; re-vendor the fit map`);
+      } catch (error) {
+        problems.push(`${where}: ${error.message}`);
+      }
     }
     const why = linkProblem(FAILOVER_STUDY, root);
     if (why) problems.push(`${where}: ${why}`);

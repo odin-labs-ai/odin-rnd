@@ -220,10 +220,22 @@ export function addFilmFallbacks({ distDir = 'dist', root = 'site', written = ne
   const paired = pairHome(before, home, byWebm);
   problems.push(...paired.problems);
   // pairHome accepts an already-paired dist page so a second pass is idempotent; the committed page must still name no
-  // MP4 source of the pinned film, or the one insertion happened outside this pass (review 2bb1b73a item 4).
+  // MP4 source of the pinned film, or the one insertion happened outside this pass (review 2bb1b73a item 4). The
+  // committed page is required, and must carry the pinned player exactly once, unpaired: without it an already-paired
+  // dist page has no evidence that this pass made the one insertion (review be20adea item 4).
   const homeMp4 = byWebm.get(home.webm)?.mp4, committedHome = join(root, home.page);
-  if (homeMp4 && existsSync(committedHome) && readFileSync(committedHome, 'utf8').includes(`<source src="${homeMp4}"`)) problems.push(`${home.page}: the committed page already names ${homeMp4}; only the dist pass adds it`);
-  if (!paired.problems.length) {
+  if (homeMp4) {
+    if (!existsSync(committedHome)) problems.push(`${home.page}: the committed page is missing from the site root; the dist pass cannot show it made the one insertion`);
+    else {
+      const committed = readFileSync(committedHome, 'utf8');
+      if (committed.includes(`<source src="${homeMp4}"`)) problems.push(`${home.page}: the committed page already names ${homeMp4}; only the dist pass adds it`);
+      if (committed.split(home.player).length !== 2) problems.push(`${home.page}: the committed page does not carry the pinned home player exactly once, unpaired`);
+    }
+  }
+  // Written only when neither the dist home page nor the committed page is refused, so a pass refused on either leaves
+  // dist/index.html as it found it. `problems` holds only those two sets here; the dist scan below adds the rest, after
+  // the write.
+  if (!problems.length) {
     if (paired.html !== before) writeFileSync(homeFile, paired.html);
     if (!expected.has(home.page)) expected.set(home.page, new Map());
     expected.get(home.page).set(home.webm, (expected.get(home.page).get(home.webm) ?? 0) + 1);

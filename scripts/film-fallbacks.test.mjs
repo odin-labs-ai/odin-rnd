@@ -558,3 +558,49 @@ test('every video sample must lie in the media data and be a whole sequence of H
   const data = progressive();
   assert.ok(progressiveProblems(Buffer.concat([data, Buffer.alloc(3)])).some(p => /3 stray bytes after the last box/.test(p)));
 });
+
+// The home film's phone copy (site/assets/home-film/inside-odin-720.mp4): assets/home-film.mjs plays it, instead of the
+// 1920x1080 film, as the background on screens up to 800 CSS pixels wide. It is the same film scaled to 1280x720
+// (lanczos) and re-encoded: libx264 -preset veryslow -profile:v high -level:v 3.1 -crf 27 -g 250 -threads 1 -an
+// -map_metadata -1 -fflags +bitexact -flags:v +bitexact -movflags +faststart (ffmpeg 8.1; the same command gave the same
+// bytes twice). Measured 2026-12-06 (ffmpeg 8.1), every one of its 300 frames against the 1920x1080 film scaled to
+// 1280x720 with lanczos: SSIM 0.988 on average, 0.969 in its lowest one-second stretch (30 frames), 0.963 in its
+// lowest frame (the cut at 3 s); against the film started 5 s later, 0.722 (the negative control). So: the average at
+// least 0.98, every one-second stretch at least 0.95, every frame at least 0.9, and at least 0.1 above the control.
+const PHONE_FILM = 'site/assets/home-film/inside-odin-720.mp4', HOME_FILM = 'site/assets/home-film/inside-odin.mp4';
+const PHONE_SSIM = 0.98, PHONE_SSIM_SECOND = 0.95, PHONE_SSIM_FRAME = 0.9, PHONE_SSIM_MARGIN = 0.1;
+test('the home film\'s phone copy is one progressive H.264 video track at level 4.0 or below, silent, as long as the film', () => {
+  const data = readFileSync(PHONE_FILM);
+  assert.deepEqual(progressiveProblems(data), []);
+  assert.deepEqual(trackProblems(data, { seconds: 10, audio: false }), []);
+  const [video] = mp4Facts(data).tracks;
+  const [full] = mp4Facts(readFileSync(HOME_FILM)).tracks;
+  assert.equal(video.samples.length, full.samples.length, 'as many frames as the 1920x1080 film');
+  assert.ok(data.length <= 1_200_000, `the phone copy exceeds its 1,200,000-byte budget at ${data.length} bytes (the film is ${readFileSync(HOME_FILM).length})`);
+});
+test('the home film\'s phone copy decodes start to end at 1280x720 and shows the 1920x1080 film frame by frame (ffmpeg SSIM)', { skip: decoderSkip('ffmpeg') || decoderSkip('ffprobe') }, () => {
+  const run = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', '-i', PHONE_FILM, '-map', '0', '-f', 'null', '-'], { encoding: 'utf8' });
+  assert.equal(run.status, 0, `ffmpeg exited ${run.status}`);
+  assert.equal(run.stderr.trim(), '', 'decode errors');
+  const probe = file => execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,pix_fmt,nb_read_frames', '-of', 'csv=p=0', file], { encoding: 'utf8' }).trim();
+  assert.equal(probe(PHONE_FILM), '1280,720,yuv420p,300');
+  assert.equal(probe(HOME_FILM), '1920,1080,yuv420p,300');
+  const compare = (offset) => {
+    const dir = mkdtempSync(join(tmpdir(), 'home-film-ssim-')), stats = join(dir, 'ssim.log');
+    try {
+      const cmp = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-i', PHONE_FILM, ...(offset ? ['-ss', String(offset)] : []), '-i', HOME_FILM, '-lavfi', `[1:v]scale=1280:720:flags=lanczos,format=yuv420p[b];[0:v]format=yuv420p[a];[a][b]ssim=stats_file=${stats}`, '-shortest', '-f', 'null', '-'], { encoding: 'utf8' });
+      assert.equal(cmp.status, 0, `ffmpeg exited ${cmp.status} comparing the copies: ${cmp.stderr}`);
+      return ssimScores(readFileSync(stats, 'utf8'), PHONE_FILM);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  const frames = compare(0);
+  assert.equal(frames.length, 300, 'every frame compared');
+  const mean = frames.reduce((x, y) => x + y, 0) / frames.length;
+  const seconds = frames.slice(0, -29).map((_, k) => frames.slice(k, k + 30).reduce((x, y) => x + y, 0) / 30);
+  const control = compare(5);
+  const controlMean = control.reduce((x, y) => x + y, 0) / control.length;
+  assert.ok(mean >= PHONE_SSIM, `SSIM ${mean} against the film`);
+  assert.ok(Math.min(...seconds) >= PHONE_SSIM_SECOND, `a second of it scores ${Math.min(...seconds)}`);
+  assert.ok(Math.min(...frames) >= PHONE_SSIM_FRAME, `a frame of it scores ${Math.min(...frames)}`);
+  assert.ok(mean - controlMean >= PHONE_SSIM_MARGIN, `SSIM ${mean} against the film, ${controlMean} against the film 5 s later`);
+});

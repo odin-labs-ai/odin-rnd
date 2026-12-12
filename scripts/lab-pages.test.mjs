@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSERTS, fillClaim, frontierBlock, HOME_MARKER, num, placeHomeProof, renderEvidence, renderLabPages, renderLabProof, renderProviderEconomics, siteReader, statesNumber } from './lab-pages.mjs';
+import { ASSERTS, fillClaim, frontierBlock, HOME_MARKER, num, pageLinks, placeHomeProof, renderEvidence, renderLabPages, planProblem, renderLabProof, renderOpening, renderProviderEconomics, siteReader, statesNumber } from './lab-pages.mjs';
 import { checkHomeProof } from './number-provenance.mjs';
 import { checkPage, recordProblem } from './number-provenance.mjs';
 import { createHash } from 'node:crypto';
@@ -251,6 +251,129 @@ test('a home claim with a fragment checks the plan on its underlying result reco
   assert.throws(render, /proof-review-cost reads a record with no pre-registration/);
 });
 
+// The #262 proof guards (f337dac), re-cut onto planProblem (review be20adea NEW-P1): only what that check did not
+// already refuse is tested here.
+test('a proof claim refuses a wrong field beside a valid one, another experiment\'s plan, and a placeholder published plan', () => {
+  const results = 'data/review-frontier/results.json', broker = 'data/broker-same-model/results.json';
+  const rejected = id => new RegExp(`claim ${id} reads a record with no pre-registration`);
+  const cases = [
+    ['proof-review-cost', results, r => { r.preregistrationSha256 = '0'.repeat(64); }, /preregistrationSha256 is not the sha256 of data\/review-frontier\/preregistration\.json/, 'a correct pointer never excuses a wrong hash'],
+    ['proof-brokers', broker, r => { r.preregistration = 'experiments/elsewhere/preregistration.json'; }, /preregistration experiments\/elsewhere\/preregistration\.json is not a committed file/, 'a valid pin never excuses a wrong pointer'],
+    ['proof-brokers', broker, r => { r.preregistration = 'experiments/review-frontier/preregistration.json'; }, /is not this record's own experiments\/broker-same-model\/preregistration\.json/, 'a valid pin never excuses another experiment\'s plan'],
+    ['proof-brokers', broker, r => { r.preregistration = null; }, /preregistration is null/, 'an explicit empty pointer cannot be excused by a valid pin'],
+  ];
+  for (const [id, path, edit, pattern, message] of cases) {
+    const read = siteReader();
+    edit(read(path));
+    assert.match(read.planProblem(path) ?? 'accepted', pattern, message);
+    assert.throws(() => renderLabProof(read, '../'), rejected(id), message);
+  }
+  assert.match(planProblem({ preregistration: 'experiments/review-frontier/preregistration.json' }, 'data/review-frontier/other.json'), /is not a data\/<slug>\/results\.json record/);
+  // The plan published beside the record must exist and be the experiment's frozen, written pre-registration.
+  const repo = mkdtempSync(join(tmpdir(), 'lab-plan-'));
+  try {
+    const record = { preregistration: 'experiments/review-frontier/preregistration.json' };
+    const site = join(repo, 'site'), plan = join(repo, 'experiments', 'review-frontier');
+    mkdirSync(join(site, 'data', 'review-frontier'), { recursive: true });
+    mkdirSync(plan, { recursive: true });
+    const commit = text => {
+      writeFileSync(join(plan, 'preregistration.json'), text);
+      writeFileSync(join(plan, 'preregistration.sha256'), `${createHash('sha256').update(text).digest('hex')}  preregistration.json\n`);
+    };
+    commit(readFileSync('experiments/review-frontier/preregistration.json', 'utf8'));
+    assert.match(planProblem(record, results, site, repo) ?? 'accepted', /no data\/review-frontier\/preregistration\.json is published beside it/, 'a pointer needs its plan published beside the record');
+    writeFileSync(join(site, results.replace('results', 'preregistration')), '{}');
+    assert.match(planProblem(record, results, site, repo) ?? 'accepted', /is not byte for byte experiments\/review-frontier\/preregistration\.json/, 'the published plan is the committed one');
+    commit('{"status":"none"}');
+    assert.match(planProblem(record, results, site, repo) ?? 'accepted', /is not byte for byte/);
+    writeFileSync(join(site, results.replace('results', 'preregistration')), '{"status":"none"}');
+    assert.match(planProblem(record, results, site, repo) ?? 'accepted', /data\/review-frontier\/preregistration\.json is not a written pre-registration of review-frontier/, 'the correct pointer cannot turn a placeholder document into a written plan');
+    const real = readFileSync('experiments/review-frontier/preregistration.json', 'utf8');
+    commit(real);
+    writeFileSync(join(site, results.replace('results', 'preregistration')), real);
+    assert.equal(planProblem(record, results, site, repo), null, 'the real plan, committed and published, passes');
+  } finally { rmSync(repo, { recursive: true, force: true }); }
+  // Numeric evidence on the committed broker record, edited in place.
+  const edited = edit => { const read = siteReader(); edit(read(broker)); return () => renderLabProof(read, '../'); };
+  const notMeasured = /\/B: its billed-to-list median and range are not a measured range holding the median/;
+  assert.throws(edited(r => { for (const arm of Object.values(r.perArm)) { arm.perBroker.B.billedToListMedian = [2]; arm.perBroker.B.billedToListRange[0] = [2]; } }), notMeasured, 'arrays must not prove above-list billing');
+  assert.throws(edited(r => { for (const arm of Object.values(r.perArm)) arm.perBroker.B.billedToListRange[1] = 0.5; }), notMeasured, 'an upper endpoint below list cannot prove every priced call was above list');
+  assert.throws(edited(r => { Object.values(r.perArm)[0].perBroker.A.billedToListRange = [1, 1, 2]; }), /\/A: did not bill list price on every priced call/, 'a third endpoint cannot be ignored for an at-list broker');
+  const spreads = siteReader();
+  for (const arm of Object.values(spreads(broker).perArm)) arm.rate.spread = null;
+  assert.match(ASSERTS['equal-across'](spreads, { source: `${broker}#/perArm`, path: ['rate', 'spread'] }) ?? 'accepted', /rate\/spread is not a measured number in every entry/, 'two absent spreads cannot prove an equal measured spread');
+});
+
+test('a pre-registration key that is present but empty, unknown or unverifiable is not plan evidence (review be20adea NEW-P1)', () => {
+  const claims = siteReader()('data/lab-proof.json').claims;
+  const byPath = id => claims.find(c => c.id === id).record.split('#')[0];
+  // The committed records each carry a recognised field a committed file confirms.
+  for (const c of claims) assert.equal(siteReader().planProblem(c.record.split('#')[0]), null, c.id);
+  const cases = [
+    ['proof-review-cost', r => { r.preregistration = null; }, /preregistration is null, not experiments\/<slug>\/preregistration\.json/],
+    ['proof-review-cost', r => { r.preregistration = ''; }, /preregistration is "", not/],
+    ['proof-review-cost', r => { r.preregistration = 'experiments/nope/preregistration.json'; }, /preregistration experiments\/nope\/preregistration\.json is not a committed file/],
+    ['proof-review-cost', r => { delete r.preregistration; r.preregistrationNote = 'planned'; }, /carries no preregistration or preregistrationSha256/],
+    ['proof-brokers', r => { r.preregistrationSha256 = null; }, /preregistrationSha256 is null, not a sha256/],
+    ['proof-brokers', r => { r.preregistrationSha256 = '0'.repeat(64); }, /preregistrationSha256 is not the sha256 of data\/broker-same-model\/preregistration\.json/],
+  ];
+  for (const [id, edit, pattern] of cases) {
+    const read = siteReader();
+    edit(read(byPath(id)));
+    assert.match(read.planProblem(byPath(id)), pattern, `${id}: ${pattern}`);
+    assert.throws(() => renderLabProof(read, '', { plain: true }), new RegExp(`claim ${id} reads a record with no pre-registration`), `${id}: ${pattern}`);
+  }
+  // A reader that cannot check the files is refused, never trusted.
+  const bare = path => siteReader()(path);
+  assert.throws(() => renderLabProof(bare, '', { plain: true }), /cannot check pre-registrations/);
+});
+
+test('billed-above-list needs a measured range holding the median, and equal-across needs measured numbers (review be20adea item 49)', () => {
+  const arms = perBroker => ({ 'r.json': { perArm: { sonnet: { perBroker } } } });
+  const reader = data => path => data[path] ?? null;
+  const atList = { billedToListMedian: 1, billedToListRange: [1, 1] };
+  const a = { source: 'r.json#/perArm', atList: ['A', 'C'], above: 'B' };
+  const check = B => ASSERTS['billed-above-list'](reader(arms({ A: atList, B, C: atList })), a);
+  assert.equal(check({ billedToListMedian: 1.1, billedToListRange: [1.1, 1.1] }), null);
+  assert.equal(check({ billedToListMedian: 1.5, billedToListRange: [1.2, 2] }), null);
+  for (const B of [
+    { billedToListMedian: 2, billedToListRange: [2, 0.5] }, // inverted range
+    { billedToListMedian: 3, billedToListRange: [1.2, 2] }, // median outside the range
+    { billedToListMedian: 1.5, billedToListRange: [1.2] },
+    { billedToListMedian: 1.5, billedToListRange: [1.2, null] },
+    { billedToListMedian: '1.5', billedToListRange: [1.2, 2] },
+    { billedToListRange: [1.2, 2] },
+  ]) assert.match(check(B) ?? 'accepted', /sonnet\/B: its billed-to-list median and range are not a measured range holding the median/, JSON.stringify(B));
+  assert.match(check({ billedToListMedian: 1, billedToListRange: [1, 1.2] }), /did not bill above list price on every priced call/);
+  const equal = values => ASSERTS['equal-across'](reader({ 'e.json': { perArm: Object.fromEntries(values.map((v, i) => [`arm${i}`, { rate: { spread: v } }])) } }), { source: 'e.json#/perArm', path: ['rate', 'spread'] });
+  assert.equal(equal([0.1, 0.1]), null);
+  for (const values of [[null, null], [undefined, undefined], ['x', 'x'], [NaN, NaN], [0.1, null]])
+    assert.match(equal(values) ?? 'accepted', /rate\/spread is not a measured number in every entry/, JSON.stringify(values));
+  assert.match(equal([0.1, 0.2]), /rate\/spread differs: 0\.1, 0\.2/);
+  // The committed claims still pass with their real records.
+  assert.match(renderLabProof(siteReader(), '../'), /href="\.\.\/data\//);
+});
+
+test('intervals-overlap needs measured, ordered intervals: [null, null] does not overlap anything (H4 residual beside item 49)', () => {
+  const overlap = ivs => ASSERTS['intervals-overlap'](path => (path === 'i.json' ? { seats: ivs.map(ci => ({ ci })) } : null), { source: 'i.json#/seats', field: 'ci' });
+  assert.equal(overlap([[0.1, 0.3], [0.2, 0.4]]), null);
+  assert.equal(overlap([[0.2, 0.2], [0.1, 0.3]]), null, 'a point interval inside another overlaps');
+  assert.equal(overlap([[0.1, 0.2], [0.3, 0.4]]), 'some intervals do not overlap');
+  for (const ivs of [
+    [[null, null], [null, null]], // Math.max(null, null) = 0 <= Math.min(null, null) = 0 passed
+    [[null, 0.5], [0.1, 0.4]], // a missing low end read as 0
+    [[0.1, 0.4], [undefined, undefined]],
+    [['0.1', '0.3'], [0.2, 0.4]],
+    [[NaN, NaN], [0.1, 0.2]],
+    [[0.1, Infinity], [0.2, 0.4]],
+    [[0.3, 0.1], [0.0, 0.5]], // inverted
+  ]) assert.match(overlap(ivs) ?? 'accepted', /is not a measured interval \[low, high\]/, JSON.stringify(ivs));
+  for (const ivs of [[[0.1, 0.3]], [[0.1, 0.3], [0.2]], [[0.1, 0.3], 0.2]]) assert.equal(overlap(ivs), 'no intervals to compare', JSON.stringify(ivs));
+  assert.equal(ASSERTS['intervals-overlap'](() => ({ seats: { a: 1 } }), { source: 'i.json#/seats', field: 'ci' }), 'no intervals to compare', 'a pointer that is not a list');
+  // The committed claims that use it (data/review-frontier/results.json caughtCI) still pass.
+  assert.match(renderLabProof(siteReader(), '../'), /href="\.\.\/data\//);
+});
+
 // The home page's descriptions (name, og, twitter) are what a link preview shows. Each that speaks of publishing results
 // must carry the closed-door exception, so no preview claims blanket publication (refute 2026-10-24, PR #70).
 test('home descriptions never claim blanket publication without the closed-door clause', () => {
@@ -263,4 +386,26 @@ test('home descriptions never claim blanket publication without the closed-door 
     assert.doesNotMatch(text, /every experiment (?:is )?published|results published whatever they show/i, `${key} description makes no blanket claim`);
   }
   assert.equal(descriptions.og, descriptions.twitter, 'og and twitter descriptions are identical');
+});
+
+// An opening's quote is found only where its ends are not glued to more digits (PR #371 review): '2 tests passing' is
+// not found on a page that says '12 tests passing' or '1.2 tests passing'.
+test('an opening quote whose leading digit is glued to a preceding digit or decimal point on the page is refused', () => {
+  const opening = { short: 'We asked a plain question. The answer was plain too.', found: [[{ quote: '2 tests passing' }]], why: 'It helps you choose.', limit: 'Our own cases.' };
+  const render = pageText => renderOpening(() => ({}), 'journal/x.html', opening, { pageText, up: '../' });
+  assert.throws(() => render('The run had 12 tests passing.'), /the page no longer says "2 tests passing"/);
+  assert.throws(() => render('The run had 1.2 tests passing.'), /the page no longer says "2 tests passing"/);
+  assert.match(render('The run had 2 tests passing.'), /2 tests passing/);
+  assert.match(render('Of 12 runs, 2 tests passing.'), /2 tests passing/, 'a later standalone occurrence still counts');
+});
+
+// A plan/result link must be a real anchor: an href inside an HTML comment is not a link (PR #371 review).
+test('pageLinks counts only <a> anchors outside HTML comments', () => {
+  const rel = 'journal/result.html';
+  const target = 'journal/plan.html';
+  assert.equal(pageLinks('<p>See the plan.</p><!-- <a href="plan.html">the plan</a> -->', rel, target), false, 'a commented-out anchor is no link');
+  assert.equal(pageLinks('<p>See <a class="x" href="plan.html">the plan</a>.</p>', rel, target), true, 'a real anchor is a link');
+  const blob = 'https://github.com/odin-labs-ai/odin-rnd/blob/main/experiments/review-frontier/preregistration.json';
+  assert.equal(pageLinks(`<!-- <a href="${blob}">the plan</a> -->`, rel, 'data/review-frontier/preregistration.json'), false, 'a commented-out GitHub anchor is no link');
+  assert.equal(pageLinks(`<a href="${blob}">the plan</a>`, rel, 'data/review-frontier/preregistration.json'), true, 'a GitHub anchor is a link');
 });

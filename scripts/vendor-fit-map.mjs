@@ -7,9 +7,10 @@
 //     --as '<lab>=<EXP nnn|Lab nn>' --title '<lab>=<public title>' [--page '<lab>=<site path>'] \
 //     [--result '<lab>/<scenario>=<site path>']... [--pin-out scripts/fit-map.pin.json] > site/data/labs/fit-map.json
 //
-// To refresh only EXP 021 verdicts from the published result, preserving the pinned predictions:
-//   node scripts/vendor-fit-map.mjs --public-map site/data/labs/fit-map.json --failover-results site/data/failover/results.json --pin-out scripts/fit-map.pin.json > /tmp/fit-map.json
-//   mv /tmp/fit-map.json site/data/labs/fit-map.json
+// To refresh only EXP 021 verdicts from the published result, preserving the pinned predictions (one command: the map is
+// replaced only when the vendor succeeds, so a refused pin check leaves site/data/labs/fit-map.json byte for byte as it
+// was; scripts/lab-fit-map.test.mjs runs this exact line):
+//   out="$(mktemp)" && node scripts/vendor-fit-map.mjs --public-map site/data/labs/fit-map.json --failover-results site/data/failover/results.json --pin-out scripts/fit-map.pin.json > "$out" && mv "$out" site/data/labs/fit-map.json
 //
 // What it changes (every lab's mapping is recorded in `vendored.transform`):
 // - each lab gets this site's name and a public title (--as, --title): the site numbers its labs itself, so the

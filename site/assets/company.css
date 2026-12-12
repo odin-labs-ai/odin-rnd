@@ -73,7 +73,7 @@
 @media(max-width:1000px){.company-hero{gap:5%;grid-template-columns:1.25fr 1fr}.company-hero h1{font-size:56px}.bench-proposal{padding:24px}.company-split{gap:6%}.company-lead{font-size:18px}}
 @media(max-width:760px){.company-width{width:88%}.company-hero{grid-template-columns:1fr;gap:38px;padding-block:46px 52px}.company-hero h1{font-size:clamp(43px,9.5vw,66px);max-width:15ch}.company-lead{font-size:17px;margin-top:25px}.company-actions{gap:16px 24px;margin-top:25px}.bench-proposal{padding:26px}.company-split{grid-template-columns:minmax(0,1fr);gap:28px}.company-section{padding-block:48px}.company-section h2,.company-evidence h2{font-size:34px;max-width:20ch}.company-prose{font-size:16px}.company-section-heading{display:block;margin-bottom:26px}.company-section-heading>p{margin-top:18px;max-width:none}.bench-phases li{grid-template-columns:36px 1fr;gap:10px 18px;padding-block:24px}.bench-phases h3{font-size:23px}.bench-phases p{grid-column:2;font-size:15px}.phase-number{font-size:18px}.company-evidence{padding-block:48px}.company-evidence .company-split{gap:24px}.section-intro{margin-top:18px;font-size:16px}.company-resources{padding-block:32px 46px}.brief-section{padding-top:50px}.brief-field label span{display:inline-block}.bench-proposal dl>div{grid-template-columns:70px 1fr}.company-actions .button{flex-shrink:0}}
 @media(prefers-reduced-motion:reduce){.company-page{scroll-behavior:auto}}
-/* A dated correction under a page's opening actions (partners, evidence, providers; mission rnd-site-ux-nav-1101 wave 6):
+/* A dated correction under a page's opening actions (partners, evidence, providers):
    open and readable without a click, in a ruled box of its own with a dated label, so it reads as a correction and not as
    more lead copy. Never hidden, never reworded. */
 .source-correction{margin-top:28px;max-width:62ch;padding:14px 18px 16px;border:1px solid var(--rule);border-left:3px solid #92502d;background:var(--panel);font-size:14px;line-height:1.6;color:var(--steel)}
@@ -82,3 +82,52 @@
    the heading's measure; the boxed notes keep a narrower inset on phones. Scoped by .company-page to win over launch.css. */
 @media(max-width:900px){.company-page .track-grid>div,.company-page .tier-row article{padding-right:0}}
 @media(max-width:760px){.company-page .independence,.company-page .measure-box{padding:20px 18px}}
+/* How we test (methods/, 2026-11-16): a plain opening, the glossary, and each method step's
+   dense text folded under "The details" (native <details>, readable without JavaScript, 44px summaries and links). */
+.methods-onpage{align-self:end;border-top:1px solid var(--rule);padding-top:14px}
+.methods-onpage p{font:12px/1.6 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--steel)}
+.methods-onpage ol{list-style:none;margin:6px 0 0;padding:0}
+.methods-onpage a{display:flex;align-items:center;min-height:44px;border-bottom:1px solid var(--rule);font-weight:600;text-decoration:none}
+.method-opening h3{font:600 22px/1.3 var(--display);letter-spacing:-.01em;margin-top:34px}
+.method-opening h3:first-child{margin-top:0}
+.company-prose .method-opening h3+p,.method-opening h3+p{margin-top:8px}
+.method-plain{font-weight:600}
+.method-details{margin-top:22px;border-top:1px solid var(--rule)}
+.method-details>summary{min-height:44px;box-sizing:border-box;padding:10px 0;gap:16px;font:12px/1.6 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--steel)}
+.method-details>summary span{font-size:22px;line-height:1}
+.method-details[open]>summary{margin-bottom:10px}
+.glossary-index ul{list-style:none;padding:0;margin:20px 0 0;display:flex;flex-wrap:wrap;gap:0 20px}
+.glossary-index a{display:inline-flex;align-items:center;min-height:44px;font-size:15px}
+.glossary-list{margin-top:26px}
+.glossary-list>div{padding-block:20px;border-top:1px solid var(--rule);scroll-margin-top:16px}
+.glossary-list dt{font:600 21px/1.3 var(--display)}
+.company-prose .glossary-list dd p{margin-top:8px}
+.glossary-example{font-size:15px;line-height:1.7;color:var(--steel)}
+.glossary-list>div:target dt{color:var(--brand)}
+@media(max-width:760px){.method-opening h3{font-size:20px}.glossary-list dt{font-size:19px}.glossary-index ul{gap:0 16px}}
+/* Plain openings (2026-11-16): In short, What we found, Why it matters and a Limit
+   (scripts/lab-pages.mjs renderOpening; the field notes below are its only built use), and the record's identifiers
+   folded under "How we checked" (native <details>, readable without JavaScript, the 44px summary of the How we test
+   page's folds). */
+.lab-opening .lab-opening-head{font:600 20px/1.3 var(--display);letter-spacing:-.01em;margin-top:28px}
+.lab-opening .lab-opening-found{margin:10px 0 0;padding-left:1.2em}
+.lab-opening .lab-opening-found li+li{margin-top:10px}
+.lab-opening .lab-opening-why{margin-top:8px}
+.lab-opening .lab-opening-limit{margin-top:22px;padding-top:14px;border-top:1px solid var(--rule);font-size:16px;line-height:1.55;color:var(--steel)}
+.lab-opening .lab-opening-limit strong{color:var(--paper);font-weight:600}
+.lab-opening .lab-opening-pairs{list-style:none;margin:6px 0 0;padding:0}
+.lab-opening .lab-opening-pairs a{display:inline-flex;align-items:center;min-height:44px}
+.lab-opening .lab-opening-more{margin-top:18px;font-size:15px;line-height:1.6;color:var(--steel)}
+.lab-checked{margin-top:14px}
+/* Field note openings (2026-11-17): the opening's parts in the note's 740px reading
+   column, under its own header and before the note (scripts/note-openings.mjs); its "How we checked" folds as above. */
+.note-opening{max-width:740px;margin:45px auto 0;padding-bottom:30px;border-bottom:1px solid var(--rule);font-size:18px;line-height:1.7}
+.note-opening>h2{font-size:30px;line-height:1.1;margin:0 0 16px}
+.note-opening .note-opening-prose>p{max-width:68ch}
+.note-opening .note-opening-prose>p.lab-opening-short{font-size:20px;line-height:1.5;font-weight:600}
+.note-opening .lab-opening-found li{max-width:68ch}
+.note-opening a{color:var(--brand)}
+.article-body .lab-checked{margin-block:18px}
+@media(min-width:1100px){.article-shell:has(>.toc-note)>.note-opening{grid-column:1;width:100%}}
+@media(max-width:760px){.note-opening{font-size:16px;margin-top:32px}.note-opening>h2{font-size:27px}.note-opening .note-opening-prose>p.lab-opening-short{font-size:18px}}
+@media(max-width:760px){.lab-opening .lab-opening-head{font-size:19px}}

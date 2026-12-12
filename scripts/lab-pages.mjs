@@ -7,11 +7,13 @@
 // scripts/number-provenance.mjs as a link to that record; the same module checks the built pages at the end of the
 // build. The page configuration files (site/data/provider-economics.json, site/data/evidence.json) hold words and
 // JSON pointers, never a number that is shown.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, posix } from 'node:path';
 import { format, NUMBER_WORDS, quoteProblem, recordProblem, resolvePointer, SOURCE_FILE } from './number-provenance.mjs';
 import { failoverFigure } from './failover-figure.mjs';
 import { displayNames, PROBE } from './broker-probe.mjs';
+import { bannedIn, jargon, plainBanned } from './plain-words.mjs';
 
 export const PAGES = {
   'provider-economics': { marker: '<!--PROVIDER_ECONOMICS-->', config: 'data/provider-economics.json' },
@@ -33,7 +35,67 @@ export function siteReader(root = 'site', repoRoot = join(root, '..')) {
   // The same record check the build gate runs: a number comes only from a measured experiment record.
   read.recordProblem = path => { const full = join(root, path); return existsSync(full) ? recordProblem(path, readFileSync(full, 'utf8'), repoRoot) : `${path} does not exist`; };
   read.quoteProblem = path => { const full = join(root, path); return existsSync(full) ? quoteProblem(path, readFileSync(full, 'utf8'), repoRoot) : `${path} does not exist`; };
+  read.planProblem = path => planProblem(read(path), path, root, repoRoot);
   return read;
+}
+
+const PLAN_PATH = /^experiments\/[a-z0-9][a-z0-9-]*\/preregistration\.json$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+const RESULT_PATH = /^data\/([a-z0-9][a-z0-9-]*)\/results\.json$/;
+const isFile = full => existsSync(full) && statSync(full).isFile();
+/**
+ * Why a result record (site-relative `path`, parsed `record`) does not show that its finding was planned in writing
+ * before the run (null when it does). Only two fields count, each checked against a committed file, never a key's
+ * mere presence (review be20adea NEW-P1: "preregistration": null passed): `preregistration`, the repository path of the
+ * committed pre-registration (experiments/<slug>/preregistration.json, an existing file holding a JSON object), or
+ * `preregistrationSha256`, the sha256 of the pre-registration published beside the record (preregistration.json in the
+ * record's folder of the site).
+ * Each field that is present must hold: a correct pointer never excuses a wrong hash, and a valid hash never excuses a
+ * wrong or empty pointer. The pointer must name the record's own experiment, and the plan published beside the record
+ * must be that experiment's frozen pre-registration document (the #262 proof guards, f337dac).
+ */
+export function planProblem(record, path, root = 'site', repoRoot = join(root, '..')) {
+  if (!record || typeof record !== 'object') return `${path} is not a record`;
+  const slug = RESULT_PATH.exec(path)?.[1];
+  if (!slug) return `${path} is not a data/<slug>/results.json record`;
+  const hasPointer = Object.hasOwn(record, 'preregistration'), hasPin = Object.hasOwn(record, 'preregistrationSha256');
+  if (!hasPointer && !hasPin) return `${path} carries no preregistration or preregistrationSha256`;
+  const why = [];
+  const beside = posix.join(posix.dirname(path), 'preregistration.json');
+  const published = isFile(join(root, beside)) ? readFileSync(join(root, beside)) : null;
+  if (hasPointer) {
+    const plan = record.preregistration, own = `experiments/${slug}/preregistration.json`;
+    if (typeof plan !== 'string' || !PLAN_PATH.test(plan)) why.push(`preregistration is ${JSON.stringify(plan)}, not experiments/<slug>/preregistration.json`);
+    else if (!isFile(join(repoRoot, plan))) why.push(`preregistration ${plan} is not a committed file`);
+    else {
+      let parsed = null;
+      try { parsed = JSON.parse(readFileSync(join(repoRoot, plan), 'utf8')); } catch { /* reported below */ }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) why.push(`preregistration ${plan} does not hold a JSON object`);
+      else if (plan !== own) why.push(`preregistration ${plan} is not this record's own ${own}`);
+    }
+  }
+  if (hasPin) {
+    const digest = record.preregistrationSha256;
+    if (typeof digest !== 'string' || !HEX64.test(digest)) why.push(`preregistrationSha256 is ${JSON.stringify(digest)}, not a sha256`);
+    else if (published && createHash('sha256').update(published).digest('hex') !== digest) why.push(`preregistrationSha256 is not the sha256 of ${beside}`);
+  }
+  if (!published) why.push(`no ${beside} is published beside it`);
+  else {
+    const frozen = quoteProblem(beside, published.toString('utf8'), repoRoot);
+    if (frozen) why.push(frozen);
+    let doc = null;
+    try { doc = JSON.parse(published.toString('utf8')); } catch { /* reported below */ }
+    if (!isPlanDocument(doc, slug)) why.push(`${beside} is not a written pre-registration of ${slug}`);
+  }
+  return why.length ? `${path}: ${why.join('; ')}` : null;
+}
+
+/** Whether `doc` is a pre-registration document of experiment `slug` (not a placeholder or a status value). */
+function isPlanDocument(doc, slug) {
+  const e = doc?.experiment;
+  return doc?.schemaVersion === 1 && doc.kind === 'odin-rnd.preregistration' && e?.slug === slug && /^EXP \d{3}$/.test(e.id ?? '')
+    && e.status === 'pre-registered' && typeof e.title === 'string' && !!e.title.trim()
+    && typeof doc.question === 'string' && !!doc.question.trim();
 }
 
 /** Why `text` (page configuration prose) states a number: a digit of any script, or a number word. */
@@ -154,6 +216,8 @@ export function renderProviderEconomics(read, weeks) {
     + `<section class="company-section company-width" id="not-yet" aria-labelledby="not-yet-title"><h2 id="not-yet-title">No published result yet.</h2><div class="company-prose"><p>These questions are part of the series. Until a result is published here, this site makes no claim about them.</p><ul class="lab-pending">${pending.join('')}</ul></div></section>`;
 }
 
+/** A glossary entry id on the methods page (methods/#glossary-<entry>; mission rnd-site-human PR 2, 2026-11-16). */
+export const GLOSSARY_ENTRY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** Fill a claim's text: {name} placeholders become sourced numbers, model ids, broker names, words or dates. */
 export function fillClaim(read, claim, up = '../') {
   if (statesNumber(claim.text)) throw new Error(`claim ${claim.id}: its text states a number (a digit or a number word); every number must be a sourced value`);
@@ -223,9 +287,14 @@ export const ASSERTS = {
     for (const [arm, x] of Object.entries(arms)) {
       const brokers = x.perBroker ?? {};
       if (JSON.stringify(Object.keys(brokers).sort()) !== JSON.stringify(want)) return `${arm}: the brokers are ${Object.keys(brokers).join(', ')}, not ${want.join(', ')}`;
-      for (const b of a.atList) { const v = brokers[b]; if (v.billedToListMedian !== 1 || v.billedToListRange?.[0] !== 1 || v.billedToListRange?.[1] !== 1) return `${arm}/${b}: did not bill list price on every priced call`; }
-      const v = brokers[a.above];
-      if (!(v.billedToListMedian > 1) || !(v.billedToListRange?.[0] > 1)) return `${arm}/${a.above}: did not bill above list price on every priced call`;
+      // At list on every priced call: exactly the range [1, 1] (f337dac: a third endpoint, [1, 1, 2], must not be ignored).
+      for (const b of a.atList) { const v = brokers[b], r = v?.billedToListRange; if (v?.billedToListMedian !== 1 || !Array.isArray(r) || r.length !== 2 || r[0] !== 1 || r[1] !== 1) return `${arm}/${b}: did not bill list price on every priced call`; }
+      // Above list on every priced call: a finite range whose low end is above 1, the median inside it (review be20adea
+      // item 49: a median of 2 with the inverted range [2, 0.5] passed when only the low end was read).
+      const v = brokers[a.above], range = v.billedToListRange, median = v.billedToListMedian;
+      const ordered = Array.isArray(range) && range.length === 2 && range.every(Number.isFinite) && range[0] <= range[1] && Number.isFinite(median) && range[0] <= median && median <= range[1];
+      if (!ordered) return `${arm}/${a.above}: its billed-to-list median and range are not a measured range holding the median`;
+      if (!(range[0] > 1)) return `${arm}/${a.above}: did not bill above list price on every priced call`;
     }
     return null;
   },
@@ -236,12 +305,20 @@ export const ASSERTS = {
     const list = at && typeof at === 'object' ? Object.values(at) : [];
     if (list.length < 2) return 'fewer than two entries to compare';
     const values = list.map(x => a.path.reduce((v, k) => v?.[k], x));
-    return values.every(v => v !== undefined && v === values[0]) ? null : `${a.path.join('/')} differs: ${values.join(', ')}`;
+    // A measurement is a finite number: two missing (null, undefined) or non-numeric values are not "the same spread"
+    // (review be20adea item 49).
+    if (!values.every(Number.isFinite)) return `${a.path.join('/')} is not a measured number in every entry: ${values.map(v => JSON.stringify(v)).join(', ')}`;
+    return values.every(v => v === values[0]) ? null : `${a.path.join('/')} differs: ${values.join(', ')}`;
   },
   'intervals-overlap': (read, a) => {
     const [path, pointer = ''] = a.source.split('#');
-    const ivs = resolvePointer(read(path), pointer).map(x => x[a.field]);
+    const list = resolvePointer(read(path), pointer);
+    const ivs = Array.isArray(list) ? list.map(x => x?.[a.field]) : [];
     if (ivs.length < 2 || ivs.some(iv => !Array.isArray(iv) || iv.length !== 2)) return 'no intervals to compare';
+    // An interval is two finite numbers, low <= high: Math.max/min read [null, null] as [0, 0], so missing intervals
+    // "overlapped" (the same class as review be20adea item 49).
+    const bad = ivs.find(iv => !(iv.every(Number.isFinite) && iv[0] <= iv[1]));
+    if (bad) return `${a.field} ${JSON.stringify(bad)} is not a measured interval [low, high]`;
     return Math.max(...ivs.map(iv => iv[0])) <= Math.min(...ivs.map(iv => iv[1])) ? null : 'some intervals do not overlap';
   },
 };
@@ -348,12 +425,12 @@ export function renderLabProof(read, up = '../', { plain = false } = {}) {
   // Every finding on the home and the lab on a page carries its limit (plain-language home, 2026-11-16).
   const bare = config.claims.filter(c => typeof c.limit !== 'string' || !c.limit.trim()).map(c => c.id);
   if (bare.length) throw new Error(`site/${PAGES['one-pager'].config}: claim ${bare.join(', ')} has no limit`);
-  // The home says each finding shown was planned in writing before it ran: every claim's record must carry its pre-registration.
-  const unplanned = config.claims.filter(c => {
-    const [path] = (c.record ?? '').split('#');
-    return !Object.keys(read(path) ?? {}).some(k => /^preregistration/.test(k));
-  }).map(c => c.id);
-  if (unplanned.length) throw new Error(`site/${PAGES['one-pager'].config}: claim ${unplanned.join(', ')} reads a record with no pre-registration`);
+  // Every claim must read a record whose experiment carries a committed, valid pre-registration (planProblem), not
+  // merely a key that starts with the word. The check is per record, not per measure: the claim's '#' fragment is
+  // dropped, so it does not bind the measure a claim cites to a measure the plan registered.
+  if (typeof read.planProblem !== 'function') throw new Error(`site/${PAGES['one-pager'].config}: this reader cannot check pre-registrations (use siteReader)`);
+  const unplanned = config.claims.map(c => [c.id, read.planProblem((c.record ?? '').split('#')[0])]).filter(([, why]) => why);
+  if (unplanned.length) throw new Error(`site/${PAGES['one-pager'].config}: claim ${unplanned.map(([id]) => id).join(', ')} reads a record with no pre-registration (${unplanned.map(([, why]) => why).join('; ')})`);
   return renderClaims(read, config.claims, up, { plain });
 }
 
@@ -417,4 +494,185 @@ export function renderLabPages({ root = 'site', read = siteReader(root), weeks =
     if (/<!--[A-Z_]+-->/.test(out[page])) throw new Error(`Unresolved content marker in ${page}`);
   }
   return out;
+}
+
+/*
+ * Plain openings (mission rnd-site-human PR 3 and 4, 2026-11-16/17; the founder found the site "too technical / jargon"
+ * and "hard to navigate"; PLAN A4). renderOpening() renders one opening: "In short" (two plain sentences), "What we
+ * found", "Why it matters" and a one-line "Limit". Today only the field notes open with it (scripts/note-openings.mjs,
+ * from site/data/note-openings.json); the lab-page openings of PR 3 were not shipped, because on the built lab pages
+ * they repeated the hero and the "What it is." section that follows. Their lab-page section shape went with them: the
+ * opening renders in a field note's shape only (its own tests: scripts/plain-opening.test.mjs).
+ *
+ * Where each word and number comes from (fail closed, every reason a build stop):
+ *   - a plain string: words only, with no digit and no number word (statesNumber), and none of the plan's banned lab
+ *     words (plainBanned, scripts/plain-words.mjs);
+ *   - { "quote": "…" }: a passage of the same page's own text, verbatim. The lab's generator rendered that text from its
+ *     pinned record, so a number in a quote is the record's number as the page already states it; a quote the page no
+ *     longer holds (the record changed) stops the build;
+ *   - { "value": { "source", "format" } }: a number read from a measured experiment record and linked to it (num());
+ *   - { "window": { "from", "to" } }: dates read from a record, as the proof strip shows them.
+ * A `glossary` map links the first use of a phrase in the plain words to its entry on How we test (methods/#glossary-
+ * <entry>, the map of PR 2); a phrase that is not used, or an entry the glossary does not hold, stops the build.
+ * A `pairs` list links a written plan to its result (the caller checks that both are built and link each other).
+ *
+ * CHECKED_OPEN is the closed native <details> titled "How we checked" that a page's record identifiers fold into
+ * (scripts/note-openings.mjs foldNoteChecks); taking the folds' own tags out gives back the page byte for byte
+ * (unfoldChecks).
+ */
+export const CHECKED_SUMMARY = 'How we checked';
+export const CHECKED_OPEN = `<details class="method-details lab-checked"><summary>${CHECKED_SUMMARY} <span aria-hidden="true">+</span></summary>`;
+const CHECKED_CLOSE = '</details>';
+
+const BLOCK_TAGS = 'p|li|ul|ol|dl|dt|dd|div|section|article|header|footer|aside|nav|main|h[1-6]|table|thead|tbody|tfoot|tr|td|th|caption|figure|figcaption|details|summary|blockquote|pre|br|hr';
+const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const decodeRefs = t => t.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, r) => (r[0] === '#' ? String.fromCodePoint(/^#x/i.test(r) ? parseInt(r.slice(2), 16) : Number(r.slice(1))) : NAMED[r.toLowerCase()] ?? m));
+
+/** The text a reader sees in an HTML fragment: block tags break words, inline tags do not; scripts, styles and drawings out. */
+export function blockText(html) {
+  return decodeRefs(String(html)
+    .replace(/<(script|style|svg|template)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(new RegExp(`</?(?:${BLOCK_TAGS})\\b[^>]*>`, 'gi'), ' ')
+    .replace(/<[^>]*>/g, ''))
+    .replace(/\s+/g, ' ').trim();
+}
+
+/** The end (index after its close tag) of the element whose open tag starts at `at`, nesting counted. */
+export function elementEnd(html, at) {
+  const name = /^<([a-z][a-z0-9]*)/i.exec(html.slice(at))?.[1];
+  if (!name) throw new Error(`no element at ${at}`);
+  const tags = new RegExp(`<(/?)${name}\\b[^>]*>`, 'gi');
+  tags.lastIndex = at;
+  let depth = 0;
+  for (let m; (m = tags.exec(html));) { depth += m[1] ? -1 : 1; if (depth === 0) return m.index + m[0].length; }
+  throw new Error(`unclosed <${name}> at ${at}`);
+}
+
+/** Whether `text` holds `quote` at a place whose edges are not glued to more digits: '2 tests' is not found in
+ *  '12 tests' or '1.2 tests'. Only the quote's two ends are checked: one that starts (ends) with a digit may not follow
+ *  (precede) a digit, nor a '.' or ',' that itself touches a digit; a sentence-ending '.' after a quote is fine. */
+export function quotedIn(text, quote) {
+  const digit = c => c !== undefined && c >= '0' && c <= '9';
+  for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1)) {
+    const end = at + quote.length;
+    if (digit(quote[0]) && (digit(text[at - 1]) || (/[.,]/.test(text[at - 1] ?? '') && digit(text[at - 2])))) continue;
+    if (digit(quote.at(-1)) && (digit(text[end]) || (/[.,]/.test(text[end] ?? '') && digit(text[end + 1])))) continue;
+    return true;
+  }
+  return false;
+}
+
+/** One part of an opening (a string, a segment, or a list of segments) as HTML; `ctx` carries the page and the glossary. */
+function renderSegments(read, part, ctx, where) {
+  const segments = Array.isArray(part) ? part : [part];
+  if (!segments.length) throw new Error(`${where}: empty`);
+  // The first use, across the whole opening, of each glossary phrase not linked yet. Only a link is added: the words,
+  // a quote's included, stay as they are.
+  const link = text => {
+    for (const [phrase, entry] of [...ctx.glossary]) {
+      const words = escape(phrase);
+      const m = new RegExp(`(?<![\\w-])${words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).exec(text);
+      if (!m) continue;
+      text = `${text.slice(0, m.index)}\u0000${ctx.links.length}\u0000${text.slice(m.index + words.length)}`;
+      ctx.links.push(`<a class="glossary-link" href="${ctx.up}methods/#glossary-${entry}">${words}</a>`);
+      ctx.glossary.delete(phrase);
+    }
+    return text;
+  };
+  return segments.map((seg, i) => {
+    const at = `${where}[${i}]`;
+    if (typeof seg === 'string') {
+      if (!seg) throw new Error(`${at}: empty words`);
+      if (statesNumber(seg)) throw new Error(`${at}: plain words state a number (a digit or a number word); quote the page or read the record`);
+      return link(escape(seg));
+    }
+    if (seg && typeof seg.quote === 'string') {
+      if (!seg.quote.trim()) throw new Error(`${at}: empty quote`);
+      if (!quotedIn(ctx.pageText, seg.quote)) throw new Error(`${at}: the page no longer says "${seg.quote}" (a quote must be the page's own words, verbatim)`);
+      return link(escape(seg.quote));
+    }
+    if (seg?.value) return num(read, seg.value.source, seg.value.format, ctx.up);
+    if (seg?.window) return claimWindow(read, seg.window).replace(/^Measured /, '').replace(/\.$/, '');
+    throw new Error(`${at}: not words, a quote, a value or a window`);
+  }).join('').replace(/\u0000(\d+)\u0000/g, (_, n) => ctx.links[n]);
+}
+
+/** The opening section for one page. `pageText` is the page's own text, before the opening, for the quotes; `config`
+ *  names the opening's source in error messages. The parts sit in a field note's reading column (scripts/note-openings.mjs,
+ *  the only built use), under an <h2> the note's own "On this page" list can name; `plan: true` in the opening (a plan
+ *  page) heads its findings "Not run yet: what would count as a yes", or, when `pairs` links its published result,
+ *  "The plan: what would count as a yes"; `more` replaces the closing line. */
+export function renderOpening(read, lab, opening, { pageText, up = '../../', glossaryIds = null, config = 'opening', more = null } = {}) {
+  const where = `${config} ${lab}`;
+  for (const key of Object.keys(opening)) if (!['short', 'found', 'why', 'limit', 'glossary', 'pairs', 'plan'].includes(key)) throw new Error(`${where}: unknown field '${key}'`);
+  if (opening.plan !== undefined && opening.plan !== true) throw new Error(`${where}: 'plan' is true or absent`);
+  for (const key of ['short', 'found', 'why', 'limit']) if (opening[key] === undefined) throw new Error(`${where}: no '${key}'`);
+  if (!Array.isArray(opening.found) || !opening.found.length || opening.found.length > 3) throw new Error(`${where}: 'found' holds one to three findings`);
+  const glossary = new Map(Object.entries(opening.glossary ?? {}));
+  for (const [phrase, entry] of glossary) {
+    if (!phrase.trim() || statesNumber(phrase) || /[{}]/.test(phrase)) throw new Error(`${where}: glossary phrase '${phrase}' must be words, with no digit or number word`);
+    if (typeof entry !== 'string' || !GLOSSARY_ENTRY.test(entry)) throw new Error(`${where}: glossary entry '${entry}' is not a slug`);
+    if (glossaryIds && !glossaryIds.has(entry)) throw new Error(`${where}: glossary entry '${entry}' is not on How we test (methods/#glossary-${entry})`);
+  }
+  const ctx = { pageText, up, glossary, links: [] };
+  const short = renderSegments(read, opening.short, ctx, `${where} short`);
+  const found = opening.found.map((f, i) => `<li>${renderSegments(read, f, ctx, `${where} found[${i}]`)}</li>`).join('');
+  const why = renderSegments(read, opening.why, ctx, `${where} why`);
+  const limit = renderSegments(read, opening.limit, ctx, `${where} limit`);
+  if (ctx.glossary.size) throw new Error(`${where}: glossary ${[...ctx.glossary.keys()].map(p => `'${p}'`).join(', ')} not used in the plain words`);
+  const sentences = blockText(short).split(/(?<=[.?!])\s+(?=[A-Z])/).filter(Boolean);
+  if (sentences.length !== 2) throw new Error(`${where}: "In short" is two sentences, not ${sentences.length}`);
+  const pairs = (opening.pairs ?? []).map((p, i) => {
+    if (!p?.plan?.href || !p?.plan?.label || !p?.result?.href || !p?.result?.label) throw new Error(`${where}: pairs[${i}] needs a plan and a result, each with a label and an href`);
+    for (const x of [p.plan, p.result]) if (statesNumber(x.label.replace(/\bEXP \d{3}\b/g, ''))) throw new Error(`${where}: pairs[${i}] label '${x.label}' states a number`);
+    return `<li><a href="${up}${escape(p.plan.href)}">${escape(p.plan.label)}</a> · <a href="${up}${escape(p.result.href)}">${escape(p.result.label)}</a></li>`;
+  });
+  const banned = bannedIn(blockText(`${short} ${found} ${why} ${limit}`), [...jargon, ...plainBanned]);
+  if (banned.length) throw new Error(`${where}: the opening uses a banned lab word:\n  ${banned.join('\n  ')}`);
+  const head = '<section class="note-opening lab-opening" id="in-short" aria-labelledby="in-short-title"><h2 id="in-short-title">In short</h2><div class="note-opening-prose">';
+  const foundHead = !opening.plan ? 'What we found' : opening.pairs?.length ? 'The plan: what would count as a yes' : 'Not run yet: what would count as a yes';
+  return head
+    + `<p class="lab-opening-short">${short}</p>`
+    + `<h3 class="lab-opening-head" id="opening-found">${foundHead}</h3><ul class="lab-opening-found">${found}</ul>`
+    + `<h3 class="lab-opening-head" id="opening-why">Why it matters</h3><p class="lab-opening-why">${why}</p>`
+    + `<p class="lab-limit lab-opening-limit"><strong>Limit:</strong> ${limit}</p>`
+    + (pairs.length ? `<p class="lab-opening-head">The plan, written before the run, and its result</p><ul class="lab-opening-pairs">${pairs.join('')}</ul>` : '')
+    + `<p class="lab-opening-more">${more ?? `The detail follows. Lab words link to <a href="${up}methods/#glossary">what they mean</a>, and the record’s identifiers sit under “${CHECKED_SUMMARY}”.`}</p>`
+    + '</div></section>';
+}
+
+/** A page's "How we checked" folds undone: the fold tags taken out, nothing else. Shows that a fold keeps its text byte for byte. */
+export function unfoldChecks(html) {
+  let out = html, at;
+  while ((at = out.indexOf(CHECKED_OPEN)) >= 0) {
+    const end = elementEnd(out, at);
+    out = `${out.slice(0, at)}${out.slice(at + CHECKED_OPEN.length, end - CHECKED_CLOSE.length)}${out.slice(end)}`;
+  }
+  return out;
+}
+
+/** The glossary entry ids that How we test (methods/index.html under `root`) holds. */
+export function glossaryIds(root = 'site') {
+  const page = readFileSync(join(root, 'methods/index.html'), 'utf8');
+  return new Set([...page.matchAll(/<div id="glossary-([a-z0-9-]+)">/g)].map(m => m[1]));
+}
+
+/** `href` from the page at dist-relative `rel`, as a dist-relative file path (a folder link to its index.html). */
+export function resolveHref(rel, href) {
+  const parts = rel.split('/').slice(0, -1);
+  for (const seg of href.split('/')) { if (seg === '..') parts.pop(); else if (seg && seg !== '.') parts.push(seg); }
+  const out = parts.join('/');
+  return href.endsWith('/') || href === '' ? `${out}${out ? '/' : ''}index.html` : out;
+}
+const GITHUB_BLOB = 'https://github.com/odin-labs-ai/odin-rnd/blob/main/';
+
+/** Whether the page `html` at dist-relative `rel` links `target`: locally, or (a record) as its experiment file on GitHub. */
+export function pageLinks(html, rel, target) {
+  // Only an <a> anchor outside an HTML comment counts: a commented-out link is no link.
+  const hrefs = [...String(html).replace(/<!--[\s\S]*?-->/g, ' ').matchAll(/<a\b[^>]*?\shref="([^"]*)"/gi)].map(m => m[1]);
+  const local = hrefs.map(h => decodeRefs(h.replace(/[?#][\s\S]*$/, ''))).filter(h => h && !/^[a-z][a-z0-9+.-]*:/i.test(h)).map(h => resolveHref(rel, h));
+  if (local.includes(target)) return true;
+  const exp = /^data\/([a-z0-9-]+)\/(preregistration|results)\.json$/.exec(target);
+  return Boolean(exp) && hrefs.includes(`${GITHUB_BLOB}experiments/${exp[1]}/${exp[2]}.json`);
 }

@@ -157,9 +157,16 @@ test('fails closed on a page it cannot place', () => {
   assert.throws(() => normaliseHeader(page, { relPrefix: './' }), /prefix/);
   assert.throws(() => normaliseHeader(page, { relPrefix: 'https://example.com/' }), /prefix/);
   assert.throws(() => normaliseHeader(page, { relPrefix: '../', current: 'unknown' }), /Unknown header section/);
-  // A second menu close (a doubled or nested menu) is not flattened away: what it leaves behind stops the build.
-  const doubled = canonicalNav('').replace('</div></details>', '</div></details><span>x</span></div></details>');
-  assert.throws(() => normaliseHeader(`<header class="site-header">${doubled}</header>`, { relPrefix: '' }), /holds more than links/);
+  // A second menu close (a doubled or nested menu) is not flattened away: what it leaves behind stops the build. The
+  // extra close alone, with nothing else beside it, is what is refused (review be20adea item 29: a stray span would
+  // stop the build by itself and so would hide a normaliser that dropped every close).
+  const doubled = canonicalNav('').replace('</div></details>', '</div></details></div></details>');
+  assert.equal(doubled.split('</div></details>').length - 1, 2, 'exactly the one extra close is planted');
+  assert.throws(() => normaliseHeader(`<header class="site-header">${doubled}</header>`, { relPrefix: '' }), /holds more than links: "<\/div><\/details>"/);
+  // A menu opener with its close missing is refused, not read as a flat list of links.
+  const unclosed = canonicalNav('').replace('</div></details>', '');
+  assert.ok(unclosed.includes('<details class="site-menu">') && !unclosed.includes('</details>'), 'the opener stays, its close is gone');
+  assert.throws(() => normaliseHeader(`<header class="site-header">${unclosed}</header>`, { relPrefix: '' }), /opens "<details class="site-menu">.*" but never closes it/);
   assert.doesNotThrow(() => normaliseHeader(`<header class="site-header">${canonicalNav('')}</header>`, { relPrefix: '' }), 'one menu close is accepted');
 });
 
@@ -175,6 +182,17 @@ test('a nav label written with another entity for "&" is read as the label it na
     assert.deepEqual(labels(navOf(out)), CANONICAL, `${written}: accepted, then written canonically`);
   }
   assert.throws(() => normaliseHeader(nav('Notes &nbsp; updates'), { relPrefix: '' }), /does not know/);
+  // Named entities are case-sensitive (review be20adea item 41): &aMp; is no entity, so the label is unknown and the
+  // build stops; the legacy capitals HTML defines (&AMP;) and an upper-case hexadecimal x still read as "&".
+  for (const unknown of ['Notes &aMp; updates', 'Notes &Amp; updates', 'Notes &amP; updates']) {
+    assert.equal(labelText(unknown), unknown, `${unknown}: left as written`);
+    assert.throws(() => normaliseHeader(nav(unknown), { relPrefix: '' }), /does not know/, unknown);
+  }
+  assert.equal(labelText('&LT;&GT;&QUOT;'), '<>"');
+  for (const written of ['Notes &AMP; updates', 'Notes &#X26; updates']) {
+    assert.equal(labelText(written), 'Notes & updates', written);
+    assert.deepEqual(labels(navOf(normaliseHeader(nav(written), { relPrefix: '' }))), CANONICAL, `${written}: accepted, then written canonically`);
+  }
 });
 
 test('HEADER_LABELS is the canonical destinations then Find: the one list built-page tests pin the header to', () => {

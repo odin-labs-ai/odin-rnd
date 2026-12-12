@@ -30,6 +30,8 @@ const HOME_PAGE = `<main>${HOME_FIXTURE.player}</video></figure></main>`;
 const LAB_PAGE = `<main>${V}${PAIR_AT('../../')}</video></main>`;
 // The home page as the dist pass leaves it: the MP4 <source> before the pinned WebM one.
 const PAIRED_HOME = HOME_PAGE.replace(`<source src="${FILM}" type="video/webm">`, PAIR_AT(''));
+// The committed home page of the shared root: the pinned player, unpaired, as site/index.html carries it.
+writeFileSync(join(ROOT, 'index.html'), HOME_PAGE);
 
 /**
  * A built site for the fixture film: its copy in dist, the pinned home page, a generated page that plays the film once
@@ -103,9 +105,11 @@ test('the home page carries its pinned player exactly once, and the dist pass ad
   const heroFilm = 'assets/home-film/inside-odin.mp4';
   const playLink = `<a class="watch-film" href="${heroFilm}">Watch the film (0:10)</a>`;
   const fileLink = `<a href="${heroFilm}">Open film file</a>`;
+  const phoneFilm = 'data-film-phone-src="assets/home-film/inside-odin-720.mp4"';
   assert.ok(home.includes(`data-film-src="${heroFilm}"`), 'the background has its own film source');
+  assert.ok(home.includes(phoneFilm), 'and its phone copy');
   assert.ok(home.includes(playLink) && home.includes(fileLink), 'the separate opening film has its play and file links');
-  assert.doesNotMatch(home.replace(playLink, '').replace(fileLink, '').replace(`data-film-src="${heroFilm}"`, ''), /\.mp4\b/i, 'only the build adds the archival MP4 source');
+  assert.doesNotMatch(home.replace(playLink, '').replace(fileLink, '').replace(`data-film-src="${heroFilm}"`, '').replace(phoneFilm, ''), /\.mp4\b/i, 'only the build adds the archival MP4 source');
   const run = distRun();
   assert.ifError(run.error);
   assert.deepEqual(run.result, { films: 1, pairs: 2 });
@@ -116,7 +120,7 @@ test('the home page carries its pinned player exactly once, and the dist pass ad
   assert.ok(!PAIRED_HOME.includes(HOME_FIXTURE.player), 'the paired form does not contain the unpaired pin');
   refused(distRun({}, { home: PAIRED_HOME + HOME_PAGE }), /pinned home player .* more than once/, 'paired pin plus unpaired pin');
   // A committed page that already names the MP4 source is refused, even though the dist page alone would pass as a
-  // second pass (review 2bb1b73a item 4). Its own root: the shared ROOT has no index.html, which every other run needs.
+  // second pass (review 2bb1b73a item 4). Its own root: the shared ROOT's committed index.html is the unpaired one.
   {
     const root = mkdtempSync(join(tmpdir(), 'film-pairs-committed-'));
     const dist = mkdtempSync(join(tmpdir(), 'film-fallbacks-dist-'));
@@ -129,6 +133,29 @@ test('the home page carries its pinned player exactly once, and the dist pass ad
       writeFileSync(join(dist, LAB), LAB_PAGE);
       assert.throws(() => addFilmFallbacks({ distDir: dist, root, written: wrote(), home: HOME_FIXTURE }),
         /index\.html: the committed page already names assets\/labs\/agent-space\/session-2026-11-08\/clip\.mp4; only the dist pass adds it/);
+    } finally { rmSync(root, { recursive: true, force: true }); rmSync(dist, { recursive: true, force: true }); }
+  }
+  // No committed page, or a committed page without the unpaired pin: an already-paired dist page has no evidence that
+  // this pass made its one insertion, so it is refused rather than accepted as a second pass (review be20adea item 4).
+  for (const [committed, pattern, label] of [
+    [null, /index\.html: the committed page is missing from the site root; the dist pass cannot show it made the one insertion/, 'no committed page'],
+    ['<main>no film</main>', /index\.html: the committed page does not carry the pinned home player exactly once, unpaired/, 'committed page without the pin'],
+    [HOME_PAGE + HOME_PAGE, /index\.html: the committed page does not carry the pinned home player exactly once, unpaired/, 'committed page with the pin twice'],
+  ]) {
+    const root = mkdtempSync(join(tmpdir(), 'film-pairs-committed-'));
+    const dist = mkdtempSync(join(tmpdir(), 'film-fallbacks-dist-'));
+    try {
+      for (const file of [REAL.webm, REAL.mp4, FALLBACKS_FILE]) place(join(ROOT, file), join(root, file));
+      if (committed !== null) writeFileSync(join(root, 'index.html'), committed);
+      place(join(ROOT, REAL.mp4), join(dist, REAL.mp4));
+      mkdirSync(join(dist, 'labs/agent-space'), { recursive: true });
+      writeFileSync(join(dist, LAB), LAB_PAGE);
+      for (const home of [PAIRED_HOME, HOME_PAGE]) {
+        writeFileSync(join(dist, 'index.html'), home);
+        assert.throws(() => addFilmFallbacks({ distDir: dist, root, written: wrote(), home: HOME_FIXTURE }), pattern, `${label}, dist ${home === PAIRED_HOME ? 'already paired' : 'unpaired'}`);
+        // A pass refused on the committed page leaves dist/index.html as it found it: no MP4 source is written first.
+        assert.equal(readFileSync(join(dist, 'index.html'), 'utf8'), home, `${label}, dist ${home === PAIRED_HOME ? 'already paired' : 'unpaired'}: dist/index.html unchanged`);
+      }
     } finally { rmSync(root, { recursive: true, force: true }); rmSync(dist, { recursive: true, force: true }); }
   }
   refused(distRun({}, { home: HOME_PAGE.replace('</video>', `${PAIR_AT('')}</video>`) }), /index\.html: ".*clip\.webm.*" names a WebM outside the paired forms/, 'a second pair beside the pin');

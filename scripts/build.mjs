@@ -13,6 +13,7 @@ const urlPath = path => path.split(sep).join('/');
 import { apiOrigin } from '../site/assets/activity.mjs';
 import { agentGuide, writeAgentGuide } from './agent-guide.mjs';
 import { factoryFloor } from './floor.mjs';
+import { fillHomeScores } from './home-scores.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { validateProvenance } from './recording-provenance.mjs';
@@ -104,14 +105,8 @@ const intakeConfig = JSON.parse(readFileSync('site/data/intake-config.json','utf
 if (Object.keys(intakeConfig).join(',') !== 'apiOrigin') throw new Error('Unexpected intake configuration');
 apiOrigin(intakeConfig.apiOrigin);
 let html = readFileSync('site/index.html', 'utf8');
-const blueprint = report.runs.find(run => run.id === 'module-layering');
-const witness = witnesses.reports.find(run => run.project === 'test-witness');
-const detected = witness.metrics.find(metric => metric.id === 'defects-detected');
-const recordedDate = iso => `<time datetime="${escape(iso)}">${escape(iso.slice(0, 10))}</time>`;
-html = html.replace('<!--BLUEPRINT_SCORES-->', `GREEN ${blueprint.cleanScore} <span>/</span> RED ${blueprint.driftScore}`)
-  .replace('<!--BLUEPRINT_DATE-->', recordedDate(report.completedAt))
-  .replace('<!--WITNESS_SCORE-->', `${detected.numerator} of ${detected.denominator} defects caught`)
-  .replace('<!--WITNESS_DATE-->', recordedDate(witness.completedAt));
+// The hero's scores and dates, each field checked where it is written (scripts/home-scores.mjs, review be20adea item 13).
+html = fillHomeScores(html, report, witnesses.reports);
 html = html.replace('<!--FLOOR-->', factoryFloor());
 html = html.replace('<!--STATION_LINKS-->', renderStationLinks());
 html = html.replace('<!--STATION_EXHIBITS-->', renderStations(report,witnesses.reports));
@@ -240,6 +235,12 @@ for (const report of witnesses.reports) { const file = `projects/${report.projec
   addOpenGraphToDist({ distDir: 'dist' });
   // The large link card on X for every page with an og:image (the home page authors its own; site-chrome.mjs).
   addSocialCardToDist({ distDir: 'dist' });
+  // A built page's meta description longer than search results show (160 characters) is shortened from its own text:
+  // at a sentence boundary when whole sentences are long enough, else at a clause or a word (scripts/page-description.mjs;
+  // live audit 28 Nov 2026, RND-LIVE-02). After the site index and
+  // Find, and after the Open Graph pass, so the index, Find and og:description keep the full text.
+  const { trimDescriptionsToDist } = await import('./page-description.mjs');
+  trimDescriptionsToDist({ distDir: 'dist' });
   // Wave 4: "On this page" on long field notes and lab pages, after the chrome so it sees the breadcrumbs
   // (scripts/site-toc.mjs; never on a number-provenance page).
   const { addTocs } = await import('./site-toc.mjs');

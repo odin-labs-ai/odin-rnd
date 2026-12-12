@@ -16,7 +16,9 @@ const server = http.createServer(async (req,res) => {
     const headers = {'Content-Type': type, 'Content-Length': body.length, 'Cache-Control': 'no-store'};
     if (type.startsWith('video/')) {
       headers['Accept-Ranges'] = 'bytes';
-      const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+      // Range handling is defined for GET only (RFC 9110 14.2): a HEAD with a Range header gets the whole file's 200
+      // headers, as a HEAD without one does (review be20adea item 38).
+      const range = req.method === 'GET' ? /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '') : null;
       if (range && (range[1] || range[2])) {
         const start = range[1] ? Number(range[1]) : Math.max(0, body.length - Number(range[2]));
         const end = range[1] && range[2] ? Math.min(Number(range[2]), body.length - 1) : body.length - 1;
