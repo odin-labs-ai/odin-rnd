@@ -264,7 +264,10 @@ export function renderCosts(record, root = 'site') {
 }
 
 /** `html` with EXP 017's sourced costs (renderCosts' figures, each a link to its record) masked, and nothing else: the
- *  page screen refuses any other money figure. */
+ *  page screen refuses any other money figure. Input contract: the screen assumes the generated cost anchors appear only
+ *  in the generated cost paragraph (renderCosts). replaceAll masks every copy of a generated anchor wherever it appears,
+ *  so an anchor hand-copied elsewhere into this repository's own Lab 06 page is masked too, not screened; that
+ *  adversarial markup is out of scope. */
 export const maskCosts = (html, record, root = 'site') => renderCosts(record, root).figures.reduce((page, figure) => page.replaceAll(figure, 'a sourced cost'), html);
 
 export function renderFrontier(record, root = 'site') {
@@ -313,7 +316,8 @@ export function renderReview(root = 'site', options = {}) {
   const known = [...recordHashes(record), ...receiptTokens(record)];
   // The "Re-run this" block shows this repository's own commands and file names, which the screen refuses on sight:
   // exactly those (scripts/lab-rerun.mjs) are masked first, and nothing else.
-  // So are EXP 017's sourced costs (renderCosts), each a link to its record: exactly those, and nothing else.
+  // So are EXP 017's sourced costs (renderCosts), each a link to its record: exactly those anchors, wherever they appear
+  // (maskCosts states the input contract).
   const leaks = pageLeaks(maskCosts(maskKit(html, 'review', record), record, root), known);
   if (leaks.length) throw new Error(`${REVIEW_TEMPLATE}: the rendered page fails the screen:\n  ${leaks.join('\n  ')}`);
   return { pages: { [REVIEW_TEMPLATE]: html } };

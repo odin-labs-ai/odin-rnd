@@ -80,7 +80,9 @@ test('the only money figures are EXP 017\'s costs per review, each read from its
   assert.match(textOf(cost), /pooled over each model's runs on 23 October 2026 ?: /, 'dated by the record\'s runs');
   assert.match(cost, /<time datetime="2026-10-23">/);
   assert.match(textOf(cost), /This site shows a cost only with its date and its source; the source here is the experiment's record \.$/);
-  // Taking the sourced costs out leaves no money figure on the page, and the old claim is gone.
+  // Stripping the generated USD cost anchors, wherever they appear, leaves no money figure on the page, and the old claim
+  // is gone. Input contract: the generated cost anchors appear only in the generated cost paragraph; an anchor
+  // hand-copied elsewhere on the page is stripped here too, unscreened, and is out of scope.
   assert.doesNotMatch(textOf(main.replace(/<a class="lab-num"[^>]*data-format="usd">[^<]*<\/a>/g, ' ')), money);
   assert.doesNotMatch(textOf(main), /does not show money figures|not on this page/);
 });
