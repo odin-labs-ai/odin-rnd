@@ -16,8 +16,9 @@
  * The same pass folds the record's identifiers out of the reading line, verbatim: every paragraph, table, block of code
  * or list in the note's body that cites a hash, a commit, a run id or the "matching hash is not independent validation"
  * text goes into a closed native <details> titled "How we checked" (a list keeps its items in view when only some cite
- * one: those items' text is folded inside them). A block that uses one of the state words listed in STATES (a verdict
- * such as refuted or supported, a status, a failure, a limit, a correction, a dated amendment) stays in view,
+ * one: those items' text is folded inside them; the rule reads a list's own items, not a list nested in one). A block
+ * that uses one of the state words listed in STATES (a verdict such as refuted or supported, a status, a failure, a
+ * limit, a correction, a dated amendment) stays in view,
  * identifiers and all, unless it matches the provenance pattern (PROVENANCE); a block that states its result in other
  * words ("Verdict: inconclusive") folds with its identifiers.
  * Headings stay in view, and nothing is reworded or removed: taking the fold tags and the opening out gives back the
@@ -80,6 +81,10 @@ export function foldNoteChecks(html, label = 'note') {
   const inner = []; // [start, end] of a list item's content
   const spans = re => [...html.slice(from, to).matchAll(re)].map(m => [from + m.index, elementEnd(html, from + m.index)]);
   for (const [s, e] of spans(BLOCKS)) if (!HEADING.test(html.slice(s, e)) && cites(html.slice(s, e))) wraps.push([s, e]);
+  // Input contract: the mixed-list rule (fold the whole list only when every item cites, else fold the citing items'
+  // text inside them) applies to a list's own top-level items. A list nested inside one item is out of scope: the outer
+  // item counts as citing when anything in it cites, so a lone outer item folds whole, nested plain items included. The
+  // repo's notes do not nest citing lists; hand-written nested markup is not a shape this pass promises to handle.
   for (const [s, e] of spans(LISTS)) {
     const list = html.slice(s, e);
     if (HEADING.test(list)) continue;
@@ -142,6 +147,8 @@ function pairsFor(rel, pairs) {
  * One note with its opening and folds. `source` is the note as built so far; `pageText` for the quotes is its main text.
  */
 export function openNote(read, rel, source, opening, { pairs = [], ids = null } = {}) {
+  // Input contract: these duplicate-id guards check the double-quoted id="…" attributes the repo's note generators write.
+  // Single-quoted or unquoted attributes (hand-written adversarial markup) are out of scope; the guard does not parse HTML.
   if (source.includes('id="in-short"')) throw new Error(`Note opening: ${rel} already has an opening`);
   for (const id of ['in-short-title', 'opening-found', 'opening-why']) if (source.includes(`id="${id}"`)) throw new Error(`Note opening: ${rel} already uses the id ${id}`);
   const main = source.slice(source.indexOf('<main'), source.indexOf('</main>'));
