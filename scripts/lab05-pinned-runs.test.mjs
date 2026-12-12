@@ -20,7 +20,8 @@ const GOLDEN = '47c9ab93279dae96f8423aabc985beda6492f2e498da82e055d9ba9fa44aacf8
 // A later main head of the demo, one the record already publishes (the 2026-12-02 runs ran at it).
 const laterHead = published.find(r => r.ranAt.startsWith('2026-12-02')).commit.sha;
 const rehash = r => ({ ...r, recordHash: recordHash(r) });
-const text = html => html.replace(/<[^>]+>/g, '');
+// Visible text for assertions only (never rendered): drop tags, then any '<' a tag strip could leave behind.
+const text = html => html.replace(/<[^>]+>/g, '').replace(/</g, '');
 
 // A real 2026-11-30 day, with only what a pinned runner writes differently: the commit it ran (the cited one), the
 // main head it read, the compare, and when it ran. The two legs name each other again.
