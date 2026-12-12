@@ -11,7 +11,8 @@
 // Only the search snippet is shortened. The pass runs after the Open Graph pass, so og:description (what a shared link
 // shows, derived from the full description where a page authors none; lab cards are drawn from it and pinned) and
 // twitter:description keep the full text, with every limit a result page states in its later sentences. A search
-// engine cuts a long snippet anyway; this cut is at a sentence boundary instead of mid-word.
+// engine cuts a long snippet anyway; this cut is at a sentence boundary when whole sentences give at least
+// DESCRIPTION_MIN characters, else at a clause or word (one unbroken token is cut at the limit).
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { escapeHtml, fragmentText } from './site-chrome.mjs';
@@ -23,6 +24,9 @@ const SITE_LABEL = /^(?:Field notes from )?Odin R&D\.\s+/;
 const SENTENCE_END = /[.?!][”’")\]]*(?=\s+[A-Z0-9“‘"(\[])/g;
 const CLAUSE_BREAKS = [', ', '; ', ': ', ' — ', ' – '];
 const DESCRIPTION = /<meta name="description" content="([^"]*)">/g;
+// A meta tag named description that DESCRIPTION does not read (content before name, or closed with "/>") fails the
+// build rather than escape the shortening. Not caught: a raw ">" inside an earlier attribute value of that tag.
+const ANY_DESCRIPTION = /<meta\b[^>]*\bname\s*=\s*["']?description(?=["'\s/>])/gi;
 
 /** The plain-text description, shortened to at most `limit` characters by the rules above; unchanged if it fits. */
 export function trimDescription(text, limit = DESCRIPTION_LIMIT, min = DESCRIPTION_MIN) {
@@ -50,6 +54,8 @@ export function trimPageDescription(html, label = 'page', limit = DESCRIPTION_LI
   const head = html.slice(0, html.indexOf('</head>'));
   const found = [...head.matchAll(DESCRIPTION)];
   if (found.length > 1) throw new Error(`Description: ${label} has ${found.length} meta descriptions`);
+  const all = (head.match(ANY_DESCRIPTION) || []).length;
+  if (all > found.length) throw new Error(`Description: ${label} has an unrecognised meta description form (write <meta name="description" content="…">)`);
   if (!found.length) return { html, before: null, after: null };
   const before = fragmentText(found[0][1]);
   if (before.length <= limit) return { html, before, after: before };

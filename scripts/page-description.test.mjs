@@ -35,7 +35,7 @@ test('the site label is dropped first, as the site index does, because the title
   assert.equal(trimDescription(`Field notes from Odin R&D. ${fits}`), fits, 'the label alone pushed it over: dropping it is enough');
 });
 
-test('a first sentence longer than the limit is cut at a clause, else a word, never mid-word, and marked', () => {
+test('a first sentence longer than the limit is cut at a clause, else a word, else (one unbroken token) at the limit, and marked', () => {
   const long = 'Three arms did eight real coding tasks from our repository three times each in a sealed sandbox: a frozen table copied from our routing rule, always Claude Opus 5.5, and always GPT-6 Luna.';
   const out = trimDescription(long);
   assert.equal(out, 'Three arms did eight real coding tasks from our repository three times each in a sealed sandbox: a frozen table copied from our routing rule…');
@@ -68,6 +68,17 @@ test('the page tag is re-escaped from decoded text, and measured in decoded char
   assert.equal(trimPageDescription('<html><head><title>T</title></head></html>').after, null);
 });
 
+test('a meta description with content before name, or closed with "/>", throws instead of escaping the shortening', () => {
+  const long = 'x '.repeat(200).trim();
+  const reversed = `<!doctype html><html><head><title>T</title><meta content="${long}" name="description"></head><body></body></html>`;
+  assert.throws(() => trimPageDescription(reversed, 'reversed.html'), /reversed\.html has an unrecognised meta description form/);
+  const selfClosed = `<!doctype html><html><head><title>T</title><meta name="description" content="${long}" /></head><body></body></html>`;
+  assert.throws(() => trimPageDescription(selfClosed, 'closed.html'), /closed\.html has an unrecognised meta description form/);
+  // A short description in the exact form, beside twitter:description and og:description, still passes untouched.
+  const ok = page('Short.').replace('</head>', '<meta name="twitter:description" content="Short."><meta property="og:description" content="Short."></head>');
+  assert.equal(trimPageDescription(ok).html, ok);
+});
+
 test('the dist pass refuses a shortening that makes two pages the same', () => {
   const dir = mkdtempSync(join(tmpdir(), 'page-description-'));
   try {
@@ -89,7 +100,7 @@ const htmlFiles = directory => readdirSync(directory, { withFileTypes: true }).f
   entry.isDirectory() ? htmlFiles(join(directory, entry.name)) : entry.name.endsWith('.html') ? [join(directory, entry.name)] : []);
 const meta = (html, attr, key) => { const m = new RegExp(`<meta ${attr}="${key}" content="([^"]*)">`).exec(html.split('</head>')[0]); return m ? fragmentText(m[1]) : null; };
 
-test('every built page that has a description: at most 160 characters, no two the same (404.html has none by design; at least 60 pages and the nine audited pages must have one); on the nine audited pages og:description is the full text the description was cut from', { timeout: 600_000 }, () => {
+test('every built page that has a description: at most 160 characters, no two the same (404.html has none by design; at least 60 pages and the nine audited pages must have one); on eight audited pages og:description equals the committed description; on the ninth (built from the EXP 007 results) it is longer than 160 characters and contains the shortened description (less its closing "…")', { timeout: 600_000 }, () => {
   const root = builtCopy();
   const dist = join(root, 'dist');
   const seen = new Map();
@@ -112,9 +123,10 @@ test('every built page that has a description: at most 160 characters, no two th
     assert(d && seen.get(d) === p, p);
     assert(committed.length > DESCRIPTION_LIMIT, `${p}: the committed description is ${committed.length} characters`);
     if (p !== 'journal/which-rules-need-a-model.html') assert.equal(d, trimDescription(committed), p);
-    // The shared-link preview keeps every sentence: a note's og:description is derived from its full description.
+    // The shared-link preview: on eight pages og:description equals the committed description; on the ninth only its
+    // length and that it contains the shortened description (less its closing "…") are checked.
     const og = meta(html, 'property', 'og:description');
-    assert(og.length > DESCRIPTION_LIMIT && og.includes(d.replace(/\u2026$/, '')), `${p}: og:description is the full text the description was cut from`);
+    assert(og.length > DESCRIPTION_LIMIT && og.includes(d.replace(/\u2026$/, '')), `${p}: og:description is longer than 160 characters and contains the shortened description (less its closing "…")`);
     if (p !== 'journal/which-rules-need-a-model.html') assert.equal(og, committed, `${p}: og:description is the committed description`);
   }
 });
