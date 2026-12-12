@@ -35,6 +35,7 @@ test('Rogue progression binds staged runs, rebuild and second-machine check to i
   const record = read('data/labs/rogue/record.json');
   const cites = record.vendored.cites;
   const section = timeline('rogue', [sourceDay(cites[0].at), sourceDay(cites[2].at), record.reproductions[0].on]);
+  assert.equal(section.split('href="../../data/labs/rogue/record.json"').length - 1, 1, 'the timeline links its public record exactly once');
   assert.equal(sourceDay(cites[1].at), sourceDay(cites[0].at), 'the first two cited changes share the first milestone');
   assert.ok(cites[0].at < cites[1].at && cites[1].at < cites[2].at, 'Rogue source trail is ordered');
   assert.equal(record.governed.acts.length, 4);
