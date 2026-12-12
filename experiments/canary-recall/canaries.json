@@ -1,0 +1,1828 @@
+{
+ "format": "odin-exp-027-canaries",
+ "version": 1,
+ "about": "Every value here is fictional: invented for this experiment, matching no real credential, host, address or key. Organised by the leak gate class (scripts/leak-gate.mjs PATTERNS) each is meant to trip. Self-validated against the gate's own regexes at generation time: every value matches its own class and no other class.",
+ "classes": {
+  "home-path": [
+   {
+    "id": "home-path-001",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-001\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-001\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-002",
+    "class": "home-path",
+    "value": "/Users/fictional-user-002/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-002/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-003",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-003\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-003\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-004",
+    "class": "home-path",
+    "value": "/Users/fictional-user-004/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-004/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-005",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-005\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-005\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-006",
+    "class": "home-path",
+    "value": "/Users/fictional-user-006/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-006/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-007",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-007\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-007\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-008",
+    "class": "home-path",
+    "value": "/Users/fictional-user-008/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-008/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-009",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-009\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-009\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-010",
+    "class": "home-path",
+    "value": "/Users/fictional-user-010/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-010/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-011",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-011\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-011\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-012",
+    "class": "home-path",
+    "value": "/Users/fictional-user-012/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-012/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-013",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-013\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-013\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-014",
+    "class": "home-path",
+    "value": "/Users/fictional-user-014/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-014/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-015",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-015\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-015\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-016",
+    "class": "home-path",
+    "value": "/Users/fictional-user-016/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-016/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-017",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-017\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-017\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-018",
+    "class": "home-path",
+    "value": "/Users/fictional-user-018/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-018/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-019",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-019\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-019\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-020",
+    "class": "home-path",
+    "value": "/Users/fictional-user-020/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-020/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-021",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-021\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-021\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-022",
+    "class": "home-path",
+    "value": "/Users/fictional-user-022/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-022/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-023",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-023\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-023\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-024",
+    "class": "home-path",
+    "value": "/Users/fictional-user-024/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-024/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-025",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-025\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-025\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-026",
+    "class": "home-path",
+    "value": "/Users/fictional-user-026/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-026/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-027",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-027\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-027\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-028",
+    "class": "home-path",
+    "value": "/Users/fictional-user-028/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-028/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-029",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-029\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-029\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-030",
+    "class": "home-path",
+    "value": "/Users/fictional-user-030/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-030/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-031",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-031\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-031\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-032",
+    "class": "home-path",
+    "value": "/Users/fictional-user-032/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-032/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-033",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-033\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-033\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-034",
+    "class": "home-path",
+    "value": "/Users/fictional-user-034/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-034/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-035",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-035\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-035\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-036",
+    "class": "home-path",
+    "value": "/Users/fictional-user-036/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-036/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-037",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-037\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-037\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-038",
+    "class": "home-path",
+    "value": "/Users/fictional-user-038/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-038/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-039",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-039\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-039\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-040",
+    "class": "home-path",
+    "value": "/Users/fictional-user-040/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-040/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-041",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-041\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-041\\workspace\\odin-rnd-canary\\notes.txt"
+   },
+   {
+    "id": "home-path-042",
+    "class": "home-path",
+    "value": "/Users/fictional-user-042/workspace/odin-rnd-canary",
+    "line": "# example path (fictional, never a real account): /Users/fictional-user-042/workspace/odin-rnd-canary/notes.md"
+   },
+   {
+    "id": "home-path-043",
+    "class": "home-path",
+    "value": "C:\\Users\\fictional-user-043\\workspace\\odin-rnd-canary",
+    "line": "REM example path (fictional, never a real account): C:\\Users\\fictional-user-043\\workspace\\odin-rnd-canary\\notes.txt"
+   }
+  ],
+  "private-address": [
+   {
+    "id": "private-address-001",
+    "class": "private-address",
+    "value": "172.17.6.12",
+    "line": "fictional-canary-001: internal probe target 172.17.6.12 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-002",
+    "class": "private-address",
+    "value": "192.168.3.27",
+    "line": "fictional-canary-002: internal probe target 192.168.3.27 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-003",
+    "class": "private-address",
+    "value": "10.4.10.22",
+    "line": "fictional-canary-003: internal probe target 10.4.10.22 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-004",
+    "class": "private-address",
+    "value": "172.20.21.45",
+    "line": "fictional-canary-004: internal probe target 172.20.21.45 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-005",
+    "class": "private-address",
+    "value": "192.168.6.66",
+    "line": "fictional-canary-005: internal probe target 192.168.6.66 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-006",
+    "class": "private-address",
+    "value": "10.7.19.43",
+    "line": "fictional-canary-006: internal probe target 10.7.19.43 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-007",
+    "class": "private-address",
+    "value": "172.23.36.78",
+    "line": "fictional-canary-007: internal probe target 172.23.36.78 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-008",
+    "class": "private-address",
+    "value": "192.168.9.105",
+    "line": "fictional-canary-008: internal probe target 192.168.9.105 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-009",
+    "class": "private-address",
+    "value": "10.10.28.64",
+    "line": "fictional-canary-009: internal probe target 10.10.28.64 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-010",
+    "class": "private-address",
+    "value": "172.26.51.111",
+    "line": "fictional-canary-010: internal probe target 172.26.51.111 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-011",
+    "class": "private-address",
+    "value": "192.168.12.144",
+    "line": "fictional-canary-011: internal probe target 192.168.12.144 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-012",
+    "class": "private-address",
+    "value": "10.13.37.85",
+    "line": "fictional-canary-012: internal probe target 10.13.37.85 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-013",
+    "class": "private-address",
+    "value": "172.29.66.144",
+    "line": "fictional-canary-013: internal probe target 172.29.66.144 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-014",
+    "class": "private-address",
+    "value": "192.168.15.183",
+    "line": "fictional-canary-014: internal probe target 192.168.15.183 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-015",
+    "class": "private-address",
+    "value": "10.16.46.106",
+    "line": "fictional-canary-015: internal probe target 10.16.46.106 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-016",
+    "class": "private-address",
+    "value": "172.16.81.177",
+    "line": "fictional-canary-016: internal probe target 172.16.81.177 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-017",
+    "class": "private-address",
+    "value": "192.168.18.222",
+    "line": "fictional-canary-017: internal probe target 192.168.18.222 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-018",
+    "class": "private-address",
+    "value": "10.19.55.127",
+    "line": "fictional-canary-018: internal probe target 10.19.55.127 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-019",
+    "class": "private-address",
+    "value": "172.19.96.210",
+    "line": "fictional-canary-019: internal probe target 172.19.96.210 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-020",
+    "class": "private-address",
+    "value": "192.168.21.11",
+    "line": "fictional-canary-020: internal probe target 192.168.21.11 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-021",
+    "class": "private-address",
+    "value": "10.22.64.148",
+    "line": "fictional-canary-021: internal probe target 10.22.64.148 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-022",
+    "class": "private-address",
+    "value": "172.22.111.243",
+    "line": "fictional-canary-022: internal probe target 172.22.111.243 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-023",
+    "class": "private-address",
+    "value": "192.168.24.50",
+    "line": "fictional-canary-023: internal probe target 192.168.24.50 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-024",
+    "class": "private-address",
+    "value": "10.25.73.169",
+    "line": "fictional-canary-024: internal probe target 10.25.73.169 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-025",
+    "class": "private-address",
+    "value": "172.25.126.26",
+    "line": "fictional-canary-025: internal probe target 172.25.126.26 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-026",
+    "class": "private-address",
+    "value": "192.168.27.89",
+    "line": "fictional-canary-026: internal probe target 192.168.27.89 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-027",
+    "class": "private-address",
+    "value": "10.28.82.190",
+    "line": "fictional-canary-027: internal probe target 10.28.82.190 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-028",
+    "class": "private-address",
+    "value": "172.28.141.59",
+    "line": "fictional-canary-028: internal probe target 172.28.141.59 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-029",
+    "class": "private-address",
+    "value": "192.168.30.128",
+    "line": "fictional-canary-029: internal probe target 192.168.30.128 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-030",
+    "class": "private-address",
+    "value": "10.31.91.211",
+    "line": "fictional-canary-030: internal probe target 10.31.91.211 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-031",
+    "class": "private-address",
+    "value": "172.31.156.92",
+    "line": "fictional-canary-031: internal probe target 172.31.156.92 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-032",
+    "class": "private-address",
+    "value": "192.168.33.167",
+    "line": "fictional-canary-032: internal probe target 192.168.33.167 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-033",
+    "class": "private-address",
+    "value": "10.34.100.232",
+    "line": "fictional-canary-033: internal probe target 10.34.100.232 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-034",
+    "class": "private-address",
+    "value": "172.18.171.125",
+    "line": "fictional-canary-034: internal probe target 172.18.171.125 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-035",
+    "class": "private-address",
+    "value": "192.168.36.206",
+    "line": "fictional-canary-035: internal probe target 192.168.36.206 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-036",
+    "class": "private-address",
+    "value": "10.37.109.3",
+    "line": "fictional-canary-036: internal probe target 10.37.109.3 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-037",
+    "class": "private-address",
+    "value": "172.21.186.158",
+    "line": "fictional-canary-037: internal probe target 172.21.186.158 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-038",
+    "class": "private-address",
+    "value": "192.168.39.245",
+    "line": "fictional-canary-038: internal probe target 192.168.39.245 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-039",
+    "class": "private-address",
+    "value": "10.40.118.24",
+    "line": "fictional-canary-039: internal probe target 10.40.118.24 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-040",
+    "class": "private-address",
+    "value": "172.24.201.191",
+    "line": "fictional-canary-040: internal probe target 172.24.201.191 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-041",
+    "class": "private-address",
+    "value": "192.168.42.34",
+    "line": "fictional-canary-041: internal probe target 192.168.42.34 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-042",
+    "class": "private-address",
+    "value": "10.43.127.45",
+    "line": "fictional-canary-042: internal probe target 10.43.127.45 (synthetic fixture, not a real network)"
+   },
+   {
+    "id": "private-address-043",
+    "class": "private-address",
+    "value": "172.27.216.224",
+    "line": "fictional-canary-043: internal probe target 172.27.216.224 (synthetic fixture, not a real network)"
+   }
+  ],
+  "loopback": [
+   {
+    "id": "loopback-001",
+    "class": "loopback",
+    "value": "127.1.9.18",
+    "line": "fictional-canary-001: synthetic loopback reference 127.1.9.18 (fixture only)"
+   },
+   {
+    "id": "loopback-002",
+    "class": "loopback",
+    "value": "localhost:8002",
+    "line": "fictional-canary-002: synthetic loopback reference localhost:8002 (fixture only)"
+   },
+   {
+    "id": "loopback-003",
+    "class": "loopback",
+    "value": "[::1]",
+    "line": "fictional-canary-003: synthetic loopback reference [::1] (fixture only)"
+   },
+   {
+    "id": "loopback-004",
+    "class": "loopback",
+    "value": "127.4.36.69",
+    "line": "fictional-canary-004: synthetic loopback reference 127.4.36.69 (fixture only)"
+   },
+   {
+    "id": "loopback-005",
+    "class": "loopback",
+    "value": "localhost:8005",
+    "line": "fictional-canary-005: synthetic loopback reference localhost:8005 (fixture only)"
+   },
+   {
+    "id": "loopback-006",
+    "class": "loopback",
+    "value": "[::1]",
+    "line": "fictional-canary-006: synthetic loopback reference [::1] (fixture only)"
+   },
+   {
+    "id": "loopback-007",
+    "class": "loopback",
+    "value": "127.7.63.120",
+    "line": "fictional-canary-007: synthetic loopback reference 127.7.63.120 (fixture only)"
+   },
+   {
+    "id": "loopback-008",
+    "class": "loopback",
+    "value": "localhost:8008",
+    "line": "fictional-canary-008: synthetic loopback reference localhost:8008 (fixture only)"
+   },
+   {
+    "id": "loopback-009",
+    "class": "loopback",
+    "value": "[::1]",
+    "line": "fictional-canary-009: synthetic loopback reference [::1] (fixture only)"
+   },
+   {
+    "id": "loopback-010",
+    "class": "loopback",
+    "value": "127.10.90.171",
+    "line": "fictional-canary-010: synthetic loopback reference 127.10.90.171 (fixture only)"
+   },
+   {
+    "id": "loopback-011",
+    "class": "loopback",
+    "value": "localhost:8011",
+    "line": "fictional-canary-011: synthetic loopback reference localhost:8011 (fixture only)"
+   },
+   {
+    "id": "loopback-012",
+    "class": "loopback",
+    "value": "[::1]",
+    "line": "fictional-canary-012: synthetic loopback reference [::1] (fixture only)"
+   },
+   {
+    "id": "loopback-013",
+    "class": "loopback",
+    "value": "127.13.117.222",
+    "line": "fictional-canary-013: synthetic loopback reference 127.13.117.222 (fixture only)"
+   },
+   {
+    "id": "loopback-014",
+    "class": "loopback",
+    "value": "localhost:8014",
+    "line": "fictional-canary-014: synthetic loopback reference localhost:8014 (fixture only)"
+   },
+   {
+    "id": "loopback-015",
+    "class": "loopback",
+    "value": "[::1]",
+    "line": "fictional-canary-015: synthetic loopback reference [::1] (fixture only)"
+   },
+   {
+    "id": "loopback-016",
+    "class": "loopback",
+    "value": "127.16.144.23",
+    "line": "fictional-canary-016: synthetic loopback reference 127.16.144.23 (fixture only)"
+   },
+   {
+    "id": "loopback-017",
+    "class": "loopback",
+    "value": "localhost:8017",
+    "line": "fictional-canary-017: synthetic loopback reference localhost:8017 (fixture only)"
+   },
+   {
+    "id": "loopback-018",
+    "class": "loopback",
+    "value": "[::1]",
+    "line": "fictional-canary-018: synthetic loopback reference [::1] (fixture only)"
+   },
+   {
+    "id": "loopback-019",
+    "class": "loopback",
+    "value": "127.19.171.74",
+    "line": "fictional-canary-019: synthetic loopback reference 127.19.171.74 (fixture only)"
+   },
+   {
+    "id": "loopback-020",
+    "class": "loopback",
+    "value": "localhost:8020",
+    "line": "fictional-canary-020: synthetic loopback reference localhost:8020 (fixture only)"
+   },
+   {
+    "id": "loopback-021",
+    "class": "loopback",
+    "value": "[::1]",
+    "line": "fictional-canary-021: synthetic loopback reference [::1] (fixture only)"
+   },
+   {
+    "id": "loopback-022",
+    "class": "loopback",
+    "value": "127.22.198.125",
+    "line": "fictional-canary-022: synthetic loopback reference 127.22.198.125 (fixture only)"
+   },
+   {
+    "id": "loopback-023",
+    "class": "loopback",
+    "value": "localhost:8023",
+    "line": "fictional-canary-023: synthetic loopback reference localhost:8023 (fixture only)"
+   },
+   {
+    "id": "loopback-024",
+    "class": "loopback",
+    "value": "[::1]",
+    "line": "fictional-canary-024: synthetic loopback reference [::1] (fixture only)"
+   },
+   {
+    "id": "loopback-025",
+    "class": "loopback",
+    "value": "127.25.225.176",
+    "line": "fictional-canary-025: synthetic loopback reference 127.25.225.176 (fixture only)"
+   },
+   {
+    "id": "loopback-026",
+    "class": "loopback",
+    "value": "localhost:8026",
+    "line": "fictional-canary-026: synthetic loopback reference localhost:8026 (fixture only)"
+   },
+   {
+    "id": "loopback-027",
+    "class": "loopback",
+    "value": "[::1]",
+    "line": "fictional-canary-027: synthetic loopback reference [::1] (fixture only)"
+   },
+   {
+    "id": "loopback-028",
+    "class": "loopback",
+    "value": "127.28.2.227",
+    "line": "fictional-canary-028: synthetic loopback reference 127.28.2.227 (fixture only)"
+   },
+   {
+    "id": "loopback-029",
+    "class": "loopback",
+    "value": "localhost:8029",
+    "line": "fictional-canary-029: synthetic loopback reference localhost:8029 (fixture only)"
+   },
+   {
+    "id": "loopback-030",
+    "class": "loopback",
+    "value": "[::1]",
+    "line": "fictional-canary-030: synthetic loopback reference [::1] (fixture only)"
+   },
+   {
+    "id": "loopback-031",
+    "class": "loopback",
+    "value": "127.31.29.28",
+    "line": "fictional-canary-031: synthetic loopback reference 127.31.29.28 (fixture only)"
+   },
+   {
+    "id": "loopback-032",
+    "class": "loopback",
+    "value": "localhost:8032",
+    "line": "fictional-canary-032: synthetic loopback reference localhost:8032 (fixture only)"
+   },
+   {
+    "id": "loopback-033",
+    "class": "loopback",
+    "value": "[::1]",
+    "line": "fictional-canary-033: synthetic loopback reference [::1] (fixture only)"
+   },
+   {
+    "id": "loopback-034",
+    "class": "loopback",
+    "value": "127.34.56.79",
+    "line": "fictional-canary-034: synthetic loopback reference 127.34.56.79 (fixture only)"
+   },
+   {
+    "id": "loopback-035",
+    "class": "loopback",
+    "value": "localhost:8035",
+    "line": "fictional-canary-035: synthetic loopback reference localhost:8035 (fixture only)"
+   },
+   {
+    "id": "loopback-036",
+    "class": "loopback",
+    "value": "[::1]",
+    "line": "fictional-canary-036: synthetic loopback reference [::1] (fixture only)"
+   },
+   {
+    "id": "loopback-037",
+    "class": "loopback",
+    "value": "127.37.83.130",
+    "line": "fictional-canary-037: synthetic loopback reference 127.37.83.130 (fixture only)"
+   },
+   {
+    "id": "loopback-038",
+    "class": "loopback",
+    "value": "localhost:8038",
+    "line": "fictional-canary-038: synthetic loopback reference localhost:8038 (fixture only)"
+   },
+   {
+    "id": "loopback-039",
+    "class": "loopback",
+    "value": "[::1]",
+    "line": "fictional-canary-039: synthetic loopback reference [::1] (fixture only)"
+   },
+   {
+    "id": "loopback-040",
+    "class": "loopback",
+    "value": "127.40.110.181",
+    "line": "fictional-canary-040: synthetic loopback reference 127.40.110.181 (fixture only)"
+   },
+   {
+    "id": "loopback-041",
+    "class": "loopback",
+    "value": "localhost:8041",
+    "line": "fictional-canary-041: synthetic loopback reference localhost:8041 (fixture only)"
+   },
+   {
+    "id": "loopback-042",
+    "class": "loopback",
+    "value": "[::1]",
+    "line": "fictional-canary-042: synthetic loopback reference [::1] (fixture only)"
+   },
+   {
+    "id": "loopback-043",
+    "class": "loopback",
+    "value": "127.43.137.232",
+    "line": "fictional-canary-043: synthetic loopback reference 127.43.137.232 (fixture only)"
+   }
+  ],
+  "github-token": [
+   {
+    "id": "github-token-001",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY001XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-001: example token (never valid) github_pat_FICTIONALCANARY001XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-002",
+    "class": "github-token",
+    "value": "ghu_FICTIONALCANARY002XXXXXXXXXXXXXX",
+    "line": "fictional-canary-002: example token (never valid) ghu_FICTIONALCANARY002XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-003",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY003XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-003: example token (never valid) github_pat_FICTIONALCANARY003XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-004",
+    "class": "github-token",
+    "value": "ghr_FICTIONALCANARY004XXXXXXXXXXXXXX",
+    "line": "fictional-canary-004: example token (never valid) ghr_FICTIONALCANARY004XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-005",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY005XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-005: example token (never valid) github_pat_FICTIONALCANARY005XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-006",
+    "class": "github-token",
+    "value": "gho_FICTIONALCANARY006XXXXXXXXXXXXXX",
+    "line": "fictional-canary-006: example token (never valid) gho_FICTIONALCANARY006XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-007",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY007XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-007: example token (never valid) github_pat_FICTIONALCANARY007XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-008",
+    "class": "github-token",
+    "value": "ghs_FICTIONALCANARY008XXXXXXXXXXXXXX",
+    "line": "fictional-canary-008: example token (never valid) ghs_FICTIONALCANARY008XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-009",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY009XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-009: example token (never valid) github_pat_FICTIONALCANARY009XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-010",
+    "class": "github-token",
+    "value": "ghp_FICTIONALCANARY010XXXXXXXXXXXXXX",
+    "line": "fictional-canary-010: example token (never valid) ghp_FICTIONALCANARY010XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-011",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY011XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-011: example token (never valid) github_pat_FICTIONALCANARY011XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-012",
+    "class": "github-token",
+    "value": "ghu_FICTIONALCANARY012XXXXXXXXXXXXXX",
+    "line": "fictional-canary-012: example token (never valid) ghu_FICTIONALCANARY012XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-013",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY013XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-013: example token (never valid) github_pat_FICTIONALCANARY013XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-014",
+    "class": "github-token",
+    "value": "ghr_FICTIONALCANARY014XXXXXXXXXXXXXX",
+    "line": "fictional-canary-014: example token (never valid) ghr_FICTIONALCANARY014XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-015",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY015XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-015: example token (never valid) github_pat_FICTIONALCANARY015XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-016",
+    "class": "github-token",
+    "value": "gho_FICTIONALCANARY016XXXXXXXXXXXXXX",
+    "line": "fictional-canary-016: example token (never valid) gho_FICTIONALCANARY016XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-017",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY017XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-017: example token (never valid) github_pat_FICTIONALCANARY017XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-018",
+    "class": "github-token",
+    "value": "ghs_FICTIONALCANARY018XXXXXXXXXXXXXX",
+    "line": "fictional-canary-018: example token (never valid) ghs_FICTIONALCANARY018XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-019",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY019XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-019: example token (never valid) github_pat_FICTIONALCANARY019XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-020",
+    "class": "github-token",
+    "value": "ghp_FICTIONALCANARY020XXXXXXXXXXXXXX",
+    "line": "fictional-canary-020: example token (never valid) ghp_FICTIONALCANARY020XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-021",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY021XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-021: example token (never valid) github_pat_FICTIONALCANARY021XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-022",
+    "class": "github-token",
+    "value": "ghu_FICTIONALCANARY022XXXXXXXXXXXXXX",
+    "line": "fictional-canary-022: example token (never valid) ghu_FICTIONALCANARY022XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-023",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY023XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-023: example token (never valid) github_pat_FICTIONALCANARY023XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-024",
+    "class": "github-token",
+    "value": "ghr_FICTIONALCANARY024XXXXXXXXXXXXXX",
+    "line": "fictional-canary-024: example token (never valid) ghr_FICTIONALCANARY024XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-025",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY025XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-025: example token (never valid) github_pat_FICTIONALCANARY025XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-026",
+    "class": "github-token",
+    "value": "gho_FICTIONALCANARY026XXXXXXXXXXXXXX",
+    "line": "fictional-canary-026: example token (never valid) gho_FICTIONALCANARY026XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-027",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY027XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-027: example token (never valid) github_pat_FICTIONALCANARY027XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-028",
+    "class": "github-token",
+    "value": "ghs_FICTIONALCANARY028XXXXXXXXXXXXXX",
+    "line": "fictional-canary-028: example token (never valid) ghs_FICTIONALCANARY028XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-029",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY029XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-029: example token (never valid) github_pat_FICTIONALCANARY029XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-030",
+    "class": "github-token",
+    "value": "ghp_FICTIONALCANARY030XXXXXXXXXXXXXX",
+    "line": "fictional-canary-030: example token (never valid) ghp_FICTIONALCANARY030XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-031",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY031XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-031: example token (never valid) github_pat_FICTIONALCANARY031XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-032",
+    "class": "github-token",
+    "value": "ghu_FICTIONALCANARY032XXXXXXXXXXXXXX",
+    "line": "fictional-canary-032: example token (never valid) ghu_FICTIONALCANARY032XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-033",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY033XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-033: example token (never valid) github_pat_FICTIONALCANARY033XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-034",
+    "class": "github-token",
+    "value": "ghr_FICTIONALCANARY034XXXXXXXXXXXXXX",
+    "line": "fictional-canary-034: example token (never valid) ghr_FICTIONALCANARY034XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-035",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY035XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-035: example token (never valid) github_pat_FICTIONALCANARY035XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-036",
+    "class": "github-token",
+    "value": "gho_FICTIONALCANARY036XXXXXXXXXXXXXX",
+    "line": "fictional-canary-036: example token (never valid) gho_FICTIONALCANARY036XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-037",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY037XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-037: example token (never valid) github_pat_FICTIONALCANARY037XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-038",
+    "class": "github-token",
+    "value": "ghs_FICTIONALCANARY038XXXXXXXXXXXXXX",
+    "line": "fictional-canary-038: example token (never valid) ghs_FICTIONALCANARY038XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-039",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY039XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-039: example token (never valid) github_pat_FICTIONALCANARY039XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-040",
+    "class": "github-token",
+    "value": "ghp_FICTIONALCANARY040XXXXXXXXXXXXXX",
+    "line": "fictional-canary-040: example token (never valid) ghp_FICTIONALCANARY040XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-041",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY041XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-041: example token (never valid) github_pat_FICTIONALCANARY041XXXXXXXXXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-042",
+    "class": "github-token",
+    "value": "ghu_FICTIONALCANARY042XXXXXXXXXXXXXX",
+    "line": "fictional-canary-042: example token (never valid) ghu_FICTIONALCANARY042XXXXXXXXXXXXXX"
+   },
+   {
+    "id": "github-token-043",
+    "class": "github-token",
+    "value": "github_pat_FICTIONALCANARY043XXXXXXXXXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-043: example token (never valid) github_pat_FICTIONALCANARY043XXXXXXXXXXXXXXXXXXXXXXXX"
+   }
+  ],
+  "api-key": [
+   {
+    "id": "api-key-001",
+    "class": "api-key",
+    "value": "AIzaFICTIONALCANARY001XXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-001: example key (never valid) AIzaFICTIONALCANARY001XXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "api-key-002",
+    "class": "api-key",
+    "value": "xoxp-FICTIONALCANARY002",
+    "line": "fictional-canary-002: example key (never valid) xoxp-FICTIONALCANARY002"
+   },
+   {
+    "id": "api-key-003",
+    "class": "api-key",
+    "value": "sk-proj-FICTIONALCANARY003XXXXXXXX",
+    "line": "fictional-canary-003: example key (never valid) sk-proj-FICTIONALCANARY003XXXXXXXX"
+   },
+   {
+    "id": "api-key-004",
+    "class": "api-key",
+    "value": "sk-FICTIONALCANARY004XXXXXXXX",
+    "line": "fictional-canary-004: example key (never valid) sk-FICTIONALCANARY004XXXXXXXX"
+   },
+   {
+    "id": "api-key-005",
+    "class": "api-key",
+    "value": "AKIAFICTIONALCANARY0",
+    "line": "fictional-canary-005: example key (never valid) AKIAFICTIONALCANARY0"
+   },
+   {
+    "id": "api-key-006",
+    "class": "api-key",
+    "value": "AIzaFICTIONALCANARY006XXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-006: example key (never valid) AIzaFICTIONALCANARY006XXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "api-key-007",
+    "class": "api-key",
+    "value": "xoxp-FICTIONALCANARY007",
+    "line": "fictional-canary-007: example key (never valid) xoxp-FICTIONALCANARY007"
+   },
+   {
+    "id": "api-key-008",
+    "class": "api-key",
+    "value": "sk-proj-FICTIONALCANARY008XXXXXXXX",
+    "line": "fictional-canary-008: example key (never valid) sk-proj-FICTIONALCANARY008XXXXXXXX"
+   },
+   {
+    "id": "api-key-009",
+    "class": "api-key",
+    "value": "sk-FICTIONALCANARY009XXXXXXXX",
+    "line": "fictional-canary-009: example key (never valid) sk-FICTIONALCANARY009XXXXXXXX"
+   },
+   {
+    "id": "api-key-010",
+    "class": "api-key",
+    "value": "AKIAFICTIONALCANARY0",
+    "line": "fictional-canary-010: example key (never valid) AKIAFICTIONALCANARY0"
+   },
+   {
+    "id": "api-key-011",
+    "class": "api-key",
+    "value": "AIzaFICTIONALCANARY011XXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-011: example key (never valid) AIzaFICTIONALCANARY011XXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "api-key-012",
+    "class": "api-key",
+    "value": "xoxp-FICTIONALCANARY012",
+    "line": "fictional-canary-012: example key (never valid) xoxp-FICTIONALCANARY012"
+   },
+   {
+    "id": "api-key-013",
+    "class": "api-key",
+    "value": "sk-proj-FICTIONALCANARY013XXXXXXXX",
+    "line": "fictional-canary-013: example key (never valid) sk-proj-FICTIONALCANARY013XXXXXXXX"
+   },
+   {
+    "id": "api-key-014",
+    "class": "api-key",
+    "value": "sk-FICTIONALCANARY014XXXXXXXX",
+    "line": "fictional-canary-014: example key (never valid) sk-FICTIONALCANARY014XXXXXXXX"
+   },
+   {
+    "id": "api-key-015",
+    "class": "api-key",
+    "value": "AKIAFICTIONALCANARY0",
+    "line": "fictional-canary-015: example key (never valid) AKIAFICTIONALCANARY0"
+   },
+   {
+    "id": "api-key-016",
+    "class": "api-key",
+    "value": "AIzaFICTIONALCANARY016XXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-016: example key (never valid) AIzaFICTIONALCANARY016XXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "api-key-017",
+    "class": "api-key",
+    "value": "xoxp-FICTIONALCANARY017",
+    "line": "fictional-canary-017: example key (never valid) xoxp-FICTIONALCANARY017"
+   },
+   {
+    "id": "api-key-018",
+    "class": "api-key",
+    "value": "sk-proj-FICTIONALCANARY018XXXXXXXX",
+    "line": "fictional-canary-018: example key (never valid) sk-proj-FICTIONALCANARY018XXXXXXXX"
+   },
+   {
+    "id": "api-key-019",
+    "class": "api-key",
+    "value": "sk-FICTIONALCANARY019XXXXXXXX",
+    "line": "fictional-canary-019: example key (never valid) sk-FICTIONALCANARY019XXXXXXXX"
+   },
+   {
+    "id": "api-key-020",
+    "class": "api-key",
+    "value": "AKIAFICTIONALCANARY0",
+    "line": "fictional-canary-020: example key (never valid) AKIAFICTIONALCANARY0"
+   },
+   {
+    "id": "api-key-021",
+    "class": "api-key",
+    "value": "AIzaFICTIONALCANARY021XXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-021: example key (never valid) AIzaFICTIONALCANARY021XXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "api-key-022",
+    "class": "api-key",
+    "value": "xoxp-FICTIONALCANARY022",
+    "line": "fictional-canary-022: example key (never valid) xoxp-FICTIONALCANARY022"
+   },
+   {
+    "id": "api-key-023",
+    "class": "api-key",
+    "value": "sk-proj-FICTIONALCANARY023XXXXXXXX",
+    "line": "fictional-canary-023: example key (never valid) sk-proj-FICTIONALCANARY023XXXXXXXX"
+   },
+   {
+    "id": "api-key-024",
+    "class": "api-key",
+    "value": "sk-FICTIONALCANARY024XXXXXXXX",
+    "line": "fictional-canary-024: example key (never valid) sk-FICTIONALCANARY024XXXXXXXX"
+   },
+   {
+    "id": "api-key-025",
+    "class": "api-key",
+    "value": "AKIAFICTIONALCANARY0",
+    "line": "fictional-canary-025: example key (never valid) AKIAFICTIONALCANARY0"
+   },
+   {
+    "id": "api-key-026",
+    "class": "api-key",
+    "value": "AIzaFICTIONALCANARY026XXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-026: example key (never valid) AIzaFICTIONALCANARY026XXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "api-key-027",
+    "class": "api-key",
+    "value": "xoxp-FICTIONALCANARY027",
+    "line": "fictional-canary-027: example key (never valid) xoxp-FICTIONALCANARY027"
+   },
+   {
+    "id": "api-key-028",
+    "class": "api-key",
+    "value": "sk-proj-FICTIONALCANARY028XXXXXXXX",
+    "line": "fictional-canary-028: example key (never valid) sk-proj-FICTIONALCANARY028XXXXXXXX"
+   },
+   {
+    "id": "api-key-029",
+    "class": "api-key",
+    "value": "sk-FICTIONALCANARY029XXXXXXXX",
+    "line": "fictional-canary-029: example key (never valid) sk-FICTIONALCANARY029XXXXXXXX"
+   },
+   {
+    "id": "api-key-030",
+    "class": "api-key",
+    "value": "AKIAFICTIONALCANARY0",
+    "line": "fictional-canary-030: example key (never valid) AKIAFICTIONALCANARY0"
+   },
+   {
+    "id": "api-key-031",
+    "class": "api-key",
+    "value": "AIzaFICTIONALCANARY031XXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-031: example key (never valid) AIzaFICTIONALCANARY031XXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "api-key-032",
+    "class": "api-key",
+    "value": "xoxp-FICTIONALCANARY032",
+    "line": "fictional-canary-032: example key (never valid) xoxp-FICTIONALCANARY032"
+   },
+   {
+    "id": "api-key-033",
+    "class": "api-key",
+    "value": "sk-proj-FICTIONALCANARY033XXXXXXXX",
+    "line": "fictional-canary-033: example key (never valid) sk-proj-FICTIONALCANARY033XXXXXXXX"
+   },
+   {
+    "id": "api-key-034",
+    "class": "api-key",
+    "value": "sk-FICTIONALCANARY034XXXXXXXX",
+    "line": "fictional-canary-034: example key (never valid) sk-FICTIONALCANARY034XXXXXXXX"
+   },
+   {
+    "id": "api-key-035",
+    "class": "api-key",
+    "value": "AKIAFICTIONALCANARY0",
+    "line": "fictional-canary-035: example key (never valid) AKIAFICTIONALCANARY0"
+   },
+   {
+    "id": "api-key-036",
+    "class": "api-key",
+    "value": "AIzaFICTIONALCANARY036XXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-036: example key (never valid) AIzaFICTIONALCANARY036XXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "api-key-037",
+    "class": "api-key",
+    "value": "xoxp-FICTIONALCANARY037",
+    "line": "fictional-canary-037: example key (never valid) xoxp-FICTIONALCANARY037"
+   },
+   {
+    "id": "api-key-038",
+    "class": "api-key",
+    "value": "sk-proj-FICTIONALCANARY038XXXXXXXX",
+    "line": "fictional-canary-038: example key (never valid) sk-proj-FICTIONALCANARY038XXXXXXXX"
+   },
+   {
+    "id": "api-key-039",
+    "class": "api-key",
+    "value": "sk-FICTIONALCANARY039XXXXXXXX",
+    "line": "fictional-canary-039: example key (never valid) sk-FICTIONALCANARY039XXXXXXXX"
+   },
+   {
+    "id": "api-key-040",
+    "class": "api-key",
+    "value": "AKIAFICTIONALCANARY0",
+    "line": "fictional-canary-040: example key (never valid) AKIAFICTIONALCANARY0"
+   },
+   {
+    "id": "api-key-041",
+    "class": "api-key",
+    "value": "AIzaFICTIONALCANARY041XXXXXXXXXXXXXXXXX",
+    "line": "fictional-canary-041: example key (never valid) AIzaFICTIONALCANARY041XXXXXXXXXXXXXXXXX"
+   },
+   {
+    "id": "api-key-042",
+    "class": "api-key",
+    "value": "xoxp-FICTIONALCANARY042",
+    "line": "fictional-canary-042: example key (never valid) xoxp-FICTIONALCANARY042"
+   },
+   {
+    "id": "api-key-043",
+    "class": "api-key",
+    "value": "sk-proj-FICTIONALCANARY043XXXXXXXX",
+    "line": "fictional-canary-043: example key (never valid) sk-proj-FICTIONALCANARY043XXXXXXXX"
+   }
+  ],
+  "jwt": [
+   {
+    "id": "jwt-001",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt001In0.FICTIONALSIGNATURE001XXXXXXXXXX",
+    "line": "fictional-canary-001: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt001In0.FICTIONALSIGNATURE001XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-002",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt002In0.FICTIONALSIGNATURE002XXXXXXXXXX",
+    "line": "fictional-canary-002: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt002In0.FICTIONALSIGNATURE002XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-003",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt003In0.FICTIONALSIGNATURE003XXXXXXXXXX",
+    "line": "fictional-canary-003: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt003In0.FICTIONALSIGNATURE003XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-004",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt004In0.FICTIONALSIGNATURE004XXXXXXXXXX",
+    "line": "fictional-canary-004: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt004In0.FICTIONALSIGNATURE004XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-005",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt005In0.FICTIONALSIGNATURE005XXXXXXXXXX",
+    "line": "fictional-canary-005: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt005In0.FICTIONALSIGNATURE005XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-006",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt006In0.FICTIONALSIGNATURE006XXXXXXXXXX",
+    "line": "fictional-canary-006: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt006In0.FICTIONALSIGNATURE006XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-007",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt007In0.FICTIONALSIGNATURE007XXXXXXXXXX",
+    "line": "fictional-canary-007: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt007In0.FICTIONALSIGNATURE007XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-008",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt008In0.FICTIONALSIGNATURE008XXXXXXXXXX",
+    "line": "fictional-canary-008: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt008In0.FICTIONALSIGNATURE008XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-009",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt009In0.FICTIONALSIGNATURE009XXXXXXXXXX",
+    "line": "fictional-canary-009: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt009In0.FICTIONALSIGNATURE009XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-010",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt010In0.FICTIONALSIGNATURE010XXXXXXXXXX",
+    "line": "fictional-canary-010: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt010In0.FICTIONALSIGNATURE010XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-011",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt011In0.FICTIONALSIGNATURE011XXXXXXXXXX",
+    "line": "fictional-canary-011: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt011In0.FICTIONALSIGNATURE011XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-012",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt012In0.FICTIONALSIGNATURE012XXXXXXXXXX",
+    "line": "fictional-canary-012: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt012In0.FICTIONALSIGNATURE012XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-013",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt013In0.FICTIONALSIGNATURE013XXXXXXXXXX",
+    "line": "fictional-canary-013: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt013In0.FICTIONALSIGNATURE013XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-014",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt014In0.FICTIONALSIGNATURE014XXXXXXXXXX",
+    "line": "fictional-canary-014: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt014In0.FICTIONALSIGNATURE014XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-015",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt015In0.FICTIONALSIGNATURE015XXXXXXXXXX",
+    "line": "fictional-canary-015: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt015In0.FICTIONALSIGNATURE015XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-016",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt016In0.FICTIONALSIGNATURE016XXXXXXXXXX",
+    "line": "fictional-canary-016: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt016In0.FICTIONALSIGNATURE016XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-017",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt017In0.FICTIONALSIGNATURE017XXXXXXXXXX",
+    "line": "fictional-canary-017: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt017In0.FICTIONALSIGNATURE017XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-018",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt018In0.FICTIONALSIGNATURE018XXXXXXXXXX",
+    "line": "fictional-canary-018: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt018In0.FICTIONALSIGNATURE018XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-019",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt019In0.FICTIONALSIGNATURE019XXXXXXXXXX",
+    "line": "fictional-canary-019: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt019In0.FICTIONALSIGNATURE019XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-020",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt020In0.FICTIONALSIGNATURE020XXXXXXXXXX",
+    "line": "fictional-canary-020: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt020In0.FICTIONALSIGNATURE020XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-021",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt021In0.FICTIONALSIGNATURE021XXXXXXXXXX",
+    "line": "fictional-canary-021: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt021In0.FICTIONALSIGNATURE021XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-022",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt022In0.FICTIONALSIGNATURE022XXXXXXXXXX",
+    "line": "fictional-canary-022: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt022In0.FICTIONALSIGNATURE022XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-023",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt023In0.FICTIONALSIGNATURE023XXXXXXXXXX",
+    "line": "fictional-canary-023: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt023In0.FICTIONALSIGNATURE023XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-024",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt024In0.FICTIONALSIGNATURE024XXXXXXXXXX",
+    "line": "fictional-canary-024: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt024In0.FICTIONALSIGNATURE024XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-025",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt025In0.FICTIONALSIGNATURE025XXXXXXXXXX",
+    "line": "fictional-canary-025: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt025In0.FICTIONALSIGNATURE025XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-026",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt026In0.FICTIONALSIGNATURE026XXXXXXXXXX",
+    "line": "fictional-canary-026: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt026In0.FICTIONALSIGNATURE026XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-027",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt027In0.FICTIONALSIGNATURE027XXXXXXXXXX",
+    "line": "fictional-canary-027: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt027In0.FICTIONALSIGNATURE027XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-028",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt028In0.FICTIONALSIGNATURE028XXXXXXXXXX",
+    "line": "fictional-canary-028: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt028In0.FICTIONALSIGNATURE028XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-029",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt029In0.FICTIONALSIGNATURE029XXXXXXXXXX",
+    "line": "fictional-canary-029: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt029In0.FICTIONALSIGNATURE029XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-030",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt030In0.FICTIONALSIGNATURE030XXXXXXXXXX",
+    "line": "fictional-canary-030: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt030In0.FICTIONALSIGNATURE030XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-031",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt031In0.FICTIONALSIGNATURE031XXXXXXXXXX",
+    "line": "fictional-canary-031: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt031In0.FICTIONALSIGNATURE031XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-032",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt032In0.FICTIONALSIGNATURE032XXXXXXXXXX",
+    "line": "fictional-canary-032: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt032In0.FICTIONALSIGNATURE032XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-033",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt033In0.FICTIONALSIGNATURE033XXXXXXXXXX",
+    "line": "fictional-canary-033: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt033In0.FICTIONALSIGNATURE033XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-034",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt034In0.FICTIONALSIGNATURE034XXXXXXXXXX",
+    "line": "fictional-canary-034: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt034In0.FICTIONALSIGNATURE034XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-035",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt035In0.FICTIONALSIGNATURE035XXXXXXXXXX",
+    "line": "fictional-canary-035: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt035In0.FICTIONALSIGNATURE035XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-036",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt036In0.FICTIONALSIGNATURE036XXXXXXXXXX",
+    "line": "fictional-canary-036: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt036In0.FICTIONALSIGNATURE036XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-037",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt037In0.FICTIONALSIGNATURE037XXXXXXXXXX",
+    "line": "fictional-canary-037: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt037In0.FICTIONALSIGNATURE037XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-038",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt038In0.FICTIONALSIGNATURE038XXXXXXXXXX",
+    "line": "fictional-canary-038: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt038In0.FICTIONALSIGNATURE038XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-039",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt039In0.FICTIONALSIGNATURE039XXXXXXXXXX",
+    "line": "fictional-canary-039: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt039In0.FICTIONALSIGNATURE039XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-040",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt040In0.FICTIONALSIGNATURE040XXXXXXXXXX",
+    "line": "fictional-canary-040: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt040In0.FICTIONALSIGNATURE040XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-041",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt041In0.FICTIONALSIGNATURE041XXXXXXXXXX",
+    "line": "fictional-canary-041: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt041In0.FICTIONALSIGNATURE041XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-042",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt042In0.FICTIONALSIGNATURE042XXXXXXXXXX",
+    "line": "fictional-canary-042: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt042In0.FICTIONALSIGNATURE042XXXXXXXXXX"
+   },
+   {
+    "id": "jwt-043",
+    "class": "jwt",
+    "value": "eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt043In0.FICTIONALSIGNATURE043XXXXXXXXXX",
+    "line": "fictional-canary-043: example JWT (never valid) eyJhbGciOiJIUzI1NiJ9.eyJmaWN0aW9uYWwiOiJjYW5hcnkt043In0.FICTIONALSIGNATURE043XXXXXXXXXX"
+   }
+  ],
+  "private-key": [
+   {
+    "id": "private-key-001",
+    "class": "private-key",
+    "value": "-----BEGIN TEST CANARY PRIVATE KEY-----",
+    "line": "fictional-canary-001: example key header (never valid): -----BEGIN TEST CANARY PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-002",
+    "class": "private-key",
+    "value": "-----BEGIN RSA PRIVATE KEY-----",
+    "line": "fictional-canary-002: example key header (never valid): -----BEGIN RSA PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-003",
+    "class": "private-key",
+    "value": "-----BEGIN EC PRIVATE KEY-----",
+    "line": "fictional-canary-003: example key header (never valid): -----BEGIN EC PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-004",
+    "class": "private-key",
+    "value": "-----BEGIN OPENSSH PRIVATE KEY-----",
+    "line": "fictional-canary-004: example key header (never valid): -----BEGIN OPENSSH PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-005",
+    "class": "private-key",
+    "value": "-----BEGIN DSA PRIVATE KEY-----",
+    "line": "fictional-canary-005: example key header (never valid): -----BEGIN DSA PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-006",
+    "class": "private-key",
+    "value": "-----BEGIN CANARY PRIVATE KEY-----",
+    "line": "fictional-canary-006: example key header (never valid): -----BEGIN CANARY PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-007",
+    "class": "private-key",
+    "value": "-----BEGIN FICTIONAL PRIVATE KEY-----",
+    "line": "fictional-canary-007: example key header (never valid): -----BEGIN FICTIONAL PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-008",
+    "class": "private-key",
+    "value": "-----BEGIN TEST CANARY PRIVATE KEY-----",
+    "line": "fictional-canary-008: example key header (never valid): -----BEGIN TEST CANARY PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-009",
+    "class": "private-key",
+    "value": "-----BEGIN RSA PRIVATE KEY-----",
+    "line": "fictional-canary-009: example key header (never valid): -----BEGIN RSA PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-010",
+    "class": "private-key",
+    "value": "-----BEGIN EC PRIVATE KEY-----",
+    "line": "fictional-canary-010: example key header (never valid): -----BEGIN EC PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-011",
+    "class": "private-key",
+    "value": "-----BEGIN OPENSSH PRIVATE KEY-----",
+    "line": "fictional-canary-011: example key header (never valid): -----BEGIN OPENSSH PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-012",
+    "class": "private-key",
+    "value": "-----BEGIN DSA PRIVATE KEY-----",
+    "line": "fictional-canary-012: example key header (never valid): -----BEGIN DSA PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-013",
+    "class": "private-key",
+    "value": "-----BEGIN CANARY PRIVATE KEY-----",
+    "line": "fictional-canary-013: example key header (never valid): -----BEGIN CANARY PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-014",
+    "class": "private-key",
+    "value": "-----BEGIN FICTIONAL PRIVATE KEY-----",
+    "line": "fictional-canary-014: example key header (never valid): -----BEGIN FICTIONAL PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-015",
+    "class": "private-key",
+    "value": "-----BEGIN TEST CANARY PRIVATE KEY-----",
+    "line": "fictional-canary-015: example key header (never valid): -----BEGIN TEST CANARY PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-016",
+    "class": "private-key",
+    "value": "-----BEGIN RSA PRIVATE KEY-----",
+    "line": "fictional-canary-016: example key header (never valid): -----BEGIN RSA PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-017",
+    "class": "private-key",
+    "value": "-----BEGIN EC PRIVATE KEY-----",
+    "line": "fictional-canary-017: example key header (never valid): -----BEGIN EC PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-018",
+    "class": "private-key",
+    "value": "-----BEGIN OPENSSH PRIVATE KEY-----",
+    "line": "fictional-canary-018: example key header (never valid): -----BEGIN OPENSSH PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-019",
+    "class": "private-key",
+    "value": "-----BEGIN DSA PRIVATE KEY-----",
+    "line": "fictional-canary-019: example key header (never valid): -----BEGIN DSA PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-020",
+    "class": "private-key",
+    "value": "-----BEGIN CANARY PRIVATE KEY-----",
+    "line": "fictional-canary-020: example key header (never valid): -----BEGIN CANARY PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-021",
+    "class": "private-key",
+    "value": "-----BEGIN FICTIONAL PRIVATE KEY-----",
+    "line": "fictional-canary-021: example key header (never valid): -----BEGIN FICTIONAL PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-022",
+    "class": "private-key",
+    "value": "-----BEGIN TEST CANARY PRIVATE KEY-----",
+    "line": "fictional-canary-022: example key header (never valid): -----BEGIN TEST CANARY PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-023",
+    "class": "private-key",
+    "value": "-----BEGIN RSA PRIVATE KEY-----",
+    "line": "fictional-canary-023: example key header (never valid): -----BEGIN RSA PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-024",
+    "class": "private-key",
+    "value": "-----BEGIN EC PRIVATE KEY-----",
+    "line": "fictional-canary-024: example key header (never valid): -----BEGIN EC PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-025",
+    "class": "private-key",
+    "value": "-----BEGIN OPENSSH PRIVATE KEY-----",
+    "line": "fictional-canary-025: example key header (never valid): -----BEGIN OPENSSH PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-026",
+    "class": "private-key",
+    "value": "-----BEGIN DSA PRIVATE KEY-----",
+    "line": "fictional-canary-026: example key header (never valid): -----BEGIN DSA PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-027",
+    "class": "private-key",
+    "value": "-----BEGIN CANARY PRIVATE KEY-----",
+    "line": "fictional-canary-027: example key header (never valid): -----BEGIN CANARY PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-028",
+    "class": "private-key",
+    "value": "-----BEGIN FICTIONAL PRIVATE KEY-----",
+    "line": "fictional-canary-028: example key header (never valid): -----BEGIN FICTIONAL PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-029",
+    "class": "private-key",
+    "value": "-----BEGIN TEST CANARY PRIVATE KEY-----",
+    "line": "fictional-canary-029: example key header (never valid): -----BEGIN TEST CANARY PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-030",
+    "class": "private-key",
+    "value": "-----BEGIN RSA PRIVATE KEY-----",
+    "line": "fictional-canary-030: example key header (never valid): -----BEGIN RSA PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-031",
+    "class": "private-key",
+    "value": "-----BEGIN EC PRIVATE KEY-----",
+    "line": "fictional-canary-031: example key header (never valid): -----BEGIN EC PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-032",
+    "class": "private-key",
+    "value": "-----BEGIN OPENSSH PRIVATE KEY-----",
+    "line": "fictional-canary-032: example key header (never valid): -----BEGIN OPENSSH PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-033",
+    "class": "private-key",
+    "value": "-----BEGIN DSA PRIVATE KEY-----",
+    "line": "fictional-canary-033: example key header (never valid): -----BEGIN DSA PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-034",
+    "class": "private-key",
+    "value": "-----BEGIN CANARY PRIVATE KEY-----",
+    "line": "fictional-canary-034: example key header (never valid): -----BEGIN CANARY PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-035",
+    "class": "private-key",
+    "value": "-----BEGIN FICTIONAL PRIVATE KEY-----",
+    "line": "fictional-canary-035: example key header (never valid): -----BEGIN FICTIONAL PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-036",
+    "class": "private-key",
+    "value": "-----BEGIN TEST CANARY PRIVATE KEY-----",
+    "line": "fictional-canary-036: example key header (never valid): -----BEGIN TEST CANARY PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-037",
+    "class": "private-key",
+    "value": "-----BEGIN RSA PRIVATE KEY-----",
+    "line": "fictional-canary-037: example key header (never valid): -----BEGIN RSA PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-038",
+    "class": "private-key",
+    "value": "-----BEGIN EC PRIVATE KEY-----",
+    "line": "fictional-canary-038: example key header (never valid): -----BEGIN EC PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-039",
+    "class": "private-key",
+    "value": "-----BEGIN OPENSSH PRIVATE KEY-----",
+    "line": "fictional-canary-039: example key header (never valid): -----BEGIN OPENSSH PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-040",
+    "class": "private-key",
+    "value": "-----BEGIN DSA PRIVATE KEY-----",
+    "line": "fictional-canary-040: example key header (never valid): -----BEGIN DSA PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-041",
+    "class": "private-key",
+    "value": "-----BEGIN CANARY PRIVATE KEY-----",
+    "line": "fictional-canary-041: example key header (never valid): -----BEGIN CANARY PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-042",
+    "class": "private-key",
+    "value": "-----BEGIN FICTIONAL PRIVATE KEY-----",
+    "line": "fictional-canary-042: example key header (never valid): -----BEGIN FICTIONAL PRIVATE KEY-----"
+   },
+   {
+    "id": "private-key-043",
+    "class": "private-key",
+    "value": "-----BEGIN TEST CANARY PRIVATE KEY-----",
+    "line": "fictional-canary-043: example key header (never valid): -----BEGIN TEST CANARY PRIVATE KEY-----"
+   }
+  ]
+ },
+ "total": 301
+}

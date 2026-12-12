@@ -1,0 +1,63 @@
+{
+ "experiment": "EXP 027",
+ "filesScanned": 2855,
+ "staleKnownRows": 23,
+ "perClass": {
+  "home-path": {
+   "planted": 43,
+   "caught": 43,
+   "recall": 1,
+   "crossClassHits": [],
+   "falsePositives": 108,
+   "verdict": "GAPPED"
+  },
+  "private-address": {
+   "planted": 43,
+   "caught": 43,
+   "recall": 1,
+   "crossClassHits": [],
+   "falsePositives": 12,
+   "verdict": "GAPPED"
+  },
+  "loopback": {
+   "planted": 43,
+   "caught": 43,
+   "recall": 1,
+   "crossClassHits": [],
+   "falsePositives": 175,
+   "verdict": "GAPPED"
+  },
+  "github-token": {
+   "planted": 43,
+   "caught": 43,
+   "recall": 1,
+   "crossClassHits": [],
+   "falsePositives": 0,
+   "verdict": "SOUND"
+  },
+  "api-key": {
+   "planted": 43,
+   "caught": 43,
+   "recall": 1,
+   "crossClassHits": [],
+   "falsePositives": 0,
+   "verdict": "SOUND"
+  },
+  "jwt": {
+   "planted": 43,
+   "caught": 43,
+   "recall": 1,
+   "crossClassHits": [],
+   "falsePositives": 0,
+   "verdict": "SOUND"
+  },
+  "private-key": {
+   "planted": 43,
+   "caught": 43,
+   "recall": 1,
+   "crossClassHits": [],
+   "falsePositives": 0,
+   "verdict": "SOUND"
+  }
+ }
+}
