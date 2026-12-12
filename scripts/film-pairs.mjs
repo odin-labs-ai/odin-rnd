@@ -223,6 +223,8 @@ export function addFilmFallbacks({ distDir = 'dist', root = 'site', written = ne
   // MP4 source of the pinned film, or the one insertion happened outside this pass (review 2bb1b73a item 4). The
   // committed page is required, and must carry the pinned player exactly once, unpaired: without it an already-paired
   // dist page has no evidence that this pass made the one insertion (review be20adea item 4).
+  // Input contract: these checks read the committed home page as the repo authors it, by plain string count; a player
+  // copy hidden inside an HTML comment, or other hand-written adversarial markup, is out of their scope.
   const homeMp4 = byWebm.get(home.webm)?.mp4, committedHome = join(root, home.page);
   if (homeMp4) {
     if (!existsSync(committedHome)) problems.push(`${home.page}: the committed page is missing from the site root; the dist pass cannot show it made the one insertion`);
