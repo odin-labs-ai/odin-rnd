@@ -93,7 +93,7 @@ test('pinning does not bind: a pinned-looking day that checked a newer version o
   assert.ok(dayProblems(published, day, { lab: 'rogue', now: NOW, ...cited }).some(p => /checked files this record does not cite \(a newer version of the demo\); not appended/.test(p)));
 });
 
-const CORRECTION = "Correction, 12 Dec 2026. From 1 Dec, until the runner was pointed back at the commit this page cites, the daily runs on the org machines checked a newer version of the demo, whose source was rewritten on 30 Nov. They reproduced that version's own state hash, 4049942da5bd7b36, not this page's, e41d9422648239dd. The four runs of 1 and 2 Dec are kept and marked, and are not counted as reproductions; the later days were not published. The last org run of this page's state before 1 Dec was on 30 Nov.";
+const CORRECTION = "Correction, 12 Dec 2026. From 1 Dec to the date of this correction, the daily runs on the org machines checked a newer version of the demo, whose source was rewritten on 30 Nov. They reproduced that version's own state hash, 4049942da5bd7b36, not this page's, e41d9422648239dd. The four runs of 1 and 2 Dec are kept and marked, and are not counted as reproductions; later runs of that version are not published. The last org run of this page's state before 1 Dec was on 30 Nov.";
 const count = (haystack, needle) => haystack.split(needle).length - 1;
 
 test('the dated correction is on /labs/rogue/ once, word for word, just before the day series', () => {
@@ -102,7 +102,7 @@ test('the dated correction is on /labs/rogue/ once, word for word, just before t
   const page = pages['labs/rogue/index.html'];
   assert.equal(count(text(page), CORRECTION), 1, 'once on the lab page');
   assert.equal(count(page, 'class="lab-correction"'), 1);
-  assert.match(page, /<p class="lab-correction" id="correction-2026-12-12"><strong>Correction, <time datetime="2026-12-12">12 Dec 2026<\/time>\.<\/strong> From 1 Dec, until the runner was pointed back /);
+  assert.match(page, /<p class="lab-correction" id="correction-2026-12-12"><strong>Correction, <time datetime="2026-12-12">12 Dec 2026<\/time>\.<\/strong> From 1 Dec to the date of this correction, /);
   const at = page.indexOf('class="lab-correction"');
   assert.ok(at > page.indexOf('id="lab-runs"') && at < page.indexOf('id="lab-day-series"'), 'in the runs section, before the day series');
   // A sentence about the runner being pinned is not on the page: it is true only once pinned runs exist.

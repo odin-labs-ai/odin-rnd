@@ -176,7 +176,7 @@ export function renderCheck(record) {
 export const ROGUE_CORRECTION = {
   on: '2026-12-12',
   lead: 'Correction, 12 Dec 2026.',
-  text: "From 1 Dec, until the runner was pointed back at the commit this page cites, the daily runs on the org machines checked a newer version of the demo, whose source was rewritten on 30 Nov. They reproduced that version's own state hash, 4049942da5bd7b36, not this page's, e41d9422648239dd. The four runs of 1 and 2 Dec are kept and marked, and are not counted as reproductions; the later days were not published. The last org run of this page's state before 1 Dec was on 30 Nov.",
+  text: "From 1 Dec to the date of this correction, the daily runs on the org machines checked a newer version of the demo, whose source was rewritten on 30 Nov. They reproduced that version's own state hash, 4049942da5bd7b36, not this page's, e41d9422648239dd. The four runs of 1 and 2 Dec are kept and marked, and are not counted as reproductions; later runs of that version are not published. The last org run of this page's state before 1 Dec was on 30 Nov.",
 };
 
 /** The correction as a block: its lead (with its date) and its text, escaped. */

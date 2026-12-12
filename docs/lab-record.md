@@ -75,7 +75,7 @@ and says plainly when the latest runs are not bound, and the runs page, the Atom
 each unbound run.
 
 **Correction (Lab 05).** From 1 December 2026 the org machines' runs of Lab 05 checked a newer version of the
-demo, until the runner was pointed back at the commit the record cites. Four of them are in the record (1 and 2 December), kept and marked as above; the later days were not published.
+demo (every run from then to the correction's date, 12 December). Four of them are in the record (1 and 2 December), kept and marked as above; later runs of that version are not published.
 While the record holds a run that is not bound to it, Lab 05's page carries a dated correction just before its day
 series (`ROGUE_CORRECTION` in `scripts/lab-rogue.mjs`, placed by `renderLabRunsSection` in `scripts/lab-runs.mjs`), word
 for word, once.
