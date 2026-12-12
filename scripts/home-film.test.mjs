@@ -148,7 +148,7 @@ test('a narrow screen plays the 1280x720 phone copy, a wide screen the full film
   assert.notEqual(wide.video.preload, 'none');
 });
 
-test('a visitor who asks to save data gets the still and loads no film until Play', () => {
+test('a visitor who asks to save data gets the still and attaches no film source until Play', () => {
   for (const ask of [{ saveData: true }, { reducedData: true }]) {
     const { video, motion } = background({ narrow: true, ...ask });
     assert.equal(video.paused, true, JSON.stringify(ask));
@@ -157,6 +157,7 @@ test('a visitor who asks to save data gets the still and loads no film until Pla
     assert.equal(video.played, undefined, 'play() was never called');
     assert.equal(motion.hidden, false);
     assert.equal(motion.textContent, 'Play background film');
+    assert.equal(video.source, undefined, 'no <source>, so no film URL, is attached before Play');
     motion.dispatchEvent(new Event('click'));
     assert.equal(video.paused, false, 'Play starts the film');
     assert.equal(motion.textContent, 'Pause background film');
@@ -187,9 +188,10 @@ test('a video error after the film played drops the pause button', () => {
 });
 
 // The hero title sits on the film in white. On a phone the film is cropped to its bright middle and the bottom gradient
-// has faded out above the title, so without a scrim the title fell to under 1:1 against the bright chain link
-// (measured 2026-12-06 in a browser, per pixel behind each word, 50 frames). The soft
-// scrim behind the h1 is what keeps every frame at 3:1 or more; its measured strengths are pinned here.
+// has faded out above the title, so without a scrim the title fell to under 1:1 against the bright chain link (the
+// BEFORE measurement, 2026-12-06 in a browser, per pixel behind each word, 50 frames). With the soft scrim behind the
+// h1 the title measured 3:1 or more where it was measured (see DESIGN.md). This test does not measure contrast: it only
+// pins the scrim declarations that were measured.
 test('the title scrim declarations are present', () => {
   const css = readFileSync('site/assets/home.css', 'utf8');
   assert.equal(css.split('#floor .film-intro h1::before').length - 1, 2, 'home.css has exactly two scrim rules: the base and the phone one');

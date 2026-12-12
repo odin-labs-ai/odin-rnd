@@ -15,6 +15,8 @@ const motion = document.querySelector('.film-motion');
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 let background;
+// The <source> of a film created while stopped: attached only when Play is pressed (see updateBackground).
+let heldSource;
 let stopped = saveData;
 
 // While the background film plays, the "Watch the film" link turns invisible but keeps its place, so nothing in the
@@ -51,6 +53,7 @@ function updateBackground() {
       background.load();
       background.remove();
       background = undefined;
+      heldSource = undefined;
     }
     showTrigger(true);
     motion.hidden = true;
@@ -67,14 +70,16 @@ function updateBackground() {
     background.autoplay = !stopped;
     if (stopped) {
       motion.hidden = false;
-      // A film that is not playing (save-data, or paused before a reduced-motion change) loads nothing until Play.
+      // A film that is not playing (save-data, or paused before a reduced-motion change) loads nothing until Play: its
+      // <source> is held back, so the video has no film URL to fetch, and preload asks for nothing as well.
       background.preload = 'none';
     }
     background.poster = still.currentSrc || still.src;
     const source = document.createElement('source');
     source.type = 'video/mp4';
     source.src = phoneSrc && narrow.matches === true ? phoneSrc : filmSrc;
-    background.append(source);
+    if (stopped) heldSource = source;
+    else background.append(source);
     // A film that cannot be fetched fires 'error' on its <source>, not on the video. Then there is no film to pause:
     // drop the button and bring the link back, leaving the still. (On save-data the button shows before any film has
     // played, so without this it would offer to pause a film that never started.)
@@ -105,6 +110,10 @@ function updateBackground() {
   if (stopped || document.hidden || player?.open) {
     background.pause();
   } else {
+    if (heldSource) {
+      background.append(heldSource);
+      heldSource = undefined;
+    }
     background.play().catch(() => {});
   }
 }

@@ -16,8 +16,10 @@
  * The same pass folds the record's identifiers out of the reading line, verbatim: every paragraph, table, block of code
  * or list in the note's body that cites a hash, a commit, a run id or the "matching hash is not independent validation"
  * text goes into a closed native <details> titled "How we checked" (a list keeps its items in view when only some cite
- * one: those items' text is folded inside them). A block that states a verdict, a status, a failure, a limit, a
- * correction or a dated amendment stays in view, identifiers and all, unless it is the record's own provenance line.
+ * one: those items' text is folded inside them). A block that uses one of the state words listed in STATES (a verdict
+ * such as refuted or supported, a status, a failure, a limit, a correction, a dated amendment) stays in view,
+ * identifiers and all, unless it matches the provenance pattern (PROVENANCE); a block that states its result in other
+ * words ("Verdict: inconclusive") folds with its identifiers.
  * Headings stay in view, and nothing is reworded or removed: taking the fold tags and the opening out gives back the
  * note byte for byte (withoutNoteOpening). Built pages only: site/journal/ stays exactly its generators' output, so
  * every byte pin of a frozen note still holds.
@@ -45,9 +47,10 @@ const CHECKED_CLOSE = '</details>';
 // What a note folds: a hash or digest, a commit, a run id, or the hash disclaimer.
 const IDENTIFIER = /\b[0-9a-f]{12,64}\b|\bsha-?256\b|\bcommit [0-9a-f]{7,}\b|independent(?:ly)? validat|matching (?:record )?hash|\b(?:workflow )?run (?:id )?#?\d{8,}\b|\battempt \d+ of run\b/i;
 const RUN_LINK = /\/actions\/runs\/\d+/;
-// A block that states a verdict, a status, a failure, a limit, a correction or a dated amendment ("Amended 01 Oct 2026")
-// stays in view even when it cites an identifier, unless it is the record's own provenance line ("This page is rendered
-// from …", the hash disclaimer). "amended" counts only when a space and a digit follow it (in every committed note that is a date, "Amended 01 Oct 2026"),
+// A block that uses one of the state words below (a verdict such as refuted or supported, a status, a failure, a limit,
+// a correction, a dated amendment such as "Amended 01 Oct 2026") stays in view even when it cites an identifier, unless
+// its text matches PROVENANCE ("This page is rendered from …" at its start, or the hash disclaimer anywhere: then even a
+// dated amendment folds). Only these words count: a result stated in other words folds. "amended" counts only when a space and a digit follow it (in every committed note that is a date, "Amended 01 Oct 2026"),
 // so a pin line that says "the amended git call" folds.
 const STATES = /\b(?:refuted|supported|establish(?:es|ed)?|corrections?|corrected|errat(?:um|a)|stands|status|complete|met the (?:[a-z]+ )*bar|held the spotlight|stopped|failed|fails|limits?|limitations?|amended(?= \d))\b/i;
 const PROVENANCE = /^(?:This (?:page|section) is rendered from|Provenance\b)|independent(?:ly)? validat|matching (?:record )?hash/i;
@@ -91,7 +94,9 @@ export function foldNoteChecks(html, label = 'note') {
     if (citing.length === items.length) wraps.push([s, e]);
     else for (const [a, b, open] of citing) inner.push([a + open, b - '</li>'.length]);
   }
-  const all = [...wraps, ...inner];
+  // An item whose whole content is one citing block gives the same [start, end] twice (the block in wraps, the item's
+  // content in inner); within() would count each inside the other and drop both, so keep only the wraps one.
+  const all = [...wraps, ...inner.filter(r => !wraps.some(w => w[0] === r[0] && w[1] === r[1]))];
   const keep = all.filter(r => !within(r, all) && !within(r, details)).sort((a, b) => a[0] - b[0]);
   // Neighbouring whole elements with nothing but white space between them share one fold.
   const merged = [];

@@ -89,6 +89,16 @@ test('the folds: a dated amendment stays in view with its identifiers; "amended"
   assert.doesNotMatch(visible, /The amended call/);
 });
 
+test('the folds: in a mixed list, an item whose whole content is one citing paragraph is folded, and unfolding gives the bytes back', () => {
+  const page = notePage('<ul><li><p>Pinned at 55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851.</p></li><li>One plain item.</li></ul>');
+  const out = foldNoteChecks(page);
+  const visible = out.replace(/<details\b[\s\S]*?<\/details>/g, ' ');
+  assert.doesNotMatch(visible, /55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851/, 'the cited paragraph is folded');
+  assert.match(visible, /<li>One plain item\.<\/li>/);
+  assert.equal(out.split(CHECKED_OPEN).length - 1, 1, 'one fold, not two');
+  assert.equal(withoutNoteOpening(out), page, 'nothing reworded or removed');
+});
+
 test('the folds keep every committed note\'s text: unfolded, each is byte for byte the committed page, and every hash is still on it', () => {
   for (const rel of notes) {
     const page = readFileSync(join('site', rel), 'utf8');
