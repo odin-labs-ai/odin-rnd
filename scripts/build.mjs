@@ -235,8 +235,9 @@ for (const report of witnesses.reports) { const file = `projects/${report.projec
   addOpenGraphToDist({ distDir: 'dist' });
   // The large link card on X for every page with an og:image (the home page authors its own; site-chrome.mjs).
   addSocialCardToDist({ distDir: 'dist' });
-  // A built page's meta description longer than search results show (160 characters) is shortened from its own text at
-  // a sentence boundary (scripts/page-description.mjs; live audit 28 Nov 2026, RND-LIVE-02). After the site index and
+  // A built page's meta description longer than search results show (160 characters) is shortened from its own text:
+  // at a sentence boundary when whole sentences are long enough, else at a clause or a word (scripts/page-description.mjs;
+  // live audit 28 Nov 2026, RND-LIVE-02). After the site index and
   // Find, and after the Open Graph pass, so the index, Find and og:description keep the full text.
   const { trimDescriptionsToDist } = await import('./page-description.mjs');
   trimDescriptionsToDist({ distDir: 'dist' });
