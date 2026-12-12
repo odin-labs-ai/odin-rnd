@@ -4,7 +4,9 @@
 // request shapes (the bare read with browser-default options, a POST carrying the visitor's search text, options from a
 // variable, the read options with a method added, credentials included, another URL, a beacon) are each planted in a
 // disposable copy and must fail naming find.mjs (review be20adea item 1). A request shape not on that list is not
-// tested here.
+// tested here: one such shape is the optional call fetch?.( (win.fetch?.(…)), which the blueprint's \bfetch\s*\(
+// pattern does not match. The guard's input contract is find.mjs as this repo writes it (one plain win.fetch( call);
+// hand-written adversarial call shapes are out of its scope.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
