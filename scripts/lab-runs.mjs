@@ -93,17 +93,18 @@ export function runsProblems(runs, { lab, where, now = new Date() }) {
 
 /**
  * The badge state of a lab's runs: { state, latest, group } for the latest run's commit. With { record }, the badge is
- * built from the latest run bound to the record (boundToRecord): when the latest run is not bound, the state is
- * 'uncited' and `cited` is the state at the latest bound run (null when there is none). A disagreement is never hidden
- * by the binding: any two runs of a commit with different hashes, bound or not, make it 'different'; only bound org
- * runs count towards 'reproduced' and 'single'.
+ * built from the latest run bound to the record (boundToRecord): when the latest run is not bound and its commit's
+ * runs agree, the state is 'uncited' and `cited` is the state at the latest bound run (null when there is none). A
+ * disagreement is never hidden by the binding: any two runs of the latest commit with different hashes, bound or not,
+ * make it 'different'; only bound org runs count towards 'reproduced' and 'single'.
  */
 export function runState(runs, { record } = {}) {
   const cited = citedBy(record);
   const latest = [...runs].sort(byTime).at(-1);
-  if (cited(latest)) return stateAt(runs, latest, cited);
+  const group = runs.filter(r => r.commit.sha === latest.commit.sha);
+  if (cited(latest) || new Set(group.map(r => r.recordHash)).size > 1) return stateAt(runs, latest, cited);
   const bound = runs.filter(cited).sort(byTime);
-  return { state: 'uncited', latest, group: runs.filter(r => r.commit.sha === latest.commit.sha), cited: bound.length ? stateAt(runs, bound.at(-1), cited) : null };
+  return { state: 'uncited', latest, group, cited: bound.length ? stateAt(runs, bound.at(-1), cited) : null };
 }
 
 function stateAt(runs, latest, cited) {

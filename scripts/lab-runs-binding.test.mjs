@@ -109,6 +109,19 @@ test('the badge: built from the latest bound runs; when the latest runs are unci
   assert.equal(runState(history).state, 'reproduced');
 });
 
+test('the badge: uncited latest runs of one commit that print different hashes read "Different hash", not "Another version"', () => {
+  const [a, b] = day(uncited[0], '2026-12-13T05:30:00Z');
+  const other = rehash({ ...b, result: { ...b.result, breaches: 1 } });
+  assert.notEqual(other.recordHash, a.recordHash);
+  assert.equal(other.commit.sha, a.commit.sha, 'one commit');
+  assert.deepEqual([boundToRecord(record, a), boundToRecord(record, other)], [false, false], 'neither run is bound');
+  const runs = [...history, a, other];
+  assert.equal(runState(runs, { record }).state, 'different');
+  const html = renderProvenance(runs, { record, runsHref: '../runs/' });
+  assert.deepEqual(badge(html), ['different', `${BADGES.different}.`]);
+  assert.doesNotMatch(html, new RegExp(BADGES.uncited));
+});
+
 test('the runs page rows, the feeds and the latest-runs window label the uncited runs, and only them', () => {
   const rows = renderRuns([lab]);
   for (const r of history) {
