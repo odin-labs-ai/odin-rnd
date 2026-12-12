@@ -1,0 +1,39 @@
+# A manual, read-only smoke check of the LIVE public site: the entry pages a launch visitor is most likely to
+# land on or follow one link to, every same-site link and image on them, and each page's own OG/Twitter card (what
+# a link-sharing preview would show). GitHub-hosted, like publish.yml: this repo is public. See
+# scripts/launch-smoke.mjs.
+name: Launch smoke check
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Site base URL to check'
+        required: false
+        default: 'https://odin-labs-ai.github.io/odin-rnd/'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: launch-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/launch-smoke.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Check the live site
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+        run: node scripts/launch-smoke.mjs "$BASE_URL"
