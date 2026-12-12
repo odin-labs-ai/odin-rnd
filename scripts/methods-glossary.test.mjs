@@ -69,9 +69,11 @@ test('four glossary definitions carry their corrected wording: pre-registered, b
   // Overlapping ranges do not by themselves settle a difference (the interval of the difference can exclude zero).
   assert.doesNotMatch(def('uncertainty-range'), /neither is clearly ahead/);
   assert.match(def('uncertainty-range'), /Two ranges overlapping does not by itself settle whether two results differ; a study’s own comparison rule does\./);
-  // Scoped to the mechanism: only a number that links to a record is read from it at build time.
+  // Scoped to the mechanism: only a number that is itself a link to a record is read from it at build time;
+  // hand-written figures beside a record link (the Lab 06 timeline's "four models on the same 60 cases") are not.
   assert.doesNotMatch(def('record'), /Numbers on our pages are read from it/);
-  assert.match(def('record'), /A number on a page that links to a record is read from it when the site is built\./);
+  assert.doesNotMatch(def('record'), /A number on a page that links to a record is read from it/);
+  assert.match(def('record'), /A number that is itself a link to a record is read from that record when the site is built; a number written in a sentence beside a link to a record is not\./);
 });
 
 test('every glossary anchor exists and is linked: the index lists each entry once, and every glossary link on the methods page and the home page lands on one', () => {
