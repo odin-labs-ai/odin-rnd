@@ -16,7 +16,8 @@
 //               of another version of the demo. The badge says so plainly and then states the latest run of the
 //               cited version, read from the runs that ARE bound to the record; an uncited run is never counted
 //               as a reproduction, on the card, in the day series, on the runs page, in the feeds or in the
-//               latest-runs window (scripts/lab-latest.mjs)
+//               latest-runs window (scripts/lab-latest.mjs). While a record holds such runs, the lab's page carries
+//               its dated correction just before the day series (Lab 05: ROGUE_CORRECTION, scripts/lab-rogue.mjs)
 //
 // The badge is derived from the runs present, never from a claim alone. The build fails, every reason listed, when:
 //   - a run is not an honest record v1 (recordProblems, its ranAt checked against the build's clock), or names a lab
@@ -34,6 +35,7 @@ import { recordProblems } from './lab-record.mjs';
 import { readTiles } from './lab-tiles.mjs';
 import { checkedFeeds, feedProblems, readUpdates, renderFeeds, SITE_FEED, SITE_URL, UPDATES_FILE } from './lab-feeds.mjs';
 import { stepChart } from './lab-engine-history.mjs';
+import { renderRogueCorrection } from './lab-rogue.mjs';
 
 export const RUNS_PAGE = 'labs/runs/index.html';
 const REPO_SITE = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'site');
@@ -55,8 +57,9 @@ const NEWER = 'checked a newer version of the demo than this page cites';
  * Whether a run is a run of what its lab's record cites. Lab 05 (rogue) only: the run's runner and run-record inputs
  * are, by sha256, the vendored files of those roles, AND the state hash the run compared against (result.committed)
  * is a prefix of the record's own stateHash. A record or run missing any of those fields is not bound. Every other lab
- * binds its runs to its page at append time (the recounts by their committed counts, Lab 06 by its cited sources), so
- * this is true for them. It classifies only: no reader or check refuses a run for it, so runs already published stay
+ * binds its runs to its page before they are appended (the recounts by their committed counts, checked by
+ * scripts/append-rogue-runs.mjs; Lab 06 by its cited sources, checked by the lab runner's publication step), so this is
+ * true for them. It classifies only: no reader or check refuses a run for it, so runs already published stay
  * valid; they are labelled, and never counted as reproductions.
  */
 export function boundToRecord(record, run) {
@@ -286,11 +289,17 @@ const ORG_RUN_NOTES = {
   review: "The org machines' runs re-run this lab's kit at the pinned, reviewed commit of this repository, not at its moving main; moving them to a newer commit is a reviewed change to the lab runner. A day whose org run would check other results than this page cites is not published here: it is a red day, recorded in the runner's own run.",
 };
 
-/** A lab page's "Its runs" section: the badge, and links to its runs, its feed and the site feed. */
+// A dated correction a lab's page carries just before its day series, while its record holds runs that are not bound
+// to it (the runs the correction is about). Lab 05 only (scripts/lab-rogue.mjs ROGUE_CORRECTION).
+const DAY_SERIES_CORRECTIONS = { rogue: renderRogueCorrection };
+
+/** A lab page's "Its runs" section: the badge, any dated correction, the day series, and links to its runs, its feed and the site feed. */
 export function renderLabRunsSection(lab) {
   const latest = runState(lab.runs, { record: lab.record }).latest;
   const note = ORG_RUN_NOTES[latest.lab] && lab.runs.some(ORG) ? ` ${escape(ORG_RUN_NOTES[latest.lab])}` : '';
-  return `<section class="company-section company-width lab-runs-section" id="lab-runs" aria-labelledby="lab-runs-title"><div class="company-section-heading"><h2 id="lab-runs-title">Its runs.</h2><p>The runs of this lab's check that its record holds, each with its own record hash.${note}</p></div>${renderProvenance(lab.runs, { runsHref: '../runs/', record: lab.record })}${renderDaySeries(lab.runs, { record: lab.record })}<ul class="lab-follow"><li><a href="../runs/#${escape(runAnchor(latest))}">This run in the list of all runs</a></li><li><a href="feed.xml">This lab's feed (Atom)</a></li><li><a href="../../${SITE_FEED}">The site feed (Atom)</a></li></ul></section>`;
+  const correct = DAY_SERIES_CORRECTIONS[latest.lab];
+  const correction = correct && lab.record !== undefined && lab.runs.some(r => !boundToRecord(lab.record, r)) ? correct() : '';
+  return `<section class="company-section company-width lab-runs-section" id="lab-runs" aria-labelledby="lab-runs-title"><div class="company-section-heading"><h2 id="lab-runs-title">Its runs.</h2><p>The runs of this lab's check that its record holds, each with its own record hash.${note}</p></div>${renderProvenance(lab.runs, { runsHref: '../runs/', record: lab.record })}${correction}${renderDaySeries(lab.runs, { record: lab.record })}<ul class="lab-follow"><li><a href="../runs/#${escape(runAnchor(latest))}">This run in the list of all runs</a></li><li><a href="feed.xml">This lab's feed (Atom)</a></li><li><a href="../../${SITE_FEED}">The site feed (Atom)</a></li></ul></section>`;
 }
 
 /** The feeds, written and checked, and linked from the Labs index, the runs page and every lab page. */
