@@ -411,10 +411,11 @@ test('pageLinks counts only <a> anchors outside HTML comments', () => {
 });
 
 // blockText is text for analysis, never HTML, but no tag start may survive it (CodeQL
-// js/incomplete-multi-character-sanitization on PR #371): a '<' left after the tags are stripped becomes a space,
-// while an escaped &lt; is decoded after that step and stays in the text.
+// js/incomplete-multi-character-sanitization on PR #371): the strip repeats until nothing changes, a '<' left after
+// that becomes a space, and an escaped &lt; is decoded after that step and stays in the text.
 test('blockText leaves no "<" from markup, and keeps a decoded &lt; as text', () => {
-  assert.doesNotMatch(blockText('<scr<script></script>ipt>x'), /</, 'a tag rebuilt from fragments');
+  assert.equal(blockText('<scr<script></script>ipt>x'), 'x', 'a tag rebuilt from fragments');
+  assert.doesNotMatch(blockText('<sc<script></script>ript>alert(1)</script>y'), /</, 'a script tag rebuilt around a script');
   assert.doesNotMatch(blockText('x <script'), /</, 'an unclosed tag');
   assert.equal(blockText('a &lt; b'), 'a < b');
 });

@@ -531,16 +531,21 @@ const decodeRefs = t => t.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, r) => (r[
 /** The text a reader sees in an HTML fragment: block tags break words, inline tags do not; scripts, styles and drawings out.
  *  Input contract: the markup this repository's generators write, with no comment inside a word or number (a comment
  *  becomes a space here, so '1<!--x-->2' reads '1 2' where a browser shows '12'); adversarial markup is out of scope.
- *  The output is text for analysis, never written as HTML. A '<' left after the tags are stripped (an unclosed tag)
- *  becomes a space, so no "<" from raw markup survives; an escaped &lt; is decoded after that and stays, as text. */
+ *  The output is text for analysis, never written as HTML. The strip repeats until nothing changes, so a tag rebuilt
+ *  from fragments is stripped too; a '<' left after that (an unclosed tag) becomes a space, so no "<" from raw markup
+ *  survives; an escaped &lt; is decoded after that and stays, as text. */
+const BLOCK_TAG_RE = new RegExp(`</?(?:${BLOCK_TAGS})\\b[^>]*>`, 'gi');
 export function blockText(html) {
-  return decodeRefs(String(html)
-    .replace(/<(script|style|svg|template)\b[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(new RegExp(`</?(?:${BLOCK_TAGS})\\b[^>]*>`, 'gi'), ' ')
-    .replace(/<[^>]*>/g, '')
-    .replace(/</g, ' '))
-    .replace(/\s+/g, ' ').trim();
+  let text = String(html), before;
+  do {
+    before = text;
+    text = text
+      .replace(/<(script|style|svg|template)\b[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(BLOCK_TAG_RE, ' ')
+      .replace(/<[^>]*>/g, '');
+  } while (text !== before);
+  return decodeRefs(text.replace(/</g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
 /** The end (index after its close tag) of the element whose open tag starts at `at`, nesting counted. */
