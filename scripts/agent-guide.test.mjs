@@ -34,6 +34,18 @@ test('a witness metric without its numerator or denominator stops the guide with
   }
 });
 
+test('a witness metric whose numerator or denominator is not a finite number stops the guide with a named error', () => {
+  const withField = (field, value) => witnesses().map(record => ({ ...record, metrics: record.metrics.map(metric => ({ ...metric, [field]: value })) }));
+  for (const field of ['numerator', 'denominator']) {
+    for (const bad of ['3', NaN, Infinity, true]) {
+      assert.throws(() => agentGuide(experiments, withField(field, bad), 'x'),
+        { message: new RegExp(`^agent guide: ${field} of metric '[a-z-]+' in witness record '${projects[0]}' is not a finite number in the recorded data$`) }, `${field} = ${String(bad)}`);
+    }
+  }
+  const text = agentGuide(experiments, witnesses(), 'x').tools.map(tool => tool.latestResult.text).join('\n');
+  assert.doesNotMatch(text, /undefined|null|NaN/);
+});
+
 test('every other value the guide prints is required too: scores, run list and recording times', () => {
   const run = experiments.runs[0];
   const cases = [

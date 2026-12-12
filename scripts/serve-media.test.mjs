@@ -55,4 +55,14 @@ test('the local Pages preview serves playable films, seek ranges and WebP poster
   assert.equal(head.headers.get('accept-ranges'), 'bytes');
   assert.equal(await head.text(), '');
   assert.equal((await fetch(base + 'missing.mp4', { method: 'HEAD' })).status, 404);
+  // HEAD ignores a Range header (range handling is defined for GET only): the whole file's 200 headers, never a 206
+  // with a partial Content-Length or a 416 (review be20adea item 38).
+  for (const range of ['bytes=0-1', 'bytes=2-', 'bytes=-2', 'bytes=6-']) {
+    const ranged = await fetch(base + 'film.mp4', { method: 'HEAD', headers: { range } });
+    assert.equal(ranged.status, 200, range);
+    assert.equal(ranged.headers.get('content-length'), '6', range);
+    assert.equal(ranged.headers.get('content-range'), null, range);
+    assert.equal(ranged.headers.get('accept-ranges'), 'bytes', range);
+    assert.equal(await ranged.text(), '', range);
+  }
 });

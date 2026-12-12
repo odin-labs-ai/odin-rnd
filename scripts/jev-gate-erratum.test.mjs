@@ -8,7 +8,7 @@ import { builtCopy } from './test-build.mjs';
 import { sha256, recordPath as preregPath } from './jev-gate-prereg.mjs';
 import { articlePath } from './jev-gate-journal.mjs';
 import { stripTags } from './test-html-text.mjs';
-import { amendNoteErratum, checkErratum, differsOnlyInIssue, erratumPath, erratumPinPath, publishedErratumPath, renderErratumLine, validateErratum } from './jev-gate-erratum.mjs';
+import { LINK_NOTE, amendNoteErratum, checkErratum, differsOnlyInIssue, erratumPath, erratumPinPath, publishedErratumPath, renderErratumLine, validateErratum } from './jev-gate-erratum.mjs';
 
 const prereg = JSON.parse(readFileSync(preregPath, 'utf8'));
 const preregFileSha256 = sha256(readFileSync(preregPath));
@@ -71,19 +71,29 @@ test('a site copy or pin that differs from the committed erratum fails the check
   }
 });
 
-test('the built field note carries the dated erratum line inside the Newcombe entry, and nothing else moves', () => {
+test('the built field note links the corrected DOI in the Newcombe entry, with the dated erratum line, and nothing else moves', () => {
   const built = readFileSync(join(builtCopy(), 'dist', articlePath.slice('site/'.length)), 'utf8');
   const line = renderErratumLine(record, correction);
   assert.equal(built.split(line).length, 2, 'The erratum line appears once');
-  assert.equal(built.split(`<a href="${rightUrl}">`).length, 2, 'The corrected link appears once');
-  assert.equal(built.split(`<a href="${wrongUrl}">`).length, 2, 'The record\'s own link is still shown as the record has it');
-  const item = built.slice(built.indexOf(`<li><a href="${wrongUrl}">`), built.indexOf('</li>', built.indexOf(`<li><a href="${wrongUrl}">`)));
+  // RND-LIVE-01 (live audit 28 Nov 2026): the entry's own link was the record's dead DOI; it is now the corrected one.
+  assert(!built.includes('19981030'), 'The dead DOI is linked or shown nowhere on the built note');
+  assert.equal(built.split(`<li><a href="${rightUrl}">`).length, 2, 'The Newcombe entry links the corrected DOI');
+  assert.equal(built.split(`<a href="${rightUrl}">`).length, 3, 'The corrected link appears twice: the entry and the erratum line');
+  const item = built.slice(built.indexOf(`<li><a href="${rightUrl}">`), built.indexOf('</li>', built.indexOf(`<li><a href="${rightUrl}">`)));
   assert(item.includes(line), 'The line sits inside the Newcombe list item');
+  assert(item.includes(prereg.sources.find(s => s.id === 'newcombe-1998').label), 'The entry keeps the record\'s label');
   const text = stripTags(line, '').replace(/\s+/g, ' ').trim();
-  assert.equal(text, 'Erratum 11 Oct 2026: the DOI link in the frozen record does not resolve; the correct link is doi.org/10.1002/(SICI)1097-0258(19981130)17:22&lt;2635::AID-SIM954&gt;3.0.CO;2-C. The record is unchanged. The erratum record.');
-  // The only difference the erratum makes to the committed note is that line.
+  assert.equal(text, 'Erratum 11 Oct 2026: the DOI link in the frozen record does not resolve; the correct link is doi.org/10.1002/(SICI)1097-0258(19981130)17:22&lt;2635::AID-SIM954&gt;3.0.CO;2-C. The record is unchanged. The link on this entry now goes to the correct DOI. The erratum record.');
+  // No date on the link note: a date typed at authoring time is not the day the change reaches the live page.
+  assert.doesNotMatch(LINK_NOTE, /\b(?:19|20)\d\d\b|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b/, 'The link note carries no date');
+  // The only differences the erratum makes to the committed note: the entry's href and that line.
   const note = readFileSync(articlePath, 'utf8');
-  assert.equal(amendNoteErratum(note, record).replace(line, ''), note);
+  assert.equal(note.split(`<li><a href="${wrongUrl}">`).length, 2, 'The committed render still links the record as the record has it');
+  assert.equal(amendNoteErratum(note, record).replace(line, '').replace(`<li><a href="${rightUrl}">`, `<li><a href="${wrongUrl}">`), note);
   assert.throws(() => amendNoteErratum(amendNoteErratum(note, record), record), /already carries/);
+  const twice = note.replace('</ul>', `<li><a href="${wrongUrl}">again</a></li></ul>`);
+  assert.throws(() => amendNoteErratum(twice, record), /exactly once/);
+  const elsewhere = note.replace('</ul>', `</ul><p><a href="${wrongUrl}">x</a></p>`);
+  assert.throws(() => amendNoteErratum(elsewhere, record), /only in its entry/);
   assert(readFileSync(join(builtCopy(), 'dist', publishedErratumPath.slice('site/'.length))).equals(bytes), 'dist serves the erratum byte for byte');
 });
