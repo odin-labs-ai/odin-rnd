@@ -44,6 +44,18 @@ test('a record missing or garbling a field the hero prints stops the build with 
   }
 });
 
+test('an impossible month is named as a bad date beside the other problems, not thrown as a RangeError', () => {
+  const r = { report: structuredClone(report), witnesses: structuredClone(witnesses) };
+  r.report.completedAt = '2026-13-01T00:00:00Z';
+  r.report.runs.find(x => x.id === 'module-layering').driftScore = 101;
+  let problems;
+  assert.doesNotThrow(() => { problems = homeScoreProblems(r.report, r.witnesses); });
+  assert.deepEqual(problems, [
+    'module-layering driftScore is 101, not a whole score from 0 to 100',
+    'experiments completedAt is "2026-13-01T00:00:00Z", not an ISO date and time',
+  ]);
+});
+
 test('a hero marker missing or doubled stops the build', () => {
   assert.throws(() => fillHomeScores(HERO.replace('<!--WITNESS_DATE-->', ''), report, witnesses), /<!--WITNESS_DATE--> 0 times/);
   assert.throws(() => fillHomeScores(HERO + '<!--BLUEPRINT_SCORES-->', report, witnesses), /<!--BLUEPRINT_SCORES--> 2 times/);

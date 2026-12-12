@@ -7,7 +7,7 @@ const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 const recordedDate = iso => `<time datetime="${escape(iso)}">${escape(iso.slice(0, 10))}</time>`;
 const isScore = v => Number.isInteger(v) && v >= 0 && v <= 100;
-const isDate = v => typeof v === 'string' && ISO.test(v) && new Date(v).toISOString().slice(0, 19) === v.slice(0, 19);
+const isDate = v => typeof v === 'string' && ISO.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 19) === v.slice(0, 19);
 
 /** Why the hero's numbers cannot be written from these records (empty when they can). */
 export function homeScoreProblems(report, witnessReports) {
