@@ -1,0 +1,70 @@
+{
+  "format": "odin-claim-check",
+  "version": 1,
+  "id": "claim-check-001",
+  "slug": "jsonrepair-fixes",
+  "fixture": false,
+  "label": "Check your tool's claim",
+  "status": "pre-registered",
+  "authoredOn": "2026-12-06",
+  "notBefore": "The first counted run starts only after this file and its pin are merged to main. The merge is the freeze: nothing in this record, its corpus or its pins may change afterwards; a later change is a new, dated amendment, published first.",
+  "claim": {
+    "text": "jsonrepair 3.15.0 says it can fix 18 kinds of broken JSON, listed in its readme. We check that claim as written: for each listed issue, three inputs broken in exactly that way, and whether the output parses to the intended value.",
+    "source": {
+      "what": "The package readme, as published in jsonrepair 3.15.0 on npm",
+      "file": "README.md",
+      "sha256": "b2ec89a6477daac86e5b029aa80d32b9964f433b243970625c826d643ef64440",
+      "quote": "The following issues can be fixed:\n\n- Add missing quotes around keys\n- Add missing escape characters\n- Add missing commas\n- Add missing closing brackets\n- Repair truncated JSON\n- Replace single quotes with double quotes\n- Replace special quote characters like `“...”`  with regular double quotes\n- Replace special white space characters with regular spaces\n- Replace Python constants `None`, `True`, and `False` with `null`, `true`, and `false`\n- Strip trailing commas\n- Strip comments like `/* ... */` and `// ...`\n- Strip fenced code blocks like `` ```json`` and `` ``` ``\n- Strip ellipsis in arrays and objects like `[1, 2, 3, ...]`\n- Strip JSONP notation like `callback({ ... })`\n- Strip escape characters from an escaped string like `{\\\"stringified\\\": \\\"content\\\"}`\n- Strip MongoDB data types like `NumberLong(2)` and `ISODate(\"2012-12-19T06:01:17.171Z\")`\n- Concatenate strings like `\"long text\" + \"more text on next line\"`\n- Turn newline delimited JSON into a valid JSON array, for example:\n    ```\n    { \"id\": 1, \"name\": \"John\" }\n    { \"id\": 2, \"name\": \"Sarah\" }\n    ```"
+    }
+  },
+  "tool": {
+    "name": "jsonrepair",
+    "kind": "npm-function",
+    "package": "jsonrepair",
+    "version": "3.15.0",
+    "entry": "lib/esm/index.js",
+    "export": "jsonrepair",
+    "licence": "ISC",
+    "termsRef": "jsonrepair",
+    "integrity": "sha512-wy8OTjwsJwQRnQJkKnMJJ9vcytRdBPAgIF/Hy6+s1dAj42BHMKiyL8JzEieIl3JY7idt8eyHwBWTO8mh/+mtwA==",
+    "sha256": "038b3d8bb611a0a9c297ee2764ea24c6dd6e5e7664064beabed61508d35a3a0d",
+    "path": null
+  },
+  "corpus": {
+    "file": "experiments/jsonrepair-fixes/corpus.json",
+    "sha256": "28ea27a92321eac441196fb3cc7b105184f63d4288da48a9d36685e418fd20a4",
+    "cases": 54,
+    "classes": 18,
+    "authoredBy": "Written by Odin on 2026-12-06 from the readme's list alone, three inputs per listed issue, before any run: the tool was not run on any of them.",
+    "boundary": "Short, hand-written inputs, each plainly inside one listed issue. One case whose repair could fairly go two ways (a truncated number) accepts both values. It is not a sample of real language-model output."
+  },
+  "metric": {
+    "id": "parses-to-an-accepted-value",
+    "text": "A case is fixed when the tool's output parses as JSON and the value equals one of the values the corpus accepts for that case, compared as canonical JSON. An exception, a non-text output or output that does not parse is not fixed."
+  },
+  "thresholds": {
+    "heldAtLeast": 49,
+    "refutedBelow": 41,
+    "classHeldAtLeast": 2,
+    "classRefutedAtMost": 0
+  },
+  "decision": {
+    "held": "At least 49 of the 54 cases fixed, and at least 2 of 3 in every listed issue.",
+    "refuted": "Fewer than 41 of the 54 cases fixed, or a listed issue fixed in none of its three cases, though the readme says it can fix that issue.",
+    "inconclusive": "Anything in between. The page then says which listed issues fell short."
+  },
+  "stopRule": "One counted run, on a GitHub-hosted ubuntu-latest runner from main, over all 54 cases in corpus order, once. No case is dropped, re-run or re-scored after the run. If the runner fails before it writes a record, it may be started again at most twice, each attempt kept in the workflow history; after that the verdict is inconclusive. One repeat on workflow dispatch is for reproduction only: its recordHash is compared and listed, and never replaces the counted verdict.",
+  "spendEnvelope": {
+    "modelCalls": 0,
+    "paidServices": "none",
+    "text": "No model call and no paid service: two GitHub-hosted ubuntu-latest jobs (the counted run and one repeat), with the cases run offline in the pinned image."
+  },
+  "runner": {
+    "machineClass": "ubuntu-latest",
+    "image": "node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee",
+    "network": "none",
+    "text": "One GitHub-hosted ubuntu-latest job of the claim-check workflow. npm pack fetches the pinned package on the host, and its registry integrity and its file pin are checked; then the cases run in the pinned Node 22 image with docker run --network none. The image digest was read from a local image store on 2026-12-06; the pull request that freezes this record pulls it by digest in CI before the merge."
+  },
+  "doesNotEstablish": "It does not establish how jsonrepair does on JSON broken in ways the readme does not list, on real language-model output, on large or streamed documents, or how fast it is. It does not establish that a repair is what a user meant beyond the values this corpus accepts, or anything about another version. The corpus is ours: 54 short inputs written from the readme, three per listed issue; other inputs could give another count.",
+  "prediction": "Held. We expect most listed issues fixed in all three cases. The cases we are least sure of are the unescaped inner quotes (me3), the truncated string (tr3) and the concatenation across a line break (sc2). Written down so the result can contradict it."
+}
