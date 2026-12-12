@@ -232,7 +232,10 @@ export function addFilmFallbacks({ distDir = 'dist', root = 'site', written = ne
       if (committed.split(home.player).length !== 2) problems.push(`${home.page}: the committed page does not carry the pinned home player exactly once, unpaired`);
     }
   }
-  if (!paired.problems.length) {
+  // Written only when neither the dist home page nor the committed page is refused, so a pass refused on either leaves
+  // dist/index.html as it found it. `problems` holds only those two sets here; the dist scan below adds the rest, after
+  // the write.
+  if (!problems.length) {
     if (paired.html !== before) writeFileSync(homeFile, paired.html);
     if (!expected.has(home.page)) expected.set(home.page, new Map());
     expected.get(home.page).set(home.webm, (expected.get(home.page).get(home.webm) ?? 0) + 1);

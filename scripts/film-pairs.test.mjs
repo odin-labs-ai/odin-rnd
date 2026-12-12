@@ -153,6 +153,8 @@ test('the home page carries its pinned player exactly once, and the dist pass ad
       for (const home of [PAIRED_HOME, HOME_PAGE]) {
         writeFileSync(join(dist, 'index.html'), home);
         assert.throws(() => addFilmFallbacks({ distDir: dist, root, written: wrote(), home: HOME_FIXTURE }), pattern, `${label}, dist ${home === PAIRED_HOME ? 'already paired' : 'unpaired'}`);
+        // A pass refused on the committed page leaves dist/index.html as it found it: no MP4 source is written first.
+        assert.equal(readFileSync(join(dist, 'index.html'), 'utf8'), home, `${label}, dist ${home === PAIRED_HOME ? 'already paired' : 'unpaired'}: dist/index.html unchanged`);
       }
     } finally { rmSync(root, { recursive: true, force: true }); rmSync(dist, { recursive: true, force: true }); }
   }
