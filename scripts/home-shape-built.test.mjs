@@ -394,14 +394,12 @@ test('both agent guides cite the dated measurements in the published data, in di
   const guide = JSON.parse(read('agents.json'));
   const markdown = read('llms.txt');
   const lines = markdown.split('\n').filter(line => line.startsWith('- '));
-  // The pilot tools with no dated data file on this site are left out by name, and only those.
+  // Only the named tools can appear as quickstarts while they lack a witness record.
   assert.deepEqual([...unrecordedTools].sort(),
     ['agent-checks-mcp', 'pgvector-filter-recall', 'recommendation-tracker', 'search-settle-meter', 'verify-before-done-search']);
   for (const key of unrecordedTools) assert.equal(toolGuide[key]?.group, 'Odin tools', key);
-  // The exclusion holds only while no witness record names the tool; a record alone does not list it.
-  // Synthetic records (never the published ones) show
-  // both sides: with a record and no measure the build stops; with a record and a measure the tool is listed in both
-  // guides with its dated result. A measure registered for the check is removed again, and any existing one restored.
+  // A synthetic witness without a measure stops the build. With a measure, the tool moves from the quickstarts
+  // to the dated results in both guides.
   const experiments = JSON.parse(read('data/experiments.json'));
   const witnesses = projects.map(key => JSON.parse(read(`data/witnesses/${key}.json`)));
   for (const key of unrecordedTools) {
@@ -416,6 +414,7 @@ test('both agent guides cite the dated measurements in the published data, in di
     try {
       const synthetic = agentGuide(experiments, [...witnesses, record], guide.generatedAt);
       const listed = synthetic.tools.find(tool => tool.name === toolGuide[key].title);
+      assert.ok(!synthetic.quickstarts.some(tool => tool.name === listed?.name), key);
       assert.equal(listed?.latestResult.recordedAt, record.completedAt, key);
       assert.equal(listed?.latestResult.text, '1 of 2 transition checks passed.', key);
       const row = `- [${listed.name}](${listed.url}): ${listed.checks} [Recorded ${record.completedAt}](${listed.latestResult.dataUrl}): 1 of 2 transition checks passed.`;
@@ -429,6 +428,18 @@ test('both agent guides cite the dated measurements in the published data, in di
     .filter(([key, tool]) => tool.group === 'Odin tools' && !(unrecordedTools.has(key) && !witnesses.some(record => record.project === key)))
     .map(([, tool]) => tool);
   assert.deepEqual(guide.tools.map(tool => tool.name), tools.map(tool => tool.title));
+  const quickstarts = Object.entries(toolGuide)
+    .filter(([key]) => unrecordedTools.has(key) && !witnesses.some(record => record.project === key))
+    .map(([, tool]) => ({ name: tool.title, url: guide.site + tool.startHref, checks: tool.what + ' ' + tool.use }));
+  assert.deepEqual(guide.quickstarts, quickstarts);
+  if (quickstarts.length) {
+    const quickstartSection = markdown.split('## Tool quickstarts\n\n')[1]?.split('\n\n## ')[0];
+    assert.equal(quickstartSection, quickstarts.map(({ name, url, checks }) => `- [${name}](${url}): ${checks}`).join('\n'));
+  }
+  for (const { name, url } of quickstarts) {
+    const [page, anchor] = url.slice(guide.site.length).split('#');
+    assert.ok(anchor && read(page + 'index.html').includes(`id="${anchor}"`), name);
+  }
   assert.ok(markdown.startsWith('# Odin Labs R&D\n\n> ' + guide.summary));
   assert.ok(Number.isFinite(Date.parse(guide.generatedAt)));
   // The expected metric of each published witness tool, pinned here independently of the guide's own table.

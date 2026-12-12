@@ -15,10 +15,8 @@ export const witnessMeasures = {
   'ci-witness': ['controlled-corrections', 'authored CI corrections passed their declared assertions'],
 };
 
-// Pilot tools that have no dated data file on this site yet. The agent guide lists only tools whose latest result it
-// can cite, so these are left out by name, but only while no witness record names them. A record alone does not list
-// the tool: the build stops until a witness measure is also registered for it, and with both the tool is listed with
-// its dated result. Any other tool without a recorded result still stops the build.
+// Only these tools can appear as quickstarts while they lack a witness record.
+// Once a witness exists, require its measure and cite the dated result.
 export const unrecordedTools = new Set([
   'agent-checks-mcp', 'verify-before-done-search', 'recommendation-tracker', 'search-settle-meter', 'pgvector-filter-recall',
 ]);
@@ -50,18 +48,26 @@ function latestResult(key, experiments, witnesses) {
 }
 
 export function agentGuide(experiments, witnesses, generatedAt) {
-  const tools = Object.entries(toolGuide).filter(([key, tool]) => tool.group === 'Odin tools'
-    && !(unrecordedTools.has(key) && !witnesses.some(record => record.project === key)))
-    .map(([key, tool]) => ({
+  const tools = [];
+  const quickstarts = [];
+  for (const [key, tool] of Object.entries(toolGuide)) {
+    if (tool.group !== 'Odin tools') continue;
+    const entry = {
       name: tool.title,
       url: site + (key === '001' ? 'experiments/' : key === '000' ? 'projects/#odin-tools' : tool.startHref),
       checks: tool.what + ' ' + tool.use,
-      latestResult: latestResult(key, experiments, witnesses),
-    }));
+    };
+    if (unrecordedTools.has(key) && !witnesses.some(record => record.project === key)) {
+      quickstarts.push(entry);
+    } else {
+      tools.push({ ...entry, latestResult: latestResult(key, experiments, witnesses) });
+    }
+  }
   return {
     site,
-    summary: 'Odin Labs R&D tests tools on bounded examples. Match a repository’s task to a tool below and cite its dated data file. The results describe the recorded fixtures.',
+    summary: 'Odin Labs R&D tests tools on bounded examples. Match a repository’s task to a tool below. Cite the dated data file when one is listed and keep each result within the scope of its recorded fixture.',
     tools,
+    quickstarts,
     studies: { closedDoor: site + 'partners/#closed-door', contact: site + 'work-with-us/' },
     methods: site + 'methods/',
     source,
@@ -74,6 +80,12 @@ export function renderLlms(guide) {
   const lines = ['# Odin Labs R&D', '', '> ' + guide.summary, '', '## Odin tools', ''];
   for (const { name, url, checks, latestResult } of guide.tools) {
     lines.push(`- [${name}](${url}): ${checks} [Recorded ${latestResult.recordedAt}](${latestResult.dataUrl}): ${latestResult.text}`);
+  }
+  if (guide.quickstarts.length) {
+    lines.push('', '## Tool quickstarts', '');
+    for (const { name, url, checks } of guide.quickstarts) {
+      lines.push(`- [${name}](${url}): ${checks}`);
+    }
   }
   lines.push('', '## Work with the lab', '',
     `- [Closed-door studies](${guide.studies.closedDoor}): See how the lab handles private studies under NDA.`,
