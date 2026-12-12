@@ -19,7 +19,7 @@ export const witnessMeasures = {
 // can cite, so these are left out by name, but only while no witness record names them: once one does, the tool is
 // listed and its result is required. Any other tool without a recorded result still stops the build.
 export const unrecordedTools = new Set([
-  'agent-checks-mcp',
+  'agent-checks-mcp', 'recommendation-tracker', 'search-settle-meter', 'pgvector-filter-recall',
 ]);
 
 function required(value, what) {

@@ -14,6 +14,36 @@
       "date": "2026-12-09"
     },
     {
+      "key": "tool-pgvector-filter-recall",
+      "experiment": null,
+      "title": "pgvector filter recall",
+      "kind": "Tool",
+      "text": "A command-line probe that checks whether a filtered pgvector search returns what an exact scan returns, across scope sizes and index settings. Run it on a throwaway database; one laptop’s readings are indicative.",
+      "href": "projects/pgvector-filter-recall/",
+      "source": "projects/pgvector-filter-recall/",
+      "date": "2026-12-09"
+    },
+    {
+      "key": "tool-recommendation-tracker",
+      "experiment": null,
+      "title": "Recommendation tracker",
+      "kind": "Tool",
+      "text": "A command-line tool that asks models the same neutral tasks, once for advice and once as a coding agent setting up a project, and counts which products come back, release by release. A tool, not a result.",
+      "href": "projects/recommendation-tracker/",
+      "source": "projects/recommendation-tracker/",
+      "date": "2026-12-09"
+    },
+    {
+      "key": "tool-search-settle-meter",
+      "experiment": null,
+      "title": "Search settle meter",
+      "kind": "Tool",
+      "text": "A command-line tool that measures how long a new write takes to show up in your store’s search. One laptop’s readings are indicative; measure on the host that serves your users.",
+      "href": "projects/search-settle-meter/",
+      "source": "projects/search-settle-meter/",
+      "date": "2026-12-09"
+    },
+    {
       "key": "exp-021-results",
       "experiment": "EXP 021",
       "title": "Kill the database mid-session, does anyone notice?",
