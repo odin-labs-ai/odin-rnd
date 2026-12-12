@@ -126,6 +126,8 @@ test('each built page marks its own section current in the header, and only that
 const siteFooterOf = html => html.match(/<footer class="site-footer(?:"|\s[^"]*")[\s\S]*?<\/footer>/)?.[0];
 const prefixOf = rel => (rel === '404.html' ? SITE_ORIGIN : '../'.repeat(rel.split('/').length - 1));
 const partnersLinks = (footer, rel) => footer.split(`<a href="${prefixOf(rel)}partners/">Partners</a>`).length - 1;
+// Every Partners anchor in the footer, wherever it points: with partnersLinks at 1, a second one to the wrong place fails.
+const partnersAnchors = footer => footer.split('>Partners</a>').length - 1;
 
 test('the footer check holds only a real site footer with the site\'s own Partners link', () => {
   const real = '<footer class="site-footer"><div><a href="../partners/">Partners</a></div></footer>';
@@ -135,6 +137,9 @@ test('the footer check holds only a real site footer with the site\'s own Partne
   for (const href of ['https://evil.example/partners/', '../other/partners/', 'partners/', '../../partners/'])
     assert.equal(partnersLinks(`<footer class="site-footer"><div><a href="${href}">Partners</a></div></footer>`, 'labs/index.html'), 0, href);
   assert.equal(partnersLinks(`<footer class="site-footer"><a href="${SITE_ORIGIN}partners/">Partners</a></footer>`, '404.html'), 1, 'the 404 page links absolutely');
+  const twice = '<footer class="site-footer"><div><a href="../partners/">Partners</a><a href="../other/partners/">Partners</a></div></footer>';
+  assert.equal(partnersLinks(twice, 'labs/index.html'), 1, 'the correct link is still counted once');
+  assert.equal(partnersAnchors(twice), 2, 'the correct link plus a wrong-destination Partners link is refused');
 });
 
 test('the sitemap lists /journal/ and /projects/ directly before /find/, which stays last', () => {
@@ -155,6 +160,7 @@ test('wave 3, as built: one canonical nav on every page, journal/ and projects/ 
     const footer = siteFooterOf(html);
     assert.ok(footer, `${rel}: a site footer`);
     assert.equal(partnersLinks(footer, rel), 1, `${rel}: Partners once in the footer, linking this site's partners/ page`);
+    assert.equal(partnersAnchors(footer), 1, `${rel}: no other Partners link in the footer`);
   }
   const rows = page => [...readFileSync(join(dist, page), 'utf8').matchAll(/<li class="update-item" data-reveal><a href="\.\.\/([^"]+)">/g)].map(m => m[1]);
   const hrefsOf = type => index.items.filter(i => i.type === type).map(i => i.href).sort();
