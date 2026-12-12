@@ -425,8 +425,9 @@ export function renderLabProof(read, up = '../', { plain = false } = {}) {
   // Every finding on the home and the lab on a page carries its limit (plain-language home, 2026-11-16).
   const bare = config.claims.filter(c => typeof c.limit !== 'string' || !c.limit.trim()).map(c => c.id);
   if (bare.length) throw new Error(`site/${PAGES['one-pager'].config}: claim ${bare.join(', ')} has no limit`);
-  // The home says each finding shown was planned in writing before it ran: every claim's record must carry its
-  // pre-registration as evidence a committed file confirms (planProblem), not merely a key that starts with the word.
+  // Every claim must read a record whose experiment carries a committed, valid pre-registration (planProblem), not
+  // merely a key that starts with the word. The check is per record, not per measure: the claim's '#' fragment is
+  // dropped, so it does not bind the measure a claim cites to a measure the plan registered.
   if (typeof read.planProblem !== 'function') throw new Error(`site/${PAGES['one-pager'].config}: this reader cannot check pre-registrations (use siteReader)`);
   const unplanned = config.claims.map(c => [c.id, read.planProblem((c.record ?? '').split('#')[0])]).filter(([, why]) => why);
   if (unplanned.length) throw new Error(`site/${PAGES['one-pager'].config}: claim ${unplanned.map(([id]) => id).join(', ')} reads a record with no pre-registration (${unplanned.map(([, why]) => why).join('; ')})`);
@@ -548,6 +549,20 @@ export function elementEnd(html, at) {
   throw new Error(`unclosed <${name}> at ${at}`);
 }
 
+/** Whether `text` holds `quote` at a place whose edges are not glued to more digits: '2 tests' is not found in
+ *  '12 tests' or '1.2 tests'. Only the quote's two ends are checked: one that starts (ends) with a digit may not follow
+ *  (precede) a digit, nor a '.' or ',' that itself touches a digit; a sentence-ending '.' after a quote is fine. */
+export function quotedIn(text, quote) {
+  const digit = c => c !== undefined && c >= '0' && c <= '9';
+  for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1)) {
+    const end = at + quote.length;
+    if (digit(quote[0]) && (digit(text[at - 1]) || (/[.,]/.test(text[at - 1] ?? '') && digit(text[at - 2])))) continue;
+    if (digit(quote.at(-1)) && (digit(text[end]) || (/[.,]/.test(text[end] ?? '') && digit(text[end + 1])))) continue;
+    return true;
+  }
+  return false;
+}
+
 /** One part of an opening (a string, a segment, or a list of segments) as HTML; `ctx` carries the page and the glossary. */
 function renderSegments(read, part, ctx, where) {
   const segments = Array.isArray(part) ? part : [part];
@@ -574,7 +589,7 @@ function renderSegments(read, part, ctx, where) {
     }
     if (seg && typeof seg.quote === 'string') {
       if (!seg.quote.trim()) throw new Error(`${at}: empty quote`);
-      if (!ctx.pageText.includes(seg.quote)) throw new Error(`${at}: the page no longer says "${seg.quote}" (a quote must be the page's own words, verbatim)`);
+      if (!quotedIn(ctx.pageText, seg.quote)) throw new Error(`${at}: the page no longer says "${seg.quote}" (a quote must be the page's own words, verbatim)`);
       return link(escape(seg.quote));
     }
     if (seg?.value) return num(read, seg.value.source, seg.value.format, ctx.up);
@@ -654,8 +669,10 @@ const GITHUB_BLOB = 'https://github.com/odin-labs-ai/odin-rnd/blob/main/';
 
 /** Whether the page `html` at dist-relative `rel` links `target`: locally, or (a record) as its experiment file on GitHub. */
 export function pageLinks(html, rel, target) {
-  const local = [...html.matchAll(/\bhref="([^"#?]*)(?:[?#][^"]*)?"/g)].map(m => decodeRefs(m[1])).filter(h => h && !/^[a-z][a-z0-9+.-]*:/i.test(h)).map(h => resolveHref(rel, h));
+  // Only an <a> anchor outside an HTML comment counts: a commented-out link is no link.
+  const hrefs = [...String(html).replace(/<!--[\s\S]*?-->/g, ' ').matchAll(/<a\b[^>]*?\shref="([^"]*)"/gi)].map(m => m[1]);
+  const local = hrefs.map(h => decodeRefs(h.replace(/[?#][\s\S]*$/, ''))).filter(h => h && !/^[a-z][a-z0-9+.-]*:/i.test(h)).map(h => resolveHref(rel, h));
   if (local.includes(target)) return true;
   const exp = /^data\/([a-z0-9-]+)\/(preregistration|results)\.json$/.exec(target);
-  return Boolean(exp) && html.includes(`href="${GITHUB_BLOB}experiments/${exp[1]}/${exp[2]}.json"`);
+  return Boolean(exp) && hrefs.includes(`${GITHUB_BLOB}experiments/${exp[1]}/${exp[2]}.json`);
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSERTS, fillClaim, frontierBlock, HOME_MARKER, num, placeHomeProof, renderEvidence, renderLabPages, planProblem, renderLabProof, renderProviderEconomics, siteReader, statesNumber } from './lab-pages.mjs';
+import { ASSERTS, fillClaim, frontierBlock, HOME_MARKER, num, pageLinks, placeHomeProof, renderEvidence, renderLabPages, planProblem, renderLabProof, renderOpening, renderProviderEconomics, siteReader, statesNumber } from './lab-pages.mjs';
 import { checkHomeProof } from './number-provenance.mjs';
 import { checkPage, recordProblem } from './number-provenance.mjs';
 import { createHash } from 'node:crypto';
@@ -386,4 +386,26 @@ test('home descriptions never claim blanket publication without the closed-door 
     assert.doesNotMatch(text, /every experiment (?:is )?published|results published whatever they show/i, `${key} description makes no blanket claim`);
   }
   assert.equal(descriptions.og, descriptions.twitter, 'og and twitter descriptions are identical');
+});
+
+// An opening's quote is found only where its ends are not glued to more digits (PR #371 review): '2 tests passing' is
+// not found on a page that says '12 tests passing' or '1.2 tests passing'.
+test('an opening quote whose leading digit is glued to a preceding digit or decimal point on the page is refused', () => {
+  const opening = { short: 'We asked a plain question. The answer was plain too.', found: [[{ quote: '2 tests passing' }]], why: 'It helps you choose.', limit: 'Our own cases.' };
+  const render = pageText => renderOpening(() => ({}), 'journal/x.html', opening, { pageText, up: '../' });
+  assert.throws(() => render('The run had 12 tests passing.'), /the page no longer says "2 tests passing"/);
+  assert.throws(() => render('The run had 1.2 tests passing.'), /the page no longer says "2 tests passing"/);
+  assert.match(render('The run had 2 tests passing.'), /2 tests passing/);
+  assert.match(render('Of 12 runs, 2 tests passing.'), /2 tests passing/, 'a later standalone occurrence still counts');
+});
+
+// A plan/result link must be a real anchor: an href inside an HTML comment is not a link (PR #371 review).
+test('pageLinks counts only <a> anchors outside HTML comments', () => {
+  const rel = 'journal/result.html';
+  const target = 'journal/plan.html';
+  assert.equal(pageLinks('<p>See the plan.</p><!-- <a href="plan.html">the plan</a> -->', rel, target), false, 'a commented-out anchor is no link');
+  assert.equal(pageLinks('<p>See <a class="x" href="plan.html">the plan</a>.</p>', rel, target), true, 'a real anchor is a link');
+  const blob = 'https://github.com/odin-labs-ai/odin-rnd/blob/main/experiments/review-frontier/preregistration.json';
+  assert.equal(pageLinks(`<!-- <a href="${blob}">the plan</a> -->`, rel, 'data/review-frontier/preregistration.json'), false, 'a commented-out GitHub anchor is no link');
+  assert.equal(pageLinks(`<a href="${blob}">the plan</a>`, rel, 'data/review-frontier/preregistration.json'), true, 'a GitHub anchor is a link');
 });
