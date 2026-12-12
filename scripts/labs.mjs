@@ -38,6 +38,7 @@ import { readFitMap, readQuestionSet, renderFitMap } from './lab-fit-map.mjs';
 import { readTiles, renderTile } from './lab-tiles.mjs';
 import { renderFlow } from './lab-flow.mjs';
 import { withLabRuns } from './lab-runs.mjs';
+import { withLabHealth } from './lab-health.mjs';
 import { PROOFS_PAGE, proofAnchor, proofProblems, renderProofs, SOURCE_KIND, sourceKind } from './lab-proofs.mjs';
 import { NOTES as BENCH_NOTES, renderBench } from './brain-bench.mjs';
 import { checkWeekFreshness, renderWeekSection, weekOf } from './lab-week.mjs';
@@ -459,5 +460,6 @@ export function renderLabPages(root = 'site', { requireBench = resolve(root) ===
  */
 export function renderLabs(root = 'site', options = {}) {
   // The runs' dates are checked against the build's own clock (as Lab 05's are), not a caller's `now`.
-  return withLabRuns(renderLabPages(root, options), root);
+  // The health page reads the same freshness clock, after the runs are attached to each card.
+  return withLabHealth(withLabRuns(renderLabPages(root, options), root), root);
 }

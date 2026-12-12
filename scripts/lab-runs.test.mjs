@@ -201,7 +201,8 @@ test('the published runs page: Lab 05\'s laptop run, its record linked, linked f
   assert.doesNotMatch(page, /org machine|daily/i);
   const index = pages['labs/index.html'];
   const { latest } = runState(readLabRuns()[0].runs);
-  assert.match(index, /<section class="company-section company-width" id="labs"[^>]*>.*<p class="lab-runs-link"><a href="runs\/">All lab runs, newest first<\/a><\/p>(<p class="lab-runs-link">[^]*?<\/p>)?<\/section>/s);
+  // scripts/lab-health.mjs adds its own link paragraph after these (withLabHealth, after withLabRuns).
+  assert.match(index, /<section class="company-section company-width" id="labs"[^>]*>.*<p class="lab-runs-link"><a href="runs\/">All lab runs, newest first<\/a><\/p>(<p class="lab-runs-link">[^]*?<\/p>)?(<p class="lab-health-link">[^]*?<\/p>)?<\/section>/s);
   // The card's link lands on the row of the run it shows, the lab's latest (the laptop re-run, until an org day lands).
   assert.match(index, new RegExp(`<p class="lab-provenance-more"><a href="runs/#${runAnchor(latest)}">This run in the list of all runs</a></p>`));
   assert.match(page, new RegExp(`<tr id="${runAnchor(latest)}">`));

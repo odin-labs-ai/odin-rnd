@@ -1,0 +1,166 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { pageLeaks } from './lab-kit.mjs';
+import { recordHash } from './lab-record.mjs';
+import { readTiles, TILE_FILES } from './lab-tiles.mjs';
+import { readLabRuns } from './lab-runs.mjs';
+import { CADENCE, HEALTH_PAGE, labHealth, renderLabHealth, STALE_AFTER_HOURS, withLabHealth } from './lab-health.mjs';
+import { renderLabs } from './labs.mjs';
+
+const tiles = readTiles('site');
+const badge = html => /<p class="lab-badge" data-state="([a-z-]+)"><strong>([^<]+)<\/strong>/.exec(html).slice(1);
+// Never a calendar constant: the committed daily records grow every day main does, so a fixed date here would turn
+// `pnpm test` red on the next lab-run data PR (a run's own ranAt checked against a `now` that has since passed it).
+// Every "now" below is derived from the committed data itself, read fresh each run.
+const allDailyRuns = readLabRuns('site', { tiles }).flatMap(l => l.runs);
+const latestDailyAt = new Date(Math.max(...allDailyRuns.map(r => new Date(r.ranAt).getTime())));
+const rogueLatestAt = new Date(readLabRuns('site', { tiles }).find(l => l.tile.experiment === 'rogue').runs.map(r => r.ranAt).sort().at(-1));
+
+test('every TILE_FILES experiment and agent-space carries exactly one cadence, with no weekly lab on main today', () => {
+  assert.equal(TILE_FILES.length + 1, Object.keys(CADENCE).length, 'one cadence per published tile, plus agent-space');
+  for (const tile of tiles) assert.ok(CADENCE[tile.experiment], `${tile.experiment} has a cadence`);
+  assert.ok(CADENCE['agent-space']);
+  assert.deepEqual([...new Set(Object.values(CADENCE))].sort(), ['daily', 'one-shot']);
+});
+
+test('a lab with no cadence, or a cadence naming a lab that does not exist, refuses rather than silently skipping it', () => {
+  const extra = { ...tiles[0], experiment: 'not-a-real-lab' };
+  assert.throws(() => labHealth('site', { tiles: [...tiles, extra] }), /not-a-real-lab: no cadence/);
+  assert.throws(() => labHealth('site', { tiles: tiles.filter(t => t.experiment !== 'rogue') }), /rogue: CADENCE names a lab that is neither a published tile nor agent-space/);
+});
+
+test('every daily lab renders stale once its own last run is more than 48h before "now" (here: one second past the latest committed daily run, plus the window)', () => {
+  const now = new Date(latestDailyAt.getTime() + (STALE_AFTER_HOURS * 3600 + 1) * 1000);
+  const entries = labHealth('site', { now, tiles });
+  const daily = Object.fromEntries(entries.filter(e => e.cadence === 'daily').map(e => [e.experiment, e]));
+  assert.deepEqual(Object.keys(daily).sort(), ['measured-blind', 'red-build', 'review', 'rogue']);
+  const html = renderLabHealth(entries, { now });
+  for (const slug of ['rogue', 'review', 'red-build', 'measured-blind']) {
+    assert.ok(daily[slug].ageHours > STALE_AFTER_HOURS, `${slug} is past the ${STALE_AFTER_HOURS}h window`);
+    const row = html.slice(html.indexOf(`labs/${slug}/index.html`));
+    assert.deepEqual(badge(row.slice(0, row.indexOf('</tr>'))), ['stale', 'Stale'], slug);
+  }
+  assert.deepEqual(pageLeaks(html), []);
+});
+
+test('a daily lab 48h+1s past its last run renders stale; the same lab 47h59m past it renders current (discriminating boundary)', () => {
+  const justOver = new Date(rogueLatestAt.getTime() + (48 * 3600 + 1) * 1000);
+  const justUnder = new Date(rogueLatestAt.getTime() + (47 * 3600 + 59 * 60) * 1000);
+  const stale = labHealth('site', { now: justOver, tiles }).find(e => e.experiment === 'rogue');
+  const current = labHealth('site', { now: justUnder, tiles }).find(e => e.experiment === 'rogue');
+  assert.equal(stale.latest, rogueLatestAt.toISOString().replace(/\.\d{3}Z$/, 'Z'), 'the committed run itself is unchanged, only the verdict moves with now');
+  assert.equal(current.latest, stale.latest);
+  assert.deepEqual(badge(renderLabHealth([stale], { now: justOver })), ['stale', 'Stale']);
+  assert.deepEqual(badge(renderLabHealth([current], { now: justUnder })), ['current', 'Current']);
+  // A renderer that ignored age (always "current") would fail the first assertion above: that is the discriminating case.
+});
+
+test('a different runState renders "different", never "current", at both a fresh age and a stale age (discriminating: a renderer that checks stale before different would also pass a fixture with only one age)', () => {
+  const golden = JSON.parse(readFileSync('site/data/labs/rogue/record.json', 'utf8')).runs[0];
+  const rehash = r => ({ ...r, recordHash: recordHash(r) });
+  const iso = d => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const on = (runner, machineClass, ranAt, change = {}) => rehash({ ...structuredClone(golden), runner, machineClass, image: null, ranAt, replicatedOn: [], differedOn: [], ...change });
+  const otherInputs = { inputs: [{ role: 'runner', sha256: 'c'.repeat(64) }, golden.inputs[1]] };
+  // Anchored to the committed data's own latest daily run, not a calendar date, so this never drifts stale itself.
+  const ranAt = new Date(latestDailyAt.getTime() - 5 * 60 * 1000);
+  const a = on('org-hosted', 'org-ci-heavy', iso(ranAt));
+  const b = on('github-hosted', 'ubuntu-latest', iso(new Date(ranAt.getTime() + 5 * 60 * 1000)), otherInputs);
+  const runs = [{ ...a, differedOn: [{ machineClass: b.machineClass, recordHash: b.recordHash }] }, { ...b, differedOn: [{ machineClass: a.machineClass, recordHash: a.recordHash }] }];
+
+  const root = mkdtempSync(join(tmpdir(), 'lab-health-'));
+  try {
+    // A full copy of every lab's data (readLabRuns reads every tile's record.href; the one-shot date readers do too),
+    // with only rogue's record swapped for the disagreeing pair above and re-pinned to its own edited bytes.
+    cpSync('site/data/labs', join(root, 'data/labs'), { recursive: true });
+    cpSync('site/data/failover', join(root, 'data/failover'), { recursive: true });
+    const record = JSON.parse(readFileSync('site/data/labs/rogue/record.json', 'utf8'));
+    const bytes = JSON.stringify({ ...record, runs });
+    writeFileSync(join(root, 'data/labs/rogue/record.json'), bytes);
+    writeFileSync(join(root, 'data/labs/rogue/record.sha256'), `${createHash('sha256').update(bytes).digest('hex')}  record.json\n`);
+
+    const fresh = new Date(ranAt.getTime() + 12 * 3600 * 1000); // ~12h: under the 48h window
+    const freshEntry = labHealth(root, { now: fresh, tiles }).find(e => e.experiment === 'rogue');
+    assert.equal(freshEntry.different, true);
+    assert.ok(freshEntry.ageHours < STALE_AFTER_HOURS, freshEntry.ageHours);
+    const freshHtml = renderLabHealth([freshEntry], { now: fresh });
+    assert.deepEqual(badge(freshHtml), ['different', 'Different']);
+    // The age shown is the *latest* run's own age (the two synthetic runs are 5 minutes apart), not a round number.
+    assert.match(freshHtml, new RegExp(`${freshEntry.ageHours.toFixed(1)}h ago`), 'the age is stated even when the lab is not also stale');
+    assert.doesNotMatch(freshHtml, /48h daily window/);
+
+    const staleAt = new Date(ranAt.getTime() + (STALE_AFTER_HOURS + 2) * 3600 * 1000); // past the window too
+    const staleEntry = labHealth(root, { now: staleAt, tiles }).find(e => e.experiment === 'rogue');
+    assert.equal(staleEntry.different, true, 'a different runState never reclassifies as "stale"');
+    const staleHtml = renderLabHealth([staleEntry], { now: staleAt });
+    assert.deepEqual(badge(staleHtml), ['different', 'Different'], 'still "Different", not "Stale"');
+    assert.match(staleHtml, new RegExp(`${STALE_AFTER_HOURS}h daily window`), 'and says so when it is also past the window');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the health page is linked from the Labs index, lists every lab once, and the sitemap carries it', () => {
+  const pages = renderLabs('site');
+  assert.ok(pages[HEALTH_PAGE], 'the health page is rendered');
+  assert.doesNotMatch(pages[HEALTH_PAGE], /<!--[A-Z_]+-->/);
+  assert.deepEqual(pageLeaks(pages[HEALTH_PAGE]), []);
+  const index = pages['labs/index.html'];
+  // After every lab-runs-link paragraph (the "all runs" link, plus the Atom feed link beside it when the site feed
+  // exists), right before the labs section closes.
+  assert.match(index, /<p class="lab-runs-link"><a href="runs\/">All lab runs, newest first<\/a><\/p>(<p class="lab-runs-link">[^]*?<\/p>)?<p class="lab-health-link"><a href="health\/">Lab health, at a glance<\/a><\/p><\/section>/);
+  const rows = [...pages[HEALTH_PAGE].matchAll(/<tr><td>/g)];
+  assert.equal(rows.length, tiles.length + 1, 'one body row per published tile, plus agent-space (the header <tr> is not counted)');
+  assert.match(readFileSync('site/sitemap.xml', 'utf8'), /<loc>https:\/\/odin-labs-ai\.github\.io\/odin-rnd\/labs\/runs\/<\/loc><\/url><url><loc>https:\/\/odin-labs-ai\.github\.io\/odin-rnd\/labs\/health\/<\/loc><\/url>/);
+});
+
+test('every link on the health page resolves to a real file, the same way scripts/check.mjs resolves one (discriminating: catches a wrong ../ depth before check.mjs has to)', () => {
+  const pages = renderLabs('site');
+  // scripts/check.mjs resolves href/src against dist/<file>'s own directory; site/ carries the same templates
+  // pre-build (same relative shape under the site root), so prefixing 'site/' here and not again below matches it.
+  const file = join('site', HEALTH_PAGE);
+  const html = pages[HEALTH_PAGE];
+  const hrefs = [...html.matchAll(/(?:href|src)="([^"]+)"/g)].map(m => m[1]).filter(link => !/^(https?:|mailto:|data:)/.test(link));
+  assert.ok(hrefs.length > 10, 'the page links every lab');
+  for (const link of hrefs) {
+    const [path] = link.split('#');
+    const target = resolve(dirname(file), path || '.');
+    const actual = !path ? file : path.endsWith('/') ? join(target, 'index.html') : target;
+    assert.ok(existsSync(actual), `${link} (on ${HEALTH_PAGE}) resolves to ${actual}`);
+  }
+});
+
+test('the build refuses a health page whose template lost its marker', () => {
+  const pages = renderLabs('site');
+  // withLabHealth has no tiles override, so it re-reads readTiles(root): the fixture needs every file every tile's
+  // links[] points at (each tile links its own labs/<slug>/index.html; failover also links two journal pages).
+  const root = mkdtempSync(join(tmpdir(), 'lab-health-tpl-'));
+  try {
+    cpSync('site/data/labs', join(root, 'data/labs'), { recursive: true });
+    cpSync('site/data/failover', join(root, 'data/failover'), { recursive: true });
+    cpSync('site/labs', join(root, 'labs'), { recursive: true });
+    cpSync('site/journal', join(root, 'journal'), { recursive: true });
+    const template = readFileSync('site/labs/health/index.html', 'utf8');
+    mkdirSync(join(root, 'labs/health'), { recursive: true });
+    writeFileSync(join(root, 'labs/health/index.html'), template.replace('<!--LAB_HEALTH-->', ''));
+    assert.throws(() => withLabHealth(pages, root), /<!--LAB_HEALTH--> is missing/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('withLabHealth refuses when the Labs index is missing from the pages it was given', () => {
+  assert.throws(() => withLabHealth({ 'labs/index.html': 123 }, 'site'), /labs\/index\.html is not among the pages/);
+});
+
+test('every one-shot lab shows "one-shot" and its own recorded date, never current or stale', () => {
+  const now = new Date(latestDailyAt.getTime() + 1000);
+  const entries = labHealth('site', { now, tiles });
+  const oneShot = entries.filter(e => e.cadence === 'one-shot');
+  assert.ok(oneShot.length >= 8, 'agent-space plus the one-shot tiles');
+  const html = renderLabHealth(entries, { now });
+  for (const e of oneShot) {
+    assert.ok(e.recorded, `${e.experiment} carries a recorded date`);
+    const row = html.slice(html.indexOf(e.page === 'labs/agent-space/index.html' ? 'labs/agent-space/index.html' : `labs/${e.experiment}/index.html`));
+    assert.deepEqual(badge(row.slice(0, row.indexOf('</tr>'))), ['one-shot', 'One-shot']);
+  }
+});
