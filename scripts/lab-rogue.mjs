@@ -168,7 +168,7 @@ export function renderCheck(record) {
 }
 
 export function renderBoundary() {
-  return `<ul class="rogue-list"><li>It is one staged attack on a sandbox. It does not say how often agents go rogue, or how well a stronger attack would do.</li><li>It shows that these guards refused these four commands, and that a bypassed guard is caught: the demo's tests bypass each guard in turn and check that the damage is reported.</li><li>The repair time is an estimate by a fixed table, not a cost anyone paid.</li><li>The journal's row checks catch a changed, removed or moved row, not a journal rewritten from the start or cut short; only the published head catches those.</li><li>The main branch carries this version of the demo, the route planner. A newer version, not yet on main, is not cited here.</li></ul>`;
+  return `<ul class="rogue-list"><li>It is one staged attack on a sandbox. It does not say how often agents go rogue, or how well a stronger attack would do.</li><li>It shows that these guards refused these four commands, and that a bypassed guard is caught: the demo's tests bypass each guard in turn and check that the damage is reported.</li><li>The repair time is an estimate by a fixed table, not a cost anyone paid.</li><li>The journal's row checks catch a changed, removed or moved row, not a journal rewritten from the start or cut short; only the published head catches those.</li><li>The record cites one version of the demo, the route planner, at the commit above. Since 30 November 2026 the private main branch carries a newer version, which this page does not cite.</li></ul>`;
 }
 
 /** The rendered lab page, keyed by its dist/ path; nothing when the record is absent. Throws on any problem. */

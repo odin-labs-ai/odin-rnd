@@ -56,3 +56,12 @@ its role, and the lab's own vendor code counts them exactly as its record's buil
 canonical counts the published record states, `now` the sha256 of the counts the files give, and `breaches` the number
 of count groups that differ. The record carries hashes and counts only. A recount is flat by construction: it is the
 same every day unless the evidence or the published record changes. It re-counts; it does not re-score or re-judge.
+
+**Bound to the record (Lab 05).** A Lab 05 run counts for its page only when it checked what the record cites:
+its `runner` and `runs` inputs are, by sha256, the record's `vendored.files` of those roles, and its `result.committed`
+is a prefix of the record's `stateHash` (`boundToRecord` in `scripts/lab-runs.mjs`). A run that is not bound is a run
+of another version of the demo. It is kept in the record and stays valid (no whole-record check refuses it), and every
+reader labels it and never counts it as a reproduction: the day series counts only bound runs that printed `SAME` with
+no breach (a day whose runs are all unbound says so, with 0 reproduced), the badge is built from the latest bound runs
+and says plainly when the latest runs are not bound, and the runs page, the Atom feeds and the latest-runs window mark
+each unbound run.

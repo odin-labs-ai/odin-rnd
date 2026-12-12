@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { family } from '../experiments/broker-same-model/lib.mjs';
 import { refusal } from './provider-terms.mjs';
-import { catalogueDiff, displayNames, isoWeek, normaliseCatalogue, PAGE, PROBE, probe, readTerms, renderPage, summarise, weeks } from './broker-probe.mjs';
+import { catalogueDiff, diffRecord, displayNames, isoWeek, normaliseCatalogue, PAGE, PROBE, probe, readTerms, renderPage, summarise, weeks } from './broker-probe.mjs';
 
 // No network: every broker answer below is a recorded shape (vp-grow-odin-r-d bundle-2 WO-04).
 const reply = (status, body) => ({ status, text: async () => JSON.stringify(body) });
@@ -48,6 +48,48 @@ test('the probe records every keyed broker, marks an unkeyed one, and finds a 5x
   const snap = JSON.parse(readFileSync(join(dataDir, 'catalogue', 'requesty.json'), 'utf8'));
   assert.equal(snap.models['openai/gpt-4o-mini'].in, 0.15);
   assert.ok(!JSON.stringify(r).includes('k1') && !JSON.stringify(r).includes('k2'), 'no key value in the record');
+});
+
+test('a catalogue change of more than fifty models in each list is recorded with every id, none cut', async t => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'broker-probe-test-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const id = (p, i) => `${p}/m${String(i).padStart(3, '0')}`;
+  const n = 73; // more than the fifty a record once kept per list
+  const before = {}, served = [];
+  for (let i = 0; i < n; i++) {
+    before[id('gone', i)] = { in: 1, out: 1, currency: 'USD' };
+    before[id('kept', i)] = { in: 1, out: 1, currency: 'USD' };
+    served.push({ id: id('kept', i), pricing: { prompt: '0.000002', completion: '0.000002' } }, { id: id('new', i), pricing: { prompt: '0', completion: '0' } });
+  }
+  mkdirSync(join(dataDir, 'catalogue'));
+  writeFileSync(join(dataDir, 'catalogue', 'openrouter.json'), JSON.stringify({ models: before }));
+  const inner = fakeFetch();
+  const fetchImpl = async (url, init) => (url.endsWith('/models') ? reply(200, { data: served }) : inner(url, init));
+  const open = { benchmarking: 'allowed', nameUse: 'plain-text', founderReview: { required: false }, readBy: 'human', name: 'X' };
+  const r = await probe({ week: '2026-W43', env: { BROKER_PROBE_OPENROUTER_KEY: 'k1' }, fetchImpl, dataDir, terms: { providers: { openrouter: open } } });
+  const d = r.brokers.openrouter.catalogue.diff;
+  const expected = catalogueDiff(before, normaliseCatalogue({ data: served }));
+  assert.deepEqual([d.added, d.removed, d.repriced], [n, n, n]);
+  assert.deepEqual(d.addedIds, expected.added);
+  assert.deepEqual(d.removedIds, expected.removed);
+  assert.deepEqual(d.repricedIds, expected.repriced.map(x => x.id));
+  for (const k of ['added', 'removed', 'repriced']) assert.equal(d[`${k}Ids`].length, d[k], `${k}Ids holds every id its count counts`);
+  assert.equal(diffRecord(null), null, 'no earlier snapshot, no diff');
+});
+
+test('every committed week lists every id its catalogue counts: no list is cut', () => {
+  const recorded = weeks();
+  assert.ok(recorded.length > 0);
+  for (const r of recorded) for (const [b, e] of Object.entries(r.brokers)) {
+    const d = e.catalogue?.diff;
+    if (!d) continue;
+    for (const k of ['added', 'removed', 'repriced']) {
+      const ids = d[`${k}Ids`];
+      assert.ok(Array.isArray(ids), `${r.week} ${b}: ${k}Ids is a list`);
+      assert.equal(ids.length, d[k], `${r.week} ${b}: ${k} counts ${d[k]} but ${k}Ids holds ${ids.length}`);
+      assert.equal(new Set(ids).size, ids.length, `${r.week} ${b}: ${k}Ids has no repeat`);
+    }
+  }
 });
 
 test('catalogue normalisation handles both catalogue shapes and keeps the currency', () => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fitMapProblems, pinFor, pinProblems, readFitMap, renderFitMap, VERDICT_WORDS, withFailoverResults } from './lab-fit-map.mjs';
 import { vendor } from './vendor-fit-map.mjs';
@@ -54,6 +54,8 @@ test('the committed fit map passes the build gate and shows the five published f
   assert.equal((html.match(/class="fit-pending">Pending</g) ?? []).length, 5);
   // The feed-check basis shows on exactly the two feed-decided verdicts (F2b and components) of the published Lab 03,
   // and a record without its results digest is refused before it can render (review 2bb1b73a item 39; see the next test).
+  // Each scenario row is checked on its own, so a label moved to another row fails here (review be20adea item 39).
+  assert.deepEqual(feedCheckRows(html), FEED_CHECK_ROWS);
   assert.equal((html.match(/<span class="fit-none">On the feed check<\/span>/g) ?? []).length, 2);
   assert.match(html, /5 of 10 scenarios, across the 3 comparisons below, have a verdict so far\./);
   assert.match(html, /<th scope="col">Predictions, frozen before the run<\/th>/);
@@ -64,6 +66,52 @@ test('the committed fit map passes the build gate and shows the five published f
   const raw = readFileSync('site/data/labs/fit-map.json', 'utf8');
   for (const leak of ['.ai/', 'PREREG', 'DESIGN.md', 'RESULT.json', 'lab02-', '"dir"', 'odin_rnd', 'this_pc', 'Mac']) assert.ok(!raw.includes(leak) && !html.includes(leak), leak);
 });
+
+// Every scenario row of every lab table, in order, as [lab heading, scenario, whether the row carries the feed-check
+// basis]. The basis belongs on Lab 03's F2b and components rows and nowhere else.
+const FEED_CHECK = '<span class="fit-none">On the feed check</span>';
+function feedCheckRows(html) {
+  const rows = [];
+  for (const [, heading, body] of html.matchAll(/<h3 id="fit-\d+">(?:<a [^>]*>)?([^<:]+):[\s\S]*?<\/h3>([\s\S]*?)(?=<h3 id="fit-|$)/g))
+    for (const [, scenario, cells] of body.matchAll(/<tr><th scope="row"><span class="technical">([^<]+)<\/span>[^<]*<\/th>([\s\S]*?)<\/tr>/g))
+      rows.push([heading, scenario, cells.split(FEED_CHECK).length - 1]);
+  return rows;
+}
+const FEED_CHECK_ROWS = [...committed.labs.flatMap(lab => lab.cells.map(cell => [lab.lab, cell.scenario, lab.lab === 'Lab 03' && ['F2b', 'components'].includes(cell.scenario) ? 1 : 0]))];
+
+test('the feed-check row check binds each label to its own scenario row', () => {
+  const html = renderFitMap(committed);
+  assert.equal(FEED_CHECK_ROWS.length, 10);
+  assert.equal(FEED_CHECK_ROWS.filter(([, , n]) => n).length, 2);
+  // A label moved from F2b to F1 keeps the page-wide count at two; the per-row check refuses it.
+  const f2b = html.match(/<tr><th scope="row"><span class="technical">F2b<\/span>[\s\S]*?<\/tr>/)[0];
+  const f1 = html.match(/<tr><th scope="row"><span class="technical">F1<\/span>[\s\S]*?<\/tr>/g).find(row => !row.includes(FEED_CHECK) && html.indexOf(row) > html.indexOf('id="fit-1"'));
+  const moved = html.replace(f2b, f2b.replace(FEED_CHECK, '')).replace(f1, f1.replace('</td>', `${FEED_CHECK}</td>`));
+  assert.equal(moved.split(FEED_CHECK).length - 1, 2, 'the page-wide count is unchanged');
+  assert.notDeepEqual(feedCheckRows(moved), FEED_CHECK_ROWS, 'the moved label is caught');
+});
+
+test('a published failover result needs its own Lab 03 row on its pre-registration page: missing, renamed or retargeted is refused', () => {
+  const cases = [
+    // Retargeted to the (valid) results-study page with the verdicts blanked: nothing else would catch it.
+    [map => { const lab = map.labs[1]; lab.page = 'journal/failover-results.html'; map.vendored.transform[1].page = lab.page; lab.stage = 'frozen, not yet published';
+      for (const cell of lab.cells) { cell.verdict = null; cell.result = null; } delete map.vendored.failoverResultsSha256; },
+      /Lab 03 links "journal\/failover-results\.html", not its pre-registration journal\/failover-pre-registration\.html/],
+    [map => { map.labs.splice(1, 1); map.vendored.transform.splice(1, 1); }, /needs exactly one Lab 03 row to show them \(found 0\)/],
+    [map => { map.labs[1].lab = 'Lab 05'; map.vendored.transform[1].as = 'Lab 05'; }, /needs exactly one Lab 03 row to show them \(found 0\)[\s\S]*is the page of Lab 05, not of Lab 03 alone/],
+    [map => { map.labs[1].page = null; map.vendored.transform[1].page = null; }, /Lab 03 links null, not its pre-registration/],
+  ];
+  for (const [edit, expected] of cases) {
+    const map = structuredClone(committed);
+    edit(map);
+    assert.match(fitMapProblems(map).join('\n'), expected, String(expected));
+  }
+});
+
+// A site root before EXP 021 was published (no data/failover/results.json): the synthetic fit maps below model that stage.
+const PRE = join(temp, 'site-pre-exp021');
+mkdirSync(PRE, { recursive: true });
+cpSync('site/journal', join(PRE, 'journal'), { recursive: true });
 
 test('EXP 021 publication rejects a stale stage, substituted verdict or stale result digest', () => {
   for (const edit of [
@@ -93,7 +141,7 @@ test('vendoring is reproducible byte for byte and records every change it makes'
     '--as', 'Lab 02 (v1.1)=Lab 03', '--title', 'Lab 02 (v1.1)=Failover', '--as', 'Lab 03=Lab 04', '--title', 'Lab 03=The company store'], { encoding: 'utf8' });
   assert.equal(cli, once);
   const record = JSON.parse(once);
-  assert.deepEqual(fitMapProblems(record), []);
+  assert.deepEqual(fitMapProblems(record, PRE), []);
   assert.deepEqual(record.vendored.renamed.map(r => [r.fromSha256, r.to]), ['this_pc', 'mongodb_advocate', 'postgres_advocate'].map((k, i) => [createHash('sha256').update(k).digest('hex'), ['lab', 'mongodbAdvocate', 'postgresAdvocate'][i]]));
   assert.deepEqual(record.vendored.reworded, [{ field: 'rule', fromSha256: createHash('sha256').update('RESULT.json').digest('hex'), to: 'result record' }]);
   assert.deepEqual(record.labs[0].published, { commit: hex(40, 'b'), pr: 76 });
@@ -129,9 +177,9 @@ test('the vendor refuses what it does not know: a field, a predictor, a status, 
   assert.match(renderFitMap(record), /<a class="fit-verdict" href="\.\.\/data\/mongodb-home-ground\/results\.json">Both fit<\/a>/);
   // A lab page, or another experiment's results, is not this cell's result.
   const other = vendor({ commit: COMMIT, fileBytes: bytes(filled), ...mapping, result: { 'Lab 02 (v1.1)/F1': 'labs/agent-space/' } });
-  assert.match(fitMapProblems(other).join(), /labs\/agent-space\/ is not an experiment's published results record/);
+  assert.match(fitMapProblems(other, PRE).join(), /labs\/agent-space\/ is not an experiment's published results record/);
   const elsewhere = vendor({ commit: COMMIT, fileBytes: bytes(filledHome), ...mapping, result: { 'EXP 020/S1': 'data/blueprint-floor/results.json' } });
-  assert.match(fitMapProblems(elsewhere).join(), /is not the results of this lab's own experiment/);
+  assert.match(fitMapProblems(elsewhere, PRE).join(), /is not the results of this lab's own experiment/);
 });
 
 test('the build refuses a hand edit, an unknown verdict, a cell and its result out of step, and a link or text that may not be public', () => {
@@ -159,7 +207,7 @@ test('the build refuses a hand edit, an unknown verdict, a cell and its result o
   ];
   for (const [edit, expected] of cases) {
     const r = structuredClone(base); edit(r);
-    assert.match(fitMapProblems(r).join('\n'), expected, String(expected));
+    assert.match(fitMapProblems(r, PRE).join('\n'), expected, String(expected));
   }
   // The same gate runs in the build: a committed file that fails it throws.
   const root = join(temp, 'site');
@@ -193,7 +241,7 @@ test('the pin is a separate file: a hand edit of the data, even one that keeps i
   for (const edit of edits) {
     const r = structuredClone(base); edit(r);
     const b = Buffer.from(`${JSON.stringify(r, null, 1)}\n`);
-    assert.deepEqual(fitMapProblems(r), [], 'the edit alone is a valid record');
+    assert.deepEqual(fitMapProblems(r, PRE), [], 'the edit alone is a valid record');
     assert.match(pinProblems(b, r, pin).join('\n'), /fileSha256 is .* the pin in scripts\/fit-map\.pin\.json says/);
   }
   assert.match(pinProblems(good, base, null).join('\n'), /the pin in scripts\/fit-map\.pin\.json says undefined/);
@@ -207,4 +255,47 @@ test('the pin is a separate file: a hand edit of the data, even one that keeps i
     '--as', 'EXP 020=EXP 020', '--title', 'EXP 020=Home ground', '--page', 'EXP 020=journal/mongodb-home-ground-pre-registration.html',
     '--as', 'Lab 02 (v1.1)=Lab 03', '--title', 'Lab 02 (v1.1)=Failover', '--as', 'Lab 03=Lab 04', '--title', 'Lab 03=The company store']);
   assert.deepEqual(pinProblems(out, JSON.parse(out), JSON.parse(readFileSync(pinOut, 'utf8'))), []);
+});
+
+// The refresh command documented in scripts/vendor-fit-map.mjs, run exactly as written by a shell in a disposable copy
+// (review be20adea NEW-P1: a two-step "> /tmp/x" then "mv" emptied the map when the pin check refused an edit).
+test('the documented EXP 021 refresh replaces the map only on success: a refused pin check keeps its bytes', () => {
+  const header = readFileSync('scripts/vendor-fit-map.mjs', 'utf8').split('\nimport ')[0];
+  const at = header.indexOf('// To refresh only EXP 021 verdicts');
+  assert.ok(at >= 0, 'the refresh is documented');
+  // The command block: the indented comment lines directly after the paragraph that introduces it.
+  const after = header.slice(at).split('\n');
+  const first = after.findIndex(line => line.startsWith('//   '));
+  const end = after.findIndex((line, i) => i > first && !line.startsWith('//   '));
+  const lines = after.slice(first, end).map(line => line.slice('//   '.length));
+  assert.equal(lines.length, 1, 'the refresh is one command line');
+  const command = lines[0];
+  assert.match(command, /&& mv /, 'the move runs only after the vendor succeeds');
+  const work = mkdtempSync(join(tmpdir(), 'lab-fit-map-refresh-'));
+  try {
+    cpSync('scripts', join(work, 'scripts'), { recursive: true });
+    mkdirSync(join(work, 'site/data/labs'), { recursive: true });
+    mkdirSync(join(work, 'site/data/failover'), { recursive: true });
+    cpSync('site/data/failover/results.json', join(work, 'site/data/failover/results.json'));
+    const map = join(work, 'site/data/labs/fit-map.json'), pin = join(work, 'scripts/fit-map.pin.json');
+    const run = () => spawnSync('/bin/sh', ['-c', command], { cwd: work, encoding: 'utf8' });
+    // A hand edit the pin does not cover: the vendor refuses, the edited map and the pin stay byte for byte.
+    const edited = Buffer.from(readFileSync('site/data/labs/fit-map.json', 'utf8').replace('"both-fit, leaning postgres-fits"', '"postgres-fits"'));
+    assert.notDeepEqual(edited, readFileSync('site/data/labs/fit-map.json'), 'the edit changes the map');
+    writeFileSync(map, edited);
+    const pinBefore = readFileSync(pin);
+    const refused = run();
+    assert.notEqual(refused.status, 0, 'the documented refresh fails');
+    assert.match(refused.stderr, /fileSha256 is .* the pin in scripts\/fit-map\.pin\.json says/);
+    assert.deepEqual(readFileSync(map), edited, 'the refused refresh keeps the map\'s bytes');
+    assert.deepEqual(readFileSync(pin), pinBefore, 'and the pin\'s');
+    // The committed map refreshes to itself: the same bytes, the same pin.
+    cpSync('site/data/labs/fit-map.json', map);
+    const ok = run();
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.deepEqual(readFileSync(map), readFileSync('site/data/labs/fit-map.json'));
+    assert.deepEqual(readFileSync(pin), readFileSync('scripts/fit-map.pin.json'));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 });
