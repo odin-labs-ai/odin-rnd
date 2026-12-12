@@ -99,7 +99,19 @@
             "openai/gpt-5.5-pro:batch",
             "openai/gpt-5.5:batch",
             "openai/gpt-5.6-cyber",
-            "openai/o3:batch"
+            "openai/o3:batch",
+            "qwen/qwen4-35b-a3b",
+            "recursive/flint-v1.1:free",
+            "sakana/sakana-namazu",
+            "scaledown/toolcall:free",
+            "stealth/tinsel-alpha",
+            "stepfun/step-5",
+            "tngtech/deepseek-r1t2-chimera",
+            "upstage/solar-mini-4-5",
+            "upstage/solar-pro-4-contributor",
+            "xiaomi/mimo-v2.6-flash-mopd",
+            "z-ai/glm-5.3-flash:tee",
+            "z-ai/glm-5.4"
           ],
           "removedIds": [
             "anthracite-org/magnum-v4-72b",
@@ -193,7 +205,17 @@
             "qwen/qwen3.6-35b-a3b",
             "qwen/qwen3.8-27b",
             "reflection/beam-1.0-501b-a23b",
-            "ricursiveai/ripple-65b-preview"
+            "ricursiveai/ripple-65b-preview",
+            "tencent/hy3",
+            "tencent/hy4",
+            "tencent/hy4-flash",
+            "thinkingmachines/inkling-2-mini",
+            "thinkingmachines/inkling-2-small",
+            "z-ai/glm-4.5-air",
+            "z-ai/glm-4.7",
+            "z-ai/glm-5.2",
+            "z-ai/glm-5.3",
+            "z-ai/glm-5.3-flash"
           ]
         },
         "probeModelPrices": {
