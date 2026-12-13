@@ -111,7 +111,14 @@
             "openai/o3:batch",
             "openai/o4-mini",
             "openai/o4-mini-high",
-            "openai/o4-mini:batch"
+            "openai/o4-mini:batch",
+            "poolside/laguna-s-2.1",
+            "poolside/laguna-s-2.1:free",
+            "poolside/laguna-xs-2.1",
+            "poolside/laguna-xs-2.1:free",
+            "qwen/qwen3-next-80b-a3b-thinking",
+            "sakana/sakana-namazu",
+            "upstage/solar-pro-3"
           ],
           "repricedIds": [
             "~deepseek/deepseek-flash-latest",
