@@ -99,7 +99,7 @@ export function renderRecordPage({ entry, slug, record, bytes, links, notes = []
   // Amendments published beside the record (data/<slug>/amendment-NN.json): each one's own title and date, as written,
   // and the file. The frozen record does not name its amendments, so without this list the page would show only the
   // record's original status (EXP 015: "not yet run") and not that a dated amendment withholds its results.
-  const amendmentList = amendments.map(a => `<li><a href="${up}${escape(a.href)}">${escape(a.label)} (JSON)</a>${a.date ? `, dated ${escape(a.date)}` : ''}${a.title ? `: ${escape(a.title)}` : ''}</li>`).join('');
+  const amendmentList = amendments.map(a => `<li><a href="${up}${escape(a.href)}">${escape(a.label)} (JSON)</a>${a.date ? `, dated ${escape(a.date)}` : ''}${a.title ? `: ${escape(a.title)}${/[.!?]$/.test(a.title) ? '' : '.'}` : ''}</li>`).join('');
   const amendmentSection = amendments.length ? `
       <h2 id="record-amendments-title">${amendments.length === 1 ? 'Its amendment' : 'Its amendments'}</h2>
       <p>Published after the record, each dated. The record itself is unchanged; an amendment states what it changes.</p>

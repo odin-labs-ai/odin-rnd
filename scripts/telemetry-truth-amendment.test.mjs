@@ -78,7 +78,7 @@ test('the EXP 015 record page lists its amendment with its own title and date', 
   const entry = { id: 'EXP 015', title: prereg.experiment.title, href: 'data/telemetry-truth/preregistration.json', stage: 'Pre-registered · 1 amendment', status: 'x' };
   const html = renderRecordPage({ entry, slug: 'telemetry-truth', record: prereg, bytes: readFileSync(`${dir}/preregistration.json`), links: { site: entry.href }, amendments });
   assert.ok(html.includes('<h2 id="record-amendments-title">Its amendment</h2>'));
-  assert.ok(html.includes(`<a href="../../data/telemetry-truth/amendment-01.json">Amendment 01 (JSON)</a>, dated 2026-12-13: ${amendment.title}</li>`));
+  assert.ok(html.includes(`<a href="../../data/telemetry-truth/amendment-01.json">Amendment 01 (JSON)</a>, dated 2026-12-13: ${amendment.title}.</li>`));
   const none = renderRecordPage({ entry, slug: 'telemetry-truth', record: prereg, bytes: readFileSync(`${dir}/preregistration.json`), links: { site: entry.href } });
   assert.ok(!none.includes('record-amendments-title'), 'a record with no amendment gets no section');
 });
