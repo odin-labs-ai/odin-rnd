@@ -95,12 +95,25 @@ test('numbered references match alternate spellings and retain related records',
   for (const q of ['EXP 005', 'EXP-005', 'exp5', 'exp‑5']) {
     assert.deepEqual(ids(filter(catalog, { q })), ['exp-005', 'update-exp-005-amendment-02', 'note-cafe'], q);
   }
-  for (const q of ['Lab 06', 'Lab 6', 'Lab-06', 'lab06']) {
+  for (const q of ['Lab 06', 'Lab 6', 'Lab-06', 'lab06', '(Lab 06)', 'Lab 06.']) {
     assert.deepEqual(ids(filter(catalog, { q })), ['lab-06', 'note-cafe'], q);
   }
   assert.deepEqual(ids(filter(catalog, { q: 'EXP‑005 amendment 02', type: ['update'] })), ['update-exp-005-amendment-02']);
   assert.deepEqual(ids(filter(catalog, { q: 'exp5 lab6' })), ['note-cafe']);
   assert.deepEqual(ids(filter(catalog, { q: 'lab06', topic: ['ci'] })), ['lab-06']);
+});
+
+test('experiment number searches include dated updates and shared recordings', () => {
+  const results = { type: 'update', id: 'update-exp-005-results', title: 'The result', summary: 'A new measurement.' };
+  const plan = { ...results, id: 'update-exp-005-preregistration', title: 'The plan' };
+  const recording = { ...results, id: 'update-exp-001-003-recorded', title: 'Three recorded recipes' };
+  const catalog = [results, plan, recording];
+  assert.deepEqual(ids(filter(catalog, { q: '(EXP-005)', type: ['update'] })), [results.id, plan.id]);
+  for (const q of ['EXP 001', 'exp2', 'EXP-003']) {
+    assert.deepEqual(ids(filter(catalog, { q })), [recording.id], q);
+  }
+  assert.deepEqual(filter(catalog, { q: 'exp-004' }), []);
+  assert.equal(numberLabel(results), '', 'extra references are for search');
 });
 
 test('the stage options omit Kind duplicates while saved stage links still filter', () => {

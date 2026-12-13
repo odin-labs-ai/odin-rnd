@@ -37,6 +37,15 @@ export function numberLabel(item) {
   return '';
 }
 
+// Experiment update keys carry either one experiment number or the bounds of a published range.
+function updateReferences(item) {
+  const match = item.type === 'update' && /^update-exp-(\d{3})(?:-(\d{3}))?-/.exec(item.id ?? '');
+  if (!match) return [];
+  const start = Number(match[1]);
+  const end = Number(match[2] ?? match[1]);
+  return Array.from({ length: end - start + 1 }, (_, offset) => `exp ${start + offset}`);
+}
+
 /** A fresh, empty parameter set. */
 export function emptyParams() {
   return { q: '', type: [], stage: [], outcome: [], topic: [], date: '' };
@@ -92,7 +101,7 @@ export function isEmpty(params) {
 
 /**
  * The items that match: every set facet must match (AND), any selected value within a facet may match (OR).
- * Numbered references match a complete experiment or lab number in the title, summary or label.
+ * Numbered references match a complete experiment or lab number in the title, summary, label or update key.
  * Other search words may appear anywhere in those fields or topics. Search ignores case and accents.
  * Input order is kept.
  */
@@ -100,7 +109,8 @@ export function filter(items, params = {}) {
   const clean = cleanParams(params);
   const query = normalize(clean.q);
   const references = Array.from(query.matchAll(NUMBERED_REFERENCE), referenceKey);
-  const words = query.replace(NUMBERED_REFERENCE, ' ').split(' ').filter(Boolean);
+  const words = query.replace(NUMBERED_REFERENCE, ' ').split(' ')
+    .filter(word => word && (!references.length || /[\p{L}\p{N}]/u.test(word)));
   const facet = (key, value) => !clean[key].length || clean[key].includes(value);
   return (Array.isArray(items) ? items : []).filter(item => {
     if (!item || typeof item !== 'object') return false;
@@ -111,7 +121,10 @@ export function filter(items, params = {}) {
     if (!query) return true;
     const fields = [item.title, item.summary, numberLabel(item)];
     if (references.length) {
-      const available = new Set(fields.flatMap(field => Array.from(normalize(field).matchAll(NUMBERED_REFERENCE), referenceKey)));
+      const available = new Set(updateReferences(item));
+      for (const field of fields) {
+        for (const match of normalize(field).matchAll(NUMBERED_REFERENCE)) available.add(referenceKey(match));
+      }
       if (!references.every(reference => available.has(reference))) return false;
     }
     const haystack = normalize([...fields, ...topics, ...topics.map(t => String(t).replace(/-/g, ' '))].join(' '));
