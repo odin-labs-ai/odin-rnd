@@ -113,9 +113,12 @@ test('a failed call is recorded by its class, so a 0/N week names its cause', ()
     { ok: false, status: 401 }, { ok: false, status: 401 }, { ok: false, status: 402 },
     { ok: false, status: 200 }, { ok: false, status: null, error: 'TimeoutError' }, { ok: false, status: 503 },
   ]);
-  assert.deepEqual(s.errorClasses, { '200-no-content': 1, '401': 2, '402': 1, '503': 1, TimeoutError: 1 });
+  assert.deepEqual({ ...s.errorClasses }, { '200-no-content': 1, '401': 2, '402': 1, '503': 1, TimeoutError: 1 });
   assert.equal(Object.values(s.errorClasses).reduce((a, b) => a + b, 0), s.attempted - s.ok);
-  assert.deepEqual(summarise([{ ok: true, status: 200, latencyMs: 5 }]).errorClasses, {});
+  assert.deepEqual({ ...summarise([{ ok: true, status: 200, latencyMs: 5 }]).errorClasses }, {});
+  const odd = summarise([{ ok: false, status: null, error: 'constructor' }, { ok: false, status: null, error: '__proto__' }, { ok: false, status: null, error: '__proto__' }]).errorClasses;
+  assert.deepEqual(Object.entries(odd), [['__proto__', 2], ['constructor', 1]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(odd)), JSON.parse('{"__proto__":2,"constructor":1}'));
 });
 
 test('a broker is named only when the terms record allows it; otherwise it gets a letter', () => {

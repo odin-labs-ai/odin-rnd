@@ -78,17 +78,22 @@ export function quantile(xs, q) {
   return s[Math.min(s.length - 1, Math.max(0, Math.ceil(q * s.length) - 1))];
 }
 
-/** Counts of the failed calls by class: the HTTP status ("401", "402", "429", ...), "200-no-content" for a 200
- * without a message, or the thrown error's name ("TimeoutError", "TypeError"). Keys are sorted; the key, never a
- * response body, is recorded, so a failure is diagnosable from the published record alone. */
+/** Counts of the failed calls by observed class: the HTTP status ("401", "402", "429", ...), "200-no-content" for
+ * a 200 whose body held no message, or the thrown error's name ("TimeoutError", "TypeError"). It reports the class
+ * that was observed, not a diagnosis: one class can cover several causes. Only the class is recorded, never a
+ * response body. Counted in a Map, so any error name (even "constructor" or "__proto__") is an ordinary key. */
 export function errorClasses(calls) {
-  const out = {};
+  const out = new Map();
   for (const c of calls) {
     if (c.ok) continue;
     const k = c.status == null ? String(c.error || 'error') : c.status === 200 ? '200-no-content' : String(c.status);
-    out[k] = (out[k] || 0) + 1;
+    out.set(k, (out.get(k) || 0) + 1);
   }
-  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  const rec = Object.create(null);
+  for (const k of [...out.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+    Object.defineProperty(rec, k, { value: out.get(k), enumerable: true, writable: true, configurable: true });
+  }
+  return rec;
 }
 
 /** Aggregates of one broker's calls for one model. */
