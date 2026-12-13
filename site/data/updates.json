@@ -4,6 +4,36 @@
   "about": "Every record this site publishes, newest first. A date is the record's own date, or the day it was first published in this repository.",
   "updates": [
     {
+      "key": "exp-028-erratum-01",
+      "experiment": "EXP 028",
+      "title": "Over the next 30 days, does every lab that has been reproducing stay reproducing, with no silent gap, and does a planted one-byte tamper keep flipping the check to DIFFERENT?",
+      "kind": "Erratum",
+      "text": "Editorial re-freeze before publication: three passages no longer name internal working references.",
+      "href": "data/forward-reproducibility-bound/preregistration.json",
+      "source": "data/forward-reproducibility-bound/erratum-01.json",
+      "date": "2026-12-13"
+    },
+    {
+      "key": "exp-027-erratum-01",
+      "experiment": "EXP 027",
+      "title": "Of about 300 fictional canaries planted across the leak gate's seven machine-shaped classes, how many does the unmodified screen catch, and how many hits do those classes raise on the tracked tree?",
+      "kind": "Erratum",
+      "text": "Editorial re-freeze before publication: the review note no longer names internal working references.",
+      "href": "data/canary-recall/preregistration.json",
+      "source": "data/canary-recall/erratum-01.json",
+      "date": "2026-12-13"
+    },
+    {
+      "key": "exp-028-amendment-01",
+      "experiment": "EXP 028",
+      "title": "Over the next 30 days, does every lab that has been reproducing stay reproducing, with no silent gap, and does a planted one-byte tamper keep flipping the check to DIFFERENT?",
+      "kind": "Amendment",
+      "text": "Disclosures before publication: the daily tamper control missed the window's first days, and Lab 05's in-window runs were declined inside the window.",
+      "href": "data/forward-reproducibility-bound/preregistration.json",
+      "source": "data/forward-reproducibility-bound/amendment-01.json",
+      "date": "2026-12-13"
+    },
+    {
       "key": "tool-agent-checks-mcp",
       "experiment": null,
       "title": "Agent Checks MCP server",
@@ -52,6 +82,26 @@
       "href": "projects/verify-before-done-search/",
       "source": "projects/verify-before-done-search/",
       "date": "2026-12-09"
+    },
+    {
+      "key": "exp-028-preregistration",
+      "experiment": "EXP 028",
+      "title": "Over the next 30 days, does every lab that has been reproducing stay reproducing, with no silent gap, and does a planted one-byte tamper keep flipping the check to DIFFERENT?",
+      "kind": "Pre-registered",
+      "text": "The question and how it will be scored were published before any counted run.",
+      "href": "data/forward-reproducibility-bound/preregistration.json",
+      "source": "data/forward-reproducibility-bound/preregistration.json",
+      "date": "2026-12-05"
+    },
+    {
+      "key": "exp-027-preregistration",
+      "experiment": "EXP 027",
+      "title": "Of about 300 fictional canaries planted across the leak gate's seven machine-shaped classes, how many does the unmodified screen catch, and how many hits do those classes raise on the tracked tree?",
+      "kind": "Pre-registered",
+      "text": "The question and how it will be scored were published before any counted run.",
+      "href": "data/canary-recall/preregistration.json",
+      "source": "data/canary-recall/preregistration.json",
+      "date": "2026-12-05"
     },
     {
       "key": "exp-021-results",
