@@ -17,7 +17,11 @@ The counted run is GitHub Actions run [47597099313](https://github.com/odin-labs
 | python-module-layering | true / 100 / 60 / domain-cannot-import-api / 0 | true / 100 / 60 / domain-cannot-import-api / 0 | SAME |
 | configuration-allowlist | true / 100 / 60 / no-feature-beyond-the-day-one-trio / 0 | true / 100 / 60 / no-feature-beyond-the-day-one-trio / 0 | SAME |
 
-`experiments/engine-version-delta/results.json` is the committed record, pinned to run 47597099313. `node experiments/engine-version-delta/analyse.mjs --check` recomputes it exactly from the committed `runs/*.json` (the 6 per-job records this run produced, raw transcripts included).
+`experiments/engine-version-delta/results.json` is the committed record, pinned to run 47597099313. `node experiments/engine-version-delta/analyse.mjs --check` recomputes it exactly from the committed `runs/*.json` (the 6 per-job records this run produced, raw transcripts included). Run it exactly as written, with that relative path from the repository root: `analyse.mjs` (like `run.mjs`) only starts when the path it is given is its own real path, so invoking it through a symlinked absolute path, such as a symlinked temporary directory, exits 0 without checking anything.
+
+## Earlier attempt, not counted
+
+Disclosed 2026-12-13: EXP 030 was first attempted in closed pull request #342 of this repository, under a different, now superseded preregistration (sha256 `d75ecfb05a385f1a5d85ef7766d66dc5f69869ee665e683566e86457898b2f56` at its last head). That attempt ran this same workflow 4 times, all successful (runs 47471987986, 47472295864, 47472494534 and 47590327474), and its own results file also said SAME. This record re-preregistered and restarted its count, so none of those runs is counted here, and the verdict did not change between the two attempts.
 
 ## Later CI runs on this pull request
 

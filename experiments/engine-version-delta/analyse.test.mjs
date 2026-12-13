@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -300,7 +300,9 @@ test('CLI: --check on the real committed tree is green once a result has been co
 });
 
 test('CLI: a one-byte edit to analyse.mjs itself makes --check (and every other mode) refuse, via the real subprocess, not just the pure checkPins() function', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'exp030-pin-cli-'));
+  // realpathSync: the entry check in analyse.mjs compares its own real path with argv[1] as given, so a child
+  // started through a symlinked temporary directory would never reach main() and this test would prove nothing.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'exp030-pin-cli-')));
   try {
     copyFileSync(join(HERE, 'preregistration.json'), join(dir, 'preregistration.json'));
     copyFileSync(join(HERE, 'preregistration.sha256'), join(dir, 'preregistration.sha256'));
