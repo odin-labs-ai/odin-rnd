@@ -57,6 +57,14 @@ export function firstCommitDay(file, cwd = process.cwd()) {
   } catch { return null; }
 }
 
+// The Pre-registered line says the plan was published before any counted run. That is not true of every record:
+// EXP 023's plan was committed before its capture was fetched but reached GitHub only after it, and the capture reads
+// pull requests that already existed. Such a record gets its own line here; the frozen record itself is not edited.
+// Only an entry's date is frozen (buildFeed), so this text can be corrected without moving any published date.
+export const PREREG_TEXT = new Map([
+  ['EXP 023', 'The question and how it will be scored were committed before the counted capture was fetched, but reached GitHub only about eleven minutes after it; the capture is a retrospective read of pull requests that already existed.'],
+]);
+
 /**
  * Every entry the built site supports, without dates: { key, experiment, title, kind, text, href, source, ownDate, file }.
  * `root` is the checkout (site/ and dist/ beneath it).
@@ -88,7 +96,7 @@ export function candidates(root = '.') {
     // A frozen entry's date never moves (buildFeed's own `frozen` lookup), so this only ever dates a new entry: the
     // record's own authoredOn when it has one, never the day this particular copy landed in site/data/ (which can
     // be well after authoredOn and even after the record's own later amendments and errata, misordering the feed).
-    add({ key: `exp-${n}-preregistration`, experiment: id, title, kind: 'Pre-registered', text: 'The question and how it will be scored were published before any counted run.', href, source: `data/${slug}/preregistration.json`, file: `site/data/${slug}/preregistration.json`, ownDate: dayOf(authoredOn) });
+    add({ key: `exp-${n}-preregistration`, experiment: id, title, kind: 'Pre-registered', text: PREREG_TEXT.get(id) ?? 'The question and how it will be scored were published before any counted run.', href, source: `data/${slug}/preregistration.json`, file: `site/data/${slug}/preregistration.json`, ownDate: dayOf(authoredOn) });
     for (const file of readdirSync(dir).filter(name => /^(amendment|erratum)-\d{2}\.json$/.test(name)).sort()) {
       const record = JSON.parse(readFileSync(join(dir, file), 'utf8'));
       const kind = file.startsWith('amendment') ? 'Amendment' : 'Erratum';
