@@ -135,10 +135,33 @@ export function experiment(read, slug) {
   const why = read.quoteProblem ? read.quoteProblem(`data/${slug}/preregistration.json`) : 'the reader cannot check pre-registrations';
   if (why) throw new Error(`EXP title of ${slug}: ${why}`);
   const title = `<cite data-quote="data/${escape(slug)}/preregistration.json#/experiment/title">${escape(prereg.experiment.title)}</cite>`;
-  return { slug, id: prereg.experiment.id, title, prereg, results: read(`data/${slug}/results.json`) };
+  const results = read(`data/${slug}/results.json`);
+  const withheld = withheldBy(read, slug);
+  if (withheld && results) throw new Error(`data/${slug}/${withheld.file} withholds the results, but data/${slug}/results.json is published`);
+  return { slug, id: prereg.experiment.id, title, prereg, results, withheld };
+}
+
+/**
+ * The amendment that withholds an experiment's results, or null: the first of data/<slug>/amendment-01.json,
+ * amendment-02.json, … (numbered without gaps) whose `results` is 'withheld', as { file, date }. EXP 015's amendment 01
+ * (2026-12-13) is the first: its results are not published in any form, so its pages must not say they are coming.
+ */
+export function withheldBy(read, slug) {
+  for (let n = 1; n < 100; n++) {
+    const file = `amendment-${String(n).padStart(2, '0')}.json`;
+    const amendment = read(`data/${slug}/${file}`);
+    if (!amendment) return null;
+    if (amendment.results === 'withheld') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(amendment.date ?? '')) throw new Error(`data/${slug}/${file} withholds the results but has no date`);
+      return { file, date: amendment.date };
+    }
+  }
+  return null;
 }
 
 function unpublished(e, up = '../') {
+  // Withheld results are not "not yet" published: say so, link the amendment, and give no window that implies a result.
+  if (e.withheld) return `<a href="${up}data/${e.slug}/preregistration.json">Pre-registered</a>; its results are withheld by <a href="${up}data/${e.slug}/${escape(e.withheld.file)}">an amendment</a> dated ${time(e.withheld.date)}, so nothing it measured is published.`;
   const window = e.prereg.window?.from && e.prereg.window?.to ? ` Its measurement window: ${time(e.prereg.window.from)} to ${time(e.prereg.window.to)}.` : '';
   return `<a href="${up}data/${e.slug}/preregistration.json">Pre-registered</a>; no result is published yet.${window}`;
 }

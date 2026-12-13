@@ -99,7 +99,15 @@ export function ledgerEntries(html, report, dist = 'dist') {
     // hand in site/index.html and has no id, so it matches by title. With no row, the entry says so in plain words and links the published record: never a
     // blank status. Results need their note.
     if (!row && results) throw new Error(`Experiment ledger: ${id} publishes results but has no field-note row on the home page`);
-    const status = row ? statusSentence(row.text) : 'Pre-registration published; no field note yet.';
+    // An amendment that withholds the results (results: 'withheld', EXP 015's amendment 01) replaces "no field note yet",
+    // which would read as a result still to come; a field-note row, when there is one, still speaks for itself. With
+    // withheld results nothing may publish a results.json.
+    const withheld = readdirSync(`${dist}/data/${slug}`).filter(file => /^amendment-\d{2}\.json$/.test(file)).sort()
+      .map(file => ({ file, record: JSON.parse(readFileSync(`${dist}/data/${slug}/${file}`, 'utf8')) })).find(a => a.record.results === 'withheld');
+    if (withheld && results) throw new Error(`Experiment ledger: ${id}'s ${withheld.file} withholds its results, but data/${slug}/results.json is published`);
+    const status = row ? statusSentence(row.text)
+      : withheld ? `Pre-registered; results withheld by amendment ${withheld.file.slice('amendment-'.length, -'.json'.length)} (${day(withheld.record.date)}): nothing measured is published.`
+      : 'Pre-registration published; no field note yet.';
     if (results && /not yet run/.test(status)) throw new Error(`Experiment ledger: ${id} publishes results but its field-note row says it has not run`);
     entries.push({
       id, title,

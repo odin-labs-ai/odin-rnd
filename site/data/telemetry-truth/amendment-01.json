@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 015",
+  "amendment": "01",
+  "title": "The results are withheld: nothing measured in the counting window is published",
+  "date": "2026-12-13",
+  "authoredOn": "2026-12-13",
+  "amends": {
+    "preregistration": "experiments/telemetry-truth/preregistration.json",
+    "preregistrationSha256": "914e969c5b0693774a5ef2760a0f4d570b98aa7d5690c8091f9a1efac9e60bfe",
+    "frozenCommit": "acdf8a2dedd4dde237dcc051d0d6be4ad5304db7"
+  },
+  "results": "withheld",
+  "why": "EXP 015 measures, call by call, how far each broker's bill is from Odin's price-book estimate, so every result it computes is a per-broker comparison. The lab records each broker's published terms in site/data/provider-terms.json. For two of the three brokers in this experiment that record leaves a clause open for the lab owner's review (one on use of a broker's trade names, one on systematically collecting benchmarks for competitive purposes), and none of its entries is a human read yet. Those terms do not clear publishing a measured comparison of these brokers. Showing the brokers as letters instead of names, as EXP 016 did, would not help here (see the second change below). The lab owner therefore decided not to publish EXP 015's results in any form.",
+  "timing": "Written on 2026-12-13, after the counting window (2026-10-28 to 2026-11-04) closed and after its settlement date. This amendment is retrospective and is disclosed as such: it was not written before the window opened. This site has published no result of the counted window. Earlier pull requests to this repository that proposed publishing these results were closed without merging.",
+  "changes": [
+    {
+      "what": "The results are not published",
+      "rule": "The pre-registration says that the rows the capture produced 'are published in full with the results'. That promise is withdrawn. No captured row, per-call cost, per-broker figure, verdict or fleet ratio from the counting window is published, under broker names or under letters. No results.json, capture rows or fleet.json are committed for EXP 015, so its analysis.check has no published result to recompute."
+    },
+    {
+      "what": "Why letters would not be enough",
+      "rule": "The frozen pre-registration names the three brokers and the model id each one was asked for, its calibration field describes how each broker billed in the trial runs before the window, and every captured row carries the exact time of its run. A reader comparing those with letter-coded rows could match the letters to the brokers. Letter-coding the rows would look anonymous without being so, so no per-broker result is published at all."
+    }
+  ],
+  "unchanged": "The pre-registration and its sha256 pin stay byte-identical, as does the frozen analysis script it pins. Its question, window, capture, metrics, decision rule, calibration, prediction, spend and limits are not edited. This amendment withdraws only the publication of the results.",
+  "alreadyPublic": "The frozen pre-registration was published before the window opened. Its calibration field describes how each broker billed in the trial runs of 2026-10-23 and what the fleet's routing log held in the week before; its prediction field states the verdict the lab expected for each broker. Those are the record's own words, frozen before any counted call. They are not results of the counting window, and this amendment neither repeats, confirms nor contradicts them.",
+  "limits": [
+    "Retrospective: the decision to withhold was made after the window closed, not before it opened.",
+    "EXP 015 publishes nothing on whether Odin's cost estimate matches what the brokers bill, and this site makes no claim either way on the strength of it.",
+    "Publishing any part of these results later would itself need a new, dated amendment, published first.",
+    "This is the first amendment to EXP 015 merged to this repository. A draft also called amendment-01 was closed without merging; the mention of 'EXP 015, its amendment-01' in experiments/record-lander-backlog/preregistration.json (reviewNote) refers to that draft, not to this file."
+  ]
+}
