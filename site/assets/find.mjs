@@ -8,6 +8,8 @@
 export const KEYS = Object.freeze(['q', 'type', 'stage', 'outcome', 'topic', 'date']);
 const MULTI = new Set(['type', 'stage', 'outcome', 'topic']);
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const NUMBERED_REFERENCE = /\b(exp|lab) *[-‐‑–]? *(\d+)\b/g;
+const referenceKey = ([, kind, number]) => `${kind} ${number.replace(/^0+(?=\d)/, '')}`;
 
 export const TYPE_LABELS = Object.freeze({ experiment: 'Experiment', lab: 'Lab', note: 'Field note', update: 'Update', tool: 'Tool' });
 export const OUTCOME_LABELS = Object.freeze({ supported: 'Supported', refuted: 'Refuted', mixed: 'Mixed' });
@@ -90,12 +92,15 @@ export function isEmpty(params) {
 
 /**
  * The items that match: every set facet must match (AND), any selected value within a facet may match (OR).
- * The query is split into words; each word must appear in the title, summary, topics or number label, ignoring case and accents.
+ * Numbered references match a complete experiment or lab number in the title, summary or label.
+ * Other search words may appear anywhere in those fields or topics. Search ignores case and accents.
  * Input order is kept.
  */
 export function filter(items, params = {}) {
   const clean = cleanParams(params);
-  const words = normalize(clean.q).split(' ').filter(Boolean);
+  const query = normalize(clean.q);
+  const references = Array.from(query.matchAll(NUMBERED_REFERENCE), referenceKey);
+  const words = query.replace(NUMBERED_REFERENCE, ' ').split(' ').filter(Boolean);
   const facet = (key, value) => !clean[key].length || clean[key].includes(value);
   return (Array.isArray(items) ? items : []).filter(item => {
     if (!item || typeof item !== 'object') return false;
@@ -103,10 +108,13 @@ export function filter(items, params = {}) {
     const topics = Array.isArray(item.topics) ? item.topics : [];
     if (clean.topic.length && !topics.some(topic => clean.topic.includes(topic))) return false;
     if (clean.date && !String(item.date ?? '').startsWith(clean.date)) return false;
-    if (!words.length) return true;
-    const label = numberLabel(item);
-    const unpadded = label ? `${label.split(' ')[0]} ${Number(label.split(' ')[1])}` : '';
-    const haystack = normalize([item.title, item.summary, label, unpadded, ...topics, ...topics.map(t => String(t).replace(/-/g, ' '))].join(' '));
+    if (!query) return true;
+    const fields = [item.title, item.summary, numberLabel(item)];
+    if (references.length) {
+      const available = new Set(fields.flatMap(field => Array.from(normalize(field).matchAll(NUMBERED_REFERENCE), referenceKey)));
+      if (!references.every(reference => available.has(reference))) return false;
+    }
+    const haystack = normalize([...fields, ...topics, ...topics.map(t => String(t).replace(/-/g, ' '))].join(' '));
     return words.every(word => haystack.includes(word));
   });
 }
