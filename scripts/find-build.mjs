@@ -17,7 +17,7 @@ export const INDEX_FILE = 'data/index.json';
 
 /** The groups of the static list, in page order, with their headings and their one-item labels. */
 export const GROUPS = Object.freeze([
-  ['experiment', 'Experiments'], ['lab', 'Labs'], ['note', 'Field notes'], ['update', 'Updates'], ['tool', 'Tools'],
+  ['experiment', 'Experiments'], ['lab', 'Labs'], ['note', 'Field notes'], ['update', 'Updates'], ['tool', 'Tools'], ['guide', 'Guides'],
 ]);
 
 const OUTCOME_LABELS = { supported: 'supported', refuted: 'refuted', mixed: 'mixed' };

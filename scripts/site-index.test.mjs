@@ -209,7 +209,8 @@ test('the real index: every source item exactly once, schema-valid, unique ids, 
   assert.deepEqual(ofType('note'), readdirSync(join(root, 'site/journal')).filter(n => n.endsWith('.html')).map(n => `note-${n.replace(/\.html$/, '')}`).sort(), 'one item per field note');
   assert.deepEqual(ofType('update'), json(join(root, 'site/data/updates.json')).updates.map(u => `update-${u.key}`).sort(), 'one item per update');
   assert.deepEqual(ofType('tool'), readdirSync(join(root, 'site/projects'), { withFileTypes: true }).filter(e => e.isDirectory()).map(e => `tool-${e.name}`).sort(), 'one item per tool');
-  assert.equal(items.length, ledger.length + 1 + TILE_FILES.length + ofType('note').length + ofType('update').length + ofType('tool').length, 'nothing else');
+  assert.deepEqual(ofType('guide'), ['guide-methods']);
+  assert.equal(items.length, ledger.length + 1 + TILE_FILES.length + ofType('note').length + ofType('update').length + ofType('tool').length + ofType('guide').length, 'nothing else');
 
   const updatesById = new Map(json(join(root, 'site/data/updates.json')).updates.map(u => [`update-${u.key}`, u]));
   for (const item of items.filter(i => i.type === 'update')) assert.equal(item.date, updatesById.get(item.id).date, `${item.id} keeps the feed's frozen date`);

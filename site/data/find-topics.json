@@ -1,7 +1,7 @@
 {
  "format": "odin-find-topics",
  "version": 1,
- "about": "The topic words the Find page filters by, and which experiments, labs, field notes and tools each one covers. Curated by hand from what each record is about. An update takes the topics of the experiment, note or tool it is about.",
+ "about": "The topic words the Find page filters by, and which experiments, labs, field notes, tools and guides each one covers. Curated by hand from what each record is about. An update takes the topics of the experiment, note or tool it is about.",
  "topics": [
   {"id": "agents", "label": "Agents"},
   {"id": "architecture", "label": "Architecture"},
@@ -77,6 +77,9 @@
   "where-a-model-reviewer-earns-its-keep": ["reviewers", "cost"],
   "which-rules-need-a-model": ["gates", "models", "architecture"],
   "why-open-the-floor": ["evaluation", "agents"]
+ },
+ "guides": {
+  "methods": ["evaluation"]
  },
  "tools": {
   "agent-checks-mcp": ["agents", "databases", "evaluation"],
