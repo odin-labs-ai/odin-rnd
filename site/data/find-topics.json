@@ -79,9 +79,14 @@
   "why-open-the-floor": ["evaluation", "agents"]
  },
  "tools": {
+  "agent-checks-mcp": ["agents", "databases", "evaluation"],
   "ci-witness": ["infrastructure", "evaluation"],
   "laya-browser": ["models"],
   "migration-witness": ["evaluation", "architecture"],
-  "test-witness": ["evaluation", "infrastructure"]
+  "pgvector-filter-recall": ["databases", "evaluation"],
+  "recommendation-tracker": ["models", "agents", "databases"],
+  "search-settle-meter": ["databases", "evaluation"],
+  "test-witness": ["evaluation", "infrastructure"],
+  "verify-before-done-search": ["agents", "databases", "gates"]
  }
 }

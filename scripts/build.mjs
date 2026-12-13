@@ -11,7 +11,9 @@ import { relative, dirname, resolve, sep } from 'node:path';
 // A URL or key built from a native path uses '/' on every OS (relative() gives '\' on Windows).
 const urlPath = path => path.split(sep).join('/');
 import { apiOrigin } from '../site/assets/activity.mjs';
+import { agentGuide, writeAgentGuide } from './agent-guide.mjs';
 import { factoryFloor } from './floor.mjs';
+import { fillHomeScores } from './home-scores.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { validateProvenance } from './recording-provenance.mjs';
@@ -77,6 +79,8 @@ if (exp007Census) copyFileSync(exp007ResultsPath, exp007PublishedResultsPath);
 const exp011 = assertExp011SiteCurrent();
 rmSync('dist', { recursive: true, force: true });
 cpSync('site', 'dist', { recursive: true });
+// Publish this build's observations while preserving the source edition of the guide.
+writeAgentGuide('dist', agentGuide(report, witnesses.reports, new Date().toISOString()));
 if (sha256(readFileSync('dist/data/jev-gate/preregistration.json')) !== preregistration.sha256) throw new Error('Published pre-registration differs from '+recordPath);
 if (sha256(readFileSync('dist/data/jev-gate/amendment-01.json')) !== amendment.sha256) throw new Error('Published amendment differs from '+amendmentPath);
 if (sha256(readFileSync('dist/data/jev-gate/amendment-02.json')) !== amendment02.sha256) throw new Error('Published amendment 02 differs from '+amendment02Path);
@@ -101,14 +105,8 @@ const intakeConfig = JSON.parse(readFileSync('site/data/intake-config.json','utf
 if (Object.keys(intakeConfig).join(',') !== 'apiOrigin') throw new Error('Unexpected intake configuration');
 apiOrigin(intakeConfig.apiOrigin);
 let html = readFileSync('site/index.html', 'utf8');
-const blueprint = report.runs.find(run => run.id === 'module-layering');
-const witness = witnesses.reports.find(run => run.project === 'test-witness');
-const detected = witness.metrics.find(metric => metric.id === 'defects-detected');
-const recordedDate = iso => `<time datetime="${escape(iso)}">${escape(iso.slice(0, 10))}</time>`;
-html = html.replace('<!--BLUEPRINT_SCORES-->', `GREEN ${blueprint.cleanScore} <span>/</span> RED ${blueprint.driftScore}`)
-  .replace('<!--BLUEPRINT_DATE-->', recordedDate(report.completedAt))
-  .replace('<!--WITNESS_SCORE-->', `${detected.numerator} of ${detected.denominator} defects caught`)
-  .replace('<!--WITNESS_DATE-->', recordedDate(witness.completedAt));
+// The hero's scores and dates, each field checked where it is written (scripts/home-scores.mjs, review be20adea item 13).
+html = fillHomeScores(html, report, witnesses.reports);
 html = html.replace('<!--FLOOR-->', factoryFloor());
 html = html.replace('<!--STATION_LINKS-->', renderStationLinks());
 html = html.replace('<!--STATION_EXHIBITS-->', renderStations(report,witnesses.reports));
@@ -237,6 +235,13 @@ for (const report of witnesses.reports) { const file = `projects/${report.projec
   addOpenGraphToDist({ distDir: 'dist' });
   // The large link card on X for every page with an og:image (the home page authors its own; site-chrome.mjs).
   addSocialCardToDist({ distDir: 'dist' });
+  // A built page's meta description longer than search results show (160 characters) is shortened from its own text:
+  // where the pass reads a sentence end (. ? ! before a capital or digit) when the text up to it is long enough, else at
+  // a clause or a word (scripts/page-description.mjs;
+  // live audit 28 Nov 2026, RND-LIVE-02). After the site index and
+  // Find, and after the Open Graph pass, so the index, Find and og:description keep the full text.
+  const { trimDescriptionsToDist } = await import('./page-description.mjs');
+  trimDescriptionsToDist({ distDir: 'dist' });
   // Wave 4: "On this page" on long field notes and lab pages, after the chrome so it sees the breadcrumbs
   // (scripts/site-toc.mjs; never on a number-provenance page).
   const { addTocs } = await import('./site-toc.mjs');
@@ -317,6 +322,13 @@ for (const file of htmlFiles('dist')) {
   const { checkSite } = await import('./number-provenance.mjs');
   const problems = checkSite('dist');
   if (problems.length) throw new Error('Number provenance failed:\n' + problems.join('\n'));
+}
+
+// The default artifact still serves the project URL until the coordinated Pages/DNS cutover.
+if (process.env.RND_PUBLIC_DOMAIN) {
+  const { researchOrigin, useResearchDomain } = await import('./research-domain.mjs');
+  if (process.env.RND_PUBLIC_DOMAIN !== new URL(researchOrigin).hostname) throw new Error('Unexpected RND_PUBLIC_DOMAIN');
+  useResearchDomain('dist');
 }
 
 // Check the complete rendered sharing surface without changing the checker frozen into older experiments.

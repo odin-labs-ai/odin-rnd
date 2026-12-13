@@ -7,7 +7,7 @@
 //       fetch. A broker without a key is recorded as "not keyed", never skipped silently. Per call: HTTP status,
 //       latency, served model and whether it is the requested one, the cost the broker reports. The catalogue is
 //       compared with the last committed snapshot (site/data/broker-probe/catalogue/<broker>.json, rewritten here):
-//       models added or removed and list-price changes. Keys are never written anywhere.
+//       models added or removed and list-price changes, each with every id it counts. Keys are never written anywhere.
 //   node scripts/broker-probe.mjs page [--write]
 //       Render site/probe/index.html from site/data/broker-probe/*.json; --write rewrites it, otherwise exit 1 when the
 //       committed page differs (the test runs this). A broker is named on the page only when
@@ -64,6 +64,12 @@ export function catalogueDiff(before, after) {
   const repriced = Object.keys(after).filter(id => id in before && (before[id].in !== after[id].in || before[id].out !== after[id].out))
     .map(id => ({ id, before: before[id], after: after[id] }));
   return { added, removed, repriced };
+}
+
+/** The diff as the week's record holds it: three counts and every id behind each count, never a cut list. */
+export function diffRecord(diff) {
+  if (!diff) return null;
+  return { added: diff.added.length, removed: diff.removed.length, repriced: diff.repriced.length, addedIds: [...diff.added], removedIds: [...diff.removed], repricedIds: diff.repriced.map(r => r.id) };
 }
 
 export function quantile(xs, q) {
@@ -130,7 +136,7 @@ export async function probe({ week, env = process.env, fetchImpl = fetch, dataDi
       const snapPath = join(dataDir, 'catalogue', `${broker}.json`);
       const before = existsSync(snapPath) ? JSON.parse(readFileSync(snapPath, 'utf8')).models : null;
       const diff = catalogueDiff(before, cat);
-      entry.catalogue = { status: res.status, models: Object.keys(cat).length, sha256: createHash('sha256').update(JSON.stringify(cat)).digest('hex'), diff: diff && { added: diff.added.length, removed: diff.removed.length, repriced: diff.repriced.length, addedIds: diff.added.slice(0, 50), removedIds: diff.removed.slice(0, 50), repricedIds: diff.repriced.slice(0, 50).map(r => r.id) } };
+      entry.catalogue = { status: res.status, models: Object.keys(cat).length, sha256: createHash('sha256').update(JSON.stringify(cat)).digest('hex'), diff: diffRecord(diff) };
       entry.catalogue.probeModelPrices = Object.fromEntries(Object.keys(PROBE.models).map(m => [m, cat[PROBE.models[m][broker]] ?? null]));
       if (Object.keys(cat).length) { mkdirSync(dirname(snapPath), { recursive: true }); writeFileSync(snapPath, JSON.stringify({ broker, week, models: cat }, null, 1) + '\n'); }
     } catch (e) {

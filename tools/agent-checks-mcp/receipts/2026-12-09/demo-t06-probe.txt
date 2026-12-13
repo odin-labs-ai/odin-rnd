@@ -1,0 +1,29 @@
+$ node demo.mjs --task t06 (in tools/agent-checks-mcp, node v22.22.2, 2026-12-10T23:08:57Z)
+
+
+=== reference app (correct): run_checks {task: t06-tenant-notes, suite: probe, settleMs: 0}
+  # write phase (run namespace 22533bf264671da0deeea091)
+  # read phase
+agent-checks 0.1.0  task t06-tenant-notes  suite probe  app http://127.0.0.1:55631
+run namespace 22533bf264671da0deeea091 (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+PASS    tagged-search
+PASS    unfiled-search
+PASS    author-names
+verdict: 3/3 checks pass -> GREEN  (2 s)
+Probe suite green. Run suite "hard" before you call the work done.
+
+=== reference app with defect "folderabsentonly": run_checks {task: t06-tenant-notes, suite: probe, settleMs: 0}
+  # write phase (run namespace ffb11841117e1b2d9e2292ef)
+  # read phase
+agent-checks 0.1.0  task t06-tenant-notes  suite probe  app http://127.0.0.1:55690
+run namespace ffb11841117e1b2d9e2292ef (owner, tenant, user and other ids the checks choose carry it, not the ids your app assigns; the data stays behind)  data 1.0.0  settle 0 ms  restart between write and read: no
+PASS    tagged-search
+FAIL    unfiled-search
+        symptom: Searching for unfiled notes missed notes sent with null or without a folder key, or returned filed ones; or the notes saved for the search did not all come back with distinct ids.
+PASS    author-names
+verdict: 2/3 checks pass -> RED  (2 s)
+For each FAIL call explain_check {id}: it names the silent failure and the platform patterns that pass. Fix the app, restart it yourself, run again. The test data is the same on every run: fix the mechanism, never the data.
+expected FAIL: unfiled-search; not PASS: unfiled-search FAIL -> match
+
+demo: as expected (correct app GREEN; defect folderabsentonly made exactly unfiled-search FAIL, every other check PASS)
+exit 0, wall 5 s

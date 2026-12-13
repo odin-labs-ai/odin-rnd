@@ -681,20 +681,142 @@ test('a pull request\'s title, body and every commit message are screened: a pla
   assert.equal(screen({ pull_request: { title: '', commits: 0 } }, []).code, 2, 'no title fails closed');
 });
 
-test('the pull request text screen runs on every PR event, on GitHub-hosted runners, with the secret, unconditionally', () => {
+test('the pull request text screen runs on every PR event, from main, on GitHub-hosted runners, with the secret, unconditionally', () => {
+  // The request: a pull request's own run on every PR event, which holds nothing (no checkout, no secret, no permission).
+  const rq = readFileSync('.github/workflows/pr-text-request.yml', 'utf8');
+  assert.match(rq, /\nname: Pull request text request\n|^name: Pull request text request\n/);
+  assert.match(rq, /\non:\n  pull_request:\n    types: \[opened, edited, synchronize, reopened\]\n/);
+  assert.match(rq, /\npermissions: \{\}\n/);
+  assert.doesNotMatch(rq, /secrets\.|actions\/checkout@|environment:|GH_TOKEN|github\.token|\$\{\{/, 'the request reads nothing and holds nothing');
+  // The screen: workflow_run, so GitHub runs main's copy only; never pull_request_target (blocked on public repositories
+  // by default from 2026-12-02) and never pull_request (a pull request's own code).
   const wf = readFileSync('.github/workflows/pr-text.yml', 'utf8');
-  assert.match(wf, /types: \[opened, edited, synchronize, reopened\]/);
-  // Quoted: unquoted, YAML reads " #" as a comment and the name would stop at "for".
-  assert.match(wf, /\nrun-name: 'PR text screen for #\$\{\{ github\.event\.pull_request\.number \}\} at \$\{\{ github\.event\.pull_request\.head\.sha \}\}'\n/);
-  // The screen and its gate come from the base branch: a pull request can neither replace them nor run code with the secret.
-  assert.match(wf, /\non:\n(?:#[^\n]*\n)*  pull_request_target:\n/);
-  assert.doesNotMatch(wf, /\n  pull_request:\n/);
-  assert.match(wf, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}\n\s+persist-credentials: false/);
-  assert.doesNotMatch(wf, /\n\s+(ref|repository):[^\n]*(head\.(sha|ref|repo)|refs\/pull\/)/, 'no file of the pull request is checked out');
-  assert.equal((wf.match(/actions\/checkout@/g) ?? []).length, 1, 'one checkout: the base sha');
+  assert.match(wf, /\non:\n  workflow_run:\n    workflows: \['Pull request text request'\]\n    types: \[completed\]\n/);
+  assert.doesNotMatch(wf, /\n  pull_request(_target)?:\n/);
+  // Quoted: unquoted, YAML reads " #" as a comment and the name would stop at "for". Both values are GitHub's event data.
+  assert.match(wf, /\nrun-name: 'PR text screen for #\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \}\} at \$\{\{ github\.event\.workflow_run\.head_sha \}\}'\n/);
+  assert.match(wf, /ref: \$\{\{ github\.sha \}\}\n\s+persist-credentials: false/);
+  assert.doesNotMatch(wf, /\n\s+(ref|repository):[^\n]*(head_sha|head_branch|head_repository|head\.(sha|ref|repo)|refs\/pull\/)/, 'no file of the pull request is checked out');
+  assert.equal((wf.match(/actions\/checkout@/g) ?? []).length, 1, 'one checkout: main at the run');
   assert.match(wf, /runs-on: ubuntu-latest/);
-  assert.doesNotMatch(wf, /self-hosted|continue-on-error|\|\| true|\n\s+if:/);
+  assert.match(wf, /\n    environment: leak-screen\n/);
+  assert.doesNotMatch(wf, /self-hosted|continue-on-error|\|\| true/);
+  // No condition anywhere, in either file, in any YAML spelling (a key line, or a list item's first key "- if:"): every
+  // step runs only when every earlier step succeeded, so a failed bind (scripts/pr-text-bind.sh, which runs before both
+  // screen steps) skips the screen and the job is red. A condition is a GitHub expression even without ${{ }}.
+  for (const [name, text] of [['pr-text.yml', wf], ['pr-text-request.yml', rq]]) assert.deepEqual(workflowGrammarViolations(text), [], name);
+  // One screen per pull request AND requested head: a request for an older head that completes late can never cancel
+  // the current head's screen (it only supersedes an earlier screen of its own head).
+  assert.match(wf, /\nconcurrency:\n  group: pr-text-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \}\}-\$\{\{ github\.event\.workflow_run\.head_sha \}\}\n  cancel-in-progress: true\n/);
+  // The run is bound before any text is read, by main's own script, and every node it runs is main's own script.
+  assert.match(wf, /\n        run: bash scripts\/pr-text-bind\.sh "\$\{GITHUB_EVENT_PATH\}" "\$\{GITHUB_REPOSITORY\}" "\$\{RUNNER_TEMP\}"\n/);
+  assert.ok(wf.indexOf('scripts/pr-text-bind.sh') < wf.indexOf('pr-text-screen.mjs --event "${RUNNER_TEMP}/event.json" --commits "${RUNNER_TEMP}/commits.json"'));
+  assert.doesNotMatch(wf, /--paginate|--slurp|\/commits"/, 'the commits are never read by pull request number');
+  for (const line of wf.split('\n').filter(l => /(?:^|[\s"(])node /.test(l))) assert.match(line, /node (scripts\/|"\$\{GITHUB_WORKSPACE\}\/scripts\/)/, line);
+  assert.doesNotMatch(wf, /pnpm|npm (install|ci)/);
   assert.match(wf, /LEAK_SCREEN_SECRET: \$\{\{ secrets\.LEAK_SCREEN_SECRET \}\}/);
   assert.match(wf, /--terms-only pr-text\n/);
-  assert.doesNotMatch(wf, /\$\{\{ github\.event\.pull_request\.(title|body)/, 'PR text never interpolated into a command');
+  // The binding script: fails on any failed command, reads the pull request and one immutable compare, runs only the
+  // binder next to it, and writes its outputs only once every check passed.
+  const sh = readFileSync('scripts/pr-text-bind.sh', 'utf8');
+  assert.equal(sh.split('\n').find(l => l.trim() && !l.startsWith('#')), 'set -euo pipefail', 'set -euo pipefail before any command');
+  assert.doesNotMatch(sh, /\|\| true|set \+e|--paginate|--slurp|\/commits"|continue-on-error/);
+  assert.deepEqual(sh.match(/^gh .*$/gm), ['gh api "repos/${repo}/pulls/${pr}" > "${out}/pull.json"', 'gh api "repos/${repo}/compare/${range}" > "${out}/compare.json"']);
+  assert.match(sh, /\nbind="\$\(dirname "\$0"\)\/pr-text-bind\.mjs"\n/);
+  for (const line of sh.split('\n').filter(l => /(?:^|[\s"(])node /.test(l))) assert.match(line, /node "\$\{bind\}" (number|range|event|commits) /, line);
+  assert.ok(sh.indexOf('mv "${out}/event.json.part"') > sh.lastIndexOf('node "${bind}"'), 'the outputs appear only after the last check');
+  // Every expression in either workflow is one the screen needs, from GitHub's own data or the secret; any other
+  // expression (a PR-chosen field in any spelling, bracket notation, toJSON of the event) fails this test.
+  assert.deepEqual(expressionsOutsideAllowlist(rq, new Set()), [], 'the request has no expression');
+  assert.deepEqual(expressionsOutsideAllowlist(wf, PR_TEXT_EXPRESSIONS), [], 'the screen uses only the allowed expressions');
+});
+
+// The two pr-text workflows are held to a small ALLOWLIST grammar instead of a search for `if:`: every non-comment line
+// is one plain block-mapping key (optionally the first key of a list item) from the set below, and no value starts a
+// flow collection, block scalar, anchor, alias or tag (except the exact flow values listed). Any other YAML spelling of
+// a key (a flow mapping, a quoted or escaped key, a complex `?` key, a merge key, a continuation line) is refused, so a
+// condition (`if`, never in the set) cannot enter either file in any spelling, and neither can anything else unreviewed.
+const PR_TEXT_KEYS = new Set(['name', 'run-name', 'on', 'pull_request', 'workflow_run', 'workflows', 'types', 'permissions',
+  'contents', 'pull-requests', 'concurrency', 'group', 'cancel-in-progress', 'jobs', 'screen', 'request', 'runs-on',
+  'timeout-minutes', 'environment', 'steps', 'uses', 'with', 'ref', 'persist-credentials', 'node-version', 'env',
+  'GH_TOKEN', 'LEAK_SCREEN_SECRET', 'run']);
+const PR_TEXT_FLOW_VALUES = new Map([['permissions', /^\{\}$/], ['types', /^\[[a-z_, ]+\]$/], ['workflows', /^\['[A-Za-z ]+'\]$/]]);
+/** -> every line of a workflow outside the allowlist grammar above (empty = the file is in the grammar). */
+function workflowGrammarViolations(text) {
+  const bad = [];
+  for (const line of text.split('\n')) {
+    if (/^\s*(#.*)?$/.test(line)) continue;
+    const m = /^(\s*)(-\s+)?([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$/.exec(line); // YAML's value separator is space/tab only
+    if (!m || !PR_TEXT_KEYS.has(m[3])) { bad.push(line); continue; }
+    // No backslash on any key line: a YAML escape ("\x24{{", "$") is the only way a scalar's DECODED value can
+    // differ from its source text here (single quotes only fold '' to ', and multi-line scalars fail the line form
+    // above), so with none present the expression allowlist, which reads the source, reads what GitHub evaluates.
+    if (line.includes('\\')) { bad.push(line); continue; }
+    const value = (m[4] ?? '').replace(/\s+#.*$/, '').trim();
+    const flow = PR_TEXT_FLOW_VALUES.get(m[3]);
+    if (/^[&*!|>{\[]/.test(value) && !(flow && flow.test(value))) { bad.push(line); continue; }
+    // A value that opens a quoted scalar must close it on this same line (odin-labs recheck row 78c64408, #4): a
+    // multi-line quoted scalar would carry its continuation lines past this per-line reader, and a continuation
+    // starting with '#' is scalar content, not a comment, so the comment skip above would hide it.
+    // Read on the RAW value (a '#' inside quotes is content, so the comment strip above does not apply to it).
+    // YAML separates with spaces and tabs only: a no-break space (U+00A0) is scalar content, so never String#trim().
+    const raw = (m[4] ?? '').replace(/^[ \t]+|[ \t]+$/g, '');
+    if (/^"/.test(raw) && !/^"[^"]*"(?:\s+#.*)?$/.test(raw)) { bad.push(line); continue; }
+    if (/^'/.test(raw) && !/^'(?:[^']|'')*'(?:\s+#.*)?$/.test(raw)) bad.push(line);
+  }
+  return bad;
+}
+
+test('the workflow grammar refuses a condition in every YAML spelling, and anything else outside the allowlist', () => {
+  const steps = (l) => `jobs:\n  screen:\n    steps:\n${l}\n`;
+  for (const bad of [
+    '    if: always()', '      - if: failure()', '      - if: ${{ always() }}', '  "if": true', "      - 'if': success() || failure()",
+    '      -   if:   always()', '      - {run: x, if: always()}', '      - name: x\n        "\\x69f": true', '      ? if\n      : always()',
+    '      - <<: *cond', '      - name: &a x', '      - run: *a', '      - run: !!str x', '      - run: |\n          echo x',
+    '      - name: x\n        If: always()', '      - name: x\n        continue-on-error: true', '---',
+    '        run: "\\x24{{ github.event.workflow_run.head_branch }}"', '        run: echo "\\u0024{{ toJSON(github.event) }}"',
+    '        GH_TOKEN: "\\${{ github.token }}"',
+    // multi-line quoted scalars: the continuation is content even when it starts with '#'
+    '      - name: "x\n        # ${{ github.event.workflow_run.head_branch }}"',
+    "      - name: 'x\n        # ${{ github.event.workflow_run.head_branch }}'",
+    '        run: "echo x', "        run: 'echo x",
+  ]) assert.notDeepEqual(workflowGrammarViolations(steps(bad)), [], bad);
+  for (const ok of ['      - name: Lay out the title', '        run: echo "if: not a key" && true # comment', '      # if: a comment',
+    'permissions: {}', "    workflows: ['Pull request text request']", '    types: [opened, edited, synchronize, reopened]',
+    '      - name: "a complete quoted name"', "      - name: 'it''s complete'", '      - name: "Build #42"',
+    '      - name: \u00a0"Draft'])
+    assert.deepEqual(workflowGrammarViolations(steps(ok)), [], ok);
+});
+
+// The exact expressions pr-text.yml needs, whitespace removed: event data GitHub sets (never text a pull request chose),
+// the run's own sha and token, and the secret.
+const PR_TEXT_EXPRESSIONS = new Set([
+  'github.event.workflow_run.pull_requests[0].number',
+  'github.event.workflow_run.head_sha',
+  'github.sha',
+  'github.token',
+  'secrets.LEAK_SCREEN_SECRET',
+]);
+/** -> every ${{ }} expression in a workflow's text that is not in `allowed` once its whitespace is removed, and an unclosed one. */
+function expressionsOutsideAllowlist(text, allowed) {
+  const found = [...text.matchAll(/\$\{\{([\s\S]*?)\}\}/g)];
+  const outside = found.filter(([, inner]) => !allowed.has(inner.replace(/\s+/g, ''))).map(([whole]) => whole);
+  if (found.length !== (text.match(/\$\{\{/g) ?? []).length) outside.push('an unclosed or nested ${{');
+  return outside;
+}
+
+test('the workflow expression allowlist refuses every other expression, in any whitespace or notation', () => {
+  for (const ok of ['${{ github.sha }}', '${{github.sha}}', '${{\n  github.event.workflow_run.head_sha\n}}', 'x: ${{ secrets.LEAK_SCREEN_SECRET }}'])
+    assert.deepEqual(expressionsOutsideAllowlist(ok, PR_TEXT_EXPRESSIONS), [], ok);
+  for (const bad of [
+    '${{github.event.workflow_run.head_branch}}',
+    "${{ github.event['workflow_run']['display_title'] }}",
+    '${{  github.event.workflow_run.head_commit.message }}',
+    '${{\n github.event.pull_request.title\n}}',
+    '${{ github.event.workflow_run.pull_requests[0].number }} ${{ toJSON(github.event) }}',
+    '${{ github.event.workflow_run.pull_requests[0].head.ref }}',
+    '${{ secrets.OTHER }}',
+    'run: echo ${{ github.sha',
+    "${{ format('${{', github.event.workflow_run.display_title) }}",
+  ]) assert.notDeepEqual(expressionsOutsideAllowlist(bad, PR_TEXT_EXPRESSIONS), [], bad);
 });
