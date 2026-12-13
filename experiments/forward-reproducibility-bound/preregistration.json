@@ -21,7 +21,7 @@
     "from": "2026-12-07T00:00:00Z",
     "to": "2027-01-06T00:00:00Z",
     "unit": "30 whole UTC days, half-open [from, to). Opens two days after this record is committed, so no run that could fall in the window exists anywhere yet when the window and the decision rule are frozen.",
-    "rationale": "30 days matches EXP 023's own window length and gives each of the 4 labs roughly 30 possible run-days, long enough to show a gap or a real DIFFERENT if one happens, short enough that the committed records stay small and the window closes inside the mission's own near-term horizon."
+    "rationale": "30 days matches EXP 023's own window length and gives each of the 4 labs roughly 30 possible run-days, long enough to show a gap or a real DIFFERENT if one happens, short enough that the committed records stay small and the window closes within the project's near-term planning horizon."
   },
   "labs": ["rogue", "review", "red-build", "measured-blind"],
   "source": {
@@ -59,9 +59,9 @@
     "check": "node experiments/forward-reproducibility-bound/analyse.mjs --check exits 0 only if: this file's bytes match preregistration.sha256 and analyse.mjs's own bytes match this file's analysis.sha256 (both pins, same discipline as EXP 023's checkPins); the daily tamper comparison discriminates right now (SAME then DIFFERENT); and, if experiments/forward-reproducibility-bound/results.json exists locally, it is exactly what a fresh recompute from the current committed lab records gives."
   },
   "needsReview": true,
-  "reviewNote": "Two adversarial reviews, with distinct lenses, one after the other, before this record's PR is called ready: WIN-BL-RVW pre-reads it in its own queue order (DEPLOY, EXP, PUBLISH, DOOR, TRUST, FRESH per PLAN.md), then a second review commissioned by this lane. mitchells-mbp lands the PR after the landing hold lifts.",
+  "reviewNote": "Two adversarial reviews, with distinct lenses, one after the other, before this record's PR is called ready. A maintainer lands the PR.",
   "limits": [
-    "This bound is read entirely from what the four labs' own records already publish. It cannot see a day the private lab runner ran but whose record PR never landed (PLAN.md's own open question, 'why no record PRs appeared on 12-04 and 12-05') differently from a day the runner itself never ran at all -- both look like a gap here. This record measures what reached main, not what happened on the org's machines.",
+    "This bound is read entirely from what the four labs' own records already publish. It cannot see a day the private lab runner ran but whose record PR never landed (an open question when this record was written: why no record PRs appeared on 12-04 and 12-05) differently from a day the runner itself never ran at all -- both look like a gap here. This record measures what reached main, not what happened on the org's machines.",
     "The tamper control proves the committed/now hash-equality rule can still say DIFFERENT on this record's own bytes. It does not re-run any of the four labs' own private checks, and a flaw specific to one lab's own comparison code (rather than the shared rule) would not be caught by it.",
     "30 days, 4 labs, one snapshot window -- not a trend line. A shorter or longer window, or a different minCoverage, could classify differently.",
     "This record does not change, weaken or even touch any of the four labs' own record-contract code, the record-PR landing pipeline, or the live site's deploy freeze. It only measures what the public records show once the window closes."

@@ -8,7 +8,9 @@
   "authoredOn": "2026-12-13",
   "amends": {
     "preregistration": "experiments/forward-reproducibility-bound/preregistration.json",
-    "preregistrationSha256": "4d0887fc2760b6d1cf5d4543423933065e521232b1ba5b80455061b089102020",
+    "preregistrationSha256": "06ea35df7fb6bac5d1b114a99f37142bb5719c012282fd1dcf5a791eb1504c48",
+    "preregistrationSha256AtFrozenCommit": "4d0887fc2760b6d1cf5d4543423933065e521232b1ba5b80455061b089102020",
+    "refrozenBy": "experiments/forward-reproducibility-bound/erratum-01/erratum.json (2026-12-13): an editorial re-freeze of wording that named internal working references; no method, metric, decision rule, prediction or analysis changed",
     "frozenCommit": "afcd3e15966074e3923881a5a36ffb41b391a9b5",
     "frozenCommitDate": "2026-12-05T02:18:47Z"
   },
@@ -27,5 +29,5 @@
     "frozenScriptSees": "The frozen analysis counts any in-window run in a lab's runs[] by its verdict and breaches alone. It has no notion of which version a run checked, and it cannot see the Lab 05 page's mark. Had the declined runs of 2026-12-07 to 2026-12-11 been published, it would have counted each of their days as covered and judged them by their verdict and breaches alone, exactly as it would judge the marked runs of 2026-12-01 and 2026-12-02 if they fell in the window. This amendment does not add a version check to the frozen rule.",
     "bearingOnVerdict": "Lab 05 has no run on any day from 2026-12-07 to 2026-12-12, and a run's day is the date its ranAt names, so those 6 days cannot be filled. The decision rule allows at most 3 missing days of 30 (minCoverage 0.9). Lab 05's coverage can therefore be at most 24 of 30 (0.8), and its per-lab verdict is GAPPED unless an in-window Lab 05 run is BROKEN, which takes precedence. That matches the record's written prediction of GAPPED, but the gap that settles it is not only the pipeline hold the prediction named: it is also this repository's own in-window decision not to publish runs of the wrong version. The correction does not mention this record. Lab 05's GAPPED should be read with both causes in view; it says nothing about whether the guards Lab 05 describes still hold."
   },
-  "unchanged": "The window [2026-12-07T00:00:00Z, 2027-01-06T00:00:00Z), the four labs, every metric, the decision rule (minCoverage 0.9, precedence BROKEN then GAPPED then SOUND), the prediction, the stopping rule and the frozen analysis are unchanged. preregistration.json, preregistration.sha256 and analyse.mjs stay byte-identical."
+  "unchanged": "The window [2026-12-07T00:00:00Z, 2027-01-06T00:00:00Z), the four labs, every metric, the decision rule (minCoverage 0.9, precedence BROKEN then GAPPED then SOUND), the prediction, the stopping rule and the frozen analysis are unchanged. analyse.mjs stays byte-identical. preregistration.json and preregistration.sha256 changed only by erratum 01's editorial re-freeze, which this amendment's preregistrationSha256 names."
 }

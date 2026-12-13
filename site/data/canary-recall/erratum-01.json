@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.erratum",
+  "experiment": "EXP 027",
+  "erratum": "01",
+  "title": "Editorial re-freeze before publication: the review note no longer names internal working references",
+  "date": "2026-12-13",
+  "parent": {
+    "file": "experiments/canary-recall/preregistration.json",
+    "originalFreeze": {
+      "commit": "afcd3e15966074e3923881a5a36ffb41b391a9b5",
+      "commitDate": "2026-12-05T02:18:47Z",
+      "sha256": "37f5de1a6d89939a772a273d1326ae91fc2ef5b470772b92b4f84e7aa601d245"
+    },
+    "refrozen": {
+      "date": "2026-12-13",
+      "sha256": "33019dcafe70559029ce6e6b0f1e6cc0b91c15ba55ce182b62035bd83c2b485f"
+    }
+  },
+  "why": "The pre-registration was frozen on 2026-12-05 and had not reached the default branch when this erratum was written. Its review note named internal working references (a reviewer queue, a planning file, a working group and a machine) that mean nothing to a reader of this public record and are not ours to publish. Before publication, that note was rewritten in neutral words and the file was pinned again. The original bytes stay readable at that commit on this record's pull request, and their sha256 is stated here, so a reader can check that only the fields named below changed.",
+  "changed": [
+    {
+      "field": "reviewNote",
+      "change": "The internal working references are removed. The note still says that two adversarial reviews, with distinct lenses, run one after the other before the pull request is called ready, and now says that a maintainer lands it."
+    }
+  ],
+  "scope": "Editorial only: wording that named internal working references. No method, input, metric, decision rule, prediction or analysis changed.",
+  "unchanged": "Every other byte of preregistration.json is unchanged: the question, calibration and prediction, canaries.json and its pin, the source, metric, decision rule, stopping rule, cost, limits, and the analysis script with its pin (analysis.sha256). No result of this record is published with it: it lands pre-registered only."
+}

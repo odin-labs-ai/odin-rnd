@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.erratum",
+  "experiment": "EXP 028",
+  "erratum": "01",
+  "title": "Editorial re-freeze before publication: three passages no longer name internal working references",
+  "date": "2026-12-13",
+  "parent": {
+    "file": "experiments/forward-reproducibility-bound/preregistration.json",
+    "originalFreeze": {
+      "commit": "afcd3e15966074e3923881a5a36ffb41b391a9b5",
+      "commitDate": "2026-12-05T02:18:47Z",
+      "sha256": "4d0887fc2760b6d1cf5d4543423933065e521232b1ba5b80455061b089102020"
+    },
+    "refrozen": {
+      "date": "2026-12-13",
+      "sha256": "06ea35df7fb6bac5d1b114a99f37142bb5719c012282fd1dcf5a791eb1504c48"
+    }
+  },
+  "why": "The pre-registration was frozen on 2026-12-05, before its window opened, and had not reached the default branch when this erratum was written. Three passages named internal working references (a reviewer queue, a planning file, a working group, a machine and an internal plan) that mean nothing to a reader of this public record and are not ours to publish. Before publication, those passages were rewritten in neutral words and the file was pinned again. The record's own note says nothing in it may change afterwards; this re-freeze is a disclosed exception, limited to wording, made before the record was published, with both hashes stated here. The original bytes stay readable at that commit on this record's pull request, and their sha256 is stated here, so a reader can check that only the fields named below changed.",
+  "changed": [
+    {
+      "field": "reviewNote",
+      "change": "The internal working references are removed. The note still says that two adversarial reviews, with distinct lenses, run one after the other before the pull request is called ready, and now says that a maintainer lands it."
+    },
+    {
+      "field": "limits[0]",
+      "change": "The open question about the missing record PRs of 12-04 and 12-05 is stated in plain words instead of being attributed to an internal planning file. The limit itself is unchanged."
+    },
+    {
+      "field": "window.rationale",
+      "change": "An internal plan's horizon is now described as the project's near-term planning horizon. The window and its reasons are unchanged."
+    }
+  ],
+  "scope": "Editorial only: wording that named internal working references. No method, input, metric, decision rule, prediction or analysis changed.",
+  "unchanged": "Every other byte of preregistration.json is unchanged: the question, calibration and prediction, the window [2026-12-07T00:00:00Z, 2027-01-06T00:00:00Z), the four labs, the source, every metric, the decision rule (minCoverage 0.9), the stopping rule, cost, the other limits, and the analysis script with its pin (analysis.sha256). The daily tamper control reads the re-pinned bytes. Amendment 01 names the re-pinned sha256."
+}
