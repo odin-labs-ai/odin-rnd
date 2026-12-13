@@ -179,6 +179,26 @@ test('the schema\'s if/then is live: an outcome only on an experiment or update,
   assert.deepEqual(validate(ITEM_SCHEMA, { ...plain, type: 'lab', id: 'lab-01', stage: 'pre-registered' }), [], 'without an outcome the then-branch does not apply');
 });
 
+test('a frozen title too long for the index takes its short title on its experiment item; the build fails closed', () => {
+  const long = `${'A long frozen title '.repeat(10)}that runs on.`;
+  assert.ok(long.length > 200);
+  const withLong = () => {
+    const f = fixture();
+    f.ledger[3].title = long;
+    f.titles = { experiments: { 'EXP 010': 'A short title' } };
+    return f;
+  };
+  const by = Object.fromEntries(buildIndex(withLong()).map(item => [item.id, item]));
+  assert.equal(by['exp-010'].title, 'A short title');
+  assert.equal(by['exp-005'].title, 'A gate', 'an experiment with no short title keeps its own');
+  const broken = (edit, re) => { const f = withLong(); edit(f); assert.throws(() => buildIndex(f), re); };
+  broken(f => { f.titles = { experiments: {} }; }, /EXP 010's title is \d+ characters, over the index's 200; give it a short title in site\/data\/find-titles\.json/);
+  broken(f => { f.titles.experiments['EXP 099'] = 'x'; }, /find-titles\.json names EXP 099, which is not on the experiment ledger/);
+  broken(f => { f.titles.experiments['EXP 010'] = 'x'.repeat(201); }, /gives EXP 010 a title of 201 characters, over the index's 200/);
+  broken(f => { f.titles.experiments['EXP 010'] = ' '; }, /gives EXP 010 an empty title/);
+  broken(f => { f.titles.experiments['EXP 005'] = 'Shorter'; }, /gives EXP 005 a short title, but its own title already fits the index/);
+});
+
 test('hasPhrase matches whole words only', () => {
   assert.ok(hasPhrase('measured 29 Sep 2026: the claim is refuted.', 'the claim is refuted'));
   assert.ok(!hasPhrase('the claim is unrefuted.', 'refuted'), 'not inside a longer word');

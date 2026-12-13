@@ -19,6 +19,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { journalRows, ledgerEntries, textOf } from './experiment-ledger.mjs';
+import { TITLES_PATH } from './site-index.mjs';
 
 export const FEED_PATH = 'site/data/updates.json';
 export const HOME_PATH = 'site/index.html';
@@ -69,6 +70,11 @@ export function candidates(root = '.') {
   const byId = new Map(ledger.map(entry => [entry.id, entry]));
   const out = [];
   const add = entry => out.push(entry);
+  // An experiment whose frozen title is longer than a Find title may be has a short title in site/data/find-titles.json,
+  // and its updates carry that title, so Find can show each update's own title in full. scripts/site-index.mjs checks
+  // every short title against the ledger and the index's limit; the ledger and the record page keep the frozen title.
+  const titlesFile = join(root, TITLES_PATH);
+  const shortTitles = existsSync(titlesFile) ? JSON.parse(readFileSync(titlesFile, 'utf8')).experiments ?? {} : {};
 
   // The three recorded BCE recipes, as one entry. CI re-records the report on every publish, so its run date is used only
   // when the entry is first written; the text names no date or score that a re-recording could change.
@@ -81,7 +87,8 @@ export function candidates(root = '.') {
     const dir = join(dist, 'data', slug);
     const preregFile = join(dir, 'preregistration.json');
     if (!existsSync(preregFile)) continue;
-    const { id, title } = JSON.parse(readFileSync(preregFile, 'utf8')).experiment;
+    const { id, title: frozenTitle } = JSON.parse(readFileSync(preregFile, 'utf8')).experiment;
+    const title = shortTitles[id] ?? frozenTitle;
     const listed = byId.get(id);
     const href = listed && !listed.href.startsWith('data/') ? listed.href : `data/${slug}/preregistration.json`;
     const n = String(expNumber(id)).padStart(3, '0');

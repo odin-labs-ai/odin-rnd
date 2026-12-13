@@ -1,0 +1,8 @@
+{
+ "format": "odin-find-titles",
+ "version": 1,
+ "about": "Short titles for an experiment whose frozen title is longer than a Find title may be (200 characters). Its experiment item in the site index and the updates about it (site/data/updates.json, written by scripts/updates.mjs) use the short title; the home ledger and the record page keep the frozen title, and the frozen record is never edited. The build refuses a short title for an experiment whose own title already fits, one over 200 characters or empty, and one for an experiment not on the ledger.",
+ "experiments": {
+  "EXP 027": "Of about 300 fictional canaries planted across the leak gate's seven machine-shaped classes, how many does the unmodified screen catch, and how many hits do those classes raise on the tracked tree?"
+ }
+}
