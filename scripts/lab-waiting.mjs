@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // scripts/lab-waiting.mjs — the registry of every lane-cited commit still open across the public labs.
 //
-// vp-living-labs-off-the-laptop-one-org-owned-1793146306, bundle 4, WO-01. A public lab record may cite a private
+// A public lab record may cite a private
 // commit that is only on a pushed lane, through the lab kit's laneCite (`onMain: false`, the lane, the main it is
-// built on, and the date it was checked -- lab-kit.mjs). This is the registry odin-labs' lab-waiting.yml reads once
+// built on, and the date it was checked -- lab-kit.mjs). This is the registry a scheduled daily check reads once
 // a day: every such cite, found by walking the committed records under site/data/labs/, never typed by hand.
 //
 //   node scripts/lab-waiting.mjs list [--json]
@@ -14,13 +14,13 @@
 //       record the cite was found at (e.g. "/source"; "" when the record itself is the cite). A record this script cannot parse cites nothing -- it is
 //       never read as a crash, since an unrelated malformed file must not stop the registry.
 //   node scripts/lab-waiting.mjs flip --commit <sha> --main <sha> --checked <date> --compare <word>
-//       WO-01's re-cite writer: once lane_watch.py (odin-labs) shows a cited commit is now part of the private main,
+//       The re-cite writer: once the daily check shows a cited commit is now part of the private main,
 //       this re-cites it in every record that laneCite'd it, as a cite() instead. NOT YET BUILT -- refusing loudly is
-//       the safe outcome here: odin-labs' lane-flip-pr.sh treats any non-zero exit as a refusal and opens no PR
+//       the safe outcome here: the job that opens re-cite PRs treats any non-zero exit as a refusal and opens no PR
 //       (its own REFUSED path), never a silent no-op and never a corrupted record. Build
 //       this before the first real flip is due.
 //
-// Runs wherever the records are checked out (locally, or in odin-labs' hosted lab-waiting.yml); it never touches a
+// Runs wherever the records are checked out (locally, or in the hosted daily check); it never touches a
 // private repository or a credential.
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -153,7 +153,7 @@ export function list(labsDir = process.env.LAB_WAITING_LABS_DIR || LABS_DIR) {
 }
 
 function flip(labsDir) {
-  console.error(`lab-waiting.mjs flip: not yet implemented (WO-01 follow-on); no record changed under ${labsDir}`);
+  console.error(`lab-waiting.mjs flip: not yet implemented (a planned follow-on); no record changed under ${labsDir}`);
   return 1;
 }
 
