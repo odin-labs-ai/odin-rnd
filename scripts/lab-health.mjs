@@ -2,9 +2,10 @@
 //
 // Cadence is a fact about each lab's own schedule, checked against the scheduled job that re-runs each daily lab
 // (crons 23/33/43/53 5 * * * for rogue/review/red-build/measured-blind), never guessed from a tile:
-// scripts/lab-tiles.mjs refuses a digit anywhere in a tile's question, how or status, so cadence cannot live there. There is no weekly lab on main (rnd-weekly.yml is a factory report, not a lab; the only
-// other weekly cron, broker-probe.yml, is the broker and stays out of this page); "weekly" is kept as a supported
-// class below with zero members rather than invented.
+// scripts/lab-tiles.mjs refuses a digit anywhere in a tile's question, how or status, so cadence cannot live there.
+// There is no weekly lab on main (rnd-weekly.yml is a factory report, not a lab; the only other weekly cron,
+// broker-probe.yml, is the broker and stays out of this page); "weekly" is kept as a supported class below with zero
+// members rather than invented.
 //
 // scripts/labs.mjs calls withLabHealth() on renderLabs()'s pages, after withLabRuns(); scripts/build.mjs writes the
 // result into dist/ only (nothing this module renders is committed).
