@@ -4,10 +4,12 @@
 // link-sharing preview would show). No browser, no write access, no secrets: plain fetch() against the public
 // URL, runs on a GitHub-hosted runner.
 //
-//   node scripts/launch-smoke.mjs [base-url]   default base-url: https://odin-labs-ai.github.io/odin-rnd/
+//   node scripts/launch-smoke.mjs [base-url]   default base-url: https://research.odin-labs.ai/
 import { fileURLToPath } from 'node:url';
 
-export const DEFAULT_BASE = 'https://odin-labs-ai.github.io/odin-rnd/';
+// The site's public address. The old GitHub Pages project URL answers every page with a 301 to this host, so it
+// is not a second place to check: pointing this script at it would only test that redirect, and is refused below.
+export const DEFAULT_BASE = 'https://research.odin-labs.ai/';
 // The pages a first-time, launch-day visitor is most likely to open directly or follow one link to.
 export const ENTRY_PAGES = ['', 'labs/', 'experiments/', 'journal/', 'one-pager/', 'probe/', 'work-with-us/', 'partners/'];
 // A floor, not a target: if a run finds fewer same-site links+images than this across all 8 pages, the
@@ -23,7 +25,7 @@ export const MIN_EXPECTED_CHECKS = 20;
  * take - including an IPv4-mapped IPv6 literal in hex (Node's own URL#hostname for "::ffff:127.0.0.1" is
  * "[::ffff:7f00:1]", brackets included, not the dotted form), a trailing-dot DNS root label ("localhost."), and
  * any *.localhost subdomain - and is wrong by construction for everything it does not think to name. The
- * protocol is checked on its own, not folded into the origin comparison: a "blob:https://odin-labs-ai.github.io/x"
+ * protocol is checked on its own, not folded into the origin comparison: a "blob:https://research.odin-labs.ai/x"
  * URL's own origin is that of the https URL it wraps, so origin equality alone accepts it, and resolving an
  * entry against it later throws. This script only ever has one real target, so there is nothing to allowlist
  * beyond it. Pure: no I/O, no DNS. */
@@ -42,8 +44,8 @@ export function invalidBaseUrlReason(base) {
 const isHttpUrl = (href, base) => { try { return /^https?:$/.test(new URL(href, base).protocol); } catch { return false; } };
 
 // Same origin AND the same path prefix as `base` (not a raw string prefix of the URL, which a sibling path like
-// ".../odin-rnd-other/" would also match): a GitHub Pages *organization* origin can host more than one project
-// under different top-level path segments, so origin equality alone is not "the same site" either.
+// ".../labs-other/" would also match for a base of ".../labs/"): a base may name one section of the site, and
+// origin equality alone is then not "the same site". For the default root base every same-origin path qualifies.
 export function isSameSite(url, base) {
   try {
     const u = new URL(url), b = new URL(base);
@@ -54,10 +56,25 @@ export function isSameSite(url, base) {
 }
 
 /** The value of attribute `name` on tag text `tag`, in any of the three HTML quoting forms, in any attribute
- * order. Returns null if the attribute is absent. Pure: no I/O. */
+ * order. Returns null if the attribute is absent. Walks the tag's attributes one by one (name, then an optional
+ * quoted or unquoted value) and compares whole names, case-insensitively, rather than searching the tag text for
+ * "name=": a search also matches the tail of a longer name ("data-href" for "href", "data-content" for
+ * "content") and text inside another attribute's quoted value (title="x href=ok"), either of which would read
+ * a value the browser never uses. If a name repeats, the first one wins, as it does in a browser. A
+ * valueless attribute reads as "". Pure: no I/O. */
 export function attr(tag, name) {
-  const m = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\`]+))`, 'i').exec(tag);
-  return m ? (m[1] ?? m[2] ?? m[3] ?? null) : null;
+  const want = name.toLowerCase();
+  // The name and unquoted-value character classes follow the HTML tokenizer: a name runs to whitespace, "/",
+  // ">" or "=" (a leading "=" included); an unquoted value runs to whitespace or ">" and never starts with a
+  // quote (a quote there opens a quoted value, so one with no closing quote is not read as a value at all).
+  const attrs = /[\s/]*([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"'][^\s>]*)))?/gy;
+  const open = /^<[^\s/>]+/.exec(tag);
+  if (!open) return null;
+  attrs.lastIndex = open[0].length;
+  for (let m; (m = attrs.exec(tag)) !== null;) {
+    if (m[1].toLowerCase() === want) return m[2] ?? m[3] ?? m[4] ?? '';
+  }
+  return null;
 }
 
 /** Every http(s) link href and img src in `html`, resolved against `pageUrl`, in any HTML quoting form. Images
@@ -159,15 +176,17 @@ function checkRedirectTarget(label, requestedUrl, finalUrl, problems) {
 }
 
 /** Checks one already-fetched OK response's OG/Twitter card, resolving and allowlisting og:image before
- * considering it. An off-site og:image is noted in `notRequested` (and logged once) rather than fetched, for
- * the same reason fetchStatus itself refuses to connect off-site. Pushes onto `problems`; never throws. */
-async function checkCard(pageUrl, html, base, problems, notRequested, log) {
+ * considering it. `pageUrl` only labels the problems; a relative og:image is resolved against `docUrl`, the URL
+ * the HTML was actually served from (after any accepted redirect), the same as a browser or card crawler would.
+ * An off-site og:image is noted in `notRequested` (and logged once) rather than fetched, for the same reason
+ * fetchStatus itself refuses to connect off-site. Pushes onto `problems`; never throws. */
+async function checkCard(pageUrl, docUrl, html, base, problems, notRequested, log) {
   const meta = metaTags(html);
   if (!meta.ogTitle) problems.push(`${pageUrl}: missing og:title`);
   if (!meta.twitterCard) problems.push(`${pageUrl}: missing twitter:card`);
   if (!meta.ogImage) { problems.push(`${pageUrl}: missing og:image`); return; }
-  if (!isHttpUrl(meta.ogImage, pageUrl)) { problems.push(`${pageUrl}: og:image "${meta.ogImage}" is not an http(s) URL`); return; }
-  const imgUrl = new URL(meta.ogImage, pageUrl).href;
+  if (!isHttpUrl(meta.ogImage, docUrl)) { problems.push(`${pageUrl}: og:image "${meta.ogImage}" is not an http(s) URL`); return; }
+  const imgUrl = new URL(meta.ogImage, docUrl).href;
   if (!isSameSite(imgUrl, base)) {
     if (!notRequested.has(imgUrl)) { notRequested.add(imgUrl); log(`not requested (off-site): ${imgUrl}`); }
     return;
@@ -202,9 +221,12 @@ export async function runSmoke(base = DEFAULT_BASE, log = console.log) {
     const meta = metaTags(html);
     if (!meta.title) problems.push(`${pageUrl}: missing <title>`);
     if (!meta.description) problems.push(`${pageUrl}: missing meta description`);
-    await checkCard(pageUrl, html, base, problems, notRequested, log);
+    // Resolve the page's own references against where it was actually served from, not where it was asked for:
+    // an accepted trailing-slash redirect ("labs/" -> "labs") moves every relative link one directory up, and a
+    // visitor's browser follows them from there.
+    await checkCard(pageUrl, page.finalUrl, html, base, problems, notRequested, log);
 
-    const { links, images } = extractLinks(html, pageUrl);
+    const { links, images } = extractLinks(html, page.finalUrl);
     const sameSiteLinks = links.filter(u => isSameSite(u, base));
     const sameSiteImages = images.filter(u => isSameSite(u, base));
     for (const u of images) {

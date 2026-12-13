@@ -10,7 +10,7 @@ on:
       base_url:
         description: 'Site base URL to check'
         required: false
-        default: 'https://odin-labs-ai.github.io/odin-rnd/'
+        default: 'https://research.odin-labs.ai/'
 
 permissions:
   contents: read

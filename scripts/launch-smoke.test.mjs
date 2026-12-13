@@ -4,16 +4,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ENTRY_PAGES, MIN_EXPECTED_CHECKS, DEFAULT_BASE, isSameSite, attr, extractLinks, metaTags, invalidBaseUrlReason, runSmoke } from './launch-smoke.mjs';
+import { researchOrigin } from './research-domain.mjs';
+
+test('the default base is the address the site build publishes under, not the old Pages project URL', () => {
+  assert.equal(DEFAULT_BASE, researchOrigin);
+});
 
 test('isSameSite requires the same origin AND a real path-segment boundary, not a raw string prefix', () => {
-  const base = 'https://odin-labs-ai.github.io/odin-rnd/';
-  assert.ok(isSameSite('https://odin-labs-ai.github.io/odin-rnd/labs/', base));
-  assert.ok(isSameSite('https://odin-labs-ai.github.io/odin-rnd/', base), 'the base page itself');
-  // The exact bug a raw startsWith(origin) check has: a sibling path under the same org Pages host whose name
-  // merely starts with the same characters is not "the same site".
-  assert.ok(!isSameSite('https://odin-labs-ai.github.io/odin-rnd-other/x', base), 'a sibling path is not the same site');
-  assert.ok(!isSameSite('https://evil.example/odin-rnd/x', base), 'a different origin is not the same site');
-  assert.ok(!isSameSite('not a url', base));
+  const section = 'https://research.odin-labs.ai/labs/';
+  assert.ok(isSameSite('https://research.odin-labs.ai/labs/failover/', section));
+  assert.ok(isSameSite('https://research.odin-labs.ai/labs/', section), 'the base page itself');
+  // The exact bug a raw startsWith(base) check has: a sibling path whose name merely starts with the same
+  // characters is not "the same site".
+  assert.ok(!isSameSite('https://research.odin-labs.ai/labs-other/x', section), 'a sibling path is not the same site');
+  assert.ok(!isSameSite('https://evil.example/labs/x', section), 'a different origin is not the same site');
+  assert.ok(!isSameSite('not a url', section));
+  // The default root base: every path on the research host, and nothing on any other host.
+  assert.ok(isSameSite('https://research.odin-labs.ai/', DEFAULT_BASE));
+  assert.ok(isSameSite('https://research.odin-labs.ai/journal/2026-12-01/', DEFAULT_BASE));
+  assert.ok(!isSameSite('https://odin-labs-ai.github.io/odin-rnd/', DEFAULT_BASE), 'the old Pages project URL is another site');
+  assert.ok(!isSameSite('https://research.odin-labs.ai.evil.example/', DEFAULT_BASE));
+  assert.ok(!isSameSite('http://research.odin-labs.ai/', DEFAULT_BASE), 'plain http is another origin');
 });
 
 test('attr reads a value in any of the three HTML quoting forms, and any attribute order', () => {
@@ -23,36 +34,66 @@ test('attr reads a value in any of the three HTML quoting forms, and any attribu
   assert.equal(attr('<meta content="desc" name="description">', 'name'), 'description');
   assert.equal(attr('<meta content="desc" name="description">', 'content'), 'desc');
   assert.equal(attr('<a class="x">', 'href'), null);
+  assert.equal(attr('<A HREF="labs/">', 'href'), 'labs/', 'attribute names are case-insensitive');
+  assert.equal(attr('<img/src="a.png">', 'src'), 'a.png');
+  assert.equal(attr('<a class="x"href="labs/">', 'href'), 'labs/', 'no space after a quoted value');
+  assert.equal(attr('<a href="first" href="second">', 'href'), 'first', 'a repeated attribute: the first one wins, as in a browser');
+});
+
+test('attr compares whole attribute names: a longer name ending in the same letters, or text inside another value, is not the attribute', () => {
+  // The value a browser actually follows is the real href/src/content, wherever the look-alike sits.
+  assert.equal(attr('<a data-href="healthy" href="broken">', 'href'), 'broken');
+  assert.equal(attr('<img data-src="healthy.png" src="broken.png">', 'src'), 'broken.png');
+  assert.equal(attr('<meta property="og:title" data-content="preview">', 'content'), null, 'data-content is not content');
+  assert.equal(attr('<a title="x href=healthy" href="broken">', 'href'), 'broken', 'text inside a quoted value is not an attribute');
+  assert.equal(attr("<a title='x href=healthy' href=broken>", 'href'), 'broken');
+  assert.equal(attr('<a data-href="healthy">', 'href'), null, 'only a look-alike present: the attribute is absent');
+  assert.equal(attr('<meta property="og:title" content>', 'content'), '', 'a valueless attribute is present and empty');
 });
 
 test('extractLinks resolves relative hrefs/srcs against the page URL (including ../), in any quoting form, and skips non-navigable ones', () => {
   const html = `<a href="../labs/">Labs</a><a href='../experiments/'>Exp</a><a href=../journal/>Journal</a><a href="#top">Top</a><a href="mailto:a@b.co">Mail</a><a href="javascript:void(0)">JS</a><img src="assets/og.png">`;
-  const { links, images } = extractLinks(html, 'https://odin-labs-ai.github.io/odin-rnd/experiments/');
+  const { links, images } = extractLinks(html, 'https://research.odin-labs.ai/experiments/');
   assert.deepEqual(links, [
-    'https://odin-labs-ai.github.io/odin-rnd/labs/',
-    'https://odin-labs-ai.github.io/odin-rnd/experiments/',
-    'https://odin-labs-ai.github.io/odin-rnd/journal/',
+    'https://research.odin-labs.ai/labs/',
+    'https://research.odin-labs.ai/experiments/',
+    'https://research.odin-labs.ai/journal/',
   ]);
-  assert.deepEqual(images, ['https://odin-labs-ai.github.io/odin-rnd/experiments/assets/og.png']);
+  assert.deepEqual(images, ['https://research.odin-labs.ai/experiments/assets/og.png']);
+});
+
+test('extractLinks takes the real href/src, not a data-href/data-src placed before it', () => {
+  const html = `<a data-href="healthy" href="broken">x</a><img data-src="healthy.png" src="broken.png">`;
+  const { links, images } = extractLinks(html, DEFAULT_BASE);
+  assert.deepEqual(links, [DEFAULT_BASE + 'broken']);
+  assert.deepEqual(images, [DEFAULT_BASE + 'broken.png']);
 });
 
 test('extractLinks allowlists http(s) only - every other scheme is skipped, not individually denylisted', () => {
   const html = ['https://example.com/ok', 'data:text/html,<p>x</p>', 'vbscript:msgbox', 'ftp://example.com/f', 'file:///etc/passwd']
     .map(href => `<a href="${href}">x</a>`).join('');
-  const { links } = extractLinks(html, 'https://odin-labs-ai.github.io/odin-rnd/');
+  const { links } = extractLinks(html, DEFAULT_BASE);
   assert.deepEqual(links, ['https://example.com/ok']);
 });
 
 test('extractLinks drops an href it cannot resolve to a URL, without throwing', () => {
   const html = `<a href="https://[not-a-valid-host">bad</a><a href="labs/">Labs</a>`;
-  const { links } = extractLinks(html, 'https://odin-labs-ai.github.io/odin-rnd/');
-  assert.deepEqual(links, ['https://odin-labs-ai.github.io/odin-rnd/labs/']);
+  const { links } = extractLinks(html, DEFAULT_BASE);
+  assert.deepEqual(links, [DEFAULT_BASE + 'labs/']);
 });
 
 test('metaTags reads each tag independently regardless of attribute order or quoting, and returns null for any that is missing', () => {
   const full = `<title>Odin R&D</title><meta content="desc" name="description"><meta property='og:title' content='og t'><meta property="og:image" content="https://x/og.png"><meta name=twitter:card content=summary_large_image>`;
   assert.deepEqual(metaTags(full), { title: 'Odin R&D', description: 'desc', ogTitle: 'og t', ogImage: 'https://x/og.png', twitterCard: 'summary_large_image' });
   assert.deepEqual(metaTags('<title>Only title</title>'), { title: 'Only title', description: null, ogTitle: null, ogImage: null, twitterCard: null });
+});
+
+test('metaTags does not take a data-content attribute as the tag\'s content', () => {
+  const html = `<meta property="og:title" data-content="preview"><meta data-name="og:image" name="description" data-content="x" content="real">`;
+  const meta = metaTags(html);
+  assert.equal(meta.ogTitle, null, 'og:title with only data-content has no content');
+  assert.equal(meta.description, 'real');
+  assert.equal(meta.ogImage, null, 'data-name is not name');
 });
 
 test('the entry page list has no duplicates and every path is root-relative', () => {
@@ -69,8 +110,11 @@ test('invalidBaseUrlReason allows only DEFAULT_BASE\'s own origin, refusing ever
     'http://[::ffff:127.0.0.1]/', 'http://[::ffff:169.254.169.254]/', 'http://[::ffff:10.0.0.1]/', // IPv4-mapped IPv6
     'http://localhost./', 'http://x.localhost/', // trailing-dot root label, *.localhost subdomain
     'not a url', 'ftp://example.com/', 'javascript:alert(1)',
-    'blob:https://odin-labs-ai.github.io/x', // origin-equal (it wraps an https URL on the right host) but not itself https:
+    'blob:https://research.odin-labs.ai/x', // origin-equal (it wraps an https URL on the right host) but not itself https:
+    'http://research.odin-labs.ai/', // the right host over plain http
+    'https://odin-labs-ai.github.io/odin-rnd/', // the old Pages project URL: it only redirects here now
   ]) assert.ok(invalidBaseUrlReason(bad), `${bad} should be refused`);
+  assert.match(invalidBaseUrlReason('https://odin-labs-ai.github.io/odin-rnd/'), /https:\/\/research\.odin-labs\.ai - refused/, 'the refusal names the origin it wants');
 });
 
 // --- runSmoke() itself, against a stub fetch (no live network) ---
@@ -80,25 +124,34 @@ const FULL_PAGE = (title = 'T', extraLinks = '') => `<!doctype html><html><head>
 </head><body>${extraLinks}</body></html>`;
 
 /** Runs `runSmoke` against an in-memory stub instead of the network. `handler(url)` returns `{status, body,
- * location?}` for one hop, matching the real `redirect: 'manual'` shape fetchStatus actually asks for: a 3xx
- * status with `location` set makes fetchStatus call the stub again for that next hop (exactly like a real
- * server's redirect, not an auto-followed one), and any other status is the final answer. `location` is handed
- * through exactly as given - raw, unresolved - the same way a real header value would be, so a value that is
- * not itself a parseable URL reaches fetchStatus's own handling rather than being resolved away here. Returns
- * null for a network error. Restores the real fetch afterward even on throw, and records every URL actually
- * requested (including repeats, and never an off-site one fetchStatus refused to connect to) in `calls`, in order. */
+ * location?}` for one hop. The stub honours the request's `redirect` option the way real fetch() does: with
+ * `redirect: 'manual'` (what fetchStatus asks for) a 3xx with `location` is handed back as-is, so fetchStatus
+ * calls the stub again for that next hop itself, and `location` is passed through raw and unresolved, the same
+ * way a real header value would be, so a value that is not a parseable URL reaches fetchStatus's own handling.
+ * With any other `redirect` mode (including none, fetch()'s default 'follow') the stub follows the redirect on
+ * its own and records every hop it connects to, exactly as real fetch() would - so a test asserting that an
+ * off-site hop is never requested goes red if fetchStatus stops asking for manual redirects. Returns null for a
+ * network error. Restores the real fetch afterward even on throw, and records every URL actually requested
+ * (including repeats) in `calls`, in order. */
 async function withStubFetch(handler, run) {
   const real = globalThis.fetch;
   const calls = [];
-  globalThis.fetch = async (url) => {
-    calls.push(String(url));
-    const r = handler(String(url));
-    if (!r) throw new Error('stub: network error');
-    return {
-      status: r.status,
-      headers: { get: (name) => (name.toLowerCase() === 'location' ? (r.location ?? null) : null) },
-      text: async () => r.body ?? '',
-    };
+  const respond = (r) => ({
+    status: r.status,
+    headers: { get: (name) => (name.toLowerCase() === 'location' ? (r.location ?? null) : null) },
+    text: async () => r.body ?? '',
+  });
+  globalThis.fetch = async (url, options = {}) => {
+    let current = String(url);
+    for (let hop = 0; hop < 20; hop++) {
+      calls.push(current);
+      const r = handler(current);
+      if (!r) throw new Error('stub: network error');
+      const isRedirect = r.status >= 300 && r.status < 400 && r.location != null;
+      if (!isRedirect || options.redirect === 'manual') return respond(r);
+      current = new URL(r.location, current).href; // follow, as fetch() does by default
+    }
+    throw new Error('stub: too many redirects');
   };
   try { return { result: await run(), calls }; } finally { globalThis.fetch = real; }
 }
@@ -113,7 +166,7 @@ test('runSmoke: a clean site with enough same-site links/images passes with no p
 });
 
 test('runSmoke: refuses a base whose origin is not DEFAULT_BASE\'s before making any request', async () => {
-  for (const bad of ['http://169.254.169.254/', 'blob:https://odin-labs-ai.github.io/x']) {
+  for (const bad of ['http://169.254.169.254/', 'blob:https://research.odin-labs.ai/x', 'https://odin-labs-ai.github.io/odin-rnd/']) {
     const { result: problems, calls } = await withStubFetch(
       () => ({ status: 200, body: FULL_PAGE() }),
       () => runSmoke(bad, () => {}),
@@ -214,8 +267,8 @@ test('runSmoke: a same-site link redirecting to an unparseable Location is repor
 });
 
 test('runSmoke: a base with no trailing slash sends some entries outside its own site, reported as such rather than as a redirect', async () => {
-  const base = 'https://odin-labs-ai.github.io/odin-rnd'; // no trailing slash
-  const wrongLabsUrl = 'https://odin-labs-ai.github.io/labs/';
+  const base = 'https://research.odin-labs.ai/labs'; // a section base with no trailing slash
+  const wrongLabsUrl = 'https://research.odin-labs.ai/experiments/'; // "experiments/" resolves beside "labs", not under it
   const { result: problems, calls } = await withStubFetch(
     () => ({ status: 200, body: FULL_PAGE() }),
     () => runSmoke(base, () => {}),
@@ -223,6 +276,26 @@ test('runSmoke: a base with no trailing slash sends some entries outside its own
   assert.ok(problems.some(p => p.startsWith(wrongLabsUrl) && p.includes('outside the base\'s site')), problems.join('\n'));
   assert.ok(!problems.some(p => p.startsWith(wrongLabsUrl) && p.includes('redirects off-site')), 'not mislabeled as a redirect\n' + problems.join('\n'));
   assert.ok(!calls.some(u => u === wrongLabsUrl), 'the outside-site URL is never requested\n' + calls.join('\n'));
+});
+
+test('runSmoke: after an accepted slash-removing redirect, the page\'s links and card resolve from where it was served, as a browser resolves them', async () => {
+  const asked = DEFAULT_BASE + 'labs/';
+  const served = DEFAULT_BASE + 'labs';
+  const enough = Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="${DEFAULT_BASE}a${i}.png">`).join('');
+  const labsBody = `<!doctype html><title>T</title><meta name="description" content="d"><meta property="og:title" content="og"><meta property="og:image" content="card.png"><meta name="twitter:card" content="summary_large_image"><a href="report">r</a>`;
+  const { result: problems, calls } = await withStubFetch((url) => {
+    if (url === asked) return { status: 301, location: '/labs' };
+    if (url === served) return { status: 200, body: labsBody };
+    // Served from ".../labs", "report" and "card.png" resolve at the site root, where they do not exist. Beside
+    // the asked-for ".../labs/" they would exist - a check resolving from there would wrongly pass.
+    if (url === DEFAULT_BASE + 'report' || url === DEFAULT_BASE + 'card.png') return { status: 404 };
+    if (url === asked + 'report' || url === asked + 'card.png') return { status: 200, body: 'ok' };
+    return { status: 200, body: FULL_PAGE('T', enough) };
+  }, () => runSmoke(DEFAULT_BASE, () => {}));
+  assert.ok(!problems.some(p => p.includes('different page on the same site')), 'the slash-only redirect itself is accepted\n' + problems.join('\n'));
+  assert.ok(problems.includes(`${asked}: linked/embedded ${DEFAULT_BASE}report: HTTP 404`), 'the broken link a visitor would hit is reported\n' + problems.join('\n'));
+  assert.ok(problems.includes(`${asked}: og:image ${DEFAULT_BASE}card.png: HTTP 404`), 'the broken card image a crawler would load is reported\n' + problems.join('\n'));
+  assert.ok(!calls.includes(asked + 'report') && !calls.includes(asked + 'card.png'), 'nothing is resolved from the URL the page was not served from\n' + calls.join('\n'));
 });
 
 test('runSmoke: an entry page itself redirected off-site is reported, not treated as a clean 200', async () => {
