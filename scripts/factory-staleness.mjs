@@ -29,34 +29,54 @@ const DEPLOY_DRIFT_MINUTES = 30;
 const RECORD_PR_AGE_HOURS = 3;
 const LAB_RUN_AGE_HOURS = 26;
 
-async function get(path, token) {
-  const response = await fetch(`${API}${path}`, {
-    headers: { authorization: `bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'odin-rnd-factory-staleness' },
-  });
-  if (response.status !== 200) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(`${path}: GitHub answered ${response.status}${body.message ? ` (${body.message})` : ''}`);
+// How many github-pages deployments to look back through for one with a success status. A few
+// failed or in-progress redeploys in a row must not read as "nothing ever deployed": a failed
+// redeploy does not replace the one already live.
+const DEPLOYMENT_LOOKBACK = 30;
+// The open-PR list is paged; past this many full pages the read is refused (RED/unreadable)
+// rather than silently cut short.
+const MAX_PR_PAGES = 10;
+// A stalled call must become its own signal's RED/unreadable row, not eat the whole job. Each call
+// gets REQUEST_TIMEOUT_MS, and the whole live run gets RUN_BUDGET_MS, so the report is always
+// written well inside the workflow's 5-minute timeout.
+export const REQUEST_TIMEOUT_MS = 15000;
+export const RUN_BUDGET_MS = 150000;
+
+async function get(path, ctx) {
+  const signal = AbortSignal.any([AbortSignal.timeout(ctx.timeoutMs), ctx.deadline]);
+  try {
+    const response = await fetch(`${API}${path}`, {
+      headers: { authorization: `bearer ${ctx.token}`, accept: 'application/vnd.github+json', 'user-agent': 'odin-rnd-factory-staleness' },
+      signal,
+    });
+    if (response.status !== 200) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(`${path}: GitHub answered ${response.status}${body.message ? ` (${body.message})` : ''}`);
+    }
+    // Same reasoning as rnd-factory-health.mjs's get(): a 200 whose body is not valid JSON, or is
+    // valid JSON of the wrong shape, is a real read failure and must reject, never resolve to a
+    // value an empty-but-healthy answer would also produce. The abort signal also covers this read.
+    return await response.json();
+  } catch (error) {
+    if (signal.aborted) throw new Error(`${path}: no answer in time (${ctx.deadline.aborted ? 'run budget spent' : `${ctx.timeoutMs}ms request timeout`})`);
+    throw error;
   }
-  // Same reasoning as rnd-factory-health.mjs's get(): a 200 whose body is not valid JSON, or is
-  // valid JSON of the wrong shape, is a real read failure and must reject, never resolve to a
-  // value an empty-but-healthy answer would also produce.
-  return response.json();
 }
 
 const readFixture = (dir, name) => JSON.parse(readFileSync(join(dir, name), 'utf8'));
 
-async function fetchDeployDriftRaw(token) {
-  const commit = await get(`/repos/${OWNER}/${REPO}/commits/main`, token);
-  const deployments = await get(`/repos/${OWNER}/${REPO}/deployments?environment=github-pages&per_page=3`, token);
+async function fetchDeployDriftRaw(ctx) {
+  const commit = await get(`/repos/${OWNER}/${REPO}/commits/main`, ctx);
+  const deployments = await get(`/repos/${OWNER}/${REPO}/deployments?environment=github-pages&per_page=${DEPLOYMENT_LOOKBACK}`, ctx);
   if (!Array.isArray(deployments)) throw new Error('deployments: response is not an array');
   const statusesById = {};
   for (const d of deployments) {
-    const statuses = await get(`/repos/${OWNER}/${REPO}/deployments/${d.id}/statuses`, token);
+    const statuses = await get(`/repos/${OWNER}/${REPO}/deployments/${d.id}/statuses`, ctx);
     if (!Array.isArray(statuses)) throw new Error(`deployments/${d.id}/statuses: response is not an array`);
     statusesById[d.id] = statuses;
     if (statuses.some(s => s.state === 'success')) break; // newest-first: stop at the first success
   }
-  const publishRuns = await get(`/repos/${OWNER}/${REPO}/actions/workflows/publish.yml/runs?branch=main&per_page=5`, token);
+  const publishRuns = await get(`/repos/${OWNER}/${REPO}/actions/workflows/publish.yml/runs?branch=main&per_page=5`, ctx);
   return { commit, deployments, statusesById, publishRuns };
 }
 
@@ -100,10 +120,19 @@ export function deployDriftSignal({ commit, deployments, statusesById, publishRu
   };
 }
 
-async function fetchRecordPRsRaw(token) {
-  const prs = await get(`/repos/${OWNER}/${REPO}/pulls?state=open&per_page=100`, token);
-  if (!Array.isArray(prs)) throw new Error('pulls: response is not an array');
-  return prs;
+/** Every page of open PRs, not just the first: the list is newest-first, so the oldest (stale)
+ * records/* PR is exactly the one a single page would drop once more than 100 PRs are open. Same
+ * loop as rnd-factory-health.mjs's openRecordsPRs(); a non-array page, or more than MAX_PR_PAGES
+ * full pages, is a refused read (RED/unreadable), never a partial list reported as complete. */
+async function fetchRecordPRsRaw(ctx) {
+  const prs = [];
+  for (let page = 1; page <= MAX_PR_PAGES; page++) {
+    const json = await get(`/repos/${OWNER}/${REPO}/pulls?state=open&per_page=100&page=${page}`, ctx);
+    if (!Array.isArray(json)) throw new Error(`pulls page ${page}: response is not an array`);
+    prs.push(...json);
+    if (json.length < 100) return prs;
+  }
+  throw new Error(`pulls: more than ${MAX_PR_PAGES} full pages of open PRs; refusing a partial read`);
 }
 const fixtureRecordPRsRaw = dir => readFixture(dir, 'pulls.json');
 
@@ -142,8 +171,8 @@ export function recordPrAgeSignal(prs, now) {
     threshold: `${RECORD_PR_AGE_HOURS}h`, evidence };
 }
 
-async function fetchLabRunRaw(token) {
-  const json = await get(`/repos/${OWNER}/${REPO}/actions/workflows/lab-kits.yml/runs?event=schedule&status=success&per_page=1`, token);
+async function fetchLabRunRaw(ctx) {
+  const json = await get(`/repos/${OWNER}/${REPO}/actions/workflows/lab-kits.yml/runs?event=schedule&status=success&per_page=1`, ctx);
   if (!Array.isArray(json.workflow_runs)) throw new Error('lab-kits runs: response has no workflow_runs array');
   return json.workflow_runs[0] ?? null;
 }
@@ -175,20 +204,21 @@ const unreadable = (id, threshold, error) => ({ id, status: 'RED', observed: nul
 /** The full report. Each signal's own gather-and-compute step is isolated: a read failure on one
  * signal is reported as that signal's own RED/unreadable row, never a thrown exception that would
  * drop the other two signals along with it. */
-export async function buildReport({ token, fixtureDir, now }) {
+export async function buildReport({ token, fixtureDir, now, requestTimeoutMs = REQUEST_TIMEOUT_MS, runBudgetMs = RUN_BUDGET_MS }) {
+  const ctx = { token, timeoutMs: requestTimeoutMs, deadline: AbortSignal.timeout(runBudgetMs) };
   const signals = [];
   try {
-    const raw = fixtureDir ? fixtureDeployDriftRaw(fixtureDir) : await fetchDeployDriftRaw(token);
+    const raw = fixtureDir ? fixtureDeployDriftRaw(fixtureDir) : await fetchDeployDriftRaw(ctx);
     signals.push(deployDriftSignal(raw, now));
   } catch (error) { signals.push(unreadable('deploy-drift', `${DEPLOY_DRIFT_MINUTES}m`, error)); }
 
   try {
-    const raw = fixtureDir ? fixtureRecordPRsRaw(fixtureDir) : await fetchRecordPRsRaw(token);
+    const raw = fixtureDir ? fixtureRecordPRsRaw(fixtureDir) : await fetchRecordPRsRaw(ctx);
     signals.push(recordPrAgeSignal(normalizeRecordPRs(raw), now));
   } catch (error) { signals.push(unreadable('record-pr-age', `${RECORD_PR_AGE_HOURS}h`, error)); }
 
   try {
-    const raw = fixtureDir ? fixtureLabRunRaw(fixtureDir) : await fetchLabRunRaw(token);
+    const raw = fixtureDir ? fixtureLabRunRaw(fixtureDir) : await fetchLabRunRaw(ctx);
     signals.push(labRunAgeSignal(raw, now));
   } catch (error) { signals.push(unreadable('lab-run-age', `${LAB_RUN_AGE_HOURS}h`, error)); }
 

@@ -196,6 +196,96 @@ test('buildReport: stops at the first deployment with a success status, never ch
   assert.equal(calls.filter(c => c.url.includes('/statuses')).length, 1, 'a mutant that removes the early stop would make 2 calls here');
 });
 
+test('buildReport: three failed/in-progress redeploys after a success at HEAD are GREEN, not "no success in the window"', async t => {
+  const head = 'a'.repeat(40);
+  const states = { 1: 'failure', 2: 'failure', 3: 'in_progress', 4: 'success' };
+  const calls = withFetch(t, url => {
+    const m = url.match(/\/deployments\/(\d+)\/statuses/);
+    if (m) return new Response(JSON.stringify([{ state: states[m[1]] }]), { status: 200 });
+    if (url.includes('/deployments?')) {
+      // newest first, and honouring per_page as the real API does: a lookback of 3 never sees id 4
+      const perPage = Number(new URL(url).searchParams.get('per_page') ?? '30');
+      const all = [1, 2, 3, 4].map(id => ({ id, sha: head, created_at: '2026-01-01T00:00:00Z' }));
+      return new Response(JSON.stringify(all.slice(0, perPage)), { status: 200 });
+    }
+    if (url.includes('/pulls')) return new Response(JSON.stringify([]), { status: 200 });
+    if (url.includes('/commits/main')) return new Response(JSON.stringify({ sha: head, commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 });
+    return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
+  });
+  const report = await buildReport({ token: 'tok', now: '2026-01-01T05:00:00Z' });
+  const drift = report.signals.find(s => s.id === 'deploy-drift');
+  assert.equal(drift.status, 'GREEN', 'a 3-deployment lookback reads this as RED/unreadable while the site is current');
+  assert.equal(drift.evidence.deployedSha, head);
+  assert.equal(calls.filter(c => c.url.includes('/statuses')).length, 4);
+});
+
+test('buildReport: a stale records/* PR on page 2 of the open-PR list is RED, never dropped by a one-page read', async t => {
+  const page1 = Array.from({ length: 100 }, (_, i) => ({
+    number: 1000 - i, created_at: '2026-01-02T11:00:00Z', head: { ref: `feature/${i}`, repo: { full_name: 'odin-labs-ai/odin-rnd' } },
+  }));
+  const page2 = [{ number: 7, created_at: '2026-01-01T00:00:00Z', head: { ref: 'records/stale', repo: { full_name: 'odin-labs-ai/odin-rnd' } } }];
+  const calls = withFetch(t, url => {
+    if (url.includes('/pulls')) {
+      const page = Number(new URL(url).searchParams.get('page') ?? '1');
+      return new Response(JSON.stringify(page === 1 ? page1 : page === 2 ? page2 : []), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: 'not under test' }), { status: 404 });
+  });
+  const report = await buildReport({ token: 'tok', now: '2026-01-02T12:00:00Z' });
+  const prs = report.signals.find(s => s.id === 'record-pr-age');
+  assert.equal(prs.status, 'RED', 'a one-page read sees 0 records/* PRs here and reads GREEN');
+  assert.deepEqual(prs.evidence.prs.map(p => p.ref), ['records/stale']);
+  assert.ok(calls.some(c => c.url.includes('/pulls') && c.url.includes('page=2')));
+});
+
+test('buildReport: an open-PR list that never ends is a refused read (RED/unreadable), not a partial list', async t => {
+  const full = Array.from({ length: 100 }, (_, i) => ({ number: i, created_at: '2026-01-01T00:00:00Z', head: { ref: `feature/${i}`, repo: { full_name: 'odin-labs-ai/odin-rnd' } } }));
+  withFetch(t, url => (url.includes('/pulls')
+    ? new Response(JSON.stringify(full), { status: 200 })
+    : new Response(JSON.stringify({ message: 'not under test' }), { status: 404 })));
+  const report = await buildReport({ token: 'tok', now: '2026-01-01T00:00:00Z' });
+  const prs = report.signals.find(s => s.id === 'record-pr-age');
+  assert.equal(prs.status, 'RED');
+  assert.equal(prs.evidence.cause, 'unreadable');
+  assert.match(prs.evidence.error, /refusing a partial read/);
+});
+
+// A fetch stub that never answers, but (like the real fetch) rejects when its abort signal fires. The
+// interval stands in for the real fetch's open socket, which is what keeps the process alive while it
+// waits (AbortSignal.timeout's own timer does not).
+const hangingFetch = (url, init) => new Promise((_, reject) => {
+  if (init?.signal?.aborted) return reject(init.signal.reason); // as the real fetch does for an already-aborted signal
+  const socket = setInterval(() => {}, 1000);
+  if (!init?.signal) return; // no signal: hang forever (the unfixed shape) -- the test's own timeout catches it
+  init.signal.addEventListener('abort', () => { clearInterval(socket); reject(init.signal.reason); }, { once: true });
+});
+
+test('buildReport: a call that never answers is its own RED/unreadable row, and the other two signals still run', { timeout: 10000 }, async t => {
+  const calls = withFetch(t, (url, n) => {
+    if (url.includes('/commits/main')) return hangingFetch(url, calls[n - 1].init);
+    if (url.includes('/pulls')) return new Response(JSON.stringify([]), { status: 200 });
+    return new Response(JSON.stringify({ workflow_runs: [{ id: 1, created_at: '2026-01-01T00:00:00Z' }] }), { status: 200 });
+  });
+  const report = await buildReport({ token: 'tok', now: '2026-01-01T01:00:00Z', requestTimeoutMs: 50 });
+  const drift = report.signals.find(s => s.id === 'deploy-drift');
+  assert.equal(drift.status, 'RED');
+  assert.equal(drift.evidence.cause, 'unreadable');
+  assert.match(drift.evidence.error, /\/commits\/main: no answer in time \(50ms request timeout\)/);
+  assert.equal(report.signals.find(s => s.id === 'record-pr-age').status, 'GREEN');
+  assert.equal(report.signals.find(s => s.id === 'lab-run-age').status, 'GREEN');
+});
+
+test('buildReport: once the run budget is spent, every remaining call is refused and each signal is RED/unreadable', { timeout: 10000 }, async t => {
+  const calls = withFetch(t, (url, n) => hangingFetch(url, calls[n - 1].init));
+  const report = await buildReport({ token: 'tok', now: '2026-01-01T01:00:00Z', requestTimeoutMs: 60000, runBudgetMs: 50 });
+  assert.equal(report.signals.length, 3);
+  for (const s of report.signals) {
+    assert.equal(s.status, 'RED');
+    assert.equal(s.evidence.cause, 'unreadable');
+    assert.match(s.evidence.error, /no answer in time \(run budget spent\)/);
+  }
+});
+
 test('buildReport: a 200 of valid JSON but the wrong shape is a real failure, not a silent empty read', async t => {
   withFetch(t, () => new Response(JSON.stringify({}), { status: 200 }));
   const report = await buildReport({ token: 'tok', now: '2026-01-01T00:00:00Z' });
