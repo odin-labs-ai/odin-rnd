@@ -8,6 +8,8 @@ import { laneCites, list } from './lab-waiting.mjs';
 
 const COMMIT = 'd02ee74b96a997095950185a20afa05a908a2ff0';
 const BASE = 'aa35e6dbf07d5e61d5d836389daa214bd9c5e49a';
+// Mode 000 stops a read only for a non-root user on a POSIX system: root, and Windows, read the file anyway.
+const MODE_000_DOES_NOT_BLOCK = process.platform === 'win32' || process.getuid?.() === 0;
 const laneCite = (over = {}) => ({ onMain: false, commit: COMMIT, lane: 'lane/x', baseMain: BASE, checkedAt: '2026-10-28', ...over });
 
 test('laneCites finds a laneCite under a top-level key and reports its pointer', () => {
@@ -126,7 +128,7 @@ test('list() walks a fixture tree and reports exactly the valid laneCite, by fil
   });
 });
 
-test('list() fails loudly on a record it cannot read, never as "nothing is waiting for main"', () => {
+test('list() fails loudly on a record it cannot read, never as "nothing is waiting for main"', { skip: MODE_000_DOES_NOT_BLOCK }, () => {
   withFixture((root, labsDir) => {
     mkdirSync(join(labsDir, 'locked'), { recursive: true });
     const file = join(labsDir, 'locked', 'secret.json');
@@ -641,13 +643,20 @@ test('list(): a dangling link whose path passes through a regular file (ENOTDIR)
   });
 });
 
-test('the human line, the could-not-check message and the registry keys are exact', () => {
+test('the human line and the registry keys are exact', () => {
   withFixture((root, labsDir) => {
     mkdirSync(join(labsDir, 'agent-space'), { recursive: true });
     writeFileSync(join(labsDir, 'agent-space', 'outage.json'), JSON.stringify({ source: laneCite() }));
     const human = cliIn(labsDir, ['list']);
     assert.equal(human, `${COMMIT.slice(0, 12)} agent-space data/labs/agent-space/outage.json/source (cited 2026-10-28, lane lane/x)\n`);
     assert.deepEqual(Object.keys(list(labsDir)), ['format', 'version', 'items']);
+  });
+});
+
+test('the could-not-check message names the unreadable record exactly', { skip: MODE_000_DOES_NOT_BLOCK }, () => {
+  withFixture((root, labsDir) => {
+    mkdirSync(join(labsDir, 'agent-space'), { recursive: true });
+    writeFileSync(join(labsDir, 'agent-space', 'outage.json'), JSON.stringify({ source: laneCite() }));
     const file = join(labsDir, 'agent-space', 'outage.json');
     chmodSync(file, 0o000);
     try {
@@ -688,7 +697,13 @@ const runCli = (args, env = {}) => spawnSync(process.execPath, ['scripts/lab-wai
 test('sort: list --json gives the same bytes under C, da_DK and cs_CZ', () => {
   withFixture((root, labs) => {
     for (const l of ['z-lab', 'h-lab', 'ch-lab', 'aa-lab', 'a-lab', 'B-lab']) put(labs, `${l}/r.json`, { source: laneCite() });
-    const outs = ['C', 'da_DK.UTF-8', 'cs_CZ.UTF-8'].map(l => runCli(['list', '--json'], { LAB_WAITING_LABS_DIR: labs, LC_ALL: l, LANG: l }).stdout);
+    const outs = ['C', 'da_DK.UTF-8', 'cs_CZ.UTF-8'].map(l => {
+      const r = runCli(['list', '--json'], { LAB_WAITING_LABS_DIR: labs, LC_ALL: l, LANG: l });
+      // Three failed runs all print '' and would compare equal: each run must succeed and hold every item first.
+      assert.equal(r.status, 0, `${l}: ${r.stderr}`);
+      assert.equal(JSON.parse(r.stdout).items.length, 6, l);
+      return r.stdout;
+    });
     assert.equal(outs[1], outs[0]);
     assert.equal(outs[2], outs[0]);
   });
@@ -828,6 +843,19 @@ test('CLI: flip refuses a value of the wrong shape with status 2 and leaves the 
     const all = { commit: COMMIT, main: BASE, checked: '2026-11-28', compare: 'ahead', [name]: bad };
     refusesWithUsage(['flip', ...Object.entries(all).flatMap(([k, v]) => [`--${k}`, v])], new RegExp(`--${name} has the wrong shape`));
   }
+});
+
+test('CLI: flip refuses a --checked that has the date shape but is no real date, with status 2', () => {
+  for (const bad of ['2026-02-30', '2026-13-45', '2026-00-10']) {
+    refusesWithUsage(['flip', '--commit', COMMIT, '--main', BASE, '--checked', bad, '--compare', 'ahead'], /--checked is not a real date/);
+  }
+});
+
+test('list(): a record that is itself a laneCite is reported at the root pointer ""', () => {
+  withFixture((root, labs) => {
+    put(labs, 'a-lab/whole.json', laneCite());
+    assert.deepEqual(list(labs).items.map(i => [i.file, i.at]), [['data/labs/a-lab/whole.json', '']]);
+  });
 });
 
 test('list(): two directory aliases of one folder: one record, reported once, by its real path', { skip: process.platform === 'win32' }, () => {

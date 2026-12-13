@@ -25,7 +25,7 @@
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { laneCiteProblems } from './lab-kit.mjs';
+import { laneCiteProblems, realInstant } from './lab-kit.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'site');
 const LABS_DIR = join(ROOT, 'data', 'labs');
@@ -199,6 +199,8 @@ export function main(argv) {
     for (const [name, shape] of Object.entries(SHAPE)) {
       if (!shape.test(arg(name))) { console.error(`lab-waiting.mjs flip: --${name} has the wrong shape`); return 2; }
     }
+    // The same date contract the kit applies to a cite's checkedAt: 2026-02-30 has the shape but is no date.
+    if (!realInstant(`${arg('checked')}T00:00:00Z`)) { console.error('lab-waiting.mjs flip: --checked is not a real date'); return 2; }
     return flip(process.env.LAB_WAITING_LABS_DIR || LABS_DIR);
   }
   console.error('usage: lab-waiting.mjs list [--json] | flip --commit <sha> --main <sha> --checked <date> --compare <word>');
