@@ -68,12 +68,15 @@ test('the Find page lists every item without JavaScript, grouped by kind, each l
   assert.equal((staticBlock.match(/<time datetime="\d{4}-\d{2}-\d{2}">\d{4}-\d{2}-\d{2}<\/time>/g) || []).length, index.items.length, 'every row has its date in a <time>');
 });
 
-test('Find can locate How we test by title and glossary by keyword', () => {
+test('Find can locate How we test by title, research methods and glossary', () => {
   const { dist, index } = built();
   const byTitle = filter(index.items, { q: 'how we test' }).find(item => item.href === 'methods/');
   assert.equal(byTitle?.title, 'How we test');
   assert.equal(byTitle?.type, 'guide');
-  assert.deepEqual(filter(index.items, { q: 'glossary', type: ['guide'] }).map(item => item.href), ['methods/']);
+  for (const q of ['methods', 'research methods', 'glossary']) {
+    assert.ok(filter(index.items, { q }).some(item => item.href === 'methods/'), q);
+  }
+  assert.deepEqual(filter(index.items, { type: ['guide'] }).map(item => item.href), ['methods/']);
   assert.ok(!facetValues(index.items, 'stage').includes('guide'));
   const html = readFileSync(join(dist, 'find/index.html'), 'utf8');
   assert.match(html, /name="type" value="guide"><span>Guide<\/span>/);

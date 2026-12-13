@@ -210,6 +210,9 @@ test('the real index: every source item exactly once, schema-valid, unique ids, 
   assert.deepEqual(ofType('update'), json(join(root, 'site/data/updates.json')).updates.map(u => `update-${u.key}`).sort(), 'one item per update');
   assert.deepEqual(ofType('tool'), readdirSync(join(root, 'site/projects'), { withFileTypes: true }).filter(e => e.isDirectory()).map(e => `tool-${e.name}`).sort(), 'one item per tool');
   assert.deepEqual(ofType('guide'), ['guide-methods']);
+  const publishedIndex = json(join(dist, 'data/index.json'));
+  const guide = items.find(item => item.id === 'guide-methods');
+  assert.deepEqual(guide, publishedIndex.items.find(item => item.id === guide.id));
   assert.equal(items.length, ledger.length + 1 + TILE_FILES.length + ofType('note').length + ofType('update').length + ofType('tool').length + ofType('guide').length, 'nothing else');
 
   const updatesById = new Map(json(join(root, 'site/data/updates.json')).updates.map(u => [`update-${u.key}`, u]));
