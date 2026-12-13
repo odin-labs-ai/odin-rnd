@@ -142,7 +142,8 @@ async function main(argv) {
   const runsRaw = await api.all(runsUrl, b => b.workflow_runs);
   const totalCount = (await api.page(runsUrl)).body.total_count;
   const runs = runsRaw.filter(r => within(r.created_at, FROM, TO)).map(r => ({
-    runId: r.id, event: r.event, headBranch: r.head_branch, headSha: r.head_sha,
+    // Branch names are not kept: nothing here uses them, and the commit sha identifies the run's code.
+    runId: r.id, event: r.event, headSha: r.head_sha,
     createdAt: r.created_at, runStartedAt: r.run_started_at, updatedAt: r.updated_at,
     status: r.status, conclusion: r.conclusion, runAttempt: r.run_attempt,
   })).sort((a, b) => a.runId - b.runId);

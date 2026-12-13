@@ -7,7 +7,7 @@
     "observeUnitNote": "a deployment counts as putting a merge live only when its first success status is before observeUntil, 24 hours after the window closes, so the last merges of the window get the same follow-up as the rest"
   },
   "repository": "odin-labs-ai/odin-rnd",
-  "capturedAt": "2026-12-13T07:53:46Z",
+  "capturedAt": "2026-12-13T12:06:50Z",
   "cloneMainHead": "bc163c13b703ccaa359fd9993db61a101f06ec05",
   "pullRequestsRead": 347,
   "deploymentsListed": 303,

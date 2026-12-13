@@ -25,7 +25,7 @@
     "access": "Anonymous reads of public data; no token is needed and none is stored. No private repository, no broker, no spend.",
     "capture": {
       "script": "experiments/publish-latency/capture.mjs",
-      "sha256": "98afc85076372edc1f73ec5fd3ba90c4f8709f10f0568aa5079e329990c8bc83",
+      "sha256": "d62bbce44414b23bdaa523e309a0f160e34120b2024f3c210a017e96eb5bdebb",
       "capturedOn": "2026-12-13",
       "files": [
         "capture/merges.json",
@@ -34,7 +34,7 @@
         "capture/deployments.json",
         "capture/capture-meta.json"
       ],
-      "note": "Run once for this version. It reads every page of every list and fails without writing anything when a read cannot be completed, when the run list's own count disagrees with the runs returned, or when a deployed commit is missing from the clone. It writes raw rows only; every classification is done by analysis.script from the committed files. GitHub can prune or change its history, so a later pull of the same window may differ; the committed capture is what this record reports."
+      "note": "The API was read once for this version, on 2026-12-13, through the script's response cache; the committed files were then written from that cache by the pinned script, after branch names were dropped from the run rows (no API data changed). It reads every page of every list and fails without writing anything when a read cannot be completed, when the run list's own count disagrees with the runs returned, or when a deployed commit is missing from the clone. It writes raw rows only; every classification is done by analysis.script from the committed files. GitHub can prune or change its history, so a later pull of the same window may differ; the committed capture is what this record reports."
     }
   },
   "metric": {
