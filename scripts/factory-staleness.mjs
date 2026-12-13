@@ -4,8 +4,8 @@
 //   1. deploy-drift   HEAD vs the newest github-pages deployment with a success status.
 //   2. record-pr-age  open records/* PRs (this repo's own head only) older than 3h.
 //   3. lab-run-age    age of lab-kits.yml's newest scheduled success run ("re-run age", not
-//                      record freshness -- the daily record itself comes from odin-labs'
-//                      private lab-runner.yml, which this token cannot read; see the PR body).
+//                      record freshness -- the daily record itself comes from an upstream
+//                      runner this token cannot read; see the PR body).
 //
 // Deliberately narrower than scripts/rnd-factory-health.mjs's own PR tracking: this probe's filter
 // and output cover only the records/* prefix below, nothing wider.
