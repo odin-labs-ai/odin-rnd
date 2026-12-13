@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { analyse, checkPins, parseBranch, sha256Hex, windowDays } from './analyse.mjs';
 
 const PREREG = {
@@ -192,13 +193,19 @@ test('erratum-02.json #7: checkPins actually hashes the live bytes, never just e
 });
 
 test('results.json, once committed, is exactly what the frozen analysis computes from the committed capture (the real guard: not a synthetic fixture)', () => {
-  if (!existsSync('experiments/record-lander-backlog/results.json')) return;
-  const preregText = readFileSync('experiments/record-lander-backlog/preregistration.json', 'utf8');
+  // Every input is resolved against this file, not the current directory, so the test compares the real record from
+  // wherever it is run, and a missing file fails it (ENOENT) instead of passing it silently.
+  const here = p => fileURLToPath(new URL(p, import.meta.url));
+  const preregText = readFileSync(here('./preregistration.json'), 'utf8');
   const prereg = JSON.parse(preregText);
+  const pinnedPreregHash = readFileSync(here('./preregistration.sha256'), 'utf8').trim().split(/\s+/)[0];
+  // main()'s own first step: both pins must hold against the live bytes, so an edit to analyse.mjs or
+  // preregistration.json without updating its pin fails here rather than being recomputed with the edited bytes.
+  assert.deepEqual(checkPins({ preregText, pinnedPreregHash, analyseBytes: readFileSync(here('./analyse.mjs')), pinnedAnalyseHash: prereg.analysis.sha256 }), []);
   // main()'s own step before calling analyse(): the preregistration's sha256 field is filled from its sidecar pin,
   // never from the file's own text (which is PENDING-FILLED-IN-WHEN-FROZEN at commit time, erratum-01.json #2).
-  prereg.sha256 = readFileSync('experiments/record-lander-backlog/preregistration.sha256', 'utf8').trim().split(/\s+/)[0];
-  const capture = JSON.parse(readFileSync('experiments/record-lander-backlog/capture/records-prs.json', 'utf8'));
+  prereg.sha256 = pinnedPreregHash;
+  const capture = JSON.parse(readFileSync(here('./capture/records-prs.json'), 'utf8'));
   const out = analyse(capture, prereg);
-  assert.equal(readFileSync('experiments/record-lander-backlog/results.json', 'utf8'), JSON.stringify(out, null, 2) + '\n');
+  assert.equal(readFileSync(here('./results.json'), 'utf8'), JSON.stringify(out, null, 2) + '\n');
 });

@@ -2,7 +2,8 @@
 // experiment. Entries come from the built site (pnpm build --refresh-updates): every pre-registration, amendment, erratum and results
 // record under dist/data/<slug>/, the recorded BCE recipes, the measured Laya comparison, the tools under projects/ and
 // the field notes that belong to no experiment. Each entry's text is the record's own words: an amendment's or
-// erratum's title, a result's full status as the home page's experiment ledger states it.
+// erratum's title (or ERRATUM_TEXT's line, where a frozen title overstates its record), a result's full status as
+// the home page's experiment ledger states it.
 //
 // A date, once written to site/data/updates.json, is frozen: regenerating keeps it. A new entry takes the record's own
 // `date` when it has one, otherwise the day the file was first committed to this repository; with neither, --write
@@ -58,11 +59,18 @@ export function firstCommitDay(file, cwd = process.cwd()) {
 }
 
 // The Pre-registered line says the plan was published before any counted run. That is not true of every record:
-// EXP 023's plan was committed before its capture was fetched but reached GitHub only after it, and the capture reads
-// pull requests that already existed. Such a record gets its own line here; the frozen record itself is not edited.
+// EXP 023's plan was committed before its capture was fetched but reached this repository only after it, and the
+// capture reads pull requests that already existed. Such a record gets its own line here; the frozen record itself is not edited.
 // Only an entry's date is frozen (buildFeed), so this text can be corrected without moving any published date.
 export const PREREG_TEXT = new Map([
-  ['EXP 023', 'The question and how it will be scored were committed before the counted capture was fetched, but reached GitHub only about eleven minutes after it; the capture is a retrospective read of pull requests that already existed.'],
+  ['EXP 023', 'The question and how it will be scored were committed before the counted capture was fetched, but the branch carrying that commit reached this repository only about eleven minutes after it; the capture is a retrospective read of pull requests that already existed.'],
+]);
+
+// An amendment's or erratum's line is its own title, except where a frozen title overstates what the record says.
+// EXP 023's erratum 02 title says its code fixes left results.json unchanged, but its own parent record says the
+// preregistrationSha256 field in results.json did change. The frozen record is not edited; the feed states it plainly.
+export const ERRATUM_TEXT = new Map([
+  ['EXP 023/erratum-02.json', 'Erratum 02: ten defects from a second independent review -- three real code fixes (each verified to leave every counted number in results.json unchanged; only its preregistrationSha256 field changed), one metric\'s text corrected to match the frozen script it was always inconsistent with, and six disclosures.'],
 ]);
 
 /**
@@ -104,7 +112,7 @@ export function candidates(root = '.') {
       const own = typeof record.title === 'string' && record.title ? titleSentence(record.title) : typeof record.why === 'string' && record.why ? record.why.trim() : '';
       if (!own) throw new Error(`Updates: data/${slug}/${file} has no title and no why to quote`);
       const date = [record.date, record.title ? undefined : record.authoredOn].find(d => /^\d{4}-\d{2}-\d{2}$/.test(d ?? ''));
-      add({ key: `exp-${n}-${file.replace(/\.json$/, '')}`, experiment: id, title, kind, text: own, href, source: `data/${slug}/${file}`, file: `site/data/${slug}/${file}`, ownDate: date });
+      add({ key: `exp-${n}-${file.replace(/\.json$/, '')}`, experiment: id, title, kind, text: ERRATUM_TEXT.get(`${id}/${file}`) ?? own, href, source: `data/${slug}/${file}`, file: `site/data/${slug}/${file}`, ownDate: date });
     }
     if (existsSync(join(dir, 'results.json'))) {
       if (!listed) throw new Error(`Updates: ${id} publishes results but is not in the experiment ledger`);
