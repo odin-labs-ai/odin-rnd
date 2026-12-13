@@ -636,6 +636,43 @@
         "nina": "nina"
       }
     },
+    "journal/publish-latency-results.html": {
+      "short": "How long after a pull request is merged to main does the public site serve it? About a quarter of an hour in the typical case, close to what the team had said, but a change whose own publish run did not finish waited for a later deployment.",
+      "found": [
+        [
+          "Every merge in the window reached the live site, with a median of ",
+          {
+            "quote": "14.9 minutes from merge"
+          },
+          ", inside the band set around the earlier estimate of ",
+          {
+            "quote": "about 17 minutes"
+          },
+          "."
+        ],
+        [
+          "Merges whose own publish run failed or was cancelled went live with a later deployment, the longest after ",
+          {
+            "quote": "9.1 hours"
+          },
+          "."
+        ],
+        [
+          "The test shard limit stopped ",
+          {
+            "quote": "4 of 506 runs"
+          },
+          ", below the line set before the count; most were pull-request checks that passed when rerun."
+        ]
+      ],
+      "why": "Before you tell a reader that a fix is live within minutes of a merge, check what happens to a merge whose own build fails: here it waited for the next change.",
+      "limit": [
+        {
+          "quote": "One repository, one 30-day window, one pull."
+        },
+        " The method was written after an earlier capture had been seen, and nothing was published before the data was pulled."
+      ]
+    },
     "journal/review-frontier-results.html": {
       "short": [
         "Does paying more for an AI code reviewer buy more caught defects? Not on our test, where the models caught about the same number of defects even though the ",

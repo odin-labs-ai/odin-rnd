@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.protocol",
+  "experiment": {
+    "id": "EXP 025",
+    "slug": "publish-latency",
+    "title": "How fast does a merged change reach the public R&D site?",
+    "status": "measured",
+    "statusText": "Measured; method, capture and results published together. Not pre-registered, and the method was revised after review of an earlier capture of the same window.",
+    "authoredOn": "2026-11-29",
+    "revisedOn": "2026-12-13",
+    "summary": "This site publishes itself: a push to main runs the GitHub Actions workflow publish.yml, which tests, builds and deploys the site to GitHub Pages. This measurement takes every pull request merged to main in one fixed 30-day window and finds, from the repository's own public history, when a GitHub Pages deployment that contains each merge first reported success. Separately it counts how often the test suite's first shard was stopped at its 12-minute limit, over every publish run in the window and every attempt of each run.",
+    "note": "Not pre-registered. Nothing about this study was published before data was pulled, and the window was already in the past. An earlier version of this record (written 2026-11-29, never merged) matched a merge to a publish run by exact commit or, failing that, to the nearest run within five minutes; it read only the first attempt of a rerun run and only the first page of some lists, and it counted a merge as not live when its own commit was never deployed. A review of that version found those gaps. This version's method was written after the earlier capture's numbers had been seen, so it carries no claim that the method was fixed blind; those earlier numbers are disclosed under calibration. A later change is a new, dated amendment, published first."
+  },
+  "question": "Once a pull request is merged to main, how long before the public site serves a build that contains it, and how often does the publish pipeline's first test shard hit its time limit? This is a measurement of our own pipeline, not a claim about anyone else's.",
+  "window": {
+    "from": "2026-10-30T17:00:00Z",
+    "to": "2026-11-29T17:00:00Z",
+    "unit": "30 whole days, half-open [from, to): a merge or a publish run counts when it falls in this window",
+    "observeUntil": "2026-11-30T17:00:00Z",
+    "observeUnitNote": "a deployment counts as putting a merge live only when its first success status is before observeUntil, 24 hours after the window closes, so the last merges of the window get the same follow-up as the rest"
+  },
+  "dataSource": {
+    "what": "The public GitHub REST API for odin-labs-ai/odin-rnd (this repository): closed pull requests, publish.yml workflow runs created in the window, the jobs of every attempt of the runs named under metric.cancelRate, and every github-pages deployment created between window.from and observeUntil with every status of each. A public clone of this repository answers one question: whether a deployed commit contains a merge commit (git merge-base --is-ancestor).",
+    "access": "Anonymous reads of public data; no token is needed and none is stored. No private repository, no broker, no spend.",
+    "capture": {
+      "script": "experiments/publish-latency/capture.mjs",
+      "sha256": "98afc85076372edc1f73ec5fd3ba90c4f8709f10f0568aa5079e329990c8bc83",
+      "capturedOn": "2026-12-13",
+      "files": [
+        "capture/merges.json",
+        "capture/runs.json",
+        "capture/run-jobs.json",
+        "capture/deployments.json",
+        "capture/capture-meta.json"
+      ],
+      "note": "Run once for this version. It reads every page of every list and fails without writing anything when a read cannot be completed, when the run list's own count disagrees with the runs returned, or when a deployed commit is missing from the clone. It writes raw rows only; every classification is done by analysis.script from the committed files. GitHub can prune or change its history, so a later pull of the same window may differ; the committed capture is what this record reports."
+    }
+  },
+  "metric": {
+    "population": "Every pull request whose merged_at falls in the window and whose merge commit is on main. A merge into another branch is listed by number and left out. No pull request is selected by review status or by kind of change: the population is merged changes, not only reviewed fixes.",
+    "live": "A merge is live at the earliest first-success status, before observeUntil, of any github-pages deployment whose commit contains the merge commit. The deployment can be of the merge commit itself or of a later commit on main. The result counts both, separately. A merge with no such deployment before observeUntil is listed as not live by observeUntil. 'Live' is the Pages deployment API reporting success, not a fetch of the rendered page.",
+    "mergeToLive": "the live time minus merged_at, in seconds, for every live merge.",
+    "stagesOwnCommit": {
+      "scope": "Only merges first made live by a deployment of their own merge commit, when that deployment's success status links to a publish.yml run of the same commit inside the window.",
+      "mergeToRunCreated": "that run's created_at minus merged_at.",
+      "runCreatedToDeploymentCreated": "the deployment's created_at minus the run's created_at: queueing, install, test, build and any reruns before the deploy step created the deployment.",
+      "deploymentCreatedToSuccess": "the deployment's first success status minus its created_at: the deploy step itself, as GitHub Pages reports it."
+    },
+    "cancelRate": {
+      "definition": "Among all publish.yml runs created in the window, the runs in which a job named 'test (shard 1 of N)' ended cancelled or timed_out, on any attempt, after running for at least capSec minus toleranceSec seconds (completed_at minus started_at). The job's 12-minute limit (timeout-minutes: 12 in publish.yml throughout the window) is the only stop the workflow sets at that length; the API records no cancellation reason, so a stop at that length is reported as consistent with the limit, not as proven to be caused by it. A shard-1 job stopped earlier is counted apart. The same count over every test shard is reported alongside.",
+      "runsRead": "Every run whose latest conclusion is not success, or that has more than one attempt, has the jobs of all its attempts read. A run whose single attempt succeeded is not read: a cancelled or timed-out job would have failed that run.",
+      "capSec": 720,
+      "toleranceSec": 5
+    }
+  },
+  "decision": {
+    "latencyBand": {
+      "reference": "A team member stated on 2026-11-28T14:12:36Z, independently of this measurement and before any of its data was pulled: 'A merge publishes to the public site in about 17 minutes. No person sits in between.' The band is fixed to that claim, not to what this measurement found.",
+      "matches": "median merge-to-live within 50% of 17 minutes (8.5-25.5 minutes, i.e. 510-1530 seconds)",
+      "faster": "median merge-to-live below 510 seconds",
+      "slower": "median merge-to-live above 1530 seconds",
+      "fasterBelowSec": 510,
+      "slowerAboveSec": 1530
+    },
+    "shard1Share": {
+      "rule": "runs with a shard-1 job stopped at the limit, as a share of all publish.yml runs in the window: below 5% is 'a minor, recurring tail cost'; 5% or more is 'a material share of runs, worth fixing'.",
+      "belowShare": 0.05,
+      "note": "5% is a round line fixed with the earlier version of this record, before either capture; it is unchanged."
+    }
+  },
+  "calibration": {
+    "exploratory": "Before the earlier version of this record, an exploratory pull was run once (2026-11-29, the same window, an ad hoc merge-to-run matching heuristic): 123 PRs merged to main, 117 matched a successful deployment. Merge to run start about 3 seconds. Publish-run duration median 880 s (14.7 min). Run end to live median 0 s, mean 205 s, with one outlier of 17551 s (4.9 h). Total merge to live median 889 s (14.8 min). Of 6 cancelled publish runs, 3 had a shard-1 job cancelled at the 12-minute limit on their first attempt.",
+    "earlierCapture": "The earlier version's counted capture (2026-11-29) reported a median of 884 s (14.7 min) from merge to live over 118 of 124 merges, all matched to a deployment of their own commit; 6 merges counted as never live because their own run was cancelled or failed; and 4 of 506 runs with a shard-1 job cancelled on the first attempt. Its matching, its first-attempt-only job reads and its treatment of the 6 are what this version changes.",
+    "prediction": "Written with the earlier version, before its counted capture: total latency 'matches' the ~17-minute claim; shard-1 share well under 5%, 'a minor, recurring tail cost'; the 4.9-hour run-end-to-live outlier would persist and be reported by name. Kept as written."
+  },
+  "analysis": {
+    "script": "experiments/publish-latency/analyse.mjs",
+    "sha256": "dbf069c190d9784388704729940e27818d870626e7111818c3153015e8ba5cd6",
+    "inputs": "The five capture files under dataSource.capture.files. Every one must exist and parse; job evidence must name only runs of the window, each once; every run named under metric.cancelRate.runsRead must have been read. No network, no clock: the window comes from this record.",
+    "check": "node experiments/publish-latency/analyse.mjs --check exits 0 only if results.json is exactly what the script computes from the committed capture files."
+  },
+  "spend": {
+    "bound": "$0. Public API reads only, no model calls, no broker calls.",
+    "stop": "n/a: a single bounded pull over a fixed past window, not an ongoing probe."
+  },
+  "notBefore": "n/a: not pre-registered (see experiment.note). The window and its follow-up period had closed before either capture ran.",
+  "limits": [
+    "Not pre-registered, and revised after review of an earlier capture of the same window: this version's method was written after that capture's numbers were seen. See experiment.note and calibration.earlierCapture.",
+    "One repository, one 30-day window, one pull. A different window could land on a different mix of changes or a different incident.",
+    "'Live' is the GitHub Pages deployment API reporting success, not a fetch of the rendered page. Deployments are assumed to take effect in the order they succeed; a slower, older deployment that finished after a newer one would briefly serve older content, and this measurement would not see it.",
+    "The stage breakdown covers only merges first published by their own commit's deployment whose run is identified by the deployment status; the merge-to-live figure covers every live merge.",
+    "A shard-1 stop at the 12-minute limit is identified by its elapsed time; GitHub records no reason for a cancellation, so a manual cancel at the same moment would count the same way.",
+    "GitHub's history can be pruned; anything no longer returned at capture time is absent from this record. The capture stops rather than record a list it could not read in full.",
+    "This measures the automated part after a merge only, not how long a pull request waits for review."
+  ]
+}

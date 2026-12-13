@@ -59,7 +59,7 @@
         <p>A few studies were not planned in writing before they ran. They are <a href="#glossary-exploratory">exploratory</a>: we publish their method and data, but nothing about them was fixed in advance. They are labelled separately in the experiment list and on their own pages, so you can tell them apart from planned studies. Treat them as leads, not settled answers.</p>
         <details class="method-details"><summary>The details <span aria-hidden="true">+</span></summary>
           <p>A public number should have an inspectable method, date and source boundary. Some underlying corpora and operational receipts are private, so some results lack enough public material for outside reproduction. This page says how: what we write down before a run, how it is frozen, what each experiment may spend, what would prove us wrong, who checks a change before it is published, and how to rerun it yourself. Every claim below points to a file in <a href="https://github.com/odin-labs-ai/odin-rnd">the repository</a>.</p>
-          <p>The two examples above are EXP 005 (its claim is refuted: a model-free line linter written from the same seven architecture rules missed none of the drift items, and Jev missed one) and EXP 012 (the answer is no). The exploratory studies are EXP 013 and EXP 014; the experiment list marks them “not pre-registered”.</p>
+          <p>The two examples above are EXP 005 (its claim is refuted: a model-free line linter written from the same seven architecture rules missed none of the drift items, and Jev missed one) and EXP 012 (the answer is no). The exploratory studies are EXP 013, EXP 014 and EXP 025; the experiment list marks them “not pre-registered”.</p>
         </details>
       </div>
     </section>
@@ -166,7 +166,7 @@
         <details class="method-details"><summary>The details <span aria-hidden="true">+</span></summary>
         <p>Before any counted run, an experiment's pre-registration is written down and published. It states the question, what is measured, how it is scored, the decision rule, what the experiment may spend and its known limits. Each one lives in its own folder, for example <code>experiments/self-verify/preregistration.json</code> (EXP 012) or <code>experiments/jev-gate/preregistration.json</code> (EXP 005).</p>
         <p>Where the analysis is code, the code is frozen with the question: EXP 008 pins its analysis script <code>experiments/latent-handoff/analyse.mjs</code> by hash in a dated amendment (<code>experiments/latent-handoff/amendment-02.json</code>), and EXP 005 recomputes its published results from the committed runs with <code>experiments/jev-gate/results.mjs</code>.</p>
-        <p>Two studies on this site were published without a pre-registration: EXP 013 and EXP 014, the MongoDB studies. They are numbered so they can be cited, and the experiment list marks them “not pre-registered”: their method and data are published, but nothing about them was fixed before they ran.</p>
+        <p>Three studies on this site were published without a pre-registration: EXP 013 and EXP 014, the MongoDB studies, and EXP 025, a measurement of this site’s own publish pipeline. They are numbered so they can be cited, and the experiment list marks them “not pre-registered”: their method and data are published, but nothing about them was fixed before they ran.</p>
         </details>
       </div>
     </section>
