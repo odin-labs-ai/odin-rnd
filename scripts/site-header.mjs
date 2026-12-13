@@ -70,12 +70,15 @@ export const HEADER_LABELS = Object.freeze([...DESTINATIONS.map(d => d.label), '
 export const labelHtml = label => label.replaceAll('&', '&amp;');
 /** A link's text as a reader sees it: the named entities &amp; &quot; &lt; &gt; &#39; and numeric references (&#38;,
  *  &#x26;) decoded in one pass, so a decoded "&" never starts a second decode ("&amp;lt;" reads "&lt;", not "<"). Any
- *  other entity stays as written and so is not a known label: the build stops (normaliseHeader), it never drops a link. */
-const NAMED = { amp: '&', quot: '"', lt: '<', gt: '>', '#39': "'" };
-export const labelText = html => html.replace(/&(amp|quot|lt|gt|#39|#(\d{1,7})|#x([0-9a-f]{1,6}));/gi, (whole, name, dec, hex) => {
+ *  other entity stays as written and so is not a known label: the build stops (normaliseHeader), it never drops a link.
+ *  Named entities are case-sensitive, as in HTML: &amp; and its legacy all-capitals form &AMP; are "&", but &aMp; is
+ *  no entity at all and stays as written (review be20adea item 41). The x of a hexadecimal reference and its digits may
+ *  be either case (&#X26; and &#x2A; are references). */
+const NAMED = { amp: '&', AMP: '&', quot: '"', QUOT: '"', lt: '<', LT: '<', gt: '>', GT: '>', '#39': "'" };
+export const labelText = html => html.replace(/&(amp|AMP|quot|QUOT|lt|LT|gt|GT|#39|#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6}));/g, (whole, name, dec, hex) => {
   const code = dec ? Number(dec) : hex ? parseInt(hex, 16) : null;
   if (code !== null) return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-  return NAMED[name.toLowerCase()] ?? whole;
+  return Object.hasOwn(NAMED, name) ? NAMED[name] : whole;
 });
 
 /** Pages left as they are, each with its reason. */
@@ -157,8 +160,10 @@ export function normaliseHeader(html, { relPrefix, current = null, label = 'page
   const links = [...nav.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)];
   // Accept our own native menu when normalising an already-built page.
   const content = nav.slice(NAV_OPEN.length, -'</nav>'.length);
-  // Only the first MENU_CLOSE is taken out: a second '</div></details>' (a nested or doubled menu) is left in `rest` and
-  // refused just below ("holds more than links"), so a malformed menu stops the build rather than being flattened.
+  // A menu opener needs its close: an opener with none is refused here (review be20adea item 29). Only the first
+  // MENU_CLOSE is taken out: a second '</div></details>' (a nested or doubled menu) is left in `rest` and refused just
+  // below ("holds more than links"), so a malformed menu stops the build rather than being flattened.
+  if (content.startsWith(MENU_OPEN) && !content.includes(MENU_CLOSE, MENU_OPEN.length)) throw new Error(`The header menu of ${label} opens "${MENU_OPEN}" but never closes it with "${MENU_CLOSE}"`);
   const flat = content.startsWith(MENU_OPEN) ? content.slice(MENU_OPEN.length).replace(MENU_CLOSE, '') : content;
   const rest = flat.replace(/<a\b[^>]*>[\s\S]*?<\/a>/g, '');
   if (rest.trim()) throw new Error(`The header navigation of ${label} holds more than links: "${rest.trim().slice(0, 60)}"`);

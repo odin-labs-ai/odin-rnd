@@ -212,6 +212,13 @@ function publishGateProblems(text) {
   const verify = jobs.verify ?? [];
   if (!needsOf(verify).includes('film-copies')) problems.push('verify does not need film-copies');
   if (!verify.some(l => l.includes('[ "${{ needs.film-copies.result }}" = success ] ||') && /exit 1; }$/.test(l))) problems.push('verify does not fail unless film-copies succeeded');
+  if (!needsOf(verify).includes('experiment-tests')) problems.push('verify does not need experiment-tests');
+  if (!verify.some(l => l.includes('[ "${{ needs.experiment-tests.result }}" = success ] ||') && /exit 1; }$/.test(l))) problems.push('verify does not fail unless experiment-tests succeeded');
+  const expTests = jobs['experiment-tests'] ?? [];
+  if (expTests.some(l => /^\s+['"]?if['"]?\s*:/.test(l))) problems.push('the experiment-tests job or its step has a condition, so it can be skipped');
+  if (expTests.some(l => /continue-on-error/.test(l))) problems.push('the experiment-tests job or its step tolerates its own failure');
+  // No `shell:` key: the step is pinned to GitHub's default `bash -e {0}`.
+  if (expTests.some(l => /^\s+shell:/.test(l))) problems.push("the experiment-tests step sets its own shell (shell: bash {0} would drop the default -e)");
   if (!needsOf(jobs.gate ?? []).includes('verify')) problems.push('gate does not need verify');
   if (!needsOf(jobs.publish ?? []).includes('gate')) problems.push('publish does not need gate');
   return problems;
@@ -244,28 +251,53 @@ const PUBLISH_GATE_TEXT = [
 ].join('\n'),
   [
   "  verify:",
-  "    needs: [test, windows-paths, film-copies]",
+  "    needs: [test, windows-paths, film-copies, experiment-tests]",
 ].join('\n'),
+  // Pinned as one contiguous block through the checkout step that follows: nothing can land between the two
+  // result checks, or between the second check and the checkout, without breaking this pin.
   [
   "      - name: The film copies decoded",
   "        run: |",
   "          [ \"${{ needs.film-copies.result }}\" = success ] || { echo \"::error::the film copies job concluded '${{ needs.film-copies.result }}', not success\"; exit 1; }",
+  "      - name: The experiment tests succeeded",
+  "        run: |",
+  "          [ \"${{ needs.experiment-tests.result }}\" = success ] || { echo \"::error::the experiment tests job concluded '${{ needs.experiment-tests.result }}', not success\"; exit 1; }",
+  "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4",
 ].join('\n'),
   ["  gate:", "    # The leak gate for a push to main (the deploy): main's code is trusted, so it runs inline here with the term set,", "    # which only the leak-screen environment holds and only main may use.", "    if: github.event_name != 'pull_request'", "    needs: verify"].join('\n'),
   ["  publish:", "    if: github.event_name != 'pull_request'", "    needs: gate"].join('\n'),
   ["on:", "  push:", "    branches: [main]", "  pull_request:"].join('\n'),
 ];
-test('the publish workflow runs the decoder tests on every pull request and push, and nothing deploys unless they pass', () => {
+test('the publish workflow runs the decoder tests and the experiment tests on every pull request and every push to main, and nothing deploys unless they all pass', () => {
   const text = readFileSync('.github/workflows/publish.yml', 'utf8');
   assert.deepEqual(publishGateProblems(text), []);
   for (const part of PUBLISH_GATE_TEXT) assert.ok(text.includes(part), `.github/workflows/publish.yml no longer contains, byte for byte:\n${part}`);
   const broken = [
-    [text.replace('needs: [test, windows-paths, film-copies]', 'needs: [test, windows-paths]'), /verify does not need film-copies/],
-    [text.replace('[ "${{ needs.film-copies.result }}" = success ]', '[ "${{ needs.film-copies.result }}" != cancelled ]'), /verify does not fail unless/],
+    [text.replace('needs: [test, windows-paths, film-copies, experiment-tests]', 'needs: [test, windows-paths, experiment-tests]'), /verify does not need film-copies/],
+    [text.replace('[ "${{ needs.film-copies.result }}" = success ]', '[ "${{ needs.film-copies.result }}" != cancelled ]'), /verify does not fail unless film-copies/],
+    [text.replace('needs: [test, windows-paths, film-copies, experiment-tests]', 'needs: [test, windows-paths, film-copies]'), /verify does not need experiment-tests/],
+    [text.replace('[ "${{ needs.experiment-tests.result }}" = success ]', '[ "${{ needs.experiment-tests.result }}" != cancelled ]'), /verify does not fail unless experiment-tests/],
     [text.replace("          FILM_DECODER_REQUIRED: '1'\n", ''), /FILM_DECODER_REQUIRED=1/],
     [text.replace('    name: Film copies, decoded\n', "    name: Film copies, decoded\n    if: github.event_name == 'push'\n"), /has a condition/],
     [text.replace(/(  gate:[\s\S]*?\n    needs: )verify/, '$1test'), /gate does not need verify/],
     [text.replace(/(  publish:[\s\S]*?\n    needs: )gate/, '$1verify'), /publish does not need gate/],
+    [text.replace('    name: experiment tests\n', "    name: experiment tests\n    if: github.event_name == 'push'\n"), /experiment-tests job or its step has a condition/],
+    [text.replace('    name: experiment tests\n', '    name: experiment tests\n    continue-on-error: true\n'), /experiment-tests job or its step tolerates its own failure/],
+    [text.replace(
+      "- name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)\n        run: |\n",
+      "- name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)\n        if: always()\n        run: |\n",
+    ), /experiment-tests job or its step has a condition/],
+    [text.replace(
+      "- name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)\n        run: |\n",
+      "- name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)\n        continue-on-error: true\n        run: |\n",
+    ), /experiment-tests job or its step tolerates its own failure/],
+    [text.replace(
+      "- name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)\n        run: |\n",
+      "- name: Every experiments/<slug>/analyse.test.mjs (the only place these run; scripts/*.test.mjs's job never reaches here)\n        shell: bash {0}\n        run: |\n",
+    ), /experiment-tests step sets its own shell/],
+    [text.replace('          node --test "${files[@]}"\n  verify:', '          node --test "${files[@]}"\n        "continue-on-error": true\n  verify:'), /experiment-tests job or its step tolerates its own failure/],
+    [text.replace('          node --test "${files[@]}"\n  verify:', "          node --test \"${files[@]}\"\n        'if': false\n  verify:"), /experiment-tests job or its step has a condition/],
+    [text.replace('          node --test "${files[@]}"\n  verify:', '          node --test "${files[@]}"\n        if : false\n  verify:'), /experiment-tests job or its step has a condition/],
   ];
   for (const [changed, pattern] of broken) {
     assert.notEqual(changed, text, String(pattern));
@@ -525,4 +557,50 @@ test('every video sample must lie in the media data and be a whole sequence of H
   assert.ok(trackProblems(progressive(1, [trak(), trak({ handler: 'soun', codec: 'mp4a', shift: 100 })]), { ...entry, audio: true }).some(p => /sound samples do not all lie inside/.test(p)));
   const data = progressive();
   assert.ok(progressiveProblems(Buffer.concat([data, Buffer.alloc(3)])).some(p => /3 stray bytes after the last box/.test(p)));
+});
+
+// The home film's phone copy (site/assets/home-film/inside-odin-720.mp4): assets/home-film.mjs plays it, instead of the
+// 1920x1080 film, as the background on screens up to 800 CSS pixels wide. It is the same film scaled to 1280x720
+// (lanczos) and re-encoded: libx264 -preset veryslow -profile:v high -level:v 3.1 -crf 27 -g 250 -threads 1 -an
+// -map_metadata -1 -fflags +bitexact -flags:v +bitexact -movflags +faststart (ffmpeg 8.1; the same command gave the same
+// bytes twice). Measured 2026-12-06 (ffmpeg 8.1), every one of its 300 frames against the 1920x1080 film scaled to
+// 1280x720 with lanczos: SSIM 0.988 on average, 0.969 in its lowest one-second stretch (30 frames), 0.963 in its
+// lowest frame (the cut at 3 s); against the film started 5 s later, 0.722 (the negative control). So: the average at
+// least 0.98, every one-second stretch at least 0.95, every frame at least 0.9, and at least 0.1 above the control.
+const PHONE_FILM = 'site/assets/home-film/inside-odin-720.mp4', HOME_FILM = 'site/assets/home-film/inside-odin.mp4';
+const PHONE_SSIM = 0.98, PHONE_SSIM_SECOND = 0.95, PHONE_SSIM_FRAME = 0.9, PHONE_SSIM_MARGIN = 0.1;
+test('the home film\'s phone copy is one progressive H.264 video track at level 4.0 or below, silent, as long as the film', () => {
+  const data = readFileSync(PHONE_FILM);
+  assert.deepEqual(progressiveProblems(data), []);
+  assert.deepEqual(trackProblems(data, { seconds: 10, audio: false }), []);
+  const [video] = mp4Facts(data).tracks;
+  const [full] = mp4Facts(readFileSync(HOME_FILM)).tracks;
+  assert.equal(video.samples.length, full.samples.length, 'as many frames as the 1920x1080 film');
+  assert.ok(data.length <= 1_200_000, `the phone copy exceeds its 1,200,000-byte budget at ${data.length} bytes (the film is ${readFileSync(HOME_FILM).length})`);
+});
+test('the home film\'s phone copy decodes start to end at 1280x720 and shows the 1920x1080 film frame by frame (ffmpeg SSIM)', { skip: decoderSkip('ffmpeg') || decoderSkip('ffprobe') }, () => {
+  const run = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', '-i', PHONE_FILM, '-map', '0', '-f', 'null', '-'], { encoding: 'utf8' });
+  assert.equal(run.status, 0, `ffmpeg exited ${run.status}`);
+  assert.equal(run.stderr.trim(), '', 'decode errors');
+  const probe = file => execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,pix_fmt,nb_read_frames', '-of', 'csv=p=0', file], { encoding: 'utf8' }).trim();
+  assert.equal(probe(PHONE_FILM), '1280,720,yuv420p,300');
+  assert.equal(probe(HOME_FILM), '1920,1080,yuv420p,300');
+  const compare = (offset) => {
+    const dir = mkdtempSync(join(tmpdir(), 'home-film-ssim-')), stats = join(dir, 'ssim.log');
+    try {
+      const cmp = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-i', PHONE_FILM, ...(offset ? ['-ss', String(offset)] : []), '-i', HOME_FILM, '-lavfi', `[1:v]scale=1280:720:flags=lanczos,format=yuv420p[b];[0:v]format=yuv420p[a];[a][b]ssim=stats_file=${stats}`, '-shortest', '-f', 'null', '-'], { encoding: 'utf8' });
+      assert.equal(cmp.status, 0, `ffmpeg exited ${cmp.status} comparing the copies: ${cmp.stderr}`);
+      return ssimScores(readFileSync(stats, 'utf8'), PHONE_FILM);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  const frames = compare(0);
+  assert.equal(frames.length, 300, 'every frame compared');
+  const mean = frames.reduce((x, y) => x + y, 0) / frames.length;
+  const seconds = frames.slice(0, -29).map((_, k) => frames.slice(k, k + 30).reduce((x, y) => x + y, 0) / 30);
+  const control = compare(5);
+  const controlMean = control.reduce((x, y) => x + y, 0) / control.length;
+  assert.ok(mean >= PHONE_SSIM, `SSIM ${mean} against the film`);
+  assert.ok(Math.min(...seconds) >= PHONE_SSIM_SECOND, `a second of it scores ${Math.min(...seconds)}`);
+  assert.ok(Math.min(...frames) >= PHONE_SSIM_FRAME, `a frame of it scores ${Math.min(...frames)}`);
+  assert.ok(mean - controlMean >= PHONE_SSIM_MARGIN, `SSIM ${mean} against the film, ${controlMean} against the film 5 s later`);
 });

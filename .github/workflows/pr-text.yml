@@ -1,42 +1,52 @@
 name: Pull request text screen
 # The pull request's title (the squash subject), body and every commit message, through the site's leak gate: the
 # repository is public, so its pull requests are too. Runs on GitHub-hosted runners only (the term set is a secret).
-# pull_request_target: this workflow and the gate it runs come from the BASE branch, never from the pull request, so a
-# pull request cannot replace the screen that judges it or reach the secret with its own code. Its text and commit
-# messages are read as data (the event file and the API); no file of the pull request is checked out or run.
-# The run's name binds it to one pull request and head (trusted event data, never the PR's text): the lander requires a
-# green run with exactly this name, created after the PR's last title or body edit.
-run-name: 'PR text screen for #${{ github.event.pull_request.number }} at ${{ github.event.pull_request.head.sha }}'
+# workflow_run: GitHub runs only the default branch's copy of this file for it, so a pull request cannot replace the
+# screen that judges it or reach the secret with its own code. pr-text-request.yml (a pull request's own run, no
+# secret) triggers it on opened, edited, synchronize and reopened. The text and commit messages are read as data from
+# the API; no file of the pull request is checked out or run. This used pull_request_target before GitHub began
+# blocking that event by default on public repositories (enforced 2026-12-02).
+# The run's name binds it to one pull request and head, from trusted event data (never the PR's text). The run fails
+# unless the request names exactly one open pull request of this repository, from a branch of this repository (never a
+# fork), whose head is that commit; its commits are read by one immutable base...head compare. The lander
+# requires a green run with exactly this name, created after the PR's last title or body edit; the text is read after
+# the run is created, so such a run screened text at least as new as that edit.
+run-name: 'PR text screen for #${{ github.event.workflow_run.pull_requests[0].number }} at ${{ github.event.workflow_run.head_sha }}'
 on:
-  pull_request_target:
-    types: [opened, edited, synchronize, reopened]
+  workflow_run:
+    workflows: ['Pull request text request']
+    types: [completed]
 permissions:
   contents: read
   pull-requests: read
+# Keyed by the pull request and the requested head: a later request for the same head supersedes an earlier screen of
+# that head, and a request for an older head that completes late never touches the current head's screen.
 concurrency:
-  group: pr-text-${{ github.event.pull_request.number }}
+  group: pr-text-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event.workflow_run.head_sha }}
   cancel-in-progress: true
 jobs:
   screen:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # The term set lives only in the leak-screen environment, which only main may use (pull_request_target runs on main).
+    # The term set lives only in the leak-screen environment, which only main may use (workflow_run runs on main).
     environment: leak-screen
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      - name: Read the pull request's commits
+      # The pull request by number, then its commits by the compare of its base sha and the run's head sha (immutable,
+      # one response). scripts/pr-text-bind.sh fails this step on any failed call or refused check, before any text is
+      # read, and leaves no event.json or commits.json behind.
+      - name: Bind the run to exactly one open pull request at the requested head, and read its text and commits
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/commits" > "${RUNNER_TEMP}/commits.json"
+        run: bash scripts/pr-text-bind.sh "${GITHUB_EVENT_PATH}" "${GITHUB_REPOSITORY}" "${RUNNER_TEMP}"
       - name: Lay out the title, the body and every commit message
-        run: node scripts/pr-text-screen.mjs --event "${GITHUB_EVENT_PATH}" --commits "${RUNNER_TEMP}/commits.json" --out "${RUNNER_TEMP}/pr-text"
+        run: node scripts/pr-text-screen.mjs --event "${RUNNER_TEMP}/event.json" --commits "${RUNNER_TEMP}/commits.json" --out "${RUNNER_TEMP}/pr-text"
       - name: PR text screen, fail closed on any protected term or canary
         env:
           LEAK_SCREEN_SECRET: ${{ secrets.LEAK_SCREEN_SECRET }}
