@@ -169,12 +169,15 @@ const FULL_PAGE = (title = 'T', extraLinks = '') => `<!doctype html><html><head>
  * its own and records every hop it connects to, exactly as real fetch() would - so a test asserting that an
  * off-site hop is never requested goes red if fetchStatus stops asking for manual redirects. Returns null for a
  * network error. Restores the real fetch afterward even on throw, and records every URL actually requested
- * (including repeats) in `calls`, in order. */
+ * (including repeats) in `calls`, in order, and every response whose unread body was dropped (body.cancel()) in
+ * `dropped`. */
 async function withStubFetch(handler, run) {
   const real = globalThis.fetch;
   const calls = [];
-  const respond = (r) => ({
+  const dropped = [];
+  const respond = (r, url) => ({
     status: r.status,
+    body: { cancel: async () => { dropped.push(url); } },
     headers: { get: (name) => (name.toLowerCase() === 'location' ? (r.location ?? null) : null) },
     // `bodyError` makes reading the body fail after the headers, as a dropped connection does.
     text: async () => { if (r.bodyError) throw new TypeError(r.bodyError); return r.body ?? ''; },
@@ -186,12 +189,12 @@ async function withStubFetch(handler, run) {
       const r = handler(current);
       if (!r) throw new Error('stub: network error');
       const isRedirect = r.status >= 300 && r.status < 400 && r.location != null;
-      if (!isRedirect || options.redirect === 'manual') return respond(r);
+      if (!isRedirect || options.redirect === 'manual') return respond(r, current);
       current = new URL(r.location, current).href; // follow, as fetch() does by default
     }
     throw new Error('stub: too many redirects');
   };
-  try { return { result: await run(), calls }; } finally { globalThis.fetch = real; }
+  try { return { result: await run(), calls, dropped }; } finally { globalThis.fetch = real; }
 }
 
 test('runSmoke: a clean site with enough same-site links/images passes with no problems', async () => {
@@ -411,6 +414,16 @@ test('runSmoke: an entry page whose body fails after the headers is reported by 
   assert.ok(problems.some(p => p.startsWith(`${DEFAULT_BASE}: body read failed`) && p.includes('terminated')), problems.join('\n'));
   for (const entry of ENTRY_PAGES.slice(1)) assert.ok(calls.includes(DEFAULT_BASE + entry), `${entry} is still checked\n` + calls.join('\n'));
   assert.ok(calls.includes(DEFAULT_BASE + 'labs/a0.png'), 'the other pages\' own links are still checked');
+});
+
+test('runSmoke: the unread body of a linked/embedded response and of an og:image is dropped; an entry page body is read, not dropped', async () => {
+  const html = `<a href="page/">p</a><video><source src="clip.webm"></video>` + Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
+  const { dropped } = await withStubFetch(
+    (url) => ({ status: 200, body: url === DEFAULT_BASE ? FULL_PAGE('T', html) : FULL_PAGE() }),
+    () => runSmoke(DEFAULT_BASE, () => {}),
+  );
+  for (const u of ['page/', 'clip.webm', 'a0.png', 'assets/og.png']) assert.ok(dropped.includes(DEFAULT_BASE + u), `${u} body dropped\n` + dropped.join('\n'));
+  for (const entry of ENTRY_PAGES) assert.ok(!dropped.includes(DEFAULT_BASE + entry), `entry page ${entry || '(home)'} is read, not dropped`);
 });
 
 test('runSmoke: a URL linked from two different entry pages is fetched once, not once per linking page', async () => {

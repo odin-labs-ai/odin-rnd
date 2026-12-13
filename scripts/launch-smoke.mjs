@@ -81,7 +81,8 @@ export function attr(tag, name) {
 /** `html` with its comments removed: a browser renders nothing inside one, so a tag there is not on the page and
  * must not be read as a link, an image or a card tag. A comment ends at the first "-->" (or "--!>"), "<!-->" and
  * "<!--->" are empty comments, and one that never ends runs to the end of the document - all as the HTML
- * tokenizer has it. Pure. */
+ * tokenizer has it. Limit: "<!--" inside a <script> or <style> body is not a comment to a browser, but is
+ * treated as one here; the site's pages carry none, and a live run's count would drop if one appeared. Pure. */
 const withoutComments = (html) => html.replace(/<!--(?:-?>|[\s\S]*?(?:--!?>|$))/g, '');
 
 /** The full text of every <`name`> start tag in `html` outside comments. The tag name matches in any case, and a
