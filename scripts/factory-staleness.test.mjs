@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
@@ -371,4 +374,95 @@ test('main() --out writes staleness.json and staleness.md', async t => {
   const report = JSON.parse(read(join(dir, 'staleness.json'), 'utf8'));
   assert.equal(report.overall, 'GREEN');
   assert.match(read(join(dir, 'staleness.md'), 'utf8'), /Factory staleness/);
+});
+
+// ---- the workflow: each job holds only the token scopes it needs, and a replay that wrote no report
+// never fails the pull request's check ----
+
+const WORKFLOW = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '.github', 'workflows', 'factory-staleness.yml'), 'utf8');
+const JOBS = WORKFLOW.slice(WORKFLOW.indexOf('\njobs:\n'));
+const workflowJob = name => {
+  const at = JOBS.indexOf(`\n  ${name}:\n`);
+  assert.notEqual(at, -1, `job ${name}`);
+  const next = JOBS.slice(at + 1).search(/\n  [a-z][\w-]*:\n/);
+  return JOBS.slice(at, next < 0 ? undefined : at + 1 + next);
+};
+const jobStep = (job, name) => {
+  const step = job.split(/\n(?=      - )/).find(s => s.includes(`\n        name: ${name}`) || s.startsWith(`      - name: ${name}`));
+  assert.ok(step, `step ${name}`);
+  return step;
+};
+const permissionsOf = job => {
+  const m = job.match(/\n    permissions:\n((?:      [a-z-]+: \w+.*\n)+)/);
+  assert.ok(m, 'job-level permissions block');
+  return m[1].split('\n').filter(Boolean).map(l => l.replace(/#.*/, '').trim()).sort();
+};
+const runLine = step => {
+  const m = step.match(/\n        run: (.+)/);
+  assert.ok(m, 'a one-line run:');
+  return m[1];
+};
+// Run a step's command the way the runner's bash does (-e, plus pipefail to be stricter), in a scratch
+// working directory, with GITHUB_STEP_SUMMARY pointing at a scratch file.
+function runStep(t, command, { report } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-staleness-step-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  if (report !== undefined) { mkdirSync(join(dir, 'staleness')); writeFileSync(join(dir, 'staleness', 'staleness.md'), report); }
+  const summary = join(dir, 'summary.md');
+  const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', command], { cwd: dir, encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: summary } });
+  let written = '';
+  try { written = readFileSync(summary, 'utf8'); } catch { /* nothing appended */ }
+  return { status: result.status, summary: written };
+}
+
+test('workflow: no scope by default; the pull-request job gets contents: read only, never a token or a secret', () => {
+  assert.match(WORKFLOW, /\npermissions: \{\}\n/);
+  const job = workflowJob('tests');
+  assert.match(job, /\n    if: github\.event_name == 'pull_request'\n/);
+  assert.deepEqual(permissionsOf(job), ['contents: read']);
+  assert.doesNotMatch(job, /github\.token|GH_TOKEN|GITHUB_TOKEN|secrets\./);
+});
+
+test('workflow: the live probe runs only off a pull request AND on refs/heads/main, with exactly the four read scopes its calls use', () => {
+  const job = workflowJob('probe');
+  assert.match(job, /\n    if: github\.event_name != 'pull_request' && github\.ref == 'refs\/heads\/main'\n/);
+  assert.deepEqual(permissionsOf(job), ['actions: read', 'contents: read', 'deployments: read', 'pull-requests: read']);
+  assert.match(runLine(jobStep(job, 'Live probe')), /^node scripts\/factory-staleness\.mjs --out staleness\/$/);
+  assert.doesNotMatch(workflowJob('tests'), /Live probe/);
+  assert.doesNotMatch(job, /Fixture replay/);
+});
+
+test('workflow: every action is pinned by full commit SHA, and no run: line interpolates an expression', () => {
+  const uses = [...WORKFLOW.matchAll(/\n\s+(?:- )?uses: (\S+)/g)].map(m => m[1]);
+  assert.ok(uses.length >= 6);
+  for (const u of uses) assert.match(u, /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/, u);
+  // One-line run: only, so the line check below (and the summary-step runs) see the whole command.
+  assert.doesNotMatch(WORKFLOW, /\n\s+run: *[|>]/, 'a block-scalar run: would hide its body from these checks');
+  for (const line of WORKFLOW.split('\n').filter(l => /^\s+run:/.test(l))) assert.doesNotMatch(line, /\$\{\{/, line);
+});
+
+test('workflow: the fixture replay is non-blocking, and a replay that wrote no report leaves a summary line, not a failed check', t => {
+  const job = workflowJob('tests');
+  assert.match(jobStep(job, 'Fixture replay'), /\n        continue-on-error: true\n/);
+  const summary = jobStep(job, 'Step summary');
+  assert.match(summary, /\n        if: always\(\)\n/);
+  assert.doesNotMatch(summary, /continue-on-error/, 'the summary step itself must not fail, not merely be excused');
+  // No report at all (the replay stopped before --out was written): exit 0, and the summary says so.
+  const missing = runStep(t, runLine(summary));
+  assert.equal(missing.status, 0, 'a missing report must not fail the step');
+  assert.match(missing.summary, /fixture replay produced no report/);
+  // A report: appended verbatim.
+  const present = runStep(t, runLine(summary), { report: '### Factory staleness: RED\n| deploy-drift | RED |\n' });
+  assert.equal(present.status, 0);
+  assert.equal(present.summary, '### Factory staleness: RED\n| deploy-drift | RED |\n');
+});
+
+test('workflow: the live probe\'s summary also names a missing report instead of erroring (the probe step has already failed the job)', t => {
+  const summary = jobStep(workflowJob('probe'), 'Step summary');
+  assert.match(summary, /\n        if: always\(\)\n/);
+  const missing = runStep(t, runLine(summary));
+  assert.equal(missing.status, 0);
+  assert.match(missing.summary, /live probe produced no report/);
+  const present = runStep(t, runLine(summary), { report: 'report body\n' });
+  assert.equal(present.summary, 'report body\n');
 });
