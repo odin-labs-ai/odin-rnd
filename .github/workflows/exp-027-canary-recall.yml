@@ -38,6 +38,8 @@ jobs:
         with:
           node-version: '22'
       - name: Recall and false positives (--check; writes the SOUND/GAPPED table to the job summary)
+        # bash with pipefail: a failing --check must fail the step, not be hidden by tee's own exit code.
+        shell: bash
         run: |
           node experiments/canary-recall/analyse.mjs --check | tee check.txt
           { echo '### EXP 027 canary recall'; cat check.txt; } >> "$GITHUB_STEP_SUMMARY"

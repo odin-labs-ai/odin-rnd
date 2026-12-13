@@ -32,6 +32,8 @@ jobs:
       - name: Daily tamper control (must flip to DIFFERENT)
         run: node experiments/forward-reproducibility-bound/analyse.mjs --tamper-check
       - name: Today's window snapshot (fails only on a real BROKEN lab, never on a gap)
+        # bash with pipefail: a BROKEN lab must fail the step, not be hidden by tee's own exit code.
+        shell: bash
         run: |
           node experiments/forward-reproducibility-bound/analyse.mjs --window-snapshot | tee snapshot.txt
           { echo '### EXP 028 window snapshot'; sed 's/^/- /' snapshot.txt; } >> "$GITHUB_STEP_SUMMARY"
