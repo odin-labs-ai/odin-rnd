@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { median, mean, percentile, firstSuccess, runIdFromLogUrl, liveFor, stagesFor, latencyVerdict, cancelEvidence, analyse, loadCapture, CAPTURE_FILES } from './analyse.mjs';
-import { nextLink, within } from './capture.mjs';
+import { nextLink, within, requireApiUrl } from './capture.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const UNTIL = Date.parse('2026-11-02T00:00:00Z');
-const rule = { capSec: 720, toleranceSec: 5 };
+const rule = { capSec: 720 };
 
 test('median/mean/percentile on small and empty inputs', () => {
   assert.equal(median([]), null);
@@ -120,6 +120,28 @@ test('cancelEvidence: refuses evidence outside the window, a repeated run, an un
   assert.throws(() => cancelEvidence(runs, [{ runId: 101, jobs: [job(1, 2, 1, 'cancelled', 721)] }], rule), /names attempt 2/);
 });
 
+test('cancelEvidence: the limit is the full 12 minutes, or a timed_out conclusion at any length', () => {
+  const runs = [run(1, 'cancelled'), run(2, 'cancelled'), run(3, 'failure')];
+  const runJobs = [
+    { runId: 1, jobs: [job(11, 1, 1, 'cancelled', 716)] },
+    { runId: 2, jobs: [job(21, 1, 1, 'cancelled', 720)] },
+    { runId: 3, jobs: [job(31, 1, 1, 'timed_out', 300)] },
+  ];
+  const c = cancelEvidence(runs, runJobs, rule);
+  assert.deepEqual(c.shard1BeforeCap.map(r => r.runId), [1]);
+  assert.deepEqual(c.shard1AtCap.map(r => r.runId), [2, 3]);
+});
+
+test('cancelEvidence: a stopped job with an unreadable or reversed start and end time stops the analysis', () => {
+  const runs = [run(1, 'cancelled')];
+  const garbage = { ...job(11, 1, 1, 'cancelled', 721), startedAt: 'garbage' };
+  assert.throws(() => cancelEvidence(runs, [{ runId: 1, jobs: [garbage] }], rule), /no readable, ordered start and end time/);
+  const reversed = job(12, 1, 1, 'cancelled', -30);
+  assert.throws(() => cancelEvidence(runs, [{ runId: 1, jobs: [reversed] }], rule), /no readable, ordered start and end time/);
+  const missing = { ...job(13, 1, 1, 'cancelled', 721), completedAt: null };
+  assert.throws(() => cancelEvidence(runs, [{ runId: 1, jobs: [missing] }], rule), /no readable, ordered start and end time/);
+});
+
 const prereg = {
   experiment: { id: 'EXP 025 (test)' },
   window: { from: '2026-11-01T00:00:00Z', to: '2026-11-01T12:00:00Z', observeUntil: '2026-11-02T00:00:00Z' },
@@ -189,6 +211,15 @@ test('capture helpers: Link-header paging and the half-open window', () => {
   assert.equal(within(null, from, to), false);
 });
 
+test('capture helpers: only the GitHub API origin is ever read, whatever a next-page link says', () => {
+  const ok = 'https://api.github.com/repositories/1/pulls?state=closed&page=2';
+  assert.equal(requireApiUrl(ok), ok);
+  assert.throws(() => requireApiUrl('http://127.0.0.1:8080/steal'), /only https:\/\/api.github.com is read/);
+  assert.throws(() => requireApiUrl('https://api.github.com.evil.example/x'), /only/);
+  assert.throws(() => requireApiUrl('http://api.github.com/x'), /only/);
+  assert.throws(() => requireApiUrl('not a url'), /only/);
+});
+
 test('the site copies are the experiment record and its results, byte for byte', () => {
   const read = p => readFileSync(join(HERE, p));
   assert.ok(read('protocol.json').equals(read('../../site/data/publish-latency/protocol.json')));
@@ -201,4 +232,10 @@ test('protocol.json pins the capture and analysis scripts by their current sha25
   const sum = p => createHash('sha256').update(readFileSync(join(HERE, p))).digest('hex');
   assert.equal(protocol.dataSource.capture.sha256, sum('capture.mjs'));
   assert.equal(protocol.analysis.sha256, sum('analyse.mjs'));
+});
+
+test('analyse.mjs --check recomputes results.json from the committed capture files', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const r = spawnSync(process.execPath, [join(HERE, 'analyse.mjs'), '--check'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
 });

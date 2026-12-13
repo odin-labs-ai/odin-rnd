@@ -9,12 +9,14 @@
 //   --cache  optional directory of raw API responses. A rerun reads a cached page instead of asking the API again,
 //            so a pull that stops at the anonymous rate limit can resume. The cache is not committed.
 //
-// No token is needed: everything read is public. If GITHUB_TOKEN is set it is sent, only to raise the rate limit.
+// No token is needed: everything read is public. If GITHUB_TOKEN is set it is sent, only to raise the rate limit, and
+// only to https://api.github.com: every URL read, including a next-page link from a response or from the cache, must
+// be on that origin, or the capture stops.
 //
 // The capture keeps raw rows and classifies nothing; analyse.mjs does every classification from the committed files.
-// It fails closed: an API read that cannot be completed, a commit missing from the clone, or a list that is cut off
-// stops the capture with a non-zero exit, and nothing is written. Missing evidence is never written down as a
-// negative outcome.
+// It fails closed: an API read that cannot be completed, a list that is cut off, a clone whose main is older than
+// the end of the observation period, or a merge commit or deployed commit missing from the clone stops the capture
+// with a non-zero exit, and nothing is written. Missing evidence is never written down as a negative outcome.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -43,6 +45,15 @@ export function nextLink(link) {
   return null;
 }
 
+/** Refuses any URL that is not on the GitHub API origin, so a forged or tampered next-page link (from a response or
+ *  from the cache) can never send a request, or the token, anywhere else. Returns the URL unchanged. */
+export function requireApiUrl(url) {
+  let origin;
+  try { origin = new URL(url).origin; } catch { origin = null; }
+  if (origin !== API) throw new Error(`refusing ${url}: only ${API} is read`);
+  return url;
+}
+
 /** Half-open [from, to) membership for an ISO timestamp. */
 export function within(iso, from, to) {
   const t = Date.parse(iso);
@@ -58,6 +69,7 @@ function makeClient(cacheDir) {
   if (cacheDir) mkdirSync(cacheDir, { recursive: true });
 
   async function page(url) {
+    requireApiUrl(url);
     const file = cacheDir ? join(cacheDir, createHash('sha256').update(url).digest('hex') + '.json') : null;
     if (file && existsSync(file)) { cached++; return JSON.parse(readFileSync(file, 'utf8')); }
     for (let attempt = 1; ; attempt++) {
@@ -95,7 +107,8 @@ function makeClient(cacheDir) {
       const got = pick(body);
       if (!Array.isArray(got)) throw new Error(`GET ${next}: the page has no item list`);
       items.push(...got);
-      next = nextLink(link);
+      const n = nextLink(link);
+      next = n === null ? null : requireApiUrl(n);
     }
     return items;
   }
@@ -182,22 +195,24 @@ async function main(argv) {
   // Containment: which deployed commits contain each merge commit. Every commit asked about must be in the clone.
   console.error('EXP 025 capture: commit containment from the clone…');
   const mainHead = execFileSync('git', ['-C', clone, 'rev-parse', 'origin/main'], { encoding: 'utf8' }).trim();
+  const mainHeadTime = Date.parse(execFileSync('git', ['-C', clone, 'log', '-1', '--format=%cI', mainHead], { encoding: 'utf8' }).trim());
+  if (!(mainHeadTime >= UNTIL)) throw new Error(`the clone's origin/main (${mainHead}) is older than observeUntil; fetch it first`);
   for (const d of deployments) {
     if (!d.sha || !gitHasCommit(clone, d.sha)) throw new Error(`deployed commit ${d.sha} is not in the clone; fetch it first`);
   }
   const rows = merged.map(p => {
     const sha = p.merge_commit_sha;
     if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error(`PR ${p.number} has no merge commit sha`);
-    // A merge commit missing from a clone that holds main cannot be on main, so it is recorded as not on main.
-    const inClone = gitHasCommit(clone, sha);
+    // A merge commit missing from the clone is unknown, not 'not on main': the capture stops instead.
+    if (!gitHasCommit(clone, sha)) throw new Error(`merge commit ${sha} of PR ${p.number} is not in the clone; fetch it first`);
     return {
       prNumber: p.number,
       mergedAt: p.merged_at,
       baseRef: p.base.ref,
       mergeSha: sha,
-      inClone,
-      onMain: inClone && gitContains(clone, sha, mainHead),
-      containedBy: inClone ? deployments.filter(d => gitContains(clone, sha, d.sha)).map(d => d.deploymentId) : [],
+      inClone: true,
+      onMain: gitContains(clone, sha, mainHead),
+      containedBy: deployments.filter(d => gitContains(clone, sha, d.sha)).map(d => d.deploymentId),
     };
   });
 

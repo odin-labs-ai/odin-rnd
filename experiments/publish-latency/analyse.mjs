@@ -114,7 +114,9 @@ export function cancelEvidence(runs, runJobs, rule) {
     if (!r.conclusion) throw new Error(`run ${r.runId} has no conclusion`);
     if ((r.conclusion !== 'success' || r.runAttempt > 1) && !seen.has(r.runId)) throw new Error(`run ${r.runId} did not succeed on its first attempt, but its jobs were not read`);
   }
-  const limit = rule.capSec - rule.toleranceSec;
+  // A stop counts at the limit when the job ran for the whole limit or GitHub reports it timed out; any other stop is
+  // counted apart, as before the limit.
+  const limit = rule.capSec;
   const shardJobs = [];
   for (const entry of runJobs) {
     for (const j of entry.jobs) {
@@ -122,8 +124,9 @@ export function cancelEvidence(runs, runJobs, rule) {
       if (!m) continue;
       const stopped = STOPPED.has(j.conclusion);
       const elapsedSec = j.startedAt && j.completedAt ? seconds(j.completedAt, j.startedAt) : null;
-      if (stopped && elapsedSec === null) throw new Error(`run ${entry.runId}: stopped job ${j.jobId} has no start or end time`);
-      shardJobs.push({ runId: entry.runId, runAttempt: j.runAttempt, jobId: j.jobId, shard: Number(m[1]), conclusion: j.conclusion, elapsedSec, atCap: stopped && elapsedSec >= limit, beforeCap: stopped && elapsedSec < limit });
+      if (stopped && !(Number.isFinite(elapsedSec) && elapsedSec >= 0)) throw new Error(`run ${entry.runId}: stopped job ${j.jobId} has no readable, ordered start and end time`);
+      const atCap = stopped && (j.conclusion === 'timed_out' || elapsedSec >= limit);
+      shardJobs.push({ runId: entry.runId, runAttempt: j.runAttempt, jobId: j.jobId, shard: Number(m[1]), conclusion: j.conclusion, elapsedSec, atCap, beforeCap: stopped && !atCap });
     }
   }
   const byRun = pred => {
@@ -206,7 +209,6 @@ export function analyse(capture, prereg) {
       totalRuns,
       runsRead: cancels.runsRead,
       capSec: prereg.metric.cancelRate.capSec,
-      toleranceSec: prereg.metric.cancelRate.toleranceSec,
       shard1StoppedAtCap: cancels.shard1AtCap.length,
       shard1StoppedAtCapRuns: cancels.shard1AtCap,
       shard1StoppedAtCapThenSucceeded: cancels.shard1AtCap.filter(r => r.finalConclusion === 'success').length,
