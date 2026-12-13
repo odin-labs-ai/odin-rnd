@@ -49,7 +49,7 @@ export const SECTION_INDEX_PAGES = new Map([
 /** The page the Find link leads to: on it, the link is marked as the current page. */
 export const FIND_PAGE = 'find/index.html';
 
-const TYPE_LABELS = { experiment: 'Experiment', lab: 'Lab', note: 'Field note', update: 'Update', tool: 'Tool' };
+const TYPE_LABELS = { experiment: 'Experiment', lab: 'Lab', note: 'Field note', update: 'Update', tool: 'Tool', guide: 'Guide' };
 
 // Escapes plain text for HTML: all five of & < > " ', always. Every title this pass writes is plain text (the site
 // index holds plain text; pageTitle decodes what it reads), so nothing here is ever already escaped.
