@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { day } from './blueprint-floor-results-site.mjs';
 import { checkCopies, checkDist, checkLedgerEntry, repoBlob } from './ledger-publish.mjs';
+import { withheldBy } from './lab-pages.mjs';
 
 const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
@@ -57,6 +58,7 @@ const expNumber = id => Number(/^EXP (\d{3})$/.exec(id)?.[1] ?? NaN);
 /** Every ledger entry, sorted by experiment number. `dist` is the built site; `html` the built home page. */
 export function ledgerEntries(html, report, dist = 'dist') {
   const rows = journalRows(html);
+  const readDist = path => existsSync(`${dist}/${path}`) ? JSON.parse(readFileSync(`${dist}/${path}`, 'utf8')) : null;
   const entries = report.runs.map((run, index) => ({
     id: `EXP ${String(index + 1).padStart(3, '0')}`,
     title: run.title,
@@ -102,11 +104,11 @@ export function ledgerEntries(html, report, dist = 'dist') {
     // An amendment that withholds the results (results: 'withheld', EXP 015's amendment 01) replaces "no field note yet",
     // which would read as a result still to come; a field-note row, when there is one, still speaks for itself. With
     // withheld results nothing may publish a results.json.
-    const withheld = readdirSync(`${dist}/data/${slug}`).filter(file => /^amendment-\d{2}\.json$/.test(file)).sort()
-      .map(file => ({ file, record: JSON.parse(readFileSync(`${dist}/data/${slug}/${file}`, 'utf8')) })).find(a => a.record.results === 'withheld');
+    // The same detector as the lab pages (numbered without gaps, the date required), so the two can never disagree.
+    const withheld = withheldBy(readDist, slug);
     if (withheld && results) throw new Error(`Experiment ledger: ${id}'s ${withheld.file} withholds its results, but data/${slug}/results.json is published`);
     const status = row ? statusSentence(row.text)
-      : withheld ? `Pre-registered; results withheld by amendment ${withheld.file.slice('amendment-'.length, -'.json'.length)} (${day(withheld.record.date)}): nothing measured is published.`
+      : withheld ? `Pre-registered; results withheld by amendment ${withheld.file.slice('amendment-'.length, -'.json'.length)} (${day(withheld.date)}): nothing measured is published.`
       : 'Pre-registration published; no field note yet.';
     if (results && /not yet run/.test(status)) throw new Error(`Experiment ledger: ${id} publishes results but its field-note row says it has not run`);
     entries.push({
