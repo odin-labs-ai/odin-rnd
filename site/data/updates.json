@@ -9,7 +9,7 @@
       "title": "Does Odin's cost estimate match what the brokers bill?",
       "kind": "Amendment",
       "text": "The results are withheld: nothing measured in the counting window is published.",
-      "href": "data/telemetry-truth/preregistration.json",
+      "href": "data/telemetry-truth/amendment-01.json",
       "source": "data/telemetry-truth/amendment-01.json",
       "date": "2026-12-13"
     },

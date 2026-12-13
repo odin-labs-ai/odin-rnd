@@ -82,3 +82,20 @@ test('the EXP 015 record page lists its amendment with its own title and date', 
   const none = renderRecordPage({ entry, slug: 'telemetry-truth', record: prereg, bytes: readFileSync(`${dir}/preregistration.json`), links: { site: entry.href } });
   assert.ok(!none.includes('record-amendments-title'), 'a record with no amendment gets no section');
 });
+
+test('the updates feed links the EXP 015 amendment itself, not the pre-registration whose promise it withdraws', () => {
+  const feed = JSON.parse(readFileSync('site/data/updates.json', 'utf8'));
+  const entry = feed.updates.find(u => u.key === 'exp-015-amendment-01');
+  assert.ok(entry, 'the amendment is in the feed');
+  assert.equal(entry.href, 'data/telemetry-truth/amendment-01.json');
+  for (const [page, up] of [['site/index.html', './'], ['site/updates/index.html', '../']]) {
+    const item = readFileSync(page, 'utf8').split('<li class="update-item"').find(li => li.includes('AMENDMENT · EXP 015'));
+    assert.ok(item?.includes(`<a href="${up}data/telemetry-truth/amendment-01.json">`), `${page} links the amendment`);
+  }
+});
+
+test('the amendment names the single-broker results it withholds alongside the per-broker comparisons', () => {
+  assert.doesNotMatch(amendment.why, /every result it computes is a per-broker comparison/);
+  assert.match(amendment.why, /two results about a single broker alone/);
+  assert.match(amendment.why, /does not by itself cover the two single-broker results/);
+});
