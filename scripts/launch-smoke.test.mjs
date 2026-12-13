@@ -268,14 +268,14 @@ test('runSmoke: a same-site link redirecting to an unparseable Location is repor
 
 test('runSmoke: a base with no trailing slash sends some entries outside its own site, reported as such rather than as a redirect', async () => {
   const base = 'https://research.odin-labs.ai/labs'; // a section base with no trailing slash
-  const wrongLabsUrl = 'https://research.odin-labs.ai/experiments/'; // "experiments/" resolves beside "labs", not under it
+  const outsideUrl = 'https://research.odin-labs.ai/experiments/'; // "experiments/" resolves beside "labs", not under it
   const { result: problems, calls } = await withStubFetch(
     () => ({ status: 200, body: FULL_PAGE() }),
     () => runSmoke(base, () => {}),
   );
-  assert.ok(problems.some(p => p.startsWith(wrongLabsUrl) && p.includes('outside the base\'s site')), problems.join('\n'));
-  assert.ok(!problems.some(p => p.startsWith(wrongLabsUrl) && p.includes('redirects off-site')), 'not mislabeled as a redirect\n' + problems.join('\n'));
-  assert.ok(!calls.some(u => u === wrongLabsUrl), 'the outside-site URL is never requested\n' + calls.join('\n'));
+  assert.ok(problems.some(p => p.startsWith(outsideUrl) && p.includes('outside the base\'s site')), problems.join('\n'));
+  assert.ok(!problems.some(p => p.startsWith(outsideUrl) && p.includes('redirects off-site')), 'not mislabeled as a redirect\n' + problems.join('\n'));
+  assert.ok(!calls.some(u => u === outsideUrl), 'the outside-site URL is never requested\n' + calls.join('\n'));
 });
 
 test('runSmoke: after an accepted slash-removing redirect, the page\'s links and card resolve from where it was served, as a browser resolves them', async () => {
@@ -293,9 +293,9 @@ test('runSmoke: after an accepted slash-removing redirect, the page\'s links and
     return { status: 200, body: FULL_PAGE('T', enough) };
   }, () => runSmoke(DEFAULT_BASE, () => {}));
   assert.ok(!problems.some(p => p.includes('different page on the same site')), 'the slash-only redirect itself is accepted\n' + problems.join('\n'));
-  assert.ok(problems.includes(`${asked}: linked/embedded ${DEFAULT_BASE}report: HTTP 404`), 'the broken link a visitor would hit is reported\n' + problems.join('\n'));
-  assert.ok(problems.includes(`${asked}: og:image ${DEFAULT_BASE}card.png: HTTP 404`), 'the broken card image a crawler would load is reported\n' + problems.join('\n'));
-  assert.ok(!calls.includes(asked + 'report') && !calls.includes(asked + 'card.png'), 'nothing is resolved from the URL the page was not served from\n' + calls.join('\n'));
+  assert.ok(problems.some(p => p === `${asked}: linked/embedded ${DEFAULT_BASE}report: HTTP 404`), 'the broken link a visitor would hit is reported\n' + problems.join('\n'));
+  assert.ok(problems.some(p => p === `${asked}: og:image ${DEFAULT_BASE}card.png: HTTP 404`), 'the broken card image a crawler would load is reported\n' + problems.join('\n'));
+  assert.ok(!calls.some(u => u === asked + 'report' || u === asked + 'card.png'), 'nothing is resolved from the URL the page was not served from\n' + calls.join('\n'));
 });
 
 test('runSmoke: an entry page itself redirected off-site is reported, not treated as a clean 200', async () => {
