@@ -666,7 +666,7 @@
           {
             "quote": "red-build landed 10 of 30 days (coverage 0.333) and measured-blind 8 of 30 (coverage 0.267)"
           },
-          ", each with missed days still waiting from the start of the window."
+          ", but some of the days they did not land fall before that lab kept a record at all."
         ],
         [
           "The record was corrected after it was published, and ",
@@ -676,7 +676,7 @@
           "."
         ]
       ],
-      "why": "If automated jobs publish records through a shared limit on open pull requests, a lab can look busy every day while its missed days pile up; counting what actually reached the main branch shows which labs keep up.",
+      "why": "If automated jobs publish their records through a shared limit on open pull requests, counting which days actually reached the main branch, and how late, shows which labs keep up and which fall behind.",
       "limit": "It reads only this repository's own public pull-request history over a window fixed in advance, so it cannot tell a day that was held back from a run that failed outright, and another window could sort the labs differently."
     },
     "journal/review-frontier-results.html": {
