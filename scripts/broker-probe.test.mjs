@@ -107,18 +107,48 @@ test('summaries never invent a cost', () => {
   assert.equal(s.status5xx, 0);
 });
 
-test('a failed call is recorded by its class, so a 0/N week names its cause', () => {
+test('summarise() counts each failed call under its observed class', () => {
   const s = summarise([
     { ok: true, status: 200, latencyMs: 10, servedMatches: true },
     { ok: false, status: 401 }, { ok: false, status: 401 }, { ok: false, status: 402 },
     { ok: false, status: 200 }, { ok: false, status: null, error: 'TimeoutError' }, { ok: false, status: 503 },
   ]);
-  assert.deepEqual({ ...s.errorClasses }, { '200-no-content': 1, '401': 2, '402': 1, '503': 1, TimeoutError: 1 });
+  assert.deepEqual({ ...s.errorClasses }, { '200-no-message': 1, '401': 2, '402': 1, '503': 1, TimeoutError: 1 });
   assert.equal(Object.values(s.errorClasses).reduce((a, b) => a + b, 0), s.attempted - s.ok);
   assert.deepEqual({ ...summarise([{ ok: true, status: 200, latencyMs: 5 }]).errorClasses }, {});
   const odd = summarise([{ ok: false, status: null, error: 'constructor' }, { ok: false, status: null, error: '__proto__' }, { ok: false, status: null, error: '__proto__' }]).errorClasses;
   assert.deepEqual(Object.entries(odd), [['__proto__', 2], ['constructor', 1]]);
   assert.deepEqual(JSON.parse(JSON.stringify(odd)), JSON.parse('{"__proto__":2,"constructor":1}'));
+});
+
+test('the probe records the observed class of each failed call, from the response the broker actually gave', async t => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'broker-probe-test-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const inner = fakeFetch();
+  let n = 0;
+  const shapes = [
+    () => reply(401, { error: { message: 'no auth' } }),
+    () => ({ status: 200, text: async () => '<html>not json</html>' }),
+    () => reply(200, { model: 'gpt-4o-mini-2024-07-18', usage: {} }),
+    () => { throw new TypeError('fetch failed'); },
+  ];
+  const fetchImpl = async (url, init) => {
+    if (url.endsWith('/models')) return inner(url, init);
+    const shape = shapes[n++ % (shapes.length + 1)];
+    return shape ? shape() : inner(url, init);
+  };
+  const open = { benchmarking: 'allowed', nameUse: 'plain-text', founderReview: { required: false }, readBy: 'human', name: 'X' };
+  const r = await probe({ week: '2026-W43', env: { BROKER_PROBE_OPENROUTER_KEY: 'k1' }, fetchImpl, dataDir, terms: { providers: { openrouter: open } } });
+  const all = Object.values(r.brokers.openrouter.models);
+  const sum = {};
+  for (const m of all) for (const [k, v] of Object.entries(m.errorClasses)) sum[k] = (sum[k] || 0) + v;
+  const calls = all.reduce((a, m) => a + m.attempted, 0);
+  const per = Math.floor(calls / 5);
+  assert.deepEqual(Object.keys(sum).sort(), ['200-no-message', '401', 'TypeError']);
+  assert.equal(sum['401'], per);
+  assert.equal(sum.TypeError, per);
+  assert.equal(sum['200-no-message'], 2 * per, 'both a non-JSON 200 and a 200 without a message land in 200-no-message');
+  assert.equal(all.reduce((a, m) => a + m.ok, 0), calls - 4 * per, 'the 200 with a message is never counted as a failure');
 });
 
 test('a broker is named only when the terms record allows it; otherwise it gets a letter', () => {
