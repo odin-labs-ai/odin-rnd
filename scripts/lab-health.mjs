@@ -2,8 +2,7 @@
 //
 // Cadence is declared per lab in CADENCE below, never guessed from a tile: scripts/lab-tiles.mjs refuses a digit
 // anywhere in a tile's question, how or status, so cadence cannot live there. The daily labs' runs arrive here as
-// committed run data. No lab on main is weekly; "weekly" is kept as a supported class with zero members rather than
-// invented.
+// committed run data. A cadence this page has no health reading for is refused, never shown as another class.
 //
 // scripts/labs.mjs calls withLabHealth() on renderLabs()'s pages, after withLabRuns(); scripts/build.mjs writes the
 // result into dist/ only (nothing this module renders is committed).
@@ -24,7 +23,7 @@ export const STALE_AFTER_HOURS = 48;
 const REPO_SITE = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'site');
 
 /**
- * Every lab's cadence: 'daily' (its check is re-run every day and the run is committed), 'weekly' (none today),
+ * Every lab's cadence: 'daily' (its check is re-run every day and the run is committed),
  * 'on-demand' (a new dated session is recorded when one is run, on no schedule: Lab 01 has asked the same questions in
  * more than one session) or 'one-shot' (a bounded study).
  */
@@ -73,7 +72,8 @@ const pageOf = tile => tile.links.find(l => /^labs\/[a-z0-9-]+\/index\.html$/.te
 /**
  * Every lab's health. On the published site (`required`, the default there): fail-closed on a lab with no cadence
  * here, a cadence naming no real lab, a daily lab whose record carries no runs, or a one-shot lab with no date
- * extractor or no recorded date, throwing with every reason at once. On a fixture (`required: false`, the default
+ * extractor or no recorded date, throwing with every reason at once. On any root, a published tile whose cadence
+ * is neither daily nor one-shot is refused rather than shown as either. On a fixture (`required: false`, the default
  * for any other root): the same honest entries for whatever subset of labs it actually carries, skipping a lab this
  * page cannot yet date rather than refusing a test of something else entirely.
  */
@@ -113,7 +113,7 @@ export function labHealth(root = 'site', { now = new Date(), tiles = readTiles(r
       const group = lab.runs.filter(r => r.commit.sha === latest.commit.sha);
       const ageHours = (now - new Date(latest.ranAt)) / 3600000;
       entries.push({ experiment: tile.experiment, label: tile.label, title: tile.title, cadence, page, latest: latest.ranAt, ageHours, different: new Set(group.map(r => r.recordHash)).size > 1, uncounted: lab.runs.some(r => r.ranAt > latest.ranAt) });
-    } else {
+    } else if (cadence === 'one-shot') {
       const extract = ONE_SHOT_DATE[tile.experiment];
       if (!extract) { if (required) problems.push(`${tile.experiment}: one-shot cadence but no date extractor in ONE_SHOT_DATE`); continue; }
       let record;
@@ -121,6 +121,9 @@ export function labHealth(root = 'site', { now = new Date(), tiles = readTiles(r
       const recorded = extract(record);
       if (!recorded || !asInstant(recorded)) { if (required) problems.push(`${tile.experiment}: ${tile.record.href} carries no real recorded date at the path this page reads`); continue; }
       entries.push({ experiment: tile.experiment, label: tile.label, title: tile.title, cadence, page, recorded });
+    } else {
+      // On any root, fixture or published: a cadence this page has no reading for must never render as one-shot.
+      problems.push(`${tile.experiment}: cadence '${cadence}' has no health reading on this page`);
     }
   }
   if (problems.length) throw new Error(`Lab health refused:\n  ${problems.join('\n  ')}`);
@@ -155,8 +158,9 @@ function row(entry) {
   const base = state === 'different'
     ? `the latest cited commit's runs do not agree, last run ${ageWords(entry.ageHours)}${window}; see its record`
     : `last run ${ageWords(entry.ageHours)}${window}`;
-  // The newest record shown is the latest run the lab's record cites; later runs checked a newer version of the demo.
-  const text = entry.uncounted ? `${base}. Later runs checked a newer version of the demo than the lab's record cites, so they are not counted here` : base;
+  // The newest record shown is the latest run the lab's record cites; later runs did not check the files the lab's
+  // record cites (boundToRecord compares those files, not any version order, so this never claims "newer").
+  const text = entry.uncounted ? `${base}. Later runs checked files the lab's record does not cite, so they are not counted here` : base;
   return `<tr><td>${name}</td><td>${escape(entry.cadence)}</td><td>${when(entry.latest)}</td><td><p class="lab-badge" data-state="${state}"><strong>${label}</strong> ${escape(text)}.</p></td></tr>`;
 }
 
@@ -166,7 +170,7 @@ export function renderLabHealth(entries, { now = new Date() } = {}) {
   const asOf = `<p class="lab-source" id="lab-health-as-of">Built ${when(now.toISOString().replace(/\.\d{3}Z$/, 'Z'))}. This page is static: it shows each lab's freshness as of that build, not the live instant you are reading it.</p>`;
   const body = entries.map(row).join('');
   const table = `<div class="lab-table-wrap"><table class="lab-runs-table"><caption>${entries.length} lab${entries.length === 1 ? '' : 's'}: its cadence, its newest record and an honest freshness pill.</caption><thead><tr><th scope="col">Lab</th><th scope="col">Cadence</th><th scope="col">Newest record</th><th scope="col">Status</th></tr></thead><tbody>${body}</tbody></table></div>`;
-  return `${asOf}${table}<p class="lab-source">A daily lab is current within ${STALE_AFTER_HOURS}h of its last run, stale past it, or different when the runs of its latest cited commit disagree. Its newest record is the latest run of the version its lab's record cites; a run of a newer version of the demo stays on the runs page, marked, and is not counted here. An on-demand lab records a new dated session whenever one is run, on no schedule; its newest record is its latest session. A one-shot lab is a bounded study, recorded once by design; a later date would be a new experiment, not a refresh.</p>`;
+  return `${asOf}${table}<p class="lab-source">A daily lab is current within ${STALE_AFTER_HOURS}h of its last run, stale past it, or different when the runs of its latest cited commit disagree. Its newest record is the latest run of the version its lab's record cites; a run of another version of the demo (files the record does not cite) stays on the runs page, marked, and is not counted here. An on-demand lab records a new dated session whenever one is run, on no schedule; its newest record is its latest session. A one-shot lab is a bounded study, recorded once by design; a later date would be a new experiment, not a refresh.</p>`;
 }
 
 const ANCHOR = '<p class="lab-runs-link">';
@@ -175,12 +179,16 @@ const ANCHOR = '<p class="lab-runs-link">';
  * renderLabs()'s pages with the health page added and linked from the Labs index, right after withLabRuns() (which
  * writes the anchor paragraph this links from, and only when its own RUNS_PAGE, scripts/lab-runs.mjs, is present at
  * `root`). A fixture that skips the runs page the same way (no RUNS_PAGE, so no anchor) skips the health page too,
- * rather than throwing over a page it was never asked to carry. On the published site the anchor is always there.
+ * rather than throwing over a page it was never asked to carry. On the published site the anchor is required: a
+ * Labs index without it is refused, never published without its health page.
  */
 export function withLabHealth(pages, root = 'site', { now = new Date() } = {}) {
   let index = pages['labs/index.html'];
   if (typeof index !== 'string') throw new Error('withLabHealth: labs/index.html is not among the pages');
-  if (!index.includes(ANCHOR)) return pages;
+  if (!index.includes(ANCHOR)) {
+    if (resolve(root) === REPO_SITE) throw new Error('labs/index.html: no lab-runs-link paragraph to link lab health from; it is required on the published site');
+    return pages;
+  }
   const entries = labHealth(root, { now });
   // After every lab-runs-link paragraph withLabRuns wrote (the "all runs" link, and the Atom feed link beside it
   // when the site feed exists), not spliced between them: the same section-end insertion point withLabRuns itself

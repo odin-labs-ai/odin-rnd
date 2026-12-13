@@ -25,7 +25,7 @@ const latestDailyAt = new Date(Math.max(...dailyLabs.flatMap(l => l.runs).map(r 
 // The newest counted run across the daily labs: every daily lab's own age is measured from a run no newer than this.
 const latestCountedAt = new Date(Math.max(...dailyLabs.map(l => new Date(countedAt(l) ?? 0).getTime())));
 
-test('every TILE_FILES experiment and agent-space carries exactly one cadence, with no weekly lab on main today', () => {
+test('every TILE_FILES experiment and agent-space carries exactly one cadence, and only the classes this page reads (daily, on-demand, one-shot)', () => {
   assert.equal(TILE_FILES.length + 1, Object.keys(CADENCE).length, 'one cadence per published tile, plus agent-space');
   for (const tile of tiles) assert.ok(CADENCE[tile.experiment], `${tile.experiment} has a cadence`);
   assert.ok(CADENCE['agent-space']);
@@ -36,6 +36,23 @@ test('a lab with no cadence, or a cadence naming a lab that does not exist, refu
   const extra = { ...tiles[0], experiment: 'not-a-real-lab' };
   assert.throws(() => labHealth('site', { tiles: [...tiles, extra] }), /not-a-real-lab: no cadence/);
   assert.throws(() => labHealth('site', { tiles: tiles.filter(t => t.experiment !== 'rogue') }), /rogue: CADENCE names a lab that is neither a published tile nor agent-space/);
+});
+
+test('a published tile whose cadence this page has no reading for is refused on any root, never rendered as one-shot (discriminating: failover has a one-shot date reader, so a catch-all branch would show it)', () => {
+  const was = CADENCE.failover;
+  const root = mkdtempSync(join(tmpdir(), 'lab-health-cadence-'));
+  try {
+    cpSync('site/data/labs', join(root, 'data/labs'), { recursive: true });
+    cpSync('site/data/failover', join(root, 'data/failover'), { recursive: true });
+    CADENCE.failover = 'weekly';
+    const now = new Date(latestDailyAt.getTime() + 1000);
+    assert.throws(() => labHealth('site', { now, tiles }), /failover: cadence 'weekly' has no health reading on this page/);
+    assert.throws(() => labHealth(root, { now, tiles }), /failover: cadence 'weekly' has no health reading on this page/, 'a fixture is refused too');
+  } finally {
+    CADENCE.failover = was;
+    rmSync(root, { recursive: true, force: true });
+  }
+  assert.equal(CADENCE.failover, 'one-shot');
 });
 
 test('every daily lab renders stale once its own last run is more than 48h before "now" (here: one second past the newest counted daily run, plus the window); a lab whose counted commit disagrees renders different and says it is past the window', () => {
@@ -104,7 +121,8 @@ test('Lab 05 reads its last run the record cites, never a newer run its dated co
   const shown = /<td><time datetime="([^"]+)">/.exec(html)[1];
   assert.equal(shown, cited, 'the row\'s Newest record cell carries the cited run');
   for (const r of uncounted) assert.ok(!html.includes(r.ranAt), `${r.ranAt} (not cited) is not shown as Lab 05's newest run`);
-  if (entry.uncounted) assert.match(html, /Later runs checked a newer version of the demo than the lab's record cites, so they are not counted here/);
+  if (entry.uncounted) assert.match(html, /Later runs checked files the lab's record does not cite, so they are not counted here/);
+  assert.doesNotMatch(html, /newer version/, 'the cited files are compared, not version order: the row never claims a later run is newer');
   assert.deepEqual(pageLeaks(html), []);
 });
 
@@ -201,6 +219,15 @@ test('withLabHealth refuses when the Labs index is missing from the pages it was
   assert.throws(() => withLabHealth({ 'labs/index.html': 123 }, 'site'), /labs\/index\.html is not among the pages/);
 });
 
+test('withLabHealth refuses a published-site Labs index with no lab-runs-link paragraph, and leaves a fixture\'s pages unchanged', () => {
+  const pages = { 'labs/index.html': '<section id="labs"></section>' };
+  assert.throws(() => withLabHealth(pages, 'site'), /lab-runs-link/);
+  const root = mkdtempSync(join(tmpdir(), 'lab-health-anchor-'));
+  try {
+    assert.equal(withLabHealth(pages, root), pages, 'a fixture with no runs page skips the health page');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('every one-shot lab shows "one-shot" and its own recorded date, never current or stale', () => {
   const now = new Date(latestDailyAt.getTime() + 1000);
   const entries = labHealth('site', { now, tiles });
@@ -248,22 +275,31 @@ test('Lab 14 is dated by the day its jury sat, never by a later check of where i
   assert.doesNotMatch(cells, new RegExp(record.vendored.mainCheck.checked));
 });
 
-test('a newer commit whose runs disagree but are not cited never sets Lab 05\'s age: its last cited run does, and the row says later runs are not counted', () => {
+test('a later commit whose runs disagree but are not cited never sets Lab 05\'s age or its verdict: its last cited run does, and the row says later runs are not counted', () => {
   const record = JSON.parse(readFileSync('site/data/labs/rogue/record.json', 'utf8'));
   const cited = record.runs.filter(r => boundToRecord(record, r)).sort((x, y) => x.ranAt.localeCompare(y.ranAt));
   const golden = cited.at(-1);
   const lastCited = golden.ranAt;
   const iso = d => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
   const rehash = r => ({ ...r, recordHash: recordHash(r) });
-  // A run of a version the record does not cite (another runner), at a new commit, on two machines that disagree.
+  // The cited side is built, not read from the committed runs (as in the boundary test): Lab 05's last cited run,
+  // alone at its commit, so that commit agrees by construction and any "different" can only come from the pair below.
+  const only = rehash({ ...structuredClone(golden), replicatedOn: [], differedOn: [] });
+  // A run of a version the record does not cite (another runner), at a new commit, on two machines that disagree,
+  // both after the cited run and after every committed daily run (so no "now" below precedes them).
   const otherInputs = [{ role: 'runner', sha256: 'c'.repeat(64) }, ...golden.inputs.filter(i => i.role !== 'runner')];
-  const t0 = new Date(latestDailyAt.getTime() - 3600 * 1000);
+  const t0 = new Date(Math.max(latestDailyAt.getTime(), new Date(lastCited).getTime()) + 60 * 1000);
   const commit = { ...golden.commit, sha: 'd'.repeat(40), mainHead: 'd'.repeat(40), compare: 'identical', onMain: true };
+  assert.notEqual(golden.commit.sha, commit.sha, 'the uncited pair is at another commit than the cited run');
   const a = rehash({ ...structuredClone(golden), commit, runner: 'org-hosted', machineClass: 'org-ci-heavy', image: null, ranAt: iso(t0), inputs: otherInputs, replicatedOn: [], differedOn: [] });
-  const b = rehash({ ...structuredClone(golden), commit, runner: 'github-hosted', machineClass: 'ubuntu-latest', image: null, ranAt: iso(new Date(t0.getTime() + 60000)), inputs: otherInputs, result: { ...golden.result, breaches: 1 }, replicatedOn: [], differedOn: [] });
+  const b = rehash({ ...structuredClone(golden), commit, runner: 'github-hosted', machineClass: 'ubuntu-latest', image: null, ranAt: iso(new Date(t0.getTime() + 60 * 1000)), inputs: otherInputs, result: { ...golden.result, breaches: 1 }, replicatedOn: [], differedOn: [] });
   assert.notEqual(a.recordHash, b.recordHash, 'the two new runs disagree');
   assert.ok(!boundToRecord(record, a) && !boundToRecord(record, b), 'neither new run is of the version the record cites');
-  const runs = [...record.runs.filter(r => r.ranAt <= lastCited), { ...a, differedOn: [{ machineClass: b.machineClass, recordHash: b.recordHash }] }, { ...b, differedOn: [{ machineClass: a.machineClass, recordHash: a.recordHash }] }];
+  assert.ok(a.ranAt > lastCited && b.ranAt > lastCited, 'the uncited pair ran after the last cited run');
+  const runs = [only, { ...a, differedOn: [{ machineClass: b.machineClass, recordHash: b.recordHash }] }, { ...b, differedOn: [{ machineClass: a.machineClass, recordHash: a.recordHash }] }];
+  // The verdict expected from the cited commit's own runs alone, computed independently of the entry under test.
+  const citedCommitDisagrees = new Set(runs.filter(r => boundToRecord(record, r) && r.commit.sha === golden.commit.sha).map(r => r.recordHash)).size > 1;
+  assert.equal(citedCommitDisagrees, false);
 
   const root = mkdtempSync(join(tmpdir(), 'lab-health-uncited-'));
   try {
@@ -272,15 +308,18 @@ test('a newer commit whose runs disagree but are not cited never sets Lab 05\'s 
     const bytes = JSON.stringify({ ...record, runs });
     writeFileSync(join(root, 'data/labs/rogue/record.json'), bytes);
     writeFileSync(join(root, 'data/labs/rogue/record.sha256'), `${createHash('sha256').update(bytes).digest('hex')}  record.json\n`);
-    const now = new Date(Math.max(new Date(lastCited).getTime() + (STALE_AFTER_HOURS * 3600 + 1) * 1000, latestDailyAt.getTime() + 1000));
+    // At or after the pair (a run after "now" is refused), and past the daily window from the cited run.
+    const now = new Date(Math.max(new Date(lastCited).getTime() + (STALE_AFTER_HOURS * 3600 + 1) * 1000, t0.getTime() + 120 * 1000, latestDailyAt.getTime() + 1000));
     const entry = labHealth(root, { now, tiles }).find(e => e.experiment === 'rogue');
-    assert.equal(entry.latest, lastCited, 'the newest record shown is the last cited run, not the newer uncited pair');
+    assert.equal(entry.latest, lastCited, 'the newest record shown is the last cited run, not the later uncited pair');
     assert.equal(entry.uncounted, true);
+    assert.equal(entry.different, false, 'the uncited pair\'s disagreement is not read as the cited commit\'s');
     assert.ok(entry.ageHours > STALE_AFTER_HOURS, entry.ageHours);
     const html = renderLabHealth([entry], { now });
-    assert.deepEqual(badge(html), entry.different ? ['different', 'Different'] : ['stale', 'Stale']);
+    assert.deepEqual(badge(html), ['stale', 'Stale']);
     assert.match(html, new RegExp(`past the ${STALE_AFTER_HOURS}h daily window`));
-    assert.match(html, /Later runs checked a newer version of the demo than the lab's record cites, so they are not counted here/);
+    assert.match(html, /Later runs checked files the lab's record does not cite, so they are not counted here/);
+    assert.doesNotMatch(html, /newer version/);
     for (const r of [a, b]) assert.ok(!html.includes(r.ranAt), `${r.ranAt} (not cited) is not shown as Lab 05's newest run`);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
