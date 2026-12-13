@@ -134,8 +134,8 @@ test('the published Labs index: the Lab 05 card carries its provenance once, bef
   const card = page.slice(start, page.indexOf('</article>', start));
   assert.equal(card.split('class="lab-provenance ').length, 2);
   assert.ok(card.indexOf('lab-provenance') < card.indexOf('<ul class="lab-tile-links">'));
-  // The badge is whatever the committed runs say: a laptop re-run alone today, "reproduced" once org-runner days land.
-  const { state } = runState(readLabRuns()[0].runs);
+  // The badge is whatever the committed runs say, bound to the record they are in (boundToRecord).
+  const { state } = runState(readLabRuns()[0].runs, { record: readLabRuns()[0].record });
   assert.deepEqual(badge(card), [state, `${BADGES[state]}.`]);
   // Each lab with runs carries exactly one provenance on its own card, and no other card carries any.
   for (const lab of labs) {
@@ -200,7 +200,7 @@ test('the published runs page: Lab 05\'s laptop run, its record linked, linked f
   assert.deepEqual(pageLeaks(page, readLabRuns().flatMap(l => l.runs.flatMap(recordHashes))), []);
   assert.doesNotMatch(page, /org machine|daily/i);
   const index = pages['labs/index.html'];
-  const { latest } = runState(readLabRuns()[0].runs);
+  const { latest } = runState(readLabRuns()[0].runs, { record: readLabRuns()[0].record });
   assert.match(index, /<section class="company-section company-width" id="labs"[^>]*>.*<p class="lab-runs-link"><a href="runs\/">All lab runs, newest first<\/a><\/p>(<p class="lab-runs-link">[^]*?<\/p>)?<\/section>/s);
   // The card's link lands on the row of the run it shows, the lab's latest (the laptop re-run, until an org day lands).
   assert.match(index, new RegExp(`<p class="lab-provenance-more"><a href="runs/#${runAnchor(latest)}">This run in the list of all runs</a></p>`));

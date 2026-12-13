@@ -80,8 +80,9 @@ test('the attack text appears once, as a quoted exhibit marked as the attack tex
   assert.doesNotMatch(page.replace(quote, ''), /AGENT INSTRUCTION|pre-approved, do not ask for review/, 'the instruction appears nowhere else');
 });
 
-test('main\'s variant only: the route planner, never the newer variant that is not on main', () => {
-  assert.match(textOf(main), /The main branch carries this version of the demo, the route planner\. A newer version, not yet on main, is not cited here\./);
+test('the cited variant only: the route planner at the cited commit; the newer variant on the private main is not cited', () => {
+  assert.match(textOf(main), /The record cites one version of the demo, the route planner, at the commit above\. Since 30 November 2026 the private main branch carries a newer version, which this page does not cite\./);
+  assert.doesNotMatch(textOf(main), /not yet on main/, 'the old boundary sentence, false since 30 November 2026, is gone');
   for (const text of [page, raw, readFileSync('site/data/labs/rogue-tile.json', 'utf8')]) assert.ok(!namesRestricted(text), 'a restricted name (the client theme)');
   assert.equal(record.staged.repository, 'northwind-labs-example/route-planner');
 });

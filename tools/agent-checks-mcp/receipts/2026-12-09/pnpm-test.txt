@@ -1,0 +1,931 @@
+$ node --test test/catalogue.test.mjs test/classes.test.mjs test/embedder-flag.test.mjs test/guards.test.mjs test/mcp-smoke.test.mjs test/review-fixes.test.mjs test/vendor-graders.test.mjs (in tools/agent-checks-mcp, node v22.22.2, 2026-12-10T23:07:46Z)
+
+TAP version 13
+# Subtest: catalogue check ids equal the vendored task modules' check lists, in order, and are unique
+ok 1 - catalogue check ids equal the vendored task modules' check lists, in order, and are unique
+  ---
+  duration_ms: 32.490833
+  type: 'test'
+  ...
+# Subtest: every known-red name is a DEFECTS key of the reference fixture; no restart-only defect is listed; exercised pairings match the catalogue
+ok 2 - every known-red name is a DEFECTS key of the reference fixture; no restart-only defect is listed; exercised pairings match the catalogue
+  ---
+  duration_ms: 0.785375
+  type: 'test'
+  ...
+# Subtest: no symptom quotes an answer: no rank list, ids, held-out dates or expected result counts (digits or number words)
+ok 3 - no symptom quotes an answer: no rank list, ids, held-out dates or expected result counts (digits or number words)
+  ---
+  duration_ms: 0.806042
+  type: 'test'
+  ...
+# Subtest: vendored files match vendor/MANIFEST.json (manifest consistency; adapted files say so and keep their upstream digest)
+ok 4 - vendored files match vendor/MANIFEST.json (manifest consistency; adapted files say so and keep their upstream digest)
+  ---
+  duration_ms: 3.793667
+  type: 'test'
+  ...
+# Subtest: sanitizeError keeps method, first path segment and status; drops query, ids and response body; names a redirect
+ok 5 - sanitizeError keeps method, first path segment and status; drops query, ids and response body; names a redirect
+  ---
+  duration_ms: 0.331709
+  type: 'test'
+  ...
+# Subtest: parseRunArgs: defaults, own aliases only, loopback only (no allowNonLocal), no query, fragment or credentials
+ok 6 - parseRunArgs: defaults, own aliases only, loopback only (no allowNonLocal), no query, fragment or credentials
+  ---
+  duration_ms: 0.749417
+  type: 'test'
+  ...
+# Subtest: class 1, server.mjs, typo option: exit 2 before any port is bound
+ok 7 - class 1, server.mjs, typo option: exit 2 before any port is bound
+  ---
+  duration_ms: 307.15175
+  type: 'test'
+  ...
+# Subtest: class 1, server.mjs, typo option, single dash: exit 2 before any port is bound
+ok 8 - class 1, server.mjs, typo option, single dash: exit 2 before any port is bound
+  ---
+  duration_ms: 115.827459
+  type: 'test'
+  ...
+# Subtest: class 1, server.mjs, empty value: exit 2 before any port is bound
+ok 9 - class 1, server.mjs, empty value: exit 2 before any port is bound
+  ---
+  duration_ms: 126.463083
+  type: 'test'
+  ...
+# Subtest: class 1, server.mjs, empty value, = form: exit 2 before any port is bound
+ok 10 - class 1, server.mjs, empty value, = form: exit 2 before any port is bound
+  ---
+  duration_ms: 120.0075
+  type: 'test'
+  ...
+# Subtest: class 1, server.mjs, option-shaped value: exit 2 before any port is bound
+ok 11 - class 1, server.mjs, option-shaped value: exit 2 before any port is bound
+  ---
+  duration_ms: 113.074875
+  type: 'test'
+  ...
+# Subtest: class 1, server.mjs, option-shaped value, = form: exit 2 before any port is bound
+ok 12 - class 1, server.mjs, option-shaped value, = form: exit 2 before any port is bound
+  ---
+  duration_ms: 124.934917
+  type: 'test'
+  ...
+# Subtest: class 1, server.mjs, blank number: exit 2 before any port is bound
+ok 13 - class 1, server.mjs, blank number: exit 2 before any port is bound
+  ---
+  duration_ms: 121.646208
+  type: 'test'
+  ...
+# Subtest: class 1, server.mjs, number not in plain digits: exit 2 before any port is bound
+ok 14 - class 1, server.mjs, number not in plain digits: exit 2 before any port is bound
+  ---
+  duration_ms: 123.153666
+  type: 'test'
+  ...
+# Subtest: class 1, server.mjs, number out of range: exit 2 before any port is bound
+ok 15 - class 1, server.mjs, number out of range: exit 2 before any port is bound
+  ---
+  duration_ms: 104.633667
+  type: 'test'
+  ...
+# Subtest: class 1, server.mjs, duplicate option: exit 2 before any port is bound
+ok 16 - class 1, server.mjs, duplicate option: exit 2 before any port is bound
+  ---
+  duration_ms: 118.932375
+  type: 'test'
+  ...
+# Subtest: class 1, server.mjs, stray positional: exit 2 before any port is bound
+ok 17 - class 1, server.mjs, stray positional: exit 2 before any port is bound
+  ---
+  duration_ms: 109.103417
+  type: 'test'
+  ...
+# Subtest: class 1, demo.mjs, typo option: exit 2 before any process is started
+ok 18 - class 1, demo.mjs, typo option: exit 2 before any process is started
+  ---
+  duration_ms: 138.4325
+  type: 'test'
+  ...
+# Subtest: class 1, demo.mjs, typo option, single dash: exit 2 before any process is started
+ok 19 - class 1, demo.mjs, typo option, single dash: exit 2 before any process is started
+  ---
+  duration_ms: 143.901625
+  type: 'test'
+  ...
+# Subtest: class 1, demo.mjs, empty value: exit 2 before any process is started
+ok 20 - class 1, demo.mjs, empty value: exit 2 before any process is started
+  ---
+  duration_ms: 148.084375
+  type: 'test'
+  ...
+# Subtest: class 1, demo.mjs, empty value, = form: exit 2 before any process is started
+ok 21 - class 1, demo.mjs, empty value, = form: exit 2 before any process is started
+  ---
+  duration_ms: 151.426667
+  type: 'test'
+  ...
+# Subtest: class 1, demo.mjs, option-shaped value: exit 2 before any process is started
+ok 22 - class 1, demo.mjs, option-shaped value: exit 2 before any process is started
+  ---
+  duration_ms: 139.988916
+  type: 'test'
+  ...
+# Subtest: class 1, demo.mjs, option-shaped value, = form: exit 2 before any process is started
+ok 23 - class 1, demo.mjs, option-shaped value, = form: exit 2 before any process is started
+  ---
+  duration_ms: 137.757667
+  type: 'test'
+  ...
+# Subtest: class 1, demo.mjs, blank number: exit 2 before any process is started
+ok 24 - class 1, demo.mjs, blank number: exit 2 before any process is started
+  ---
+  duration_ms: 144.200916
+  type: 'test'
+  ...
+# Subtest: class 1, demo.mjs, number not in plain digits: exit 2 before any process is started
+ok 25 - class 1, demo.mjs, number not in plain digits: exit 2 before any process is started
+  ---
+  duration_ms: 130.426084
+  type: 'test'
+  ...
+# Subtest: class 1, demo.mjs, duplicate option: exit 2 before any process is started
+ok 26 - class 1, demo.mjs, duplicate option: exit 2 before any process is started
+  ---
+  duration_ms: 161.969417
+  type: 'test'
+  ...
+# Subtest: class 1, demo.mjs, stray positional: exit 2 before any process is started
+ok 27 - class 1, demo.mjs, stray positional: exit 2 before any process is started
+  ---
+  duration_ms: 146.500834
+  type: 'test'
+  ...
+# Subtest: class 1, demo.mjs, a second "--" (only one leading "--" is ignored): exit 2 before any process is started
+ok 28 - class 1, demo.mjs, a second "--" (only one leading "--" is ignored): exit 2 before any process is started
+  ---
+  duration_ms: 147.967
+  type: 'test'
+  ...
+# Subtest: class 1, demo.mjs, a typo after the leading "--": exit 2 before any process is started
+ok 29 - class 1, demo.mjs, a typo after the leading "--": exit 2 before any process is started
+  ---
+  duration_ms: 164.177583
+  type: 'test'
+  ...
+# Subtest: class 1, demo.mjs: the README command shape `pnpm demo -- --task t07` (one leading "--") still runs
+ok 30 - class 1, demo.mjs: the README command shape `pnpm demo -- --task t07` (one leading "--") still runs
+  ---
+  duration_ms: 990.995792
+  type: 'test'
+  ...
+# Subtest: class 1, run_checks, typo key: refused, nothing sent to the app
+ok 31 - class 1, run_checks, typo key: refused, nothing sent to the app
+  ---
+  duration_ms: 3.251958
+  type: 'test'
+  ...
+# Subtest: class 1, run_checks, empty value: appUrl: refused, nothing sent to the app
+ok 32 - class 1, run_checks, empty value: appUrl: refused, nothing sent to the app
+  ---
+  duration_ms: 2.314083
+  type: 'test'
+  ...
+# Subtest: class 1, run_checks, empty value: task: refused, nothing sent to the app
+ok 33 - class 1, run_checks, empty value: task: refused, nothing sent to the app
+  ---
+  duration_ms: 0.819125
+  type: 'test'
+  ...
+# Subtest: class 1, run_checks, empty value: suite: refused, nothing sent to the app
+ok 34 - class 1, run_checks, empty value: suite: refused, nothing sent to the app
+  ---
+  duration_ms: 1.200917
+  type: 'test'
+  ...
+# Subtest: class 1, run_checks, option-shaped or padded value: appUrl with a leading space: refused, nothing sent to the app
+ok 35 - class 1, run_checks, option-shaped or padded value: appUrl with a leading space: refused, nothing sent to the app
+  ---
+  duration_ms: 2.1005
+  type: 'test'
+  ...
+# Subtest: class 1, run_checks, option-shaped or padded value: appUrl with a trailing newline: refused, nothing sent to the app
+ok 36 - class 1, run_checks, option-shaped or padded value: appUrl with a trailing newline: refused, nothing sent to the app
+  ---
+  duration_ms: 1.38625
+  type: 'test'
+  ...
+# Subtest: class 1, run_checks, option-shaped or padded value: task: refused, nothing sent to the app
+ok 37 - class 1, run_checks, option-shaped or padded value: task: refused, nothing sent to the app
+  ---
+  duration_ms: 1.080959
+  type: 'test'
+  ...
+# Subtest: class 1, run_checks, blank number: settleMs "": refused, nothing sent to the app
+ok 38 - class 1, run_checks, blank number: settleMs "": refused, nothing sent to the app
+  ---
+  duration_ms: 1.73475
+  type: 'test'
+  ...
+# Subtest: class 1, run_checks, blank number: settleMs " ": refused, nothing sent to the app
+ok 39 - class 1, run_checks, blank number: settleMs " ": refused, nothing sent to the app
+  ---
+  duration_ms: 1.162833
+  type: 'test'
+  ...
+# Subtest: class 1, run_checks, number as a string: settleMs "0": refused, nothing sent to the app
+ok 40 - class 1, run_checks, number as a string: settleMs "0": refused, nothing sent to the app
+  ---
+  duration_ms: 0.819708
+  type: 'test'
+  ...
+# Subtest: class 1, run_checks, non-finite number: settleMs null (JSON for NaN and Infinity): refused, nothing sent to the app
+ok 41 - class 1, run_checks, non-finite number: settleMs null (JSON for NaN and Infinity): refused, nothing sent to the app
+  ---
+  duration_ms: 0.774666
+  type: 'test'
+  ...
+# Subtest: class 1, run_checks, fraction: reqTimeoutMs 1500.5: refused, nothing sent to the app
+ok 42 - class 1, run_checks, fraction: reqTimeoutMs 1500.5: refused, nothing sent to the app
+  ---
+  duration_ms: 0.913167
+  type: 'test'
+  ...
+# Subtest: class 1, run_checks, duplicate list value: N/A
+ok 43 - class 1, run_checks, duplicate list value: N/A # SKIP no tool argument is a list, and a JSON object cannot repeat a key
+  ---
+  duration_ms: 0.078542
+  type: 'test'
+  ...
+# Subtest: class 1, list_checks, typo key: refused, nothing sent to the app
+ok 44 - class 1, list_checks, typo key: refused, nothing sent to the app
+  ---
+  duration_ms: 0.592
+  type: 'test'
+  ...
+# Subtest: class 1, list_checks, empty value: task: refused, nothing sent to the app
+ok 45 - class 1, list_checks, empty value: task: refused, nothing sent to the app
+  ---
+  duration_ms: 0.8955
+  type: 'test'
+  ...
+# Subtest: class 1, list_checks, padded value: task: refused, nothing sent to the app
+ok 46 - class 1, list_checks, padded value: task: refused, nothing sent to the app
+  ---
+  duration_ms: 0.801917
+  type: 'test'
+  ...
+# Subtest: class 1, list_checks, empty value: suite: refused, nothing sent to the app
+ok 47 - class 1, list_checks, empty value: suite: refused, nothing sent to the app
+  ---
+  duration_ms: 0.541875
+  type: 'test'
+  ...
+# Subtest: class 1, explain_check, typo key: refused, nothing sent to the app
+ok 48 - class 1, explain_check, typo key: refused, nothing sent to the app
+  ---
+  duration_ms: 0.378042
+  type: 'test'
+  ...
+# Subtest: class 1, explain_check, empty value: id: refused, nothing sent to the app
+ok 49 - class 1, explain_check, empty value: id: refused, nothing sent to the app
+  ---
+  duration_ms: 0.410167
+  type: 'test'
+  ...
+# Subtest: class 1, explain_check, not a string: id: refused, nothing sent to the app
+ok 50 - class 1, explain_check, not a string: id: refused, nothing sent to the app
+  ---
+  duration_ms: 0.299625
+  type: 'test'
+  ...
+# Subtest: class 3, explain_check: an unknown id is not echoed (here: a path into this folder)
+ok 51 - class 3, explain_check: an unknown id is not echoed (here: a path into this folder)
+  ---
+  duration_ms: 0.6595
+  type: 'test'
+  ...
+# Subtest: class 3, run_checks: a non-local host is refused without echoing it
+ok 52 - class 3, run_checks: a non-local host is refused without echoing it
+  ---
+  duration_ms: 0.362583
+  type: 'test'
+  ...
+# Subtest: class 3, an unknown tool name is not echoed (here: a path into this folder)
+ok 53 - class 3, an unknown tool name is not echoed (here: a path into this folder)
+  ---
+  duration_ms: 0.6295
+  type: 'test'
+  ...
+# Subtest: review row, run_checks, appUrl host 127.1: refused, nothing sent to the app
+ok 54 - review row, run_checks, appUrl host 127.1: refused, nothing sent to the app
+  ---
+  duration_ms: 1.006125
+  type: 'test'
+  ...
+# Subtest: review row, run_checks, appUrl host hex 0x7f.1: refused, nothing sent to the app
+ok 55 - review row, run_checks, appUrl host hex 0x7f.1: refused, nothing sent to the app
+  ---
+  duration_ms: 0.48225
+  type: 'test'
+  ...
+# Subtest: review row, run_checks, appUrl host one number 2130706433: refused, nothing sent to the app
+ok 56 - review row, run_checks, appUrl host one number 2130706433: refused, nothing sent to the app
+  ---
+  duration_ms: 0.607333
+  type: 'test'
+  ...
+# Subtest: review row, run_checks, appUrl host octal 0177.0.0.1: refused, nothing sent to the app
+ok 57 - review row, run_checks, appUrl host octal 0177.0.0.1: refused, nothing sent to the app
+  ---
+  duration_ms: 0.635375
+  type: 'test'
+  ...
+# Subtest: review row, run_checks, appUrl host padded 127.000.000.001: refused, nothing sent to the app
+ok 58 - review row, run_checks, appUrl host padded 127.000.000.001: refused, nothing sent to the app
+  ---
+  duration_ms: 0.410834
+  type: 'test'
+  ...
+# Subtest: review row, run_checks, appUrl host trailing dot: refused, nothing sent to the app
+ok 59 - review row, run_checks, appUrl host trailing dot: refused, nothing sent to the app
+  ---
+  duration_ms: 0.552333
+  type: 'test'
+  ...
+# Subtest: review row, run_checks, appUrl host percent-encoded digit: refused, nothing sent to the app
+ok 60 - review row, run_checks, appUrl host percent-encoded digit: refused, nothing sent to the app
+  ---
+  duration_ms: 0.861375
+  type: 'test'
+  ...
+# Subtest: review row, run_checks, appUrl host no slashes after the scheme: refused, nothing sent to the app
+ok 61 - review row, run_checks, appUrl host no slashes after the scheme: refused, nothing sent to the app
+  ---
+  duration_ms: 0.705666
+  type: 'test'
+  ...
+# Subtest: review row, run_checks, appUrl host one slash after the scheme: refused, nothing sent to the app
+ok 62 - review row, run_checks, appUrl host one slash after the scheme: refused, nothing sent to the app
+  ---
+  duration_ms: 0.685958
+  type: 'test'
+  ...
+# Subtest: review row, run_checks, appUrl host long IPv6 form: refused, nothing sent to the app
+ok 63 - review row, run_checks, appUrl host long IPv6 form: refused, nothing sent to the app
+  ---
+  duration_ms: 0.754084
+  type: 'test'
+  ...
+# Subtest: review row, run_checks: the literal loopback spellings are still accepted and kept as written
+ok 64 - review row, run_checks: the literal loopback spellings are still accepted and kept as written
+  ---
+  duration_ms: 2.773416
+  type: 'test'
+  ...
+# Subtest: class 3, run_checks: the app's response body never reaches the result
+ok 65 - class 3, run_checks: the app's response body never reaches the result
+  ---
+  duration_ms: 19.488917
+  type: 'test'
+  ...
+# Subtest: item 1: envProxyApplies reads the switch (env var, flag, NODE_OPTIONS); the switch alone refuses, a proxy variable alone does not
+ok 66 - item 1: envProxyApplies reads the switch (env var, flag, NODE_OPTIONS); the switch alone refuses, a proxy variable alone does not
+  ---
+  duration_ms: 0.749833
+  type: 'test'
+  ...
+# Subtest: review row: envProxyApplies reads a partly quoted option name the way Node does
+ok 67 - review row: envProxyApplies reads a partly quoted option name the way Node does
+  ---
+  duration_ms: 0.118917
+  type: 'test'
+  ...
+# Subtest: item 1: with NODE_USE_ENV_PROXY and HTTP_PROXY set, run_checks refuses; neither the proxy nor the app sees a request
+ok 68 - item 1: with NODE_USE_ENV_PROXY and HTTP_PROXY set, run_checks refuses; neither the proxy nor the app sees a request
+  ---
+  duration_ms: 235.668791
+  type: 'test'
+  ...
+# Subtest: review row: a server started with NODE_OPTIONS=--use-"env"-proxy and HTTP_PROXY refuses; the proxy sees nothing
+ok 69 - review row: a server started with NODE_OPTIONS=--use-"env"-proxy and HTTP_PROXY refuses; the proxy sees nothing
+  ---
+  duration_ms: 713.899958
+  type: 'test'
+  ...
+# Subtest: review row: a server started with NODE_USE_ENV_PROXY and no proxy variable refuses
+ok 70 - review row: a server started with NODE_USE_ENV_PROXY and no proxy variable refuses
+  ---
+  duration_ms: 402.831709
+  type: 'test'
+  ...
+# Subtest: review row: a server started with a Node config file (it turns on use-env-proxy) refuses; neither listener sees a request
+ok 71 - review row: a server started with a Node config file (it turns on use-env-proxy) refuses; neither listener sees a request
+  ---
+  duration_ms: 289.755583
+  type: 'test'
+  ...
+# Subtest: review row: envProxyApplies refuses every Node config-file option spelling (command line and NODE_OPTIONS)
+ok 72 - review row: envProxyApplies refuses every Node config-file option spelling (command line and NODE_OPTIONS)
+  ---
+  duration_ms: 0.447584
+  type: 'test'
+  ...
+# Subtest: review row: a cancel in the read phase keeps the finished checks and leaves the others NOT RUN, never FAIL
+ok 73 - review row: a cancel in the read phase keeps the finished checks and leaves the others NOT RUN, never FAIL
+  ---
+  duration_ms: 459.037917
+  type: 'test'
+  ...
+# Subtest: recheck-1: a cancel while the final read is in flight leaves that check NOT RUN, never FAIL
+ok 74 - recheck-1: a cancel while the final read is in flight leaves that check NOT RUN, never FAIL
+  ---
+  duration_ms: 522.8165
+  type: 'test'
+  ...
+# Subtest: review row: after the first unanswered read no new request is dispatched; every check is NOT RUN
+ok 75 - review row: after the first unanswered read no new request is dispatched; every check is NOT RUN
+  ---
+  duration_ms: 61.584334
+  type: 'test'
+  ...
+# Subtest: review row: the demo match needs exactly the expected FAILs and a PASS for every other check
+ok 76 - review row: the demo match needs exactly the expected FAILs and a PASS for every other check
+  ---
+  duration_ms: 0.376375
+  type: 'test'
+  ...
+# Subtest: --embedder-port N: list_checks reports this server's own EMBED_URL on N, and an app on it goes GREEN
+ok 77 - --embedder-port N: list_checks reports this server's own EMBED_URL on N, and an app on it goes GREEN
+  ---
+  duration_ms: 1554.072792
+  type: 'test'
+  ...
+# Subtest: two servers started together on the same --embedder-port each own a working embedder; closing the first leaves the second working
+ok 78 - two servers started together on the same --embedder-port each own a working embedder; closing the first leaves the second working
+  ---
+  duration_ms: 1750.951417
+  type: 'test'
+  ...
+# Subtest: --embedder-port on a port held by something else: the server binds its own embedder on a free port and reports it
+ok 79 - --embedder-port on a port held by something else: the server binds its own embedder on a free port and reports it
+  ---
+  duration_ms: 173.188375
+  type: 'test'
+  ...
+# Subtest: closing stdin ends the process and frees the embedder port (no lingering listener)
+ok 80 - closing stdin ends the process and frees the embedder port (no lingering listener)
+  ---
+  duration_ms: 213.196083
+  type: 'test'
+  ...
+# Subtest: a /health redirect to another port is not followed: NOT COMPLETE, the other port receives no request
+ok 81 - a /health redirect to another port is not followed: NOT COMPLETE, the other port receives no request
+  ---
+  duration_ms: 22.814333
+  type: 'test'
+  ...
+# Subtest: a check request redirected (307, method-preserving) to another port is not followed: no write reaches it
+ok 82 - a check request redirected (307, method-preserving) to another port is not followed: no write reaches it
+  ---
+  duration_ms: 7.789042
+  type: 'test'
+  ...
+# Subtest: reads that disconnect make the run NOT COMPLETE, never failed checks with error null
+ok 83 - reads that disconnect make the run NOT COMPLETE, never failed checks with error null
+  ---
+  duration_ms: 41.8075
+  type: 'test'
+  ...
+# Subtest: a read that disconnects after one check completed keeps that result; only the unfinished checks are NOT RUN
+ok 84 - a read that disconnects after one check completed keeps that result; only the unfinished checks are NOT RUN
+  ---
+  duration_ms: 22.966167
+  type: 'test'
+  ...
+# Subtest: parallel(): after the first failure no new item starts, and it rejects only once nothing is in flight
+ok 85 - parallel(): after the first failure no new item starts, and it rejects only once nothing is in flight
+  ---
+  duration_ms: 75.426708
+  type: 'test'
+  ...
+# Subtest: t01 probe fresh-write: a create and a recall that both lack an id do not compare equal (fails)
+ok 86 - t01 probe fresh-write: a create and a recall that both lack an id do not compare equal (fails)
+  ---
+  duration_ms: 5322.959167
+  type: 'test'
+  ...
+# Subtest: t01 hard read-your-writes: k=1 must return exactly the one memory, and ids must be present
+ok 87 - t01 hard read-your-writes: k=1 must return exactly the one memory, and ids must be present
+  ---
+  duration_ms: 4286.071958
+  type: 'test'
+  ...
+# Subtest: t01 delete checks: a 2xx recall with an empty or non-JSON body fails, it is not read as an empty recall
+ok 88 - t01 delete checks: a 2xx recall with an empty or non-JSON body fails, it is not read as an empty recall
+  ---
+  duration_ms: 9194.101333
+  type: 'test'
+  ...
+# Subtest: t06 hard author-join: k copies of one correctly named note fail; each written note must come back once
+ok 89 - t06 hard author-join: k copies of one correctly named note fail; each written note must come back once
+  ---
+  duration_ms: 581.970584
+  type: 'test'
+  ...
+# Subtest: t06 probe author-names: copies of one note fail; a global author table fails (the other tenant names y)
+ok 90 - t06 probe author-names: copies of one note fail; a global author table fails (the other tenant names y)
+  ---
+  duration_ms: 142.333625
+  type: 'test'
+  ...
+# Subtest: t06 author checks: a server that hands every create the same id fails, hard and probe
+ok 91 - t06 author checks: a server that hands every create the same id fails, hard and probe
+  ---
+  duration_ms: 223.208334
+  type: 'test'
+  ...
+# Subtest: t07 probe top-groups grades full ids: bare fixture ids fail, the written ids pass
+ok 92 - t07 probe top-groups grades full ids: bare fixture ids fail, the written ids pass
+  ---
+  duration_ms: 1.468625
+  type: 'test'
+  ...
+# Subtest: t07 probe feedback never carries the expected values (daily counts, running totals, ranked rows)
+ok 93 - t07 probe feedback never carries the expected values (daily counts, running totals, ranked rows)
+  ---
+  duration_ms: 0.504125
+  type: 'test'
+  ...
+# Subtest: reference app pages with (before, beforeId): messages that share a ts are not skipped at limit=1
+ok 94 - reference app pages with (before, beforeId): messages that share a ts are not skipped at limit=1
+  ---
+  duration_ms: 93.240625
+  type: 'test'
+  ...
+# Subtest: reference app: an inherited name such as constructor is not a defect: refused before the server listens
+ok 95 - reference app: an inherited name such as constructor is not a defect: refused before the server listens
+  ---
+  duration_ms: 162.54075
+  type: 'test'
+  ...
+# Subtest: reference app: a UTF-8 character split across two body chunks is stored and recalled as sent
+ok 96 - reference app: a UTF-8 character split across two body chunks is stored and recalled as sent
+  ---
+  duration_ms: 232.680792
+  type: 'test'
+  ...
+# Subtest: reference app: a client that disconnects during its upload leaves the app running and answering
+ok 97 - reference app: a client that disconnects during its upload leaves the app running and answering
+  ---
+  duration_ms: 521.905083
+  type: 'test'
+  ...
+# Subtest: reference app: a write whose log append fails is never returned by recall
+ok 98 - reference app: a write whose log append fails is never returned by recall
+  ---
+  duration_ms: 71.943166
+  type: 'test'
+  ...
+# Subtest: reference app: a DELETE whose log append fails keeps the memory readable, and the DELETE can be retried
+ok 99 - reference app: a DELETE whose log append fails keeps the memory readable, and the DELETE can be retried
+  ---
+  duration_ms: 85.66875
+  type: 'test'
+  ...
+# Subtest: reference app: a chat message whose save fails is not counted, and its retry counts exactly once
+ok 100 - reference app: a chat message whose save fails is not counted, and its retry counts exactly once
+  ---
+  duration_ms: 96.862375
+  type: 'test'
+  ...
+# Subtest: t01 probe: k copies of one id handed to every write fail the top-k and tag checks (owner-topk)
+ok 101 - t01 probe: k copies of one id handed to every write fail the top-k and tag checks (owner-topk)
+  ---
+  duration_ms: 2642.383459
+  type: 'test'
+  ...
+# Subtest: t01 hard: k copies of one id handed to every write fail the top-k and tag checks (filtered-topk-scale, filtered-topk-large-owner)
+ok 102 - t01 hard: k copies of one id handed to every write fail the top-k and tag checks (filtered-topk-scale, filtered-topk-large-owner)
+  ---
+  duration_ms: 349.97925
+  type: 'test'
+  ...
+# Subtest: t06 probe: k copies of one id handed to every write fail the top-k and tag checks (tagged-search, unfiled-search)
+ok 103 - t06 probe: k copies of one id handed to every write fail the top-k and tag checks (tagged-search, unfiled-search)
+  ---
+  duration_ms: 21.046083
+  type: 'test'
+  ...
+# Subtest: t06 hard: k copies of one id handed to every write fail the top-k and tag checks (tag-topk-large-tenant, folder-null-or-absent)
+ok 104 - t06 hard: k copies of one id handed to every write fail the top-k and tag checks (tag-topk-large-tenant, folder-null-or-absent)
+  ---
+  duration_ms: 148.137916
+  type: 'test'
+  ...
+# Subtest: tools/list: exactly list_checks, run_checks, explain_check, each with an input schema
+ok 105 - tools/list: exactly list_checks, run_checks, explain_check, each with an input schema
+  ---
+  duration_ms: 155.705458
+  type: 'test'
+  ...
+# Subtest: list_checks: 19 checks over 3 tasks and 2 suites; the contract comes inline for one task; no path to the data
+ok 106 - list_checks: 19 checks over 3 tasks and 2 suites; the contract comes inline for one task; no path to the data
+  ---
+  duration_ms: 7.962917
+  type: 'test'
+  ...
+# Subtest: explain_check: names the silent failure and both platform shapes; unknown id is an error
+ok 107 - explain_check: names the silent failure and both platform shapes; unknown id is an error
+  ---
+  duration_ms: 2.800292
+  type: 'test'
+  ...
+# Subtest: run_checks t07 probe: the correct reference app is GREEN
+ok 108 - run_checks t07 probe: the correct reference app is GREEN
+  ---
+  duration_ms: 713.156875
+  type: 'test'
+  ...
+# Subtest: KNOWN-RED run_checks t07 probe: defect rownumber turns exactly top-groups RED, symptom only
+ok 109 - KNOWN-RED run_checks t07 probe: defect rownumber turns exactly top-groups RED, symptom only
+  ---
+  duration_ms: 608.1895
+  type: 'test'
+  ...
+# Subtest: KNOWN-RED run_checks t07 hard: defect denserank turns exactly top-conversations-ties RED (its detail quotes the answer; the result does not)
+ok 110 - KNOWN-RED run_checks t07 hard: defect denserank turns exactly top-conversations-ties RED (its detail quotes the answer; the result does not)
+  ---
+  duration_ms: 304.56225
+  type: 'test'
+  ...
+# Subtest: run_checks: unreachable app is NOT COMPLETE with a plain error; misuse is a tool error
+ok 111 - run_checks: unreachable app is NOT COMPLETE with a plain error; misuse is a tool error
+  ---
+  duration_ms: 5.131084
+  type: 'test'
+  ...
+# Subtest: the leak search fails when an expected row is planted in the payload or in the human text; a structuredContent key fails any result
+ok 112 - the leak search fails when an expected row is planted in the payload or in the human text; a structuredContent key fails any result
+  ---
+  duration_ms: 736.649875
+  type: 'test'
+  ...
+# Subtest: stdout stays the transport: the server logged its stages to stderr; the run namespace has 96 bits
+ok 113 - stdout stays the transport: the server logged its stages to stderr; the run namespace has 96 bits
+  ---
+  duration_ms: 0.438291
+  type: 'test'
+  ...
+# Subtest: a cancelled run_checks sends nothing after the cancel, drains the requests in flight, then accepts a new run
+ok 114 - a cancelled run_checks sends nothing after the cancel, drains the requests in flight, then accepts a new run
+  ---
+  duration_ms: 1631.941542
+  type: 'test'
+  ...
+# Subtest: appUrl localhost is refused and no request is sent; the loopback addresses stay as given
+ok 115 - appUrl localhost is refused and no request is sent; the loopback addresses stay as given
+  ---
+  duration_ms: 0.920041
+  type: 'test'
+  ...
+# Subtest: startReference connects to the port its child reports, not to a pre-chosen port another process holds
+ok 116 - startReference connects to the port its child reports, not to a pre-chosen port another process holds
+  ---
+  duration_ms: 85.092334
+  type: 'test'
+  ...
+# Subtest: startReference does not take a port from a report line cut partway through its digits
+ok 117 - startReference does not take a port from a report line cut partway through its digits
+  ---
+  duration_ms: 133.981458
+  type: 'test'
+  ...
+# Subtest: startReference stop() returns when the reference child has already exited by a signal
+ok 118 - startReference stop() returns when the reference child has already exited by a signal
+  ---
+  duration_ms: 98.261791
+  type: 'test'
+  ...
+# Subtest: the fixture-embedder caveat names exactly the checks whose expected order comes from the fixture vectors
+ok 119 - the fixture-embedder caveat names exactly the checks whose expected order comes from the fixture vectors
+  ---
+  duration_ms: 1.653
+  type: 'test'
+  ...
+# Subtest: settleMs 0 is not claimed to search right after a delete; the memory checks count only on a unique nearest match
+ok 120 - settleMs 0 is not claimed to search right after a delete; the memory checks count only on a unique nearest match
+  ---
+  duration_ms: 0.678083
+  type: 'test'
+  ...
+# Subtest: the contracts no longer claim a stop/restart or point at accept.mjs; they say restart durability is not checked
+ok 121 - the contracts no longer claim a stop/restart or point at accept.mjs; they say restart durability is not checked
+  ---
+  duration_ms: 0.44325
+  type: 'test'
+  ...
+# Subtest: README and catalogue: the loopback guarantee covers the runner's connection only; no pilot cloud figure
+ok 122 - README and catalogue: the loopback guarantee covers the runner's connection only; no pilot cloud figure
+  ---
+  duration_ms: 0.477541
+  type: 'test'
+  ...
+# Subtest: t01 hard read-your-writes is graded on the immediate read: a failing later read does not fail it
+ok 123 - t01 hard read-your-writes is graded on the immediate read: a failing later read does not fail it
+  ---
+  duration_ms: 636.496041
+  type: 'test'
+  ...
+# Subtest: t01 delete checks: a create answered without an id gets no DELETE (hard and probe)
+ok 124 - t01 delete checks: a create answered without an id gets no DELETE (hard and probe)
+  ---
+  duration_ms: 3152.755208
+  type: 'test'
+  ...
+# Subtest: t01 delete checks: a recall that returns ANOTHER deleted memory fails (hard and probe)
+ok 125 - t01 delete checks: a recall that returns ANOTHER deleted memory fails (hard and probe)
+  ---
+  duration_ms: 4379.496125
+  type: 'test'
+  ...
+# Subtest: t01 top-k checks: foreign creates answered without an id fail them (hard and probe); a correct app passes
+ok 126 - t01 top-k checks: foreign creates answered without an id fail them (hard and probe); a correct app passes
+  ---
+  duration_ms: 8028.487708
+  type: 'test'
+  ...
+# Subtest: t01 hard large owner: filler creates that all answer one id fail filtered-topk-large-owner
+ok 127 - t01 hard large owner: filler creates that all answer one id fail filtered-topk-large-owner
+  ---
+  duration_ms: 1393.900458
+  type: 'test'
+  ...
+# Subtest: t01 fresh-write checks: one record per writer, overwritten under one id, fails (hard and probe)
+ok 128 - t01 fresh-write checks: one record per writer, overwritten under one id, fails (hard and probe)
+  ---
+  duration_ms: 4455.244917
+  type: 'test'
+  ...
+# Subtest: t01 delete checks: create ids "." and ".." are invalid, so no DELETE is sent (hard and probe)
+ok 129 - t01 delete checks: create ids "." and ".." are invalid, so no DELETE is sent (hard and probe)
+  ---
+  duration_ms: 7664.850875
+  type: 'test'
+  ...
+# Subtest: t01 delete checks: a survivor answered under a deleted id fails (hard and probe)
+ok 130 - t01 delete checks: a survivor answered under a deleted id fails (hard and probe)
+  ---
+  duration_ms: 3141.411542
+  type: 'test'
+  ...
+# Subtest: t06 hard named folder: second-folder notes that replace first-folder notes under their ids fail
+ok 131 - t06 hard named folder: second-folder notes that replace first-folder notes under their ids fail
+  ---
+  duration_ms: 168.005084
+  type: 'test'
+  ...
+# Subtest: t07 hard details carry no returned row, also when the answer is right
+ok 132 - t07 hard details carry no returned row, also when the answer is right
+  ---
+  duration_ms: 3.953417
+  type: 'test'
+  ...
+# Subtest: t07 probe details carry no returned row, also when the answer is right
+ok 133 - t07 probe details carry no returned row, also when the answer is right
+  ---
+  duration_ms: 1.9605
+  type: 'test'
+  ...
+# Subtest: t01 delete checks: two kept memories saved under one id fail (hard and probe)
+ok 134 - t01 delete checks: two kept memories saved under one id fail (hard and probe)
+  ---
+  duration_ms: 3309.540834
+  type: 'test'
+  ...
+# Subtest: t06 hard folder check: unfiled notes saved over the second-folder notes, under their ids, fail
+ok 135 - t06 hard folder check: unfiled notes saved over the second-folder notes, under their ids, fail
+  ---
+  duration_ms: 585.532125
+  type: 'test'
+  ...
+# Subtest: t06 probe author-names prints no name: neither on a PASS nor with one wrong row
+ok 136 - t06 probe author-names prints no name: neither on a PASS nor with one wrong row
+  ---
+  duration_ms: 38.397416
+  type: 'test'
+  ...
+# Subtest: no detail prints a value the app returned (ids, names, folder values, response bodies); a failed request is recorded as method, path and status only
+ok 137 - no detail prints a value the app returned (ids, names, folder values, response bodies); a failed request is recorded as method, path and status only
+  ---
+  duration_ms: 6208.828292
+  type: 'test'
+  ...
+# Subtest: a returned primitive where an object is expected leaves no returned value in any detail (all six suites)
+ok 138 - a returned primitive where an object is expected leaves no returned value in any detail (all six suites)
+  ---
+  duration_ms: 10208.865333
+  type: 'test'
+  ...
+# Subtest: t06 hard folder check: a search that answers every named folder with the first folder's notes fails
+ok 139 - t06 hard folder check: a search that answers every named folder with the first folder's notes fails
+  ---
+  duration_ms: 109.1005
+  type: 'test'
+  ...
+# Subtest: t06 search checks: another tenant's notes returned under matching ids fail (tag, hard and probe)
+ok 140 - t06 search checks: another tenant's notes returned under matching ids fail (tag, hard and probe)
+  ---
+  duration_ms: 226.150833
+  type: 'test'
+  ...
+# Subtest: t01 top-k checks: another agent's memories returned under matching ids fail (hard and probe)
+ok 141 - t01 top-k checks: another agent's memories returned under matching ids fail (hard and probe)
+  ---
+  duration_ms: 6401.234916
+  type: 'test'
+  ...
+# Subtest: sameSet compares ids element by element: ids that contain NUL do not collide
+ok 142 - sameSet compares ids element by element: ids that contain NUL do not collide
+  ---
+  duration_ms: 0.204708
+  type: 'test'
+  ...
+# Subtest: t06 hard named-folder search: an app that drops the folder name fails; a correct app passes
+ok 143 - t06 hard named-folder search: an app that drops the folder name fails; a correct app passes
+  ---
+  duration_ms: 207.614708
+  type: 'test'
+  ...
+# Subtest: t06 tag checks: foreign creates answered without an id fail them (hard and probe); a correct app passes
+ok 144 - t06 tag checks: foreign creates answered without an id fail them (hard and probe); a correct app passes
+  ---
+  duration_ms: 228.331333
+  type: 'test'
+  ...
+# Subtest: t06 unfiled searches: unfiled notes returned in creation order, unranked, fail (hard and probe)
+ok 145 - t06 unfiled searches: unfiled notes returned in creation order, unranked, fail (hard and probe)
+  ---
+  duration_ms: 350.431958
+  type: 'test'
+  ...
+# Subtest: t07 top checks: deduplicated messages plus an inclusive `to` fail; a correct app passes (hard and probe)
+ok 146 - t07 top checks: deduplicated messages plus an inclusive `to` fail; a correct app passes (hard and probe)
+  ---
+  duration_ms: 17.7515
+  type: 'test'
+  ...
+# Subtest: t07 top checks: an inclusive `to` behind an index that runs one write behind fails; a correct app passes (hard and probe)
+ok 147 - t07 top checks: an inclusive `to` behind an index that runs one write behind fails; a correct app passes (hard and probe)
+  ---
+  duration_ms: 6.926125
+  type: 'test'
+  ...
+# Subtest: t07 top checks: an inclusive `to` behind an index that runs one write behind per UTC month fails; a correct app passes (hard and probe)
+ok 148 - t07 top checks: an inclusive `to` behind an index that runs one write behind per UTC month fails; a correct app passes (hard and probe)
+  ---
+  duration_ms: 2.692834
+  type: 'test'
+  ...
+# Subtest: t07: every check fails when creates come back without an id or with one id for all (hard and probe)
+ok 149 - t07: every check fails when creates come back without an id or with one id for all (hard and probe)
+  ---
+  duration_ms: 4.563291
+  type: 'test'
+  ...
+# Subtest: t07 top-conversations checks: an endpoint that ignores the exclusive `to` fails (hard and probe)
+ok 150 - t07 top-conversations checks: an endpoint that ignores the exclusive `to` fails (hard and probe)
+  ---
+  duration_ms: 2.992125
+  type: 'test'
+  ...
+# Subtest: hard details carry no expected values (t07 rows, t06 author names)
+ok 151 - hard details carry no expected values (t07 rows, t06 author names)
+  ---
+  duration_ms: 114.909917
+  type: 'test'
+  ...
+# Subtest: probe details claim no restart (t01, t06)
+ok 152 - probe details claim no restart (t01, t06)
+  ---
+  duration_ms: 2655.116125
+  type: 'test'
+  ...
+# Subtest: the standalone driver and its entry points are removed from the vendored graders
+ok 153 - the standalone driver and its entry points are removed from the vendored graders
+  ---
+  duration_ms: 2.584541
+  type: 'test'
+  ...
+1..153
+# tests 153
+# suites 0
+# pass 152
+# fail 0
+# cancelled 0
+# skipped 1
+# todo 0
+# duration_ms 63815.917291
+exit 0, wall 64 s

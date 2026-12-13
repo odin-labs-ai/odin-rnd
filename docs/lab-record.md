@@ -37,10 +37,18 @@ because `0.0` parses as `0` in JavaScript and stays `0.0` in Python), so both la
 repository, so it checks that the record's claims agree, not the ancestry itself: `onMain` is true exactly when
 `compare` says the commit is part of main (`identical` or `ahead`), and `identical` holds exactly when `sha` is
 `mainHead`. The org runners read the private repository AT main, so their records must say `identical`; only a laptop
-record, whose compare was read from GitHub by hand (Lab 05's vendor step does this), may say `ahead`. One exception, by
-lab: Lab 06 (`review`) is re-run at the pinned, reviewed commit of this repository, not at its moving main (moving it is a
-reviewed change to the lab runner), so its org records name the real main head and say `identical` or `ahead`; the
-runner reads both from GitHub and refuses any other. `behind` and `diverged` stay refused for every org record.
+record, whose compare was read from GitHub by hand (Lab 05's vendor step does this), may say `ahead`. The exceptions are
+by lab, the pinned labs (`PINNED_LABS` in `scripts/lab-record.mjs`): their org records name the real main head and say
+`identical` or `ahead`. `behind` and `diverged` stay refused for every org record.
+
+- Lab 06 (`review`) is re-run at the pinned, reviewed commit of this repository, not at its moving main (moving it is a
+  reviewed change to the lab runner); the runner reads both from GitHub and refuses any other.
+- Lab 05 (`rogue`) may be run with the demo at the commit its record cites (`vendored.commit`), not at the demo's
+  moving main. Such a record's `sha` is that commit, its `mainHead` is the demo's main head when it ran, and `compare`
+  is `ahead` once main has moved on. Its `recordHash` covers `sha`, not the main head, so every run at the cited commit
+  that printed the same result holds one `recordHash`, whatever the main head was. Being pinned only allows `ahead`;
+  it does not bind a run to the page. A Lab 05 day is appended only when it checked the files and the state hash the
+  record cites (below), whatever commit it names.
 
 **Replicas.** Every `replicatedOn` hash equals the record's `recordHash`; every `differedOn` hash does not. A machine
 class appears once across the record and both lists. A mismatch between machines is recorded in `differedOn` and
@@ -56,3 +64,18 @@ its role, and the lab's own vendor code counts them exactly as its record's buil
 canonical counts the published record states, `now` the sha256 of the counts the files give, and `breaches` the number
 of count groups that differ. The record carries hashes and counts only. A recount is flat by construction: it is the
 same every day unless the evidence or the published record changes. It re-counts; it does not re-score or re-judge.
+
+**Bound to the record (Lab 05).** A Lab 05 run counts for its page only when it checked what the record cites:
+its `runner` and `runs` inputs are, by sha256, the record's `vendored.files` of those roles, and its `result.committed`
+is a prefix of the record's `stateHash` (`boundToRecord` in `scripts/lab-runs.mjs`). A run that is not bound is a run
+of another version of the demo. It is kept in the record and stays valid (no whole-record check refuses it), and every
+reader labels it and never counts it as a reproduction: the day series counts only bound runs that printed `SAME` with
+no breach (a day whose runs are all unbound says so, with 0 reproduced), the badge is built from the latest bound runs
+and says plainly when the latest runs are not bound, and the runs page, the Atom feeds and the latest-runs window mark
+each unbound run.
+
+**Correction (Lab 05).** From 1 December 2026 the org machines' runs of Lab 05 checked a newer version of the
+demo (every run from then to the correction's date, 12 December). Four of them are in the record (1 and 2 December), kept and marked as above; later runs of that version are not published.
+While the record holds a run that is not bound to it, Lab 05's page carries a dated correction just before its day
+series (`ROGUE_CORRECTION` in `scripts/lab-rogue.mjs`, placed by `renderLabRunsSection` in `scripts/lab-runs.mjs`), word
+for word, once.
