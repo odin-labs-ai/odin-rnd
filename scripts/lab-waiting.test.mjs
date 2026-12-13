@@ -694,14 +694,46 @@ const put = (labs, rel, value) => {
 const items = labs => list(labs).items.map(i => `${i.lab} ${i.file}${i.at}`);
 const runCli = (args, env = {}) => spawnSync(process.execPath, ['scripts/lab-waiting.mjs', ...args], { encoding: 'utf8', env: { ...process.env, ...env } });
 
-test('sort: list --json gives the same bytes under C, da_DK and cs_CZ', () => {
+// Pointer keys chosen so that every requested locale collates them differently from code-unit order AND from each
+// other: Danish puts 'ø' after 'z', 'aa' last and upper case first; Czech puts 'ch' after 'h'; the default (C maps
+// to en-US) folds case and puts 'é' and 'ø' among the ASCII letters. Code-unit order is fixed below as a literal.
+const LOCALE_KEYS = ['z', 'ø', 'Z', 'é', 'h', 'ch', 'aa', 'a', 'B'];
+const CODE_UNIT_POINTERS = ['/B', '/Z', '/a', '/aa', '/ch', '/h', '/z', '/é', '/ø'];
+const SORT_LOCALES = ['C', 'da_DK.UTF-8', 'cs_CZ.UTF-8'];
+// Fixed source; the strings reach it through argv only.
+const COLLATION_PROBE = `const s = process.argv.slice(1);
+const ok = typeof Intl === 'object' && Intl.Collator.supportedLocalesOf(['da', 'cs']).length === 2;
+const locale = ok ? new Intl.Collator().resolvedOptions().locale : null;
+process.stdout.write(JSON.stringify({ ok, locale, collated: [...s].sort((a, b) => a.localeCompare(b)) }));`;
+
+test('sort: list --json gives the same bytes, and pointers in one file keep code-unit order, under C, da_DK and cs_CZ', t => {
   withFixture((root, labs) => {
     for (const l of ['z-lab', 'h-lab', 'ch-lab', 'aa-lab', 'a-lab', 'B-lab']) put(labs, `${l}/r.json`, { source: laneCite() });
-    const outs = ['C', 'da_DK.UTF-8', 'cs_CZ.UTF-8'].map(l => {
-      const r = runCli(['list', '--json'], { LAB_WAITING_LABS_DIR: labs, LC_ALL: l, LANG: l });
+    put(labs, 'mixed/r.json', Object.fromEntries(LOCALE_KEYS.map(k => [k, laneCite()])));
+    // First prove each requested locale really reaches the runtime's collation and orders these pointers differently
+    // from code-unit order -- otherwise a localeCompare regression would pass here unnoticed.
+    const probes = SORT_LOCALES.map(l => {
+      const env = { ...process.env, LC_ALL: l, LANG: l };
+      const r = spawnSync(process.execPath, ['-e', COLLATION_PROBE, ...CODE_UNIT_POINTERS], { encoding: 'utf8', env });
+      assert.equal(r.status, 0, `${l}: ${r.stderr}`);
+      return { l, env, ...JSON.parse(r.stdout) };
+    });
+    if (probes.some(p => !p.ok)) {
+      t.skip('this Node runtime has no ICU collation data for da and cs, so no locale can be shown to collate differently');
+      return;
+    }
+    assert.match(probes[1].locale, /^da\b/, 'da_DK must resolve to a Danish collator');
+    assert.match(probes[2].locale, /^cs\b/, 'cs_CZ must resolve to a Czech collator');
+    for (const p of probes) assert.notDeepEqual(p.collated, CODE_UNIT_POINTERS, `${p.l} (${p.locale}) collates exactly like code units`);
+    const distinct = new Set(probes.map(p => JSON.stringify(p.collated)));
+    assert.equal(distinct.size, SORT_LOCALES.length, `the requested locales do not collate differently: ${probes.map(p => `${p.l}=${p.locale}`).join(', ')}`);
+    const outs = probes.map(({ l, env }) => {
+      const r = spawnSync(process.execPath, ['scripts/lab-waiting.mjs', 'list', '--json'], { encoding: 'utf8', env: { ...env, LAB_WAITING_LABS_DIR: labs } });
       // Three failed runs all print '' and would compare equal: each run must succeed and hold every item first.
       assert.equal(r.status, 0, `${l}: ${r.stderr}`);
-      assert.equal(JSON.parse(r.stdout).items.length, 6, l);
+      const got = JSON.parse(r.stdout).items;
+      assert.equal(got.length, 6 + LOCALE_KEYS.length, l);
+      assert.deepEqual(got.filter(i => i.lab === 'mixed').map(i => i.at), CODE_UNIT_POINTERS, l);
       return r.stdout;
     });
     assert.equal(outs[1], outs[0]);
