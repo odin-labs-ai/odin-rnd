@@ -44,9 +44,18 @@ export function readUpdates(root = 'site') {
   return feed.updates;
 }
 
-function runEntry(tile, run, anchor) {
-  const title = `${tile.label}: a run on ${run.machineClass}, record ${run.recordHash.slice(0, 12)}, ${run.result.verdict}`;
-  const summary = `${tile.title} The ${run.runner} runner, machine class ${run.machineClass}, ran commit ${run.commit.sha.slice(0, 8)}; record hash ${run.recordHash}; the check printed ${run.result.verdict} with ${run.result.breaches} breaches. This is a check of the committed record; it does not establish a new experiment or independent validation.`;
+// A run whose inputs are not the files its lab's record cites (scripts/lab-runs.mjs boundToRecord) is labelled as such
+// in its title and summary, and is never called a check of the committed record. Its id does not change.
+const UNCITED = 'a run of another version of the demo';
+
+function runEntry(tile, run, anchor, cited = true) {
+  const title = cited
+    ? `${tile.label}: a run on ${run.machineClass}, record ${run.recordHash.slice(0, 12)}, ${run.result.verdict}`
+    : `${tile.label}: ${UNCITED}, on ${run.machineClass}, record ${run.recordHash.slice(0, 12)}, ${run.result.verdict}`;
+  const what = cited
+    ? 'This is a check of the committed record; it does not establish a new experiment or independent validation.'
+    : `This is ${UNCITED}: the files it checked are not the ones this lab's record cites, so it is not counted as a reproduction of this lab's state hash.`;
+  const summary = `${tile.title} The ${run.runner} runner, machine class ${run.machineClass}, ran commit ${run.commit.sha.slice(0, 8)}; record hash ${run.recordHash}; the check printed ${run.result.verdict} with ${run.result.breaches} breaches. ${what}`;
   return { id: runEntryId(run), updated: run.ranAt, title, href: `${SITE_URL}labs/runs/#${anchor(run)}`, summary };
 }
 
@@ -72,19 +81,25 @@ export function renderFeed({ id, title, subtitle, self, alternate, entries }) {
   return `<?xml version="1.0" encoding="utf-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom"><id>${xml(id)}</id><title>${xml(title)}</title><subtitle>${xml(subtitle)}</subtitle><updated>${sorted[0].updated}</updated><link rel="self" type="application/atom+xml" href="${xml(self)}"/><link rel="alternate" type="text/html" href="${xml(alternate)}"/><author><name>Odin Labs R&amp;D</name></author>${body}</feed>\n`;
 }
 
-/** The feeds, keyed by their dist/ path: the site feed and one per lab with runs. `labs` from readLabRuns. */
-export function renderFeeds(labs, updates, { anchor }) {
-  const runs = labs.flatMap(({ tile, runs }) => runs.map(run => runEntry(tile, run, anchor)));
+/**
+ * The feeds, keyed by their dist/ path: the site feed and one per lab with runs. `labs` from readLabRuns. `cited(lab,
+ * run)` says whether a run is a run of what its lab's record cites (the runs reader passes boundToRecord); a run it
+ * says is not is labelled as a run of another version of the demo.
+ */
+export function renderFeeds(labs, updates, { anchor, cited = () => true }) {
+  const entry = (lab, run) => runEntry(lab.tile, run, anchor, cited(lab, run));
+  const runs = labs.flatMap(lab => lab.runs.map(run => entry(lab, run)));
   // With no update and no run there is nothing to follow, and no date to give the feed: nothing is written.
   if (!updates.length && !runs.length) return {};
   const feeds = {
     [SITE_FEED]: renderFeed({ id: `${TAG}feed`, title: 'Odin Labs R&D: every update and every lab run', subtitle: 'Experiment plans, results, corrections, tools and every run of every lab\'s check, newest first, from the records this site publishes.', self: `${SITE_URL}${SITE_FEED}`, alternate: `${SITE_URL}updates/`, entries: [...updates.map(updateEntry), ...runs] }),
   };
-  for (const { tile, runs: labRuns, page } of labs) {
+  for (const lab of labs) {
+    const { tile, runs: labRuns, page } = lab;
     if (!page) continue;
     const dir = page.slice(0, -'index.html'.length);
     const own = updates.filter(u => typeof u.source === 'string' && u.source.startsWith(`data/${tile.experiment}/`));
-    feeds[`${dir}feed.xml`] = renderFeed({ id: `${TAG}${dir}feed`, title: `Odin Labs R&D · ${tile.label}: ${tile.title}`, subtitle: tile.question, self: `${SITE_URL}${dir}feed.xml`, alternate: `${SITE_URL}${dir}`, entries: [...own.map(updateEntry), ...labRuns.map(run => runEntry(tile, run, anchor))] });
+    feeds[`${dir}feed.xml`] = renderFeed({ id: `${TAG}${dir}feed`, title: `Odin Labs R&D · ${tile.label}: ${tile.title}`, subtitle: tile.question, self: `${SITE_URL}${dir}feed.xml`, alternate: `${SITE_URL}${dir}`, entries: [...own.map(updateEntry), ...labRuns.map(run => entry(lab, run))] });
   }
   return feeds;
 }

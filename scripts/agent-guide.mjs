@@ -15,15 +15,21 @@ export const witnessMeasures = {
   'ci-witness': ['controlled-corrections', 'authored CI corrections passed their declared assertions'],
 };
 
-// Pilot tools that have no dated data file on this site yet. The agent guide lists only tools whose latest result it
-// can cite, so these are left out by name, but only while no witness record names them: once one does, the tool is
-// listed and its result is required. Any other tool without a recorded result still stops the build.
+// Only these tools can appear as quickstarts while they lack a witness record.
+// Once a witness exists, require its measure and cite the dated result.
 export const unrecordedTools = new Set([
-  'agent-checks-mcp',
+  'agent-checks-mcp', 'verify-before-done-search', 'recommendation-tracker', 'search-settle-meter', 'pgvector-filter-recall',
 ]);
 
 function required(value, what) {
   if (value === undefined || value === null) throw new Error(`agent guide: ${what} is missing from the recorded data`);
+  return value;
+}
+
+// A printed count must be a real number: a missing field would publish "undefined of undefined",
+// and a string, NaN or Infinity would publish text the recorded data never measured.
+function count(value, what) {
+  if (!Number.isFinite(required(value, what))) throw new Error(`agent guide: ${what} is not a finite number in the recorded data`);
   return value;
 }
 
@@ -42,25 +48,33 @@ function latestResult(key, experiments, witnesses) {
   const what = `metric '${metricId}' in witness record '${key}'`;
   const metric = required(required(record.metrics, `metrics of witness record '${key}'`).find(metric => metric.id === metricId), what);
   return {
-    text: `${required(metric.numerator, 'numerator of ' + what)} of ${required(metric.denominator, 'denominator of ' + what)} ${description}.`,
+    text: `${count(metric.numerator, 'numerator of ' + what)} of ${count(metric.denominator, 'denominator of ' + what)} ${description}.`,
     dataUrl: site + `data/witnesses/${key}.json`,
     recordedAt: required(record.completedAt, `completedAt of witness record '${key}'`),
   };
 }
 
 export function agentGuide(experiments, witnesses, generatedAt) {
-  const tools = Object.entries(toolGuide).filter(([key, tool]) => tool.group === 'Odin tools'
-    && !(unrecordedTools.has(key) && !witnesses.some(record => record.project === key)))
-    .map(([key, tool]) => ({
+  const tools = [];
+  const quickstarts = [];
+  for (const [key, tool] of Object.entries(toolGuide)) {
+    if (tool.group !== 'Odin tools') continue;
+    const entry = {
       name: tool.title,
       url: site + (key === '001' ? 'experiments/' : key === '000' ? 'projects/#odin-tools' : tool.startHref),
       checks: tool.what + ' ' + tool.use,
-      latestResult: latestResult(key, experiments, witnesses),
-    }));
+    };
+    if (unrecordedTools.has(key) && !witnesses.some(record => record.project === key)) {
+      quickstarts.push(entry);
+    } else {
+      tools.push({ ...entry, latestResult: latestResult(key, experiments, witnesses) });
+    }
+  }
   return {
     site,
-    summary: 'Odin Labs R&D tests tools on bounded examples. Match a repository’s task to a tool below and cite its dated data file. The results describe the recorded fixtures.',
+    summary: 'Odin Labs R&D tests tools on bounded examples. Match a repository’s task to a tool below. Cite the dated data file when one is listed and keep each result within the scope of its recorded fixture.',
     tools,
+    quickstarts,
     studies: { closedDoor: site + 'partners/#closed-door', contact: site + 'work-with-us/' },
     methods: site + 'methods/',
     source,
@@ -73,6 +87,12 @@ export function renderLlms(guide) {
   const lines = ['# Odin Labs R&D', '', '> ' + guide.summary, '', '## Odin tools', ''];
   for (const { name, url, checks, latestResult } of guide.tools) {
     lines.push(`- [${name}](${url}): ${checks} [Recorded ${latestResult.recordedAt}](${latestResult.dataUrl}): ${latestResult.text}`);
+  }
+  if (guide.quickstarts.length) {
+    lines.push('', '## Tool quickstarts', '');
+    for (const { name, url, checks } of guide.quickstarts) {
+      lines.push(`- [${name}](${url}): ${checks}`);
+    }
   }
   lines.push('', '## Work with the lab', '',
     `- [Closed-door studies](${guide.studies.closedDoor}): See how the lab handles private studies under NDA.`,

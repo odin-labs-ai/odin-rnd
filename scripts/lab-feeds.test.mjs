@@ -59,7 +59,8 @@ test('the feeds are linked from the Labs index, the runs page and the page of ev
   assert.match(rogue, /<section class="company-section company-width lab-runs-section" id="lab-runs"[^>]*>.*<a href="feed\.xml">This lab's feed \(Atom\)<\/a>.*<a href="\.\.\/\.\.\/feed\.xml">The site feed \(Atom\)<\/a>.*<\/section><\/main>/s);
   assert.equal(rogue.split('id="lab-runs"').length, 2);
   // The badge is whatever Lab 05's committed runs say (a laptop re-run today; more once org-runner days land).
-  const { state } = runState(readLabRuns().find(l => l.tile.experiment === 'rogue').runs);
+  const rogueRuns = readLabRuns().find(l => l.tile.experiment === 'rogue');
+  const { state } = runState(rogueRuns.runs, { record: rogueRuns.record });
   assert.ok(rogue.includes(`data-state="${state}"><strong>${BADGES[state]}.</strong>`));
   // Every lab with runs links both feeds; a lab page without runs is left as its own renderer wrote it.
   for (const l of readLabRuns()) assert.ok(has(pages[l.page], 'feed.xml') && has(pages[l.page], '../../feed.xml'), l.page);

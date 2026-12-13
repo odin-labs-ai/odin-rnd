@@ -2,7 +2,7 @@
 // This is built into dist/ only. The editorial updates feed and its frozen dates stay as written.
 import { escape, pageLeaks, recordHashes } from './lab-kit.mjs';
 import { recordProblems } from './lab-record.mjs';
-import { readLabRuns, runAnchor, runRows } from './lab-runs.mjs';
+import { readLabRuns, runAnchor, runRows, UNCITED_RUN } from './lab-runs.mjs';
 
 export const LATEST_RUNS_LIMIT = 3;
 const BOUNDARY = 'These are checks of committed records. A matching hash does not establish a new experiment or independent validation.';
@@ -33,10 +33,12 @@ export function renderLatestRuns(labs, { prefix = '', level = 3, collapsed = fal
   if (!rows.length) return '';
   if (![2, 3].includes(level)) throw new Error('Latest lab runs: heading level must be 2 or 3');
   const heading = `h${level}`, itemHeading = `h${level + 1}`;
-  const items = rows.map(({ tile, href, run }) => `<li class="latest-run">
+  // A run of another version of the demo (scripts/lab-runs.mjs boundToRecord) says so, and is never offered as a
+  // check of the record it is listed under.
+  const items = rows.map(({ tile, href, run, cited }) => `<li class="latest-run">
     <p class="latest-run-meta technical">${runTime(run.ranAt)} · ${escape(run.machineClass)}</p>
     <${itemHeading}><a href="${escape(prefix)}labs/runs/#${escape(runAnchor(run))}">${escape(tile.label)}: ${escape(tile.title)}</a></${itemHeading}>
-    <p>The check printed <strong>${escape(run.result.verdict)}</strong> with ${escape(run.result.breaches)} breaches. Record <code>${escape(run.recordHash.slice(0, 12))}</code>.</p>
+    <p>The check printed <strong>${escape(run.result.verdict)}</strong> with ${escape(run.result.breaches)} breaches. Record <code>${escape(run.recordHash.slice(0, 12))}</code>.${cited ? '' : ` This is ${escape(UNCITED_RUN)}: the files it checked are not the ones its lab's record cites, so it is not counted as a reproduction.`}</p>
     <p><a href="${escape(prefix)}${escape(href)}">Read the committed record</a></p>
   </li>`).join('');
   const list = `<ol class="latest-runs-list">${items}</ol><p class="latest-runs-all"><a href="${escape(prefix)}labs/runs/">See all lab runs</a></p>`;

@@ -53,3 +53,16 @@ test('a date the pattern admits but no calendar has stops the build (review 2bb1
     assert.throws(() => failoverFigure(copy), /EXP 021 date is not a calendar day/, date);
   }
 });
+
+test('a timed cell needs both feed gates exactly true: a truthy stand-in stops the build (review be20adea NEW-P1)', () => {
+  for (const [gate, value] of [['mongo', 'false'], ['pg', 'false'], ['mongo', 1], ['pg', 'true'], ['mongo', {}], ['pg', undefined], ['mongo', false]]) {
+    for (const key of ['default/F1', 'tuned/F3']) {
+      const copy = structuredClone(record);
+      copy.verdict.scenarios[key].gates[gate] = value;
+      assert.throws(() => failoverFigure(copy), new RegExp(`EXP 021 comparison changed: ${key.replace('/', '\\/')}`), `${key} gates.${gate} = ${JSON.stringify(value)}`);
+    }
+  }
+  const copy = structuredClone(record);
+  delete copy.verdict.scenarios['default/F2a'].gates;
+  assert.throws(() => failoverFigure(copy), /EXP 021 comparison changed: default\/F2a/);
+});
