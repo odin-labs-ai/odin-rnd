@@ -28,7 +28,7 @@
       "experiment": "EXP 028",
       "title": "Over the next 30 days, does every lab that has been reproducing stay reproducing, with no silent gap, and does a planted one-byte tamper keep flipping the check to DIFFERENT?",
       "kind": "Amendment",
-      "text": "Disclosures before publication: the daily tamper control missed the window's first days, and Lab 05's in-window runs were declined inside the window.",
+      "text": "Disclosures before publication: the scheduled tamper control missed the window's first days, and Lab 05's in-window runs were declined inside the window.",
       "href": "data/forward-reproducibility-bound/preregistration.json",
       "source": "data/forward-reproducibility-bound/amendment-01.json",
       "date": "2026-12-13"
