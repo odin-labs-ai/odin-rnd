@@ -69,7 +69,7 @@ test('the built homepage exposes the featured study, tool directory, factory and
   const projects = main.slice(main.indexOf('id="projects"'), main.indexOf('id="how-we-check"'));
   const rows = [...projects.matchAll(/<article\b[^>]*class="project-row[^"]*"[^>]*>[\s\S]*?<\/article>/g)];
   // An independent count first: a row dropped from both tool-guide.mjs and the page still fails here.
-  assert.equal(rows.length, 10, 'the Tools section renders ten tool rows');
+  assert.equal(rows.length, 14, 'the Tools section renders fourteen tool rows');
   assert.deepEqual(rows.map(([row]) => /data-tool="([^"]+)"/.exec(row)?.[1]), Object.keys(toolGuide));
   assert.match(projects, /href="#how-we-check"/, 'Tools links to the original factory');
   const factory = main.slice(main.indexOf('id="how-we-check"'), main.indexOf('id="findings"'));
@@ -183,7 +183,7 @@ test('the enhanced home a visitor sees without opening anything is short: under 
     checked.push(key);
   }
   // Every tool row was held to its own bound: none skipped, none missing.
-  assert.equal(checked.length, 10, `the per-tool bound checked ten rows (${checked.join(', ')})`);
+  assert.equal(checked.length, 14, `the per-tool bound checked fourteen rows (${checked.join(', ')})`);
   assert.deepEqual(checked, Object.keys(toolGuide));
   assert.ok(all > words * 4, `under a quarter of the home's words show unopened (${words} of ${all})`);
 });
@@ -347,6 +347,14 @@ test('the entrance opens with the film, then the measured result and private stu
   assert.ok(!hero.includes('<form role="search"'), 'site navigation supplies the search path');
   assert.ok(hero.includes('src="assets/home-film/audit-chain.webp"'));
   assert.ok(hero.includes('data-film-src="assets/home-film/inside-odin.mp4"'));
+  const film = readFileSync(join(dist, 'assets/home-film/inside-odin.mp4'));
+  assert.ok(film.length <= 2_400_000, `autoplay film exceeds the mobile budget at ${film.length} bytes`);
+  assert.equal(createHash('sha256').update(film).digest('hex'), '00847f098029f6226b17b996f5db3756f3cf5d7834c005a93ff0a447a107f9c3');
+  // Phones (up to 800 CSS pixels wide) autoplay the 1280x720 copy instead (assets/home-film.mjs).
+  assert.ok(hero.includes('data-film-phone-src="assets/home-film/inside-odin-720.mp4"'));
+  const phoneFilm = readFileSync(join(dist, 'assets/home-film/inside-odin-720.mp4'));
+  assert.ok(phoneFilm.length <= 1_200_000, `the phone film exceeds its budget at ${phoneFilm.length} bytes`);
+  assert.equal(createHash('sha256').update(phoneFilm).digest('hex'), '4b18b18002426c8f5b655d843d96a259c9113b5b113554542602b3cfe0dbbe36');
   assert.ok(hero.includes('href="#tool-results"'));
   const order = ['class="film-entrance"', 'id="tool-results"', 'Blueprint Conformance Engine', 'Test Witness', 'class="private-study"'].map(token => hero.indexOf(token));
   assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])));
@@ -394,13 +402,12 @@ test('both agent guides cite the dated measurements in the published data, in di
   const guide = JSON.parse(read('agents.json'));
   const markdown = read('llms.txt');
   const lines = markdown.split('\n').filter(line => line.startsWith('- '));
-  // The pilot tools with no dated data file on this site are left out by name, and only those.
+  // Only the named tools can appear as quickstarts while they lack a witness record.
   assert.deepEqual([...unrecordedTools].sort(),
-    ['agent-checks-mcp']);
+    ['agent-checks-mcp', 'pgvector-filter-recall', 'recommendation-tracker', 'search-settle-meter', 'verify-before-done-search']);
   for (const key of unrecordedTools) assert.equal(toolGuide[key]?.group, 'Odin tools', key);
-  // The exclusion holds only while no witness record names the tool. Synthetic records (never the published ones) show
-  // both sides: with a record and no measure the build stops; with a record and a measure the tool is listed in both
-  // guides with its dated result. A measure registered for the check is removed again, and any existing one restored.
+  // A synthetic witness without a measure stops the build. With a measure, the tool moves from the quickstarts
+  // to the dated results in both guides.
   const experiments = JSON.parse(read('data/experiments.json'));
   const witnesses = projects.map(key => JSON.parse(read(`data/witnesses/${key}.json`)));
   for (const key of unrecordedTools) {
@@ -415,6 +422,7 @@ test('both agent guides cite the dated measurements in the published data, in di
     try {
       const synthetic = agentGuide(experiments, [...witnesses, record], guide.generatedAt);
       const listed = synthetic.tools.find(tool => tool.name === toolGuide[key].title);
+      assert.ok(!synthetic.quickstarts.some(tool => tool.name === listed?.name), key);
       assert.equal(listed?.latestResult.recordedAt, record.completedAt, key);
       assert.equal(listed?.latestResult.text, '1 of 2 transition checks passed.', key);
       const row = `- [${listed.name}](${listed.url}): ${listed.checks} [Recorded ${record.completedAt}](${listed.latestResult.dataUrl}): 1 of 2 transition checks passed.`;
@@ -428,6 +436,18 @@ test('both agent guides cite the dated measurements in the published data, in di
     .filter(([key, tool]) => tool.group === 'Odin tools' && !(unrecordedTools.has(key) && !witnesses.some(record => record.project === key)))
     .map(([, tool]) => tool);
   assert.deepEqual(guide.tools.map(tool => tool.name), tools.map(tool => tool.title));
+  const quickstarts = Object.entries(toolGuide)
+    .filter(([key]) => unrecordedTools.has(key) && !witnesses.some(record => record.project === key))
+    .map(([, tool]) => ({ name: tool.title, url: guide.site + tool.startHref, checks: tool.what + ' ' + tool.use }));
+  assert.deepEqual(guide.quickstarts, quickstarts);
+  if (quickstarts.length) {
+    const quickstartSection = markdown.split('## Tool quickstarts\n\n')[1]?.split('\n\n## ')[0];
+    assert.equal(quickstartSection, quickstarts.map(({ name, url, checks }) => `- [${name}](${url}): ${checks}`).join('\n'));
+  }
+  for (const { name, url } of quickstarts) {
+    const [page, anchor] = url.slice(guide.site.length).split('#');
+    assert.ok(anchor && read(page + 'index.html').includes(`id="${anchor}"`), name);
+  }
   assert.ok(markdown.startsWith('# Odin Labs R&D\n\n> ' + guide.summary));
   assert.ok(Number.isFinite(Date.parse(guide.generatedAt)));
   // The expected metric of each published witness tool, pinned here independently of the guide's own table.
@@ -469,7 +489,8 @@ test('both agent guides cite the dated measurements in the published data, in di
   // moves it to the research host as well).
   assert.equal(guide.site, 'https://research.odin-labs.ai/');
   assert.doesNotMatch(markdown + read('agents.json'), /odin-labs-ai\.github\.io/);
-  for (const file of ['agents.json', 'llms.txt']) assert.ok(read('sitemap.xml').includes(SITE_ORIGIN + file + '</loc>'));
+  const buildOrigin = process.env.RND_PUBLIC_DOMAIN ? guide.site : SITE_ORIGIN;
+  for (const file of ['agents.json', 'llms.txt']) assert.ok(read('sitemap.xml').includes(buildOrigin + file + '</loc>'));
 });
 
 test('the source edition describes the historical recordings in the checkout', () => {

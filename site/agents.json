@@ -1,6 +1,6 @@
 {
   "site": "https://research.odin-labs.ai/",
-  "summary": "Odin Labs R&D tests tools on bounded examples. Match a repository’s task to a tool below and cite its dated data file. The results describe the recorded fixtures.",
+  "summary": "Odin Labs R&D tests tools on bounded examples. Match a repository’s task to a tool below. Cite the dated data file when one is listed and keep each result within the scope of its recorded fixture.",
   "tools": [
     {
       "name": "Blueprint Conformance Engine",
@@ -53,6 +53,33 @@
       }
     }
   ],
+  "quickstarts": [
+    {
+      "name": "Agent Checks MCP server",
+      "url": "https://research.odin-labs.ai/projects/agent-checks-mcp/#first-step",
+      "checks": "An MCP server that lets a coding agent test its own running app without seeing the expected answers. Catch a search or memory bug that the visible tests miss, before the agent says it is done."
+    },
+    {
+      "name": "Verify before done",
+      "url": "https://research.odin-labs.ai/projects/verify-before-done-search/#first-step",
+      "checks": "A Claude Code skill that has an agent test search on a same-version store, scratch data only, before saying done. Catch a missing filter, a new note search cannot find yet, or a deleted item that comes back."
+    },
+    {
+      "name": "Recommendation tracker",
+      "url": "https://research.odin-labs.ai/projects/recommendation-tracker/#first-step",
+      "checks": "A command-line tool that counts which products models suggest, and which they name when asked to set up a project. Compare a model’s advice with what its setup reply names, release by release."
+    },
+    {
+      "name": "Search settle meter",
+      "url": "https://research.odin-labs.ai/projects/search-settle-meter/#first-step",
+      "checks": "A command-line tool that measures how long a write takes to show up in search. Learn how long a new write can be missing from search, before your app or your tests rely on it."
+    },
+    {
+      "name": "pgvector filter recall",
+      "url": "https://research.odin-labs.ai/projects/pgvector-filter-recall/#first-step",
+      "checks": "A command-line probe that checks whether a filtered pgvector search returns what an exact scan returns. Find the index settings that stop a small tenant’s search coming back short or empty."
+    }
+  ],
   "studies": {
     "closedDoor": "https://research.odin-labs.ai/partners/#closed-door",
     "contact": "https://research.odin-labs.ai/work-with-us/"
@@ -60,5 +87,5 @@
   "methods": "https://research.odin-labs.ai/methods/",
   "source": "https://github.com/odin-labs-ai/odin-rnd",
   "licence": "https://github.com/odin-labs-ai/odin-rnd/blob/main/LICENSE",
-  "generatedAt": "2026-11-28T01:43:12.098Z"
+  "generatedAt": "2026-12-12T17:20:09.244Z"
 }

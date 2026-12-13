@@ -6,6 +6,7 @@ import { checkResults, introBeforeRun, introNoResults, measuredHead, qualifyIntr
 import { checkResults6, measuredHead6 } from './nina-changes-results-site.mjs';
 import { readHead, replaceHead, SITE_SUFFIX } from './page-head.mjs';
 import { builtCopy } from './test-build.mjs';
+import { trimDescription } from './page-description.mjs';
 
 // A measured field note's <head> says what its results say (follow-up, founder 2026-10-02): its <title> and description
 // come from the results data at build time; the body keeps the pre-registration as published. Without results the
@@ -23,7 +24,8 @@ test('each built field note\'s <head> matches its results state, from the result
     if (!data) { assert.match(got.title, /the pre-registration/, `${page}: no results, the pre-registration's own title`); continue; }
     const want = head(data);
     assert.equal(got.title, `${escape(want.title)}${SITE_SUFFIX}`, page);
-    assert.equal(got.description, escape(want.description), page);
+    // The search snippet is the results description shortened to 160 characters (scripts/page-description.mjs, RND-LIVE-02).
+    assert.equal(got.description, escape(trimDescription(want.description)), page);
     for (const re of STALE) { assert.doesNotMatch(got.title, re, `${page} title`); assert.doesNotMatch(got.description, re, `${page} description`); }
     assert.match(got.title, /measured/, page);
   }

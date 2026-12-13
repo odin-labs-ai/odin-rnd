@@ -2,6 +2,20 @@
 import { stations } from './station-contract.mjs';
 // The description names the number of station links, from the station contract (refute r2: seven since station 07).
 const stationCountWord = ['zero','one','two','three','four','five','six','seven','eight','nine','ten'][stations.length] ?? String(stations.length);
+// Callouts are painted last so a later machine or conveyor never covers their hit areas.
+const CALLOUTS = Object.freeze({
+  blueprint: [[66,123,102], [330,22]], workcell: [[240,105,134], [493,71]],
+  gate: [[373,277,156], [480,216]], record: [[472,350,114], [519,351]],
+  decision: [[194,350,92], [146,237]], triage: [[84,178,104], [196,100]],
+  floor: [[310,350,30], [305,409]],
+});
+/** A station's callout coordinates. A station added to the contract without its own entry here (an id such as
+ *  "constructor" or "toString" included: only own entries count, never one inherited from Object.prototype) stops the
+ *  build with its id named (review be20adea item 15). */
+export function calloutFor(id) {
+  if (!Object.hasOwn(CALLOUTS, id)) throw new Error('floor.mjs: no callout coordinates for station ' + id);
+  return CALLOUTS[id];
+}
 export function factoryFloor() {
   const p = (x, y, z = 0) => [(x - y) * .92 + 350, (x + y) * .43 + 86 - z];
   const pts = points => points.map(v => p(...v).map(n => n.toFixed(2)).join(',')).join(' ');
@@ -15,18 +29,8 @@ export function factoryFloor() {
     const station = stations.find(item => item.id === id);
     return `<a data-floor-station="${id}" class="station-geometry${id === 'blueprint' ? ' active' : ''}" href="${station.href}" tabindex="-1" aria-label="${station.label}"><g class="station-assembly">`;
   };
-  // Callouts are painted last so a later machine or conveyor never covers their hit areas.
-  const callouts = {
-    blueprint: [[66,123,102], [330,22]], workcell: [[240,105,134], [493,71]],
-    gate: [[373,277,156], [480,216]], record: [[472,350,114], [519,351]],
-    decision: [[194,350,92], [146,237]], triage: [[84,178,104], [196,100]],
-    floor: [[310,350,30], [305,409]],
-  };
   const drawMarker = station => {
-    const callout = callouts[station.id];
-    // A station added to the contract without callout coordinates stops the build with its id named.
-    if (!callout) throw new Error('floor.mjs: no callout coordinates for station ' + station.id);
-    const [base, [x, y]] = callout;
+    const [base, [x, y]] = calloutFor(station.id);
     const [fromX, fromY] = p(...base);
     return `<path class="station-picker-leader" d="M${fromX} ${fromY}L${x} ${y}" fill="none" stroke="currentColor" pointer-events="none"/>
       <a data-floor-pick="${station.id}" class="station-pick${station.id === 'blueprint' ? ' active' : ''}" href="${station.href}" tabindex="-1" aria-label="${station.number} ${station.label}" transform="translate(${x} ${y})">

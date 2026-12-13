@@ -219,3 +219,31 @@ test('as built: Lab 01\'s pull-request log is folded closed under its count, eve
   const record = JSON.parse(readFileSync('site/data/labs/delivery/odin-rnd.json', 'utf8'));
   assert.equal(blocks, record.prs.length, 'one block per pull request of the record');
 });
+
+/** The rules of the first `@media(min-width:1100px){…}` block of a stylesheet, as written (selector, declarations). */
+function wideRules(css) {
+  const at = css.indexOf('@media(min-width:1100px){');
+  assert.ok(at >= 0, 'the stylesheet has a wide-screen block');
+  let depth = 0, end = -1;
+  for (let i = css.indexOf('{', at); i < css.length; i++) {
+    if (css[i] === '{') depth++;
+    else if (css[i] === '}' && --depth === 0) { end = i; break; }
+  }
+  const body = css.slice(css.indexOf('{', at) + 1, end).replace(/\/\*[\s\S]*?\*\//g, '');
+  return [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({ selector: m[1].trim(), decls: m[2] }));
+}
+
+test('chrome.css at 1100px and up: when the note shell has a .note-opening, the .toc-note column spans two grid rows (the opening\'s and the body\'s)', () => {
+  const chrome = wideRules(readFileSync('site/assets/chrome.css', 'utf8'));
+  // The structure this relies on: the shell is a two-column grid, the nav sits in column 2 and the body in column 1.
+  assert.ok(chrome.some(r => r.selector === '.article-shell:has(>.toc-note)' && /display:grid/.test(r.decls)), 'the note shell is a grid');
+  assert.ok(chrome.some(r => r.selector === '.article-shell:has(>.toc-note)>.toc-note' && /grid-column:2/.test(r.decls) && /align-self:stretch/.test(r.decls)), 'the nav is in column 2, stretched over its rows');
+  assert.ok(chrome.some(r => r.selector === '.article-shell:has(>.toc-note)>.article-body' && /grid-column:1/.test(r.decls)), 'the body is in column 1');
+  // company.css puts the opening in column 1, a row of its own above the body.
+  const company = readFileSync('site/assets/company.css', 'utf8');
+  assert.match(company, /@media\(min-width:1100px\)\{\.article-shell:has\(>\.toc-note\)>\.note-opening\{grid-column:1;/, 'the opening is in column 1');
+  // So the nav must span both of those rows, or its sticky rail stops at the end of the opening.
+  const span = chrome.filter(r => /:has\(>\.note-opening\)/.test(r.selector) && /:has\(>\.toc-note\)/.test(r.selector) && />\.toc-note$/.test(r.selector));
+  assert.equal(span.length, 1, 'one rule for the nav of a shell that has an opening');
+  assert.match(span[0].decls, /(?:^|;)grid-row:span 2(?:;|$)/, 'the nav spans the opening\'s row and the body\'s row');
+});
