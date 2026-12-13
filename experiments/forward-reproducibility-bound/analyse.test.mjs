@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyse, analyseLab, checkPins, flipOneByte, sha256Hex, tamperCheck, verdictOf, windowDays } from './analyse.mjs';
@@ -131,8 +131,12 @@ test('--tamper-check exits 0 and reports PASS on the real committed record', () 
   assert.match(out, /PASS/);
 });
 
-test('--window-snapshot exits 0 before the window opens (every lab GAPPED on zero coverage, never BROKEN)', () => {
-  const out = execFileSync('node', [join(HERE, 'analyse.mjs'), '--window-snapshot'], { encoding: 'utf8' });
-  assert.match(out, /GAPPED/);
-  assert.doesNotMatch(out, /BROKEN/);
+// The live lab records change every day, and a DIFFERENT run is evidence this record exists to catch: it must be
+// able to land. So this checks only that the snapshot reports every lab and that its exit code agrees with what it
+// prints (1 exactly when a lab is BROKEN or the tamper control fails), never which verdict today's data gives.
+test('--window-snapshot reports every lab, and exits 1 exactly when it prints a BROKEN lab or a failed tamper control', () => {
+  const r = spawnSync('node', [join(HERE, 'analyse.mjs'), '--window-snapshot'], { encoding: 'utf8' });
+  for (const lab of ['rogue', 'review', 'red-build', 'measured-blind']) assert.match(r.stdout, new RegExp(`EXP 028 ${lab}: coverage \\d+/30 .*verdict (SOUND|GAPPED|BROKEN)`));
+  const failed = /verdict BROKEN/.test(r.stdout) || /tamper control: FAIL/.test(r.stdout);
+  assert.equal(r.status, failed ? 1 : 0, r.stderr);
 });
