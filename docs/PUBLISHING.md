@@ -12,7 +12,7 @@ Coordinate the Pages custom-domain binding with the DNS operator. Bind the host 
 
 ## Checking the live site
 
-The `Launch smoke check` workflow is started by hand (Actions, then Run workflow). It reads the live site at `https://research.odin-labs.ai/`: the home, labs, experiments, journal, one-pager, probe, work-with-us and partners pages, every same-site link and image on them, and each page's social card. It only fetches; it needs no secrets and changes nothing. It refuses any other origin, including the old GitHub Pages project URL, which now only redirects to the research host. The same check runs locally with `node scripts/launch-smoke.mjs`. Run it after a deploy that touches navigation, cards or the domain, and before pointing people at the site.
+The `Launch smoke check` workflow is started by hand (Actions, then Run workflow). It reads the live site at `https://research.odin-labs.ai/`: the home, labs, experiments, journal, one-pager, probe, work-with-us and partners pages, every same-site address those pages point to through `a href`, `img src` and `srcset`, `source src` and `srcset`, and `video src` and `poster` (every `srcset` candidate, not only the one a wide screen loads), and each page's social card. It does not read stylesheets, scripts or icons. It only fetches; it needs no secrets and changes nothing. It refuses any other origin, including the old GitHub Pages project URL, which now only redirects to the research host. The same check runs locally with `node scripts/launch-smoke.mjs`. Run it after a deploy that touches navigation, cards or the domain, and before pointing people at the site.
 
 ## A new experiment
 

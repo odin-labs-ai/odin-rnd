@@ -1,8 +1,9 @@
 // A fast, read-only smoke check of the LIVE public site (not the build output scripts/check.mjs already covers).
 // Fetches the pages a launch visitor is most likely to land on or follow to, checks each one loads, checks every
-// same-site link and image on those pages resolves, and checks each page's own OG/Twitter card (what a
-// link-sharing preview would show). No browser, no write access, no secrets: plain fetch() against the public
-// URL, runs on a GitHub-hosted runner.
+// same-site URL those pages reference through <a href>, <img src>/<img srcset>, <source src>/<source srcset> and
+// <video src>/<video poster> resolves, and checks each page's own OG/Twitter card (what a link-sharing preview
+// would show). It does not read CSS, scripts or icons. No browser, no write access, no secrets: plain fetch()
+// against the public URL, runs on a GitHub-hosted runner.
 //
 //   node scripts/launch-smoke.mjs [base-url]   default base-url: https://research.odin-labs.ai/
 import { fileURLToPath } from 'node:url';
@@ -77,33 +78,85 @@ export function attr(tag, name) {
   return null;
 }
 
-/** Every http(s) link href and img src in `html`, resolved against `pageUrl`, in any HTML quoting form. Images
- * are collected regardless of site - a broken image a page embeds from elsewhere is still a visible bug for a
- * visitor - but runSmoke only ever fetches a same-site one; page content alone must never be able to point this
- * runner's own network access at an arbitrary off-site destination (see runSmoke and fetchStatus). An off-site
- * image does not count toward MIN_EXPECTED_CHECKS either, since it proves nothing about this site's own links. Pure. */
+/** `html` with its comments removed: a browser renders nothing inside one, so a tag there is not on the page and
+ * must not be read as a link, an image or a card tag. A comment ends at the first "-->" (or "--!>"), "<!-->" and
+ * "<!--->" are empty comments, and one that never ends runs to the end of the document - all as the HTML
+ * tokenizer has it. Pure. */
+const withoutComments = (html) => html.replace(/<!--(?:-?>|[\s\S]*?(?:--!?>|$))/g, '');
+
+/** The full text of every <`name`> start tag in `html` outside comments. The tag name matches in any case, and a
+ * ">" inside a quoted attribute value does not end the tag (title="3 > 2" is one attribute, as in a browser). A
+ * tag with a quote that never closes matches nothing here rather than being cut short at a guessed end. Pure. */
+function startTags(html, name) {
+  const tag = new RegExp(`<${name}\\b(?:[^>"']|"[^"]*"|'[^']*')*>`, 'gi');
+  return Array.from(withoutComments(html).matchAll(tag), (m) => m[0]);
+}
+
+/** The URLs in a srcset attribute value, in order, following the HTML "parse a srcset attribute" steps: each
+ * candidate's URL is a run of non-whitespace characters, so a URL may itself contain a comma; trailing commas
+ * end a candidate with no descriptors; otherwise the descriptors ("800w", "2x") run to the next comma outside
+ * parentheses. Splitting on every comma instead would cut a comma-bearing URL into pieces that do not exist and
+ * report them as broken. Pure. */
+export function srcsetUrls(srcset) {
+  const urls = [];
+  let i = 0;
+  while (i < srcset.length) {
+    while (i < srcset.length && /[\s,]/.test(srcset[i])) i++;
+    const start = i;
+    while (i < srcset.length && !/\s/.test(srcset[i])) i++;
+    let url = srcset.slice(start, i);
+    if (url.endsWith(',')) {
+      url = url.replace(/,+$/, '');
+    } else {
+      for (let depth = 0; i < srcset.length && (srcset[i] !== ',' || depth > 0); i++) {
+        if (srcset[i] === '(') depth++;
+        else if (srcset[i] === ')' && depth > 0) depth--;
+      }
+    }
+    if (url) urls.push(url);
+  }
+  return urls;
+}
+
+/** Every http(s) URL `html` links to or embeds, resolved against `pageUrl`, in any HTML quoting form: `links`
+ * from <a href>, `images` from <img src>, every <img srcset> and <source srcset> candidate (a narrow screen
+ * loads a smaller candidate than src names, so a broken one is a broken image only some visitors see),
+ * <source src>, <video src> and <video poster>. Nothing else is read: no CSS, no script, no icon <link>.
+ * Images are collected regardless of site - a broken image a page embeds from elsewhere is still a visible bug
+ * for a visitor - but runSmoke only ever fetches a same-site one; page content alone must never be able to
+ * point this runner's own network access at an arbitrary off-site destination (see runSmoke and fetchStatus).
+ * An off-site image does not count toward MIN_EXPECTED_CHECKS either, since it proves nothing about this site's
+ * own links. Pure. */
 export function extractLinks(html, pageUrl) {
   const links = [];
-  for (const m of html.matchAll(/<a\b[^>]*>/g)) {
-    const href = attr(m[0], 'href');
+  for (const tag of startTags(html, 'a')) {
+    const href = attr(tag, 'href');
     if (href && !href.startsWith('#') && isHttpUrl(href, pageUrl)) links.push(new URL(href, pageUrl).href);
   }
   const images = [];
-  for (const m of html.matchAll(/<img\b[^>]*>/g)) {
-    const src = attr(m[0], 'src');
-    if (src && isHttpUrl(src, pageUrl)) images.push(new URL(src, pageUrl).href);
+  const addImage = (ref) => { if (ref && isHttpUrl(ref, pageUrl)) images.push(new URL(ref, pageUrl).href); };
+  for (const name of ['img', 'source']) {
+    for (const tag of startTags(html, name)) {
+      addImage(attr(tag, 'src'));
+      for (const candidate of srcsetUrls(attr(tag, 'srcset') ?? '')) addImage(candidate);
+    }
+  }
+  for (const tag of startTags(html, 'video')) {
+    addImage(attr(tag, 'src'));
+    addImage(attr(tag, 'poster'));
   }
   return { links, images };
 }
 
 /** The page's title/description/OG/Twitter tags, or null for each one not present. Reads each <meta> tag's own
- * name/property and content attributes independently, so neither their order nor their quoting matters. Pure. */
+ * name/property and content attributes independently, so neither their order nor their quoting matters, and
+ * ignores a tag inside a comment, which is not on the page. Pure. */
 export function metaTags(html) {
-  const titleMatch = /<title>([^<]*)<\/title>/.exec(html);
+  const titleMatch = /<title\b[^>]*>([^<]*)<\/title>/i.exec(withoutComments(html));
   const byNameOrProperty = new Map();
-  for (const m of html.matchAll(/<meta\b[^>]*>/g)) {
-    const key = attr(m[0], 'name') ?? attr(m[0], 'property');
-    const content = attr(m[0], 'content');
+  for (const tag of startTags(html, 'meta')) {
+    const key = attr(tag, 'name') ?? attr(tag, 'property');
+    const content = attr(tag, 'content');
     if (key && content !== null && !byNameOrProperty.has(key)) byNameOrProperty.set(key, content);
   }
   return {
@@ -158,6 +211,12 @@ function fetchFailureMessage(r) {
   return r.error ?? `HTTP ${r.status}`;
 }
 
+/** Drops the unread body of a fetchStatus result whose status is all that is wanted (a linked page, an image, a
+ * video file), so the check does not go on downloading it. Never throws. */
+async function discardBody(r) {
+  try { await r.resp?.body?.cancel(); } catch { /* nothing left to drop */ }
+}
+
 const withoutTrailingSlash = (path) => path.endsWith('/') ? path.slice(0, -1) : path;
 const withoutFragment = (url) => { const u = new URL(url); u.hash = ''; return u.href; };
 
@@ -192,6 +251,7 @@ async function checkCard(pageUrl, docUrl, html, base, problems, notRequested, lo
     return;
   }
   const img = await fetchStatus(imgUrl, base);
+  await discardBody(img);
   if (!img.ok) { problems.push(`${pageUrl}: og:image ${imgUrl}: ${fetchFailureMessage(img)}`); return; }
   checkRedirectTarget(`${pageUrl}: og:image ${imgUrl}`, imgUrl, img.finalUrl, problems);
 }
@@ -215,7 +275,15 @@ export async function runSmoke(base = DEFAULT_BASE, log = console.log) {
       problems.push(`${pageUrl}: ${msg}`); log(`FAIL ${pageUrl} -> ${msg}`); continue;
     }
     checkRedirectTarget(pageUrl, pageUrl, page.finalUrl, problems);
-    const html = await page.resp.text();
+    // The body can still fail after a 200 header (a dropped connection, or the request timeout firing during a
+    // slow read): that is this page's problem, reported under its URL, and the other pages are still checked.
+    let html;
+    try {
+      html = await page.resp.text();
+    } catch (e) {
+      const msg = `body read failed (${String(e)})`;
+      problems.push(`${pageUrl}: ${msg}`); log(`FAIL ${pageUrl} -> ${msg}`); continue;
+    }
     log(`ok   ${pageUrl} (${page.status})`);
 
     const meta = metaTags(html);
@@ -239,6 +307,7 @@ export async function runSmoke(base = DEFAULT_BASE, log = console.log) {
     for (const u of toCheck) { checked.add(u); sameSiteChecked.add(withoutFragment(u)); }
     await Promise.all(toCheck.map(async (u) => {
       const r = await fetchStatus(u, base);
+      await discardBody(r);
       if (!r.ok) { problems.push(`${pageUrl}: linked/embedded ${u}: ${fetchFailureMessage(r)}`); return; }
       checkRedirectTarget(`${pageUrl}: linked/embedded ${u}`, u, r.finalUrl, problems);
     }));

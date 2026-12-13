@@ -3,7 +3,7 @@
 // covered by the regular suite, not left to a live run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ENTRY_PAGES, MIN_EXPECTED_CHECKS, DEFAULT_BASE, isSameSite, attr, extractLinks, metaTags, invalidBaseUrlReason, runSmoke } from './launch-smoke.mjs';
+import { ENTRY_PAGES, MIN_EXPECTED_CHECKS, DEFAULT_BASE, isSameSite, attr, extractLinks, srcsetUrls, metaTags, invalidBaseUrlReason, runSmoke } from './launch-smoke.mjs';
 import { researchOrigin } from './research-domain.mjs';
 
 test('the default base is the address the site build publishes under, not the old Pages project URL', () => {
@@ -82,6 +82,43 @@ test('extractLinks drops an href it cannot resolve to a URL, without throwing', 
   assert.deepEqual(links, [DEFAULT_BASE + 'labs/']);
 });
 
+test('extractLinks reads every srcset candidate of img and source, and source/video src and video poster', () => {
+  const html = `<picture><source srcset="hero-640.webp 640w, hero-1280.webp 1280w" type="image/webp"><img src="hero.jpg" srcset="hero-800.jpg 800w, hero.jpg 1920w"></picture>`
+    + `<video poster="poster.jpg" src="clip.mp4"><source src="clip.webm" type="video/webm"></video>`;
+  const { links, images } = extractLinks(html, DEFAULT_BASE);
+  assert.deepEqual(links, []);
+  assert.deepEqual(images, ['hero.jpg', 'hero-800.jpg', 'hero.jpg', 'hero-640.webp', 'hero-1280.webp', 'clip.webm', 'clip.mp4', 'poster.jpg'].map(f => DEFAULT_BASE + f));
+});
+
+test('srcsetUrls follows the HTML srcset steps: a URL may contain a comma, trailing commas end a candidate, descriptors are skipped', () => {
+  assert.deepEqual(srcsetUrls('a-800.webp 800w, a.webp 1920w'), ['a-800.webp', 'a.webp']);
+  assert.deepEqual(srcsetUrls('img,v2.png 1x, img,v2@2x.png 2x'), ['img,v2.png', 'img,v2@2x.png'], 'a comma inside a URL is part of it');
+  assert.deepEqual(srcsetUrls('one.png, two.png 2x'), ['one.png', 'two.png'], 'a trailing comma ends a candidate with no descriptor');
+  assert.deepEqual(srcsetUrls('one.png,two.png 2x'), ['one.png,two.png'], 'with no whitespace after it, the comma is inside the URL, as a browser reads it');
+  assert.deepEqual(srcsetUrls('  ,a.png  1x  ,  b.png  '), ['a.png', 'b.png']);
+  assert.deepEqual(srcsetUrls('a.png (x, y) 1x, b.png 2x'), ['a.png', 'b.png'], 'a comma inside parenthesised descriptors does not start a candidate');
+  assert.deepEqual(srcsetUrls(''), []);
+});
+
+test('extractLinks and metaTags read tags in any case, with ">" inside a quoted value, and never inside a comment', () => {
+  const { links, images } = extractLinks(`<a title="3 > 2" href="/x/">x</a><A HREF="/y/">y</A><IMG SRC="/i.png" SRCSET="/i-800.png 800w"><VIDEO POSTER="/p.jpg"></VIDEO>`, DEFAULT_BASE);
+  assert.deepEqual(links, [DEFAULT_BASE + 'x/', DEFAULT_BASE + 'y/']);
+  assert.deepEqual(images, [DEFAULT_BASE + 'i.png', DEFAULT_BASE + 'i-800.png', DEFAULT_BASE + 'p.jpg']);
+
+  const commented = extractLinks(`<!-- <a href="/gone/">old</a> <img src="/gone.png"> --><a href="/kept/">k</a><!----><!--> <a href="/after-empty/">e</a>`, DEFAULT_BASE);
+  assert.deepEqual(commented.links, [DEFAULT_BASE + 'kept/', DEFAULT_BASE + 'after-empty/'], 'a commented-out link is not on the page; an empty comment hides nothing');
+  assert.deepEqual(commented.images, []);
+  assert.deepEqual(extractLinks(`<a href="/kept/">k</a><!-- <a href="/never-closed/">`, DEFAULT_BASE).links, [DEFAULT_BASE + 'kept/'], 'an unterminated comment runs to the end of the document');
+  assert.deepEqual(extractLinks(`<a href="/x/>broken`, DEFAULT_BASE).links, [], 'a tag whose quote never closes is not read at all');
+
+  assert.deepEqual(metaTags(`<TITLE>t</TITLE><META NAME="description" CONTENT="d"><Meta Property="og:title" Content="o">`), { title: 't', description: 'd', ogTitle: 'o', ogImage: null, twitterCard: null });
+  const hidden = metaTags(`<title>t</title><!-- <meta property="og:image" content="/o.png"> <meta name="twitter:card" content="summary"> -->`);
+  assert.equal(hidden.ogImage, null, 'a commented-out og:image is not a card the page has');
+  assert.equal(hidden.twitterCard, null);
+  assert.equal(metaTags(`<!-- <title>old</title> --><title>new</title>`).title, 'new');
+  assert.equal(metaTags(`<meta property="og:title" content="a > b">`).ogTitle, 'a > b');
+});
+
 test('metaTags reads each tag independently regardless of attribute order or quoting, and returns null for any that is missing', () => {
   const full = `<title>Odin R&D</title><meta content="desc" name="description"><meta property='og:title' content='og t'><meta property="og:image" content="https://x/og.png"><meta name=twitter:card content=summary_large_image>`;
   assert.deepEqual(metaTags(full), { title: 'Odin R&D', description: 'desc', ogTitle: 'og t', ogImage: 'https://x/og.png', twitterCard: 'summary_large_image' });
@@ -139,7 +176,8 @@ async function withStubFetch(handler, run) {
   const respond = (r) => ({
     status: r.status,
     headers: { get: (name) => (name.toLowerCase() === 'location' ? (r.location ?? null) : null) },
-    text: async () => r.body ?? '',
+    // `bodyError` makes reading the body fail after the headers, as a dropped connection does.
+    text: async () => { if (r.bodyError) throw new TypeError(r.bodyError); return r.body ?? ''; },
   });
   globalThis.fetch = async (url, options = {}) => {
     let current = String(url);
@@ -340,6 +378,39 @@ test('runSmoke: a dead entry page is reported by its own URL and does not stop t
   const enough = Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
   const { result: problems } = await withStubFetch((url) => (url === DEFAULT_BASE + 'labs/' ? { status: 404 } : { status: 200, body: FULL_PAGE('T', enough) }), () => runSmoke(DEFAULT_BASE, () => {}));
   assert.ok(problems.some(p => p.startsWith(DEFAULT_BASE + 'labs/')), problems.join('\n'));
+});
+
+test('runSmoke: a broken srcset candidate, video poster or video source is reported, though the img src itself loads', async () => {
+  const enough = Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
+  const home = `<img src="hero.webp" srcset="hero-800.webp 800w, hero.webp 1920w"><video poster="poster.jpg"><source src="clip.webm"></video>` + enough;
+  const broken = new Set(['hero-800.webp', 'poster.jpg', 'clip.webm'].map(f => DEFAULT_BASE + f));
+  const { result: problems } = await withStubFetch((url) => {
+    if (broken.has(url)) return { status: 404 };
+    return { status: 200, body: url === DEFAULT_BASE ? FULL_PAGE('T', home) : FULL_PAGE() };
+  }, () => runSmoke(DEFAULT_BASE, () => {}));
+  for (const u of broken) assert.ok(problems.includes(`${DEFAULT_BASE}: linked/embedded ${u}: HTTP 404`), `${u} is reported\n` + problems.join('\n'));
+  assert.ok(!problems.some(p => p.includes(`${DEFAULT_BASE}hero.webp:`)), 'the working src is not reported\n' + problems.join('\n'));
+});
+
+test('runSmoke: an off-site srcset candidate, video poster or video source is never requested', async () => {
+  const off = ['http://169.254.169.254/s.webp', 'https://cdn.other.example/p.jpg', 'https://cdn.other.example/v.webm'];
+  const html = `<img src="a.png" srcset="${off[0]} 800w"><video poster="${off[1]}"><source src="${off[2]}"></video>` + Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
+  const { calls } = await withStubFetch(
+    (url) => ({ status: 200, body: url === DEFAULT_BASE ? FULL_PAGE('T', html) : FULL_PAGE() }),
+    () => runSmoke(DEFAULT_BASE, () => {}),
+  );
+  for (const u of off) assert.ok(!calls.includes(u), `${u} is never requested\n` + calls.join('\n'));
+});
+
+test('runSmoke: an entry page whose body fails after the headers is reported by its URL, and the run still checks every other page', async () => {
+  const enough = Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
+  const { result: problems, calls } = await withStubFetch(
+    (url) => (url === DEFAULT_BASE ? { status: 200, bodyError: 'terminated' } : { status: 200, body: FULL_PAGE('T', enough) }),
+    () => runSmoke(DEFAULT_BASE, () => {}),
+  );
+  assert.ok(problems.some(p => p.startsWith(`${DEFAULT_BASE}: body read failed`) && p.includes('terminated')), problems.join('\n'));
+  for (const entry of ENTRY_PAGES.slice(1)) assert.ok(calls.includes(DEFAULT_BASE + entry), `${entry} is still checked\n` + calls.join('\n'));
+  assert.ok(calls.includes(DEFAULT_BASE + 'labs/a0.png'), 'the other pages\' own links are still checked');
 });
 
 test('runSmoke: a URL linked from two different entry pages is fetched once, not once per linking page', async () => {
