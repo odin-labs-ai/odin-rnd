@@ -1,11 +1,9 @@
 // Lab health: this page shows, honestly, how fresh every lab's record is right now.
 //
-// Cadence is a fact about each lab's own schedule, checked against the scheduled job that re-runs each daily lab
-// (crons 23/33/43/53 5 * * * for rogue/review/red-build/measured-blind), never guessed from a tile:
-// scripts/lab-tiles.mjs refuses a digit anywhere in a tile's question, how or status, so cadence cannot live there.
-// There is no weekly lab on main (rnd-weekly.yml is a factory report, not a lab; the only other weekly cron,
-// broker-probe.yml, is the broker and stays out of this page); "weekly" is kept as a supported class below with zero
-// members rather than invented.
+// Cadence is declared per lab in CADENCE below, never guessed from a tile: scripts/lab-tiles.mjs refuses a digit
+// anywhere in a tile's question, how or status, so cadence cannot live there. The daily labs' runs arrive here as
+// committed run data. No lab on main is weekly; "weekly" is kept as a supported class with zero members rather than
+// invented.
 //
 // scripts/labs.mjs calls withLabHealth() on renderLabs()'s pages, after withLabRuns(); scripts/build.mjs writes the
 // result into dist/ only (nothing this module renders is committed).
@@ -14,7 +12,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { escape, pageLeaks, realInstant } from './lab-kit.mjs';
 import { readTiles } from './lab-tiles.mjs';
-import { readLabRuns, runState, RUNS_PAGE } from './lab-runs.mjs';
+import { boundToRecord, readLabRuns, RUNS_PAGE } from './lab-runs.mjs';
 
 export const HEALTH_PAGE = 'labs/health/index.html';
 export const HEALTH_TEMPLATE = 'labs/health/index.html';
@@ -25,11 +23,15 @@ export const STALE_AFTER_HOURS = 48;
 // lab's own renderer, e.g. a Lab 01 dispatch test with no rogue/review/etc. data at all, never has to carry it too).
 const REPO_SITE = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'site');
 
-/** Every lab's cadence: 'daily' (a cron re-runs its check), 'weekly' (none today) or 'one-shot' (a bounded study). */
+/**
+ * Every lab's cadence: 'daily' (its check is re-run every day and the run is committed), 'weekly' (none today),
+ * 'on-demand' (a new dated session is recorded when one is run, on no schedule: Lab 01 has asked the same questions in
+ * more than one session) or 'one-shot' (a bounded study).
+ */
 export const CADENCE = {
   rogue: 'daily', review: 'daily', 'red-build': 'daily', 'measured-blind': 'daily',
   'brain-bench': 'one-shot', failover: 'one-shot', 'link-safety': 'one-shot', 'talk-leak': 'one-shot',
-  'same-model-harness': 'one-shot', strangers: 'one-shot', 'ai-jury': 'one-shot', 'agent-space': 'one-shot',
+  'same-model-harness': 'one-shot', strangers: 'one-shot', 'ai-jury': 'one-shot', 'agent-space': 'on-demand',
 };
 
 // Where a one-shot lab's own recorded date lives in its published, pinned record (readTiles already checked the pin).
@@ -41,7 +43,9 @@ const ONE_SHOT_DATE = {
   'talk-leak': record => record.scan?.at,
   'same-model-harness': record => record.measured?.ended,
   strangers: record => record.measurement?.endedAt,
-  'ai-jury': record => record.vendored?.mainCheck?.checked,
+  // The day the jury sat (its latest round), never a later check of where its cited commits live: re-running that
+  // check must not move the experiment's date.
+  'ai-jury': record => [...(record.rounds ?? [])].map(r => r.on).filter(Boolean).sort().at(-1),
 };
 
 const AGENT_SPACE_DISPATCH_DIR = 'data/labs/agent-space/dispatches';
@@ -60,6 +64,9 @@ function asInstant(value) {
   if (typeof value !== 'string') return null;
   return realInstant(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00Z` : value);
 }
+
+// The same order scripts/lab-runs.mjs sorts runs in (time, then machine class, then record hash).
+const byTime = (a, b) => a.ranAt.localeCompare(b.ranAt) || a.machineClass.localeCompare(b.machineClass) || a.recordHash.localeCompare(b.recordHash);
 
 const pageOf = tile => tile.links.find(l => /^labs\/[a-z0-9-]+\/index\.html$/.test(l.href))?.href;
 
@@ -84,7 +91,7 @@ export function labHealth(root = 'site', { now = new Date(), tiles = readTiles(r
 
   const agentSpaceRecorded = agentSpaceLastRecorded(root);
   if (agentSpaceRecorded && asInstant(agentSpaceRecorded)) {
-    entries.push({ experiment: 'agent-space', label: 'Lab 01', title: 'Agent space: recorded sessions', cadence: 'one-shot', page: 'labs/agent-space/index.html', recorded: agentSpaceRecorded });
+    entries.push({ experiment: 'agent-space', label: 'Lab 01', title: 'Agent space: recorded sessions', cadence: CADENCE['agent-space'], page: 'labs/agent-space/index.html', recorded: agentSpaceRecorded });
   } else if (required) {
     problems.push('agent-space: no dispatch carries a real date');
   }
@@ -96,14 +103,16 @@ export function labHealth(root = 'site', { now = new Date(), tiles = readTiles(r
     if (cadence === 'daily') {
       const lab = dailyLabs.get(tile.experiment);
       if (!lab) { if (required) problems.push(`${tile.experiment}: cadence is daily but its record carries no runs`); continue; }
-      // With its record, the same way the lab's card and the runs page read it: runs of a version the record does not
-      // cite (boundToRecord, e.g. Lab 05's runs its dated correction does not count) are never its newest real run.
-      // Freshness is read from the latest run the record cites; the row says when newer runs are not counted.
-      const state = runState(lab.runs, { record: lab.record });
-      const counted = state.state === 'uncited' ? state.cited : state;
-      if (!counted) { if (required) problems.push(`${tile.experiment}: its record carries runs, but none of the version it cites`); continue; }
-      const ageHours = (now - new Date(counted.latest.ranAt)) / 3600000;
-      entries.push({ experiment: tile.experiment, label: tile.label, title: tile.title, cadence, page, latest: counted.latest.ranAt, ageHours, different: counted.state === 'different', uncounted: state.state === 'uncited' });
+      // With its record, the same way the lab's card and the runs page read it: a run of a version the record does not
+      // cite (boundToRecord, e.g. Lab 05's runs its dated correction does not count) is never its newest real run.
+      // The counted run is chosen here, not through runState: runState reports a newer commit whose runs disagree as
+      // 'different' at that commit even when none of its runs is cited, and that run must not set this lab's age.
+      // Freshness and "different" are read at the latest cited run's own commit; the row says when newer runs exist.
+      const latest = lab.runs.filter(r => boundToRecord(lab.record, r)).sort(byTime).at(-1);
+      if (!latest) { if (required) problems.push(`${tile.experiment}: its record carries runs, but none of the version it cites`); continue; }
+      const group = lab.runs.filter(r => r.commit.sha === latest.commit.sha);
+      const ageHours = (now - new Date(latest.ranAt)) / 3600000;
+      entries.push({ experiment: tile.experiment, label: tile.label, title: tile.title, cadence, page, latest: latest.ranAt, ageHours, different: new Set(group.map(r => r.recordHash)).size > 1, uncounted: lab.runs.some(r => r.ranAt > latest.ranAt) });
     } else {
       const extract = ONE_SHOT_DATE[tile.experiment];
       if (!extract) { if (required) problems.push(`${tile.experiment}: one-shot cadence but no date extractor in ONE_SHOT_DATE`); continue; }
@@ -131,6 +140,9 @@ function row(entry) {
   // labs/health/index.html is as deep as labs/runs/index.html (two segments below the site root), so a link to a
   // site-root-relative page (e.g. labs/rogue/index.html) needs the same ../../ renderRuns itself uses, not ../.
   const name = `<a href="../../${escape(entry.page)}">${escape(entry.label)}: ${escape(entry.title)}</a>`;
+  if (entry.cadence === 'on-demand') {
+    return `<tr><td>${name}</td><td>on demand</td><td>${when(entry.recorded)}</td><td><p class="lab-badge" data-state="on-demand"><strong>On demand</strong> newest session recorded ${when(entry.recorded)}; a new session is recorded when one is run, on no schedule.</p></td></tr>`;
+  }
   if (entry.cadence !== 'daily') {
     return `<tr><td>${name}</td><td>${escape(entry.cadence)}</td><td>${when(entry.recorded)}</td><td><p class="lab-badge" data-state="one-shot"><strong>One-shot</strong> recorded ${when(entry.recorded)}.</p></td></tr>`;
   }
@@ -141,7 +153,7 @@ function row(entry) {
   const stale = entry.ageHours > STALE_AFTER_HOURS;
   const window = stale ? `, past the ${STALE_AFTER_HOURS}h daily window` : '';
   const base = state === 'different'
-    ? `the latest commit's runs do not agree, last run ${ageWords(entry.ageHours)}${window}; see its record`
+    ? `the latest cited commit's runs do not agree, last run ${ageWords(entry.ageHours)}${window}; see its record`
     : `last run ${ageWords(entry.ageHours)}${window}`;
   // The newest record shown is the latest run the lab's record cites; later runs checked a newer version of the demo.
   const text = entry.uncounted ? `${base}. Later runs checked a newer version of the demo than the lab's record cites, so they are not counted here` : base;
@@ -154,7 +166,7 @@ export function renderLabHealth(entries, { now = new Date() } = {}) {
   const asOf = `<p class="lab-source" id="lab-health-as-of">Built ${when(now.toISOString().replace(/\.\d{3}Z$/, 'Z'))}. This page is static: it shows each lab's freshness as of that build, not the live instant you are reading it.</p>`;
   const body = entries.map(row).join('');
   const table = `<div class="lab-table-wrap"><table class="lab-runs-table"><caption>${entries.length} lab${entries.length === 1 ? '' : 's'}: its cadence, its newest record and an honest freshness pill.</caption><thead><tr><th scope="col">Lab</th><th scope="col">Cadence</th><th scope="col">Newest record</th><th scope="col">Status</th></tr></thead><tbody>${body}</tbody></table></div>`;
-  return `${asOf}${table}<p class="lab-source">A daily lab is current within ${STALE_AFTER_HOURS}h of its last run, stale past it, or different when the latest commit's runs disagree. Its newest record is the latest run of the version its lab's record cites; a run of a newer version of the demo stays on the runs page, marked, and is not counted here. A one-shot lab is a bounded study, recorded once by design; a later date would be a new experiment, not a refresh.</p>`;
+  return `${asOf}${table}<p class="lab-source">A daily lab is current within ${STALE_AFTER_HOURS}h of its last run, stale past it, or different when the runs of its latest cited commit disagree. Its newest record is the latest run of the version its lab's record cites; a run of a newer version of the demo stays on the runs page, marked, and is not counted here. An on-demand lab records a new dated session whenever one is run, on no schedule; its newest record is its latest session. A one-shot lab is a bounded study, recorded once by design; a later date would be a new experiment, not a refresh.</p>`;
 }
 
 const ANCHOR = '<p class="lab-runs-link">';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -16,22 +16,20 @@ const badge = html => /<p class="lab-badge" data-state="([a-z-]+)"><strong>([^<]
 // Never a calendar constant: the committed daily records grow every day main does, so a fixed date here would turn
 // `pnpm test` red on the next lab-run data PR (a run's own ranAt checked against a `now` that has since passed it).
 // Every "now" below is derived from the committed data itself, read fresh each run.
-const allDailyRuns = readLabRuns('site', { tiles }).flatMap(l => l.runs);
-const latestDailyAt = new Date(Math.max(...allDailyRuns.map(r => new Date(r.ranAt).getTime())));
+const dailyLabs = readLabRuns('site', { tiles });
 // Each daily lab's latest counted run, read straight from its record (boundToRecord), not through runState: the run
 // this page must show as the lab's newest. A run of a version the record does not cite never counts.
 const countedAt = lab => lab.runs.filter(r => boundToRecord(lab.record, r)).map(r => r.ranAt).sort().at(-1);
-const dailyLabs = readLabRuns('site', { tiles });
-// The boundary subject: the daily lab whose counted run is newest. Its "now" must not precede any committed run (a run
-// after "now" is refused), so the subject is the lab that is newest overall, not a fixed lab.
-const subject = [...dailyLabs].sort((a, b) => (countedAt(a) ?? '').localeCompare(countedAt(b) ?? '')).at(-1);
-const subjectLatestAt = new Date(countedAt(subject));
+// The newest committed daily run of any kind: no "now" below may precede it (a run after "now" is refused).
+const latestDailyAt = new Date(Math.max(...dailyLabs.flatMap(l => l.runs).map(r => new Date(r.ranAt).getTime())));
+// The newest counted run across the daily labs: every daily lab's own age is measured from a run no newer than this.
+const latestCountedAt = new Date(Math.max(...dailyLabs.map(l => new Date(countedAt(l) ?? 0).getTime())));
 
 test('every TILE_FILES experiment and agent-space carries exactly one cadence, with no weekly lab on main today', () => {
   assert.equal(TILE_FILES.length + 1, Object.keys(CADENCE).length, 'one cadence per published tile, plus agent-space');
   for (const tile of tiles) assert.ok(CADENCE[tile.experiment], `${tile.experiment} has a cadence`);
   assert.ok(CADENCE['agent-space']);
-  assert.deepEqual([...new Set(Object.values(CADENCE))].sort(), ['daily', 'one-shot']);
+  assert.deepEqual([...new Set(Object.values(CADENCE))].sort(), ['daily', 'on-demand', 'one-shot']);
 });
 
 test('a lab with no cadence, or a cadence naming a lab that does not exist, refuses rather than silently skipping it', () => {
@@ -40,8 +38,8 @@ test('a lab with no cadence, or a cadence naming a lab that does not exist, refu
   assert.throws(() => labHealth('site', { tiles: tiles.filter(t => t.experiment !== 'rogue') }), /rogue: CADENCE names a lab that is neither a published tile nor agent-space/);
 });
 
-test('every daily lab renders stale once its own last run is more than 48h before "now" (here: one second past the latest committed daily run, plus the window)', () => {
-  const now = new Date(latestDailyAt.getTime() + (STALE_AFTER_HOURS * 3600 + 1) * 1000);
+test('every daily lab renders stale once its own last run is more than 48h before "now" (here: one second past the newest counted daily run, plus the window); a lab whose counted commit disagrees renders different and says it is past the window', () => {
+  const now = new Date(Math.max(latestCountedAt.getTime() + (STALE_AFTER_HOURS * 3600 + 1) * 1000, latestDailyAt.getTime() + 1000));
   const entries = labHealth('site', { now, tiles });
   const daily = Object.fromEntries(entries.filter(e => e.cadence === 'daily').map(e => [e.experiment, e]));
   assert.deepEqual(Object.keys(daily).sort(), ['measured-blind', 'red-build', 'review', 'rogue']);
@@ -49,22 +47,46 @@ test('every daily lab renders stale once its own last run is more than 48h befor
   for (const slug of ['rogue', 'review', 'red-build', 'measured-blind']) {
     assert.ok(daily[slug].ageHours > STALE_AFTER_HOURS, `${slug} is past the ${STALE_AFTER_HOURS}h window`);
     const row = html.slice(html.indexOf(`labs/${slug}/index.html`));
-    assert.deepEqual(badge(row.slice(0, row.indexOf('</tr>'))), ['stale', 'Stale'], slug);
+    const cells = row.slice(0, row.indexOf('</tr>'));
+    // A disagreement a data PR records is what these labs exist to publish; it takes precedence over age, and the
+    // row still states the age (the 'different' fixture test below pins that precedence at both ages).
+    if (daily[slug].different) {
+      assert.deepEqual(badge(cells), ['different', 'Different'], slug);
+      assert.match(cells, new RegExp(`past the ${STALE_AFTER_HOURS}h daily window`), slug);
+    } else {
+      assert.deepEqual(badge(cells), ['stale', 'Stale'], slug);
+    }
   }
   assert.deepEqual(pageLeaks(html), []);
 });
 
 test('a daily lab 48h+1s past its last run renders stale; the same lab 47h59m past it renders current (discriminating boundary)', () => {
-  assert.equal(subjectLatestAt.getTime(), latestDailyAt.getTime(), `${subject.tile.experiment}'s counted run is the newest committed daily run`);
-  const justOver = new Date(subjectLatestAt.getTime() + (48 * 3600 + 1) * 1000);
-  const justUnder = new Date(subjectLatestAt.getTime() + (47 * 3600 + 59 * 60) * 1000);
-  const stale = labHealth('site', { now: justOver, tiles }).find(e => e.experiment === subject.tile.experiment);
-  const current = labHealth('site', { now: justUnder, tiles }).find(e => e.experiment === subject.tile.experiment);
-  assert.equal(stale.latest, countedAt(subject), 'the committed run itself is unchanged, only the verdict moves with now');
-  assert.equal(current.latest, stale.latest);
-  assert.deepEqual(badge(renderLabHealth([stale], { now: justOver })), ['stale', 'Stale']);
-  assert.deepEqual(badge(renderLabHealth([current], { now: justUnder })), ['current', 'Current']);
-  // A renderer that ignored age (always "current") would fail the first assertion above: that is the discriminating case.
+  // A fixture, not the committed data: a committed disagreement (which renders 'different', never current or stale)
+  // or an uncited newer run must not be able to take the boundary away. Lab 05's last cited run, re-dated to the
+  // newest committed daily run (so no "now" below precedes any committed run) and alone at its commit, so it agrees.
+  const record = JSON.parse(readFileSync('site/data/labs/rogue/record.json', 'utf8'));
+  const golden = record.runs.filter(r => boundToRecord(record, r)).sort((x, y) => x.ranAt.localeCompare(y.ranAt)).at(-1);
+  const ranAt = latestDailyAt.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const run = { ...structuredClone(golden), ranAt, replicatedOn: [], differedOn: [] };
+  const runs = [{ ...run, recordHash: recordHash(run) }];
+  const root = mkdtempSync(join(tmpdir(), 'lab-health-boundary-'));
+  try {
+    cpSync('site/data/labs', join(root, 'data/labs'), { recursive: true });
+    cpSync('site/data/failover', join(root, 'data/failover'), { recursive: true });
+    const bytes = JSON.stringify({ ...record, runs });
+    writeFileSync(join(root, 'data/labs/rogue/record.json'), bytes);
+    writeFileSync(join(root, 'data/labs/rogue/record.sha256'), `${createHash('sha256').update(bytes).digest('hex')}  record.json\n`);
+    const justOver = new Date(latestDailyAt.getTime() + (48 * 3600 + 1) * 1000);
+    const justUnder = new Date(latestDailyAt.getTime() + (47 * 3600 + 59 * 60) * 1000);
+    const stale = labHealth(root, { now: justOver, tiles }).find(e => e.experiment === 'rogue');
+    const current = labHealth(root, { now: justUnder, tiles }).find(e => e.experiment === 'rogue');
+    assert.equal(stale.different, false);
+    assert.equal(stale.latest, ranAt, 'the run itself is unchanged, only the verdict moves with now');
+    assert.equal(current.latest, stale.latest);
+    assert.deepEqual(badge(renderLabHealth([stale], { now: justOver })), ['stale', 'Stale']);
+    assert.deepEqual(badge(renderLabHealth([current], { now: justUnder })), ['current', 'Current']);
+    // A renderer that ignored age (always "current") would fail the stale assertion above: that is the discriminating case.
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('Lab 05 reads its last run the record cites, never a newer run its dated correction does not count', () => {
@@ -115,7 +137,7 @@ test('a different runState renders "different", never "current", at both a fresh
     assert.ok(freshEntry.ageHours < STALE_AFTER_HOURS, freshEntry.ageHours);
     const freshHtml = renderLabHealth([freshEntry], { now: fresh });
     assert.deepEqual(badge(freshHtml), ['different', 'Different']);
-    // The age shown is the *latest* run's own age (the two synthetic runs are 5 minutes apart), not a round number.
+    // The age shown is the latest cited run's own age (the two synthetic runs are 5 minutes apart), not a round number.
     assert.match(freshHtml, new RegExp(`${freshEntry.ageHours.toFixed(1)}h ago`), 'the age is stated even when the lab is not also stale');
     assert.doesNotMatch(freshHtml, /48h daily window/);
 
@@ -183,11 +205,82 @@ test('every one-shot lab shows "one-shot" and its own recorded date, never curre
   const now = new Date(latestDailyAt.getTime() + 1000);
   const entries = labHealth('site', { now, tiles });
   const oneShot = entries.filter(e => e.cadence === 'one-shot');
-  assert.ok(oneShot.length >= 8, 'agent-space plus the one-shot tiles');
+  assert.ok(oneShot.length >= 7, 'the one-shot tiles');
   const html = renderLabHealth(entries, { now });
   for (const e of oneShot) {
     assert.ok(e.recorded, `${e.experiment} carries a recorded date`);
-    const row = html.slice(html.indexOf(e.page === 'labs/agent-space/index.html' ? 'labs/agent-space/index.html' : `labs/${e.experiment}/index.html`));
+    const row = html.slice(html.indexOf(`labs/${e.experiment}/index.html`));
     assert.deepEqual(badge(row.slice(0, row.indexOf('</tr>'))), ['one-shot', 'One-shot']);
   }
+});
+
+test('Lab 01 is on demand, not one-shot: its newest session, and never the recorded-once wording', () => {
+  const now = new Date(latestDailyAt.getTime() + 1000);
+  const entries = labHealth('site', { now, tiles });
+  const lab01 = entries.find(e => e.experiment === 'agent-space');
+  assert.equal(lab01.cadence, 'on-demand');
+  const dir = 'site/data/labs/agent-space/dispatches';
+  const sessions = readdirSync(dir).filter(n => n.endsWith('.json')).map(n => JSON.parse(readFileSync(join(dir, n), 'utf8')).date).sort();
+  assert.ok(sessions.length > 1, 'Lab 01 has more than one recorded session');
+  assert.equal(lab01.recorded, sessions.at(-1));
+  const html = renderLabHealth(entries, { now });
+  const row = html.slice(html.indexOf('labs/agent-space/index.html'));
+  const cells = row.slice(0, row.indexOf('</tr>'));
+  assert.deepEqual(badge(cells), ['on-demand', 'On demand']);
+  assert.match(cells, /<td>on demand<\/td>/);
+  assert.doesNotMatch(cells, /one-shot|recorded once/i);
+  assert.match(html, /An on-demand lab records a new dated session whenever one is run/);
+});
+
+test('Lab 14 is dated by the day its jury sat, never by a later check of where its cited commits live', () => {
+  const record = JSON.parse(readFileSync('site/data/labs/ai-jury/record.json', 'utf8'));
+  const sat = record.rounds.map(r => r.on).sort().at(-1);
+  assert.equal(sat, '2026-10-26');
+  assert.notEqual(record.vendored.mainCheck.checked, sat, 'the record carries a later check date this page must not show');
+  const now = new Date(latestDailyAt.getTime() + 1000);
+  const entries = labHealth('site', { now, tiles });
+  const jury = entries.find(e => e.experiment === 'ai-jury');
+  assert.equal(jury.recorded, '2026-10-26');
+  const html = renderLabHealth(entries, { now });
+  const row = html.slice(html.indexOf('labs/ai-jury/index.html'));
+  const cells = row.slice(0, row.indexOf('</tr>'));
+  assert.match(cells, /datetime="2026-10-26"/);
+  assert.doesNotMatch(cells, new RegExp(record.vendored.mainCheck.checked));
+});
+
+test('a newer commit whose runs disagree but are not cited never sets Lab 05\'s age: its last cited run does, and the row says later runs are not counted', () => {
+  const record = JSON.parse(readFileSync('site/data/labs/rogue/record.json', 'utf8'));
+  const cited = record.runs.filter(r => boundToRecord(record, r)).sort((x, y) => x.ranAt.localeCompare(y.ranAt));
+  const golden = cited.at(-1);
+  const lastCited = golden.ranAt;
+  const iso = d => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const rehash = r => ({ ...r, recordHash: recordHash(r) });
+  // A run of a version the record does not cite (another runner), at a new commit, on two machines that disagree.
+  const otherInputs = [{ role: 'runner', sha256: 'c'.repeat(64) }, ...golden.inputs.filter(i => i.role !== 'runner')];
+  const t0 = new Date(latestDailyAt.getTime() - 3600 * 1000);
+  const commit = { ...golden.commit, sha: 'd'.repeat(40), mainHead: 'd'.repeat(40), compare: 'identical', onMain: true };
+  const a = rehash({ ...structuredClone(golden), commit, runner: 'org-hosted', machineClass: 'org-ci-heavy', image: null, ranAt: iso(t0), inputs: otherInputs, replicatedOn: [], differedOn: [] });
+  const b = rehash({ ...structuredClone(golden), commit, runner: 'github-hosted', machineClass: 'ubuntu-latest', image: null, ranAt: iso(new Date(t0.getTime() + 60000)), inputs: otherInputs, result: { ...golden.result, breaches: 1 }, replicatedOn: [], differedOn: [] });
+  assert.notEqual(a.recordHash, b.recordHash, 'the two new runs disagree');
+  assert.ok(!boundToRecord(record, a) && !boundToRecord(record, b), 'neither new run is of the version the record cites');
+  const runs = [...record.runs.filter(r => r.ranAt <= lastCited), { ...a, differedOn: [{ machineClass: b.machineClass, recordHash: b.recordHash }] }, { ...b, differedOn: [{ machineClass: a.machineClass, recordHash: a.recordHash }] }];
+
+  const root = mkdtempSync(join(tmpdir(), 'lab-health-uncited-'));
+  try {
+    cpSync('site/data/labs', join(root, 'data/labs'), { recursive: true });
+    cpSync('site/data/failover', join(root, 'data/failover'), { recursive: true });
+    const bytes = JSON.stringify({ ...record, runs });
+    writeFileSync(join(root, 'data/labs/rogue/record.json'), bytes);
+    writeFileSync(join(root, 'data/labs/rogue/record.sha256'), `${createHash('sha256').update(bytes).digest('hex')}  record.json\n`);
+    const now = new Date(Math.max(new Date(lastCited).getTime() + (STALE_AFTER_HOURS * 3600 + 1) * 1000, latestDailyAt.getTime() + 1000));
+    const entry = labHealth(root, { now, tiles }).find(e => e.experiment === 'rogue');
+    assert.equal(entry.latest, lastCited, 'the newest record shown is the last cited run, not the newer uncited pair');
+    assert.equal(entry.uncounted, true);
+    assert.ok(entry.ageHours > STALE_AFTER_HOURS, entry.ageHours);
+    const html = renderLabHealth([entry], { now });
+    assert.deepEqual(badge(html), entry.different ? ['different', 'Different'] : ['stale', 'Stale']);
+    assert.match(html, new RegExp(`past the ${STALE_AFTER_HOURS}h daily window`));
+    assert.match(html, /Later runs checked a newer version of the demo than the lab's record cites, so they are not counted here/);
+    for (const r of [a, b]) assert.ok(!html.includes(r.ranAt), `${r.ranAt} (not cited) is not shown as Lab 05's newest run`);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
