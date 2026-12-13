@@ -1,9 +1,8 @@
 // Lab health: this page shows, honestly, how fresh every lab's record is right now.
 //
-// Cadence is a fact about each lab's own schedule, checked against the GitHub Actions cron that re-runs it
-// (odin-labs .github/workflows/lab-runner.yml, crons 23/33/43/53 5 * * * for rogue/review/red-build/measured-blind),
-// never guessed from a tile: scripts/lab-tiles.mjs refuses a digit anywhere in a tile's question, how or status, so
-// cadence cannot live there. There is no weekly lab on main (rnd-weekly.yml is a factory report, not a lab; the only
+// Cadence is a fact about each lab's own schedule, checked against the scheduled job that re-runs each daily lab
+// (crons 23/33/43/53 5 * * * for rogue/review/red-build/measured-blind), never guessed from a tile:
+// scripts/lab-tiles.mjs refuses a digit anywhere in a tile's question, how or status, so cadence cannot live there. There is no weekly lab on main (rnd-weekly.yml is a factory report, not a lab; the only
 // other weekly cron, broker-probe.yml, is the broker and stays out of this page); "weekly" is kept as a supported
 // class below with zero members rather than invented.
 //
@@ -96,9 +95,14 @@ export function labHealth(root = 'site', { now = new Date(), tiles = readTiles(r
     if (cadence === 'daily') {
       const lab = dailyLabs.get(tile.experiment);
       if (!lab) { if (required) problems.push(`${tile.experiment}: cadence is daily but its record carries no runs`); continue; }
-      const state = runState(lab.runs);
-      const ageHours = (now - new Date(state.latest.ranAt)) / 3600000;
-      entries.push({ experiment: tile.experiment, label: tile.label, title: tile.title, cadence, page, latest: state.latest.ranAt, ageHours, different: state.state === 'different' });
+      // With its record, the same way the lab's card and the runs page read it: runs of a version the record does not
+      // cite (boundToRecord, e.g. Lab 05's runs its dated correction does not count) are never its newest real run.
+      // Freshness is read from the latest run the record cites; the row says when newer runs are not counted.
+      const state = runState(lab.runs, { record: lab.record });
+      const counted = state.state === 'uncited' ? state.cited : state;
+      if (!counted) { if (required) problems.push(`${tile.experiment}: its record carries runs, but none of the version it cites`); continue; }
+      const ageHours = (now - new Date(counted.latest.ranAt)) / 3600000;
+      entries.push({ experiment: tile.experiment, label: tile.label, title: tile.title, cadence, page, latest: counted.latest.ranAt, ageHours, different: counted.state === 'different', uncounted: state.state === 'uncited' });
     } else {
       const extract = ONE_SHOT_DATE[tile.experiment];
       if (!extract) { if (required) problems.push(`${tile.experiment}: one-shot cadence but no date extractor in ONE_SHOT_DATE`); continue; }
@@ -135,9 +139,11 @@ function row(entry) {
   // the two facts are independent (a disagreement does not stop being stale, and staleness does not resolve it).
   const stale = entry.ageHours > STALE_AFTER_HOURS;
   const window = stale ? `, past the ${STALE_AFTER_HOURS}h daily window` : '';
-  const text = state === 'different'
+  const base = state === 'different'
     ? `the latest commit's runs do not agree, last run ${ageWords(entry.ageHours)}${window}; see its record`
     : `last run ${ageWords(entry.ageHours)}${window}`;
+  // The newest record shown is the latest run the lab's record cites; newer runs checked another version of the demo.
+  const text = entry.uncounted ? `${base}. Newer runs checked a version of the demo the lab's record does not cite, so they are not counted` : base;
   return `<tr><td>${name}</td><td>${escape(entry.cadence)}</td><td>${when(entry.latest)}</td><td><p class="lab-badge" data-state="${state}"><strong>${label}</strong> ${escape(text)}.</p></td></tr>`;
 }
 
@@ -147,7 +153,7 @@ export function renderLabHealth(entries, { now = new Date() } = {}) {
   const asOf = `<p class="lab-source" id="lab-health-as-of">Built ${when(now.toISOString().replace(/\.\d{3}Z$/, 'Z'))}. This page is static: it shows each lab's freshness as of that build, not the live instant you are reading it.</p>`;
   const body = entries.map(row).join('');
   const table = `<div class="lab-table-wrap"><table class="lab-runs-table"><caption>${entries.length} lab${entries.length === 1 ? '' : 's'}: its cadence, its newest record and an honest freshness pill.</caption><thead><tr><th scope="col">Lab</th><th scope="col">Cadence</th><th scope="col">Newest record</th><th scope="col">Status</th></tr></thead><tbody>${body}</tbody></table></div>`;
-  return `${asOf}${table}<p class="lab-source">A daily lab is current within ${STALE_AFTER_HOURS}h of its last run, stale past it, or different when the latest commit's runs disagree. A one-shot lab is a bounded study, recorded once by design; a later date would be a new experiment, not a refresh.</p>`;
+  return `${asOf}${table}<p class="lab-source">A daily lab is current within ${STALE_AFTER_HOURS}h of its last run, stale past it, or different when the latest commit's runs disagree. Its newest record is the latest run its lab's record cites; a run of another version of the demo stays on the runs page but is not counted here. A one-shot lab is a bounded study, recorded once by design; a later date would be a new experiment, not a refresh.</p>`;
 }
 
 const ANCHOR = '<p class="lab-runs-link">';
