@@ -82,7 +82,7 @@ test('Lab 05 reads its last run the record cites, never a newer run its dated co
   const shown = /<td><time datetime="([^"]+)">/.exec(html)[1];
   assert.equal(shown, cited, 'the row\'s Newest record cell carries the cited run');
   for (const r of uncounted) assert.ok(!html.includes(r.ranAt), `${r.ranAt} (not cited) is not shown as Lab 05's newest run`);
-  if (entry.uncounted) assert.match(html, /Newer runs checked a version of the demo the lab's record does not cite, so they are not counted/);
+  if (entry.uncounted) assert.match(html, /Later runs checked a newer version of the demo than the lab's record cites, so they are not counted here/);
   assert.deepEqual(pageLeaks(html), []);
 });
 

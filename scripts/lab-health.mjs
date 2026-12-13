@@ -143,8 +143,8 @@ function row(entry) {
   const base = state === 'different'
     ? `the latest commit's runs do not agree, last run ${ageWords(entry.ageHours)}${window}; see its record`
     : `last run ${ageWords(entry.ageHours)}${window}`;
-  // The newest record shown is the latest run the lab's record cites; newer runs checked another version of the demo.
-  const text = entry.uncounted ? `${base}. Newer runs checked a version of the demo the lab's record does not cite, so they are not counted` : base;
+  // The newest record shown is the latest run the lab's record cites; later runs checked a newer version of the demo.
+  const text = entry.uncounted ? `${base}. Later runs checked a newer version of the demo than the lab's record cites, so they are not counted here` : base;
   return `<tr><td>${name}</td><td>${escape(entry.cadence)}</td><td>${when(entry.latest)}</td><td><p class="lab-badge" data-state="${state}"><strong>${label}</strong> ${escape(text)}.</p></td></tr>`;
 }
 
@@ -154,7 +154,7 @@ export function renderLabHealth(entries, { now = new Date() } = {}) {
   const asOf = `<p class="lab-source" id="lab-health-as-of">Built ${when(now.toISOString().replace(/\.\d{3}Z$/, 'Z'))}. This page is static: it shows each lab's freshness as of that build, not the live instant you are reading it.</p>`;
   const body = entries.map(row).join('');
   const table = `<div class="lab-table-wrap"><table class="lab-runs-table"><caption>${entries.length} lab${entries.length === 1 ? '' : 's'}: its cadence, its newest record and an honest freshness pill.</caption><thead><tr><th scope="col">Lab</th><th scope="col">Cadence</th><th scope="col">Newest record</th><th scope="col">Status</th></tr></thead><tbody>${body}</tbody></table></div>`;
-  return `${asOf}${table}<p class="lab-source">A daily lab is current within ${STALE_AFTER_HOURS}h of its last run, stale past it, or different when the latest commit's runs disagree. Its newest record is the latest run its lab's record cites; a run of another version of the demo stays on the runs page but is not counted here. A one-shot lab is a bounded study, recorded once by design; a later date would be a new experiment, not a refresh.</p>`;
+  return `${asOf}${table}<p class="lab-source">A daily lab is current within ${STALE_AFTER_HOURS}h of its last run, stale past it, or different when the latest commit's runs disagree. Its newest record is the latest run of the version its lab's record cites; a run of a newer version of the demo stays on the runs page, marked, and is not counted here. A one-shot lab is a bounded study, recorded once by design; a later date would be a new experiment, not a refresh.</p>`;
 }
 
 const ANCHOR = '<p class="lab-runs-link">';
