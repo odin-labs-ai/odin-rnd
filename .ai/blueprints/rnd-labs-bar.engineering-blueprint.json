@@ -18,8 +18,22 @@
       "type": "forbiddenPattern"
     },
     {
+      "id": "no-money-figure-in-a-claim-check-record",
+      "path": "site/data/claim-checks/**",
+      "pattern": "(?:[$€£¥])\\s?[0-9]|\\\\u00(?:24|[aA]3|[aA]5)|\\\\u20[aA][cC]|&#0*36;|&#[xX]0*24;|&#0*8364;|&#[xX]0*20[aA][cC];|&#0*163;|&#[xX]0*[aA]3;|&#0*165;|&#[xX]0*[aA]5;|&(?:dollar|euro|pound|yen);|%24|%E2%82%AC|%C2%A3|%C2%A5|[$€£¥]\\s?(?:&#|\\\\u|%[0-9A-Fa-f]{2})|\\b(?:USD|EUR|GBP|usd|eur|gbp)\\s?[0-9]|[0-9]\\s?(?:USD|EUR|GBP|usd|eur|gbp|dollars?|euros?|cents?)\\b",
+      "severity": "high",
+      "type": "forbiddenPattern"
+    },
+    {
       "id": "no-money-figure-in-a-lab-record",
       "path": "site/data/labs/**",
+      "pattern": "(?:[$€£¥])\\s?[0-9]|\\\\u00(?:24|[aA]3|[aA]5)|\\\\u20[aA][cC]|&#0*36;|&#[xX]0*24;|&#0*8364;|&#[xX]0*20[aA][cC];|&#0*163;|&#[xX]0*[aA]3;|&#0*165;|&#[xX]0*[aA]5;|&(?:dollar|euro|pound|yen);|%24|%E2%82%AC|%C2%A3|%C2%A5|[$€£¥]\\s?(?:&#|\\\\u|%[0-9A-Fa-f]{2})|\\b(?:USD|EUR|GBP|usd|eur|gbp)\\s?[0-9]|[0-9]\\s?(?:USD|EUR|GBP|usd|eur|gbp|dollars?|euros?|cents?)\\b",
+      "severity": "high",
+      "type": "forbiddenPattern"
+    },
+    {
+      "id": "no-money-figure-on-a-claim-check-page",
+      "path": "site/claim-checks/**",
       "pattern": "(?:[$€£¥])\\s?[0-9]|\\\\u00(?:24|[aA]3|[aA]5)|\\\\u20[aA][cC]|&#0*36;|&#[xX]0*24;|&#0*8364;|&#[xX]0*20[aA][cC];|&#0*163;|&#[xX]0*[aA]3;|&#0*165;|&#[xX]0*[aA]5;|&(?:dollar|euro|pound|yen);|%24|%E2%82%AC|%C2%A3|%C2%A5|[$€£¥]\\s?(?:&#|\\\\u|%[0-9A-Fa-f]{2})|\\b(?:USD|EUR|GBP|usd|eur|gbp)\\s?[0-9]|[0-9]\\s?(?:USD|EUR|GBP|usd|eur|gbp|dollars?|euros?|cents?)\\b",
       "severity": "high",
       "type": "forbiddenPattern"
@@ -66,8 +80,11 @@
       "scripts/lab-engine-history.mjs",
       "scripts/lab-rogue.mjs",
       "scripts/lab-rogue-tamper.mjs",
+      "scripts/claim-check-page.mjs",
       "site/labs/**",
       "site/data/labs/**",
+      "site/claim-checks/**",
+      "site/data/claim-checks/**",
       ".github/workflows/**"
     ],
     "profile": "plugin-surface"
@@ -78,7 +95,7 @@
   "kind": "EngineeringBlueprint",
   "metadata": {
     "id": "rnd-labs-bar",
-    "name": "Lab pages carry no money figures, cite lane commits only through laneCite, and public workflows never reach a self-hosted runner",
+    "name": "Lab and claim-check pages carry no money figures, cite lane commits only through laneCite, and public workflows never reach a self-hosted runner",
     "ownerRole": "rnd-maintainer",
     "status": "draft",
     "stewardRole": "rnd-maintainer",
@@ -89,8 +106,11 @@
       "scripts/lab-engine-history.mjs",
       "scripts/lab-rogue.mjs",
       "scripts/lab-rogue-tamper.mjs",
+      "scripts/claim-check-page.mjs",
       "site/labs/**",
       "site/data/labs/**",
+      "site/claim-checks/**",
+      "site/data/claim-checks/**",
       ".github/workflows/**"
     ],
     "repositories": [

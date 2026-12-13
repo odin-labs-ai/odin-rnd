@@ -1,0 +1,70 @@
+{
+  "format": "odin-claim-check",
+  "version": 1,
+  "id": "claim-check-fixture",
+  "slug": "fixture-stub",
+  "fixture": true,
+  "label": "Check your tool's claim",
+  "status": "pre-registered",
+  "authoredOn": "2026-12-06",
+  "notBefore": "An authored fixture for the kit tests, frozen like a real check: its pin is checked before every run. For a real check this field says: The merge is the freeze.",
+  "claim": {
+    "text": "The stub says it strips trailing commas and replaces single quotes with double quotes, so that the result parses as JSON.",
+    "source": {
+      "what": "The stub's own readme, an authored fixture",
+      "file": "README.md",
+      "sha256": "bf6d3b4bc5a6d7bb435e5e4fa92aed9699e10bcd5c283518359233a8d65f2d1f",
+      "quote": "The following issues can be fixed:\n\n- Strip trailing commas\n- Replace single quotes with double quotes"
+    }
+  },
+  "tool": {
+    "name": "fixture-repair-stub",
+    "kind": "fixture-function",
+    "package": "fixture-repair-stub",
+    "version": "0.0.1",
+    "entry": "index.mjs",
+    "export": "repairStub",
+    "licence": "Apache-2.0, as part of this repository",
+    "termsRef": null,
+    "integrity": null,
+    "sha256": "fb757fd1c6e0efa6b2dc82c6a27ff6d31fde28a52ac1b36427acda8396d782cb",
+    "path": "scripts/fixtures/claim-check/tool"
+  },
+  "corpus": {
+    "file": "scripts/fixtures/claim-check/corpus.json",
+    "sha256": "f8563b5529561c4038e773f37b4fd4e705b71eb8d0d11a18fb88de9a767cc164",
+    "cases": 6,
+    "classes": 2,
+    "authoredBy": "Written by us for the kit tests, three cases per listed issue.",
+    "boundary": "A fixture: six cases, small on purpose, never a test set for any real tool."
+  },
+  "metric": {
+    "id": "parses-to-an-accepted-value",
+    "text": "A case is fixed when the tool's output parses as JSON and the value equals one of the values the corpus accepts for that case, compared as canonical JSON. An exception, a non-text output or output that does not parse is not fixed."
+  },
+  "thresholds": {
+    "heldAtLeast": 5,
+    "refutedBelow": 4,
+    "classHeldAtLeast": 2,
+    "classRefutedAtMost": 0
+  },
+  "decision": {
+    "held": "At least 5 of the 6 cases fixed, and at least 2 of 3 in each listed issue.",
+    "refuted": "Fewer than 4 of the 6 cases fixed, or a listed issue fixed in none of its cases.",
+    "inconclusive": "Anything in between."
+  },
+  "stopRule": "One run over every case, in corpus order. No case is dropped, re-run or re-scored afterwards. A repeat is for reproduction only and never replaces the first verdict.",
+  "spendEnvelope": {
+    "modelCalls": 0,
+    "paidServices": "none",
+    "text": "No model call and no paid service: the cases run locally, in the pinned image, with no network."
+  },
+  "runner": {
+    "machineClass": "ubuntu-latest",
+    "image": "node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee",
+    "network": "none",
+    "text": "In CI: one GitHub-hosted ubuntu-latest job, the cases in the pinned Node 22 image with docker run --network none."
+  },
+  "doesNotEstablish": "Nothing about any real tool. The stub and its corpus exist only so the kit can be tested and its receipt page shown before a real check has run.",
+  "prediction": "Refuted by design: the stub fixes the three trailing-comma cases and none of the single-quote cases."
+}

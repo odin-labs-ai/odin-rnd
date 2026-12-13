@@ -1,0 +1,93 @@
+{
+ "schemaVersion": 1,
+ "kind": "odin-rnd.claim-check-tool-terms",
+ "$comment": "What each candidate tool's licence or terms say about benchmarking it and naming it next to a measured number, read before a claim check is chosen, and recorded the way site/data/provider-terms.json records the brokers. scripts/claim-check-page.mjs applies the provider-terms rule (scripts/provider-terms.mjs refusal()) to the checked tool's entry. It refuses to build a receipt page that names a real tool unless that rule allows it: benchmarking 'allowed', a name use of 'plain-text' or 'plain-text-only', no open founder review, and an accepted read ('human', or 'agent-browser-verbatim' with the sha256 of the text). An agent's read of a local file is recorded honestly as 'agent-file-verbatim' or 'agent-second-hand'. That rule accepts neither, so no page names a tool on an agent read alone. This is a record of what the texts say, not legal advice.",
+ "readMethod": "Read on 2026-12-06 by an agent, from copies already on the reading machine, with no web fetch (the session allowed none). For each candidate the agent read the licence file inside an installed copy of the published npm package; or, when the package ships no licence text, the package's own package.json; or this repository's own record of an earlier read. textSha256 is the sha256 of the file that was read. Each quote is verbatim from that file. A licence with no benchmarking or naming clause is recorded as 'allowed' with a 'no clause found' quote, as the provider-terms record does. Whether a factual mention of a maker's name next to a number needs anything more is left to the lab owner (founderReview).",
+ "staleAfterDays": 90,
+ "enums": {
+  "readBy": ["human", "agent-browser-verbatim", "agent-file-verbatim", "agent-second-hand"],
+  "benchmarking": ["allowed", "consent-required", "unknown"],
+  "nameUse": ["plain-text", "plain-text-only", "consent-required", "unclear"],
+  "logoUse": ["not-used", "consent-required", "allowed"]
+ },
+ "tools": {
+  "jsonrepair": {
+   "name": "jsonrepair",
+   "url": "https://www.npmjs.com/package/jsonrepair/v/3.15.0",
+   "lastUpdated": "Copyright 2020-2026, version 3.15.0",
+   "readOn": "2026-12-06",
+   "readBy": "agent-file-verbatim",
+   "textSha256": "fd50f5abb7eeb614c8d1293b9f239a5238d7536e3a9a9a8929a082c82d12b3fd",
+   "licence": "ISC",
+   "benchmarking": "allowed",
+   "nameUse": "plain-text",
+   "logoUse": "not-used",
+   "founderReview": {
+    "required": true,
+    "reason": "This is an agent's read of the licence file inside the package, not a human read. Two things come before a receipt page names the tool next to a verdict. A human reads the licence. And the lab owner decides whether a refuted or inconclusive verdict about a named maker goes live before the maker has been told. Telling the maker is outward contact: the lab owner does it, never an agent."
+   },
+   "quote": "no clause found: the licence has no benchmarking, comparison or name-use clause. It reads in full: 'Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.' [...] 'THE SOFTWARE IS PROVIDED \"AS IS\" AND ISC DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE'",
+   "selection": {
+    "chosen": true,
+    "rule1Terms": "pass: ISC, a permissive licence with no clause against benchmarking or naming",
+    "rule2HostedNoSecret": "pass: a pure JavaScript function with no dependency. One npm pack runs on the host, then the cases run offline in the pinned Node image. No secret, no model call.",
+    "rule3Refutable": "pass: the readme lists 18 issues it can fix. The corpus has three in-class inputs per issue, and the refuted rule is pre-registered.",
+    "rule4NotMongoDB": "pass: the readme names MongoDB data types as one input class, but the tool is not MongoDB's and is not the EXP 020 work",
+    "rule5Buyers": "pass: people who build agents and tools repair broken JSON from language models every day (truncated output, fenced code blocks, single quotes, Python constants)",
+    "deterministic": "pass: a pure function of its input, so the counted core, and with it the recordHash, is the same on every machine"
+   }
+  },
+  "js-tiktoken": {
+   "name": "js-tiktoken",
+   "url": "https://www.npmjs.com/package/js-tiktoken/v/1.0.21",
+   "lastUpdated": "version 1.0.21",
+   "readOn": "2026-12-06",
+   "readBy": "agent-file-verbatim",
+   "textSha256": "5040ae37366971233fd53ef33360bc8d94159fa55c0c541f5663980b53b6b3b3",
+   "licence": "MIT, declared in package.json; the package ships no licence text",
+   "benchmarking": "unknown",
+   "nameUse": "unclear",
+   "logoUse": "not-used",
+   "founderReview": {
+    "required": true,
+    "reason": "Only the licence field in package.json was read. The package ships no licence file, so the full terms were not read."
+   },
+   "quote": "\"license\": \"MIT\" (package.json; no licence file in the package)",
+   "selection": {
+    "chosen": false,
+    "rule1Terms": "not read in full: the licence text is not in the package",
+    "rule2HostedNoSecret": "weak: its claim ('a pure JS port of the original tiktoken library') can only be checked against the reference library. That library downloads its encodings at run time, so the run needs the network or a second pinned download.",
+    "rule3Refutable": "weak: apart from being a port, the readme makes no listed claim that can be counted",
+    "rule4NotMongoDB": "pass",
+    "rule5Buyers": "pass: token counting matters to people who build on language models",
+    "deterministic": "pass"
+   }
+  },
+  "laya": {
+   "name": "Laya",
+   "url": "https://huggingface.co/convaiinnovations/laya",
+   "lastUpdated": "commit 55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851, as pinned by EXP 004",
+   "readOn": "2026-12-06",
+   "readBy": "agent-second-hand",
+   "textSha256": "df651eb7694f02938e844c4899e7f3fb99b25548dab8e507680ba055acf30805",
+   "licence": "Apache-2.0, as this repository's EXP 004 readme records it",
+   "benchmarking": "allowed",
+   "nameUse": "plain-text",
+   "logoUse": "not-used",
+   "founderReview": {
+    "required": true,
+    "reason": "Second-hand: read from this repository's EXP 004 readme, not from the model card or its licence file."
+   },
+   "quote": "a 421M-parameter ModernBERT-large encoder with a small decision head, Apache-2.0, published at huggingface.co/convaiinnovations/laya (EXP 004 readme)",
+   "selection": {
+    "chosen": false,
+    "rule1Terms": "pass, second-hand",
+    "rule2HostedNoSecret": "weak: each run downloads about 0.8 GB of pinned weights",
+    "rule3Refutable": "pass: EXP 004 has already measured it",
+    "rule4NotMongoDB": "pass",
+    "rule5Buyers": "pass",
+    "deterministic": "weak: floating-point model output can differ between machine classes, so the recordHash may by design not repeat"
+   }
+  }
+ }
+}

@@ -1,0 +1,359 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://odin-labs-ai.github.io/odin-rnd/schemas/odin-claim-check-v1.schema.json",
+  "title": "odin-claim-check v1: the pre-registration of one claim check",
+  "description": "One public claim about one tool, the frozen corpus it is checked on, the metric, the thresholds that decide held, refuted or inconclusive, the stop rule and the spend envelope, written and pinned by sha256 before anything counted runs. The merge is the freeze. Checked by scripts/claim-check.mjs; see docs/claim-checks.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "id",
+    "slug",
+    "fixture",
+    "label",
+    "status",
+    "authoredOn",
+    "notBefore",
+    "claim",
+    "tool",
+    "corpus",
+    "metric",
+    "thresholds",
+    "decision",
+    "stopRule",
+    "spendEnvelope",
+    "runner",
+    "doesNotEstablish",
+    "prediction"
+  ],
+  "properties": {
+    "format": {
+      "const": "odin-claim-check"
+    },
+    "version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^claim-check-(?:fixture|[0-9]{3})$"
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{2,40}$"
+    },
+    "fixture": {
+      "type": "boolean"
+    },
+    "label": {
+      "const": "Check your tool's claim"
+    },
+    "status": {
+      "const": "pre-registered"
+    },
+    "authoredOn": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "notBefore": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 600
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "source"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 1200
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "what",
+            "file",
+            "sha256",
+            "quote"
+          ],
+          "properties": {
+            "what": {
+              "type": "string",
+              "minLength": 10,
+              "maxLength": 400
+            },
+            "file": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "quote": {
+              "type": "string",
+              "minLength": 10,
+              "maxLength": 4000
+            }
+          }
+        }
+      }
+    },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind",
+        "package",
+        "version",
+        "entry",
+        "export",
+        "licence",
+        "termsRef",
+        "integrity",
+        "sha256",
+        "path"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,60}$"
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "^(?:npm-function|fixture-function)$"
+        },
+        "package": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,60}$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "entry": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*\\.m?js$"
+        },
+        "export": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "licence": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "termsRef": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,60}$"
+        },
+        "integrity": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha512-[A-Za-z0-9+/]{86}==$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^scripts/fixtures/claim-check/[A-Za-z0-9._/-]+$"
+        }
+      }
+    },
+    "corpus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "sha256",
+        "cases",
+        "classes",
+        "authoredBy",
+        "boundary"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^(?:experiments/[a-z0-9-]+|scripts/fixtures/claim-check)/corpus\\.json$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "cases": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "classes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "authoredBy": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 600
+        },
+        "boundary": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1200
+        }
+      }
+    },
+    "metric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "text"
+      ],
+      "properties": {
+        "id": {
+          "const": "parses-to-an-accepted-value"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 1200
+        }
+      }
+    },
+    "thresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "heldAtLeast",
+        "refutedBelow",
+        "classHeldAtLeast",
+        "classRefutedAtMost"
+      ],
+      "properties": {
+        "heldAtLeast": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "refutedBelow": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "classHeldAtLeast": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "classRefutedAtMost": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "held",
+        "refuted",
+        "inconclusive"
+      ],
+      "properties": {
+        "held": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 800
+        },
+        "refuted": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 800
+        },
+        "inconclusive": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 800
+        }
+      }
+    },
+    "stopRule": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 1500
+    },
+    "spendEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "modelCalls",
+        "paidServices",
+        "text"
+      ],
+      "properties": {
+        "modelCalls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "paidServices": {
+          "const": "none"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 800
+        }
+      }
+    },
+    "runner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "machineClass",
+        "image",
+        "network",
+        "text"
+      ],
+      "properties": {
+        "machineClass": {
+          "const": "ubuntu-latest"
+        },
+        "image": {
+          "type": "string",
+          "pattern": "^node:22-slim@sha256:[0-9a-f]{64}$"
+        },
+        "network": {
+          "const": "none"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1200
+        }
+      }
+    },
+    "doesNotEstablish": {
+      "type": "string",
+      "minLength": 40,
+      "maxLength": 2000
+    },
+    "prediction": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 1200
+    }
+  }
+}

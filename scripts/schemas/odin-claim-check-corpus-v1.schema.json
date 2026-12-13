@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://odin-labs-ai.github.io/odin-rnd/schemas/odin-claim-check-corpus-v1.schema.json",
+  "title": "odin-claim-check-corpus v1: the frozen test set of one claim check",
+  "description": "The classes the quoted claim lists, and the cases: an input and the JSON values that count as fixed. Frozen by sha256 in the pre-registration.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "check",
+    "note",
+    "classes",
+    "cases"
+  ],
+  "properties": {
+    "format": {
+      "const": "odin-claim-check-corpus"
+    },
+    "version": {
+      "const": 1
+    },
+    "check": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{2,40}$"
+    },
+    "note": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 2000
+    },
+    "classes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "claimLine"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{1,40}$"
+          },
+          "claimLine": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "class",
+          "input",
+          "accept"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,20}$"
+          },
+          "class": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{1,40}$"
+          },
+          "input": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "accept": {
+            "type": "array",
+            "minItems": 1
+          }
+        }
+      }
+    }
+  }
+}

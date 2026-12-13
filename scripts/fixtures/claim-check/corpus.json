@@ -1,0 +1,84 @@
+{
+  "format": "odin-claim-check-corpus",
+  "version": 1,
+  "check": "fixture-stub",
+  "note": "An authored fixture corpus for the kit tests: six cases in two classes. Not a test set for any real tool.",
+  "classes": [
+    {
+      "id": "single-quotes",
+      "claimLine": "Replace single quotes with double quotes"
+    },
+    {
+      "id": "trailing-commas",
+      "claimLine": "Strip trailing commas"
+    }
+  ],
+  "cases": [
+    {
+      "id": "t1",
+      "class": "trailing-commas",
+      "input": "[1, 2, 3,]",
+      "accept": [
+        [
+          1,
+          2,
+          3
+        ]
+      ]
+    },
+    {
+      "id": "t2",
+      "class": "trailing-commas",
+      "input": "{\"a\": 1,}",
+      "accept": [
+        {
+          "a": 1
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "class": "trailing-commas",
+      "input": "{\"a\": [1,], \"b\": 2,}",
+      "accept": [
+        {
+          "a": [
+            1
+          ],
+          "b": 2
+        }
+      ]
+    },
+    {
+      "id": "q1",
+      "class": "single-quotes",
+      "input": "{'name': 'Ada'}",
+      "accept": [
+        {
+          "name": "Ada"
+        }
+      ]
+    },
+    {
+      "id": "q2",
+      "class": "single-quotes",
+      "input": "['a', 'b']",
+      "accept": [
+        [
+          "a",
+          "b"
+        ]
+      ]
+    },
+    {
+      "id": "q3",
+      "class": "single-quotes",
+      "input": "{\"k\": 'v'}",
+      "accept": [
+        {
+          "k": "v"
+        }
+      ]
+    }
+  ]
+}
