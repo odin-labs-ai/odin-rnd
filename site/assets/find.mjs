@@ -190,6 +190,17 @@ export function groupResults(matches) {
   return groups;
 }
 
+/** Show identical descriptions once per result and keep every entry’s metadata. */
+export function detailEntries(group) {
+  const seen = new Set();
+  return group.map(entry => {
+    const key = JSON.stringify([entry.title, entry.date, entry.summary]);
+    if (seen.has(key)) return { ...entry, summary: '' };
+    seen.add(key);
+    return entry;
+  });
+}
+
 // ---------------------------------------------------------------- browser wiring
 
 function newestFirst(a, b) {
@@ -354,7 +365,7 @@ function init(doc, win) {
       details.append(summary);
 
       const entries = element(doc, 'ul', { class: 'find-records' });
-      for (const entry of group) {
+      for (const entry of detailEntries(group)) {
         const record = element(doc, 'li');
         record.append(metadata(entry));
         if (entry.title !== item.title) record.append(element(doc, 'strong', {}, entry.title));

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  filter, paramsFromSearch, searchFromParams, cleanParams, isEmpty, normalize, numberLabel, safeHref, facetValues, monthLabel, KEYS, topicLabels, resultPage, groupResults, RESULT_PAGE_SIZE,
+  filter, paramsFromSearch, searchFromParams, cleanParams, isEmpty, normalize, numberLabel, safeHref, facetValues, monthLabel, KEYS, topicLabels, resultPage, groupResults, detailEntries, RESULT_PAGE_SIZE,
 } from '../site/assets/find.mjs';
 import { hrefOnSite } from './site-index.mjs';
 
@@ -102,6 +102,18 @@ test('group matching entries by exact destination and keep every matching amendm
   assert.deepEqual(groupResults(filter(source, {})), [[amendment, note], [anchor]]);
   assert.deepEqual(groupResults(filter(source, { stage: ['amendment'] })), [[amendment]]);
   assert.deepEqual(groupResults(filter(source, { q: 'absent' })), []);
+});
+
+test('details show exact text once and retain each matching entry', () => {
+  const tool = Object.freeze({ ...items[4], date: '2026-12-09', summary: 'A tool description and its limit.' });
+  const update = Object.freeze({ ...tool, id: 'update-tool', type: 'update', stage: 'tool' });
+  const later = { ...update, id: 'update-later', date: '2026-12-12' };
+  const retitled = { ...update, id: 'update-retitled', title: 'A distinct title' };
+  const corrected = { ...update, id: 'update-corrected', summary: 'A revised description.' };
+  const group = [tool, update, later, retitled, corrected];
+  const [matchingUpdates] = groupResults(filter(group, { q: 'a tool description', type: ['update'], date: '2026-12' }));
+  assert.deepEqual(detailEntries(group), [tool, { ...update, summary: '' }, later, retitled, corrected]);
+  assert.deepEqual(detailEntries(matchingUpdates), [update, later, retitled]);
 });
 
 test('an entry whose destination fails safeHref is left out of the results and never rendered as a link', () => {
