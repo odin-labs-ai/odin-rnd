@@ -78,6 +78,19 @@ export function quantile(xs, q) {
   return s[Math.min(s.length - 1, Math.max(0, Math.ceil(q * s.length) - 1))];
 }
 
+/** Counts of the failed calls by class: the HTTP status ("401", "402", "429", ...), "200-no-content" for a 200
+ * without a message, or the thrown error's name ("TimeoutError", "TypeError"). Keys are sorted; the key, never a
+ * response body, is recorded, so a failure is diagnosable from the published record alone. */
+export function errorClasses(calls) {
+  const out = {};
+  for (const c of calls) {
+    if (c.ok) continue;
+    const k = c.status == null ? String(c.error || 'error') : c.status === 200 ? '200-no-content' : String(c.status);
+    out[k] = (out[k] || 0) + 1;
+  }
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
 /** Aggregates of one broker's calls for one model. */
 export function summarise(calls) {
   const ok = calls.filter(c => c.ok);
@@ -88,6 +101,7 @@ export function summarise(calls) {
     ok: ok.length,
     status5xx: calls.filter(c => c.status >= 500).length,
     otherErrors: calls.filter(c => !c.ok && !(c.status >= 500)).length,
+    errorClasses: errorClasses(calls),
     servedMismatch: ok.filter(c => c.servedMatches === false).length,
     servedModels: [...new Set(ok.map(c => c.servedModel).filter(Boolean))].sort(),
     latencyMsP50: quantile(lat, 0.5),

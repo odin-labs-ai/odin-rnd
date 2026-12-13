@@ -107,6 +107,17 @@ test('summaries never invent a cost', () => {
   assert.equal(s.status5xx, 0);
 });
 
+test('a failed call is recorded by its class, so a 0/N week names its cause', () => {
+  const s = summarise([
+    { ok: true, status: 200, latencyMs: 10, servedMatches: true },
+    { ok: false, status: 401 }, { ok: false, status: 401 }, { ok: false, status: 402 },
+    { ok: false, status: 200 }, { ok: false, status: null, error: 'TimeoutError' }, { ok: false, status: 503 },
+  ]);
+  assert.deepEqual(s.errorClasses, { '200-no-content': 1, '401': 2, '402': 1, '503': 1, TimeoutError: 1 });
+  assert.equal(Object.values(s.errorClasses).reduce((a, b) => a + b, 0), s.attempted - s.ok);
+  assert.deepEqual(summarise([{ ok: true, status: 200, latencyMs: 5 }]).errorClasses, {});
+});
+
 test('a broker is named only when the terms record allows it; otherwise it gets a letter', () => {
   const brokers = ['openrouter', 'eurouter', 'requesty'];
   assert.deepEqual(displayNames(brokers, null), { openrouter: 'Broker A', eurouter: 'Broker B', requesty: 'Broker C' });
