@@ -6,8 +6,8 @@
 // from the Labs index's own lists (scripts/labs.mjs, scripts/lab-tiles.mjs), notes from site/journal/, updates from
 // site/data/updates.json and tools from site/projects/. The only hand-curated words are the topic map
 // (site/data/find-topics.json), the outcomes (site/data/find-outcomes.json) and the short titles of experiments whose
-// frozen title is longer than an index title may be (site/data/find-titles.json, which scripts/updates.mjs also reads for
-// those experiments' updates); an outcome is never inferred from text.
+// frozen title is longer than an index title may be (site/data/find-titles.json, which the updates feed's generator also reads
+// for those experiments' updates); an outcome is never inferred from text.
 //
 // buildIndex() is pure: it takes the already-read sources and returns the items, or throws on anything it cannot
 // place (an item with no topic, an unknown topic word, an outcome whose phrase its status no longer states, an
@@ -33,7 +33,7 @@ export const TOPICS_PATH = 'site/data/find-topics.json';
 export const OUTCOMES_PATH = 'site/data/find-outcomes.json';
 // A frozen record's title cannot be edited, and an index title is at most ITEM_SCHEMA's title maxLength. An experiment
 // whose frozen title is longer gets a short title here, used by its experiment item in the index and by the updates
-// about it (scripts/updates.mjs writes it into the feed, so Find still shows each update's own title in full); the home
+// about it (the updates feed's generator writes it into the feed, so Find still shows each update's own title in full); the home
 // ledger and the record page keep the frozen title.
 export const TITLES_PATH = 'site/data/find-titles.json';
 const MAX_TITLE = ITEM_SCHEMA.properties.title.maxLength;
