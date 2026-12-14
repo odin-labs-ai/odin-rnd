@@ -1,10 +1,15 @@
 // The claim-check receipt page (docs/claim-checks.md): one page per check, built from its pre-registration and its run
 // record, and refused unless it passes the same screens as a results lab.
 //
-//   - the record must be an honest run of the pre-registration (scripts/claim-check.mjs recordProblems);
+//   - the pre-registration is checked again (its schema, its pin and the sha256 of the corpus bytes), and the record
+//     must be an honest counted run of it (scripts/claim-check.mjs recordProblems, counted: for a real tool, the
+//     record's own runner, machine class, image and network fields must be the pre-registered ones; that is what the
+//     record says, not proof of where it ran);
 //   - a real tool is named next to its numbers only when its licence reading in site/data/claim-checks/tool-terms.json
-//     allows it, by the provider-terms rule (scripts/provider-terms.mjs refusal(); nothing passes while the reading's
-//     lab-owner review is open; the code does not check who read the licence);
+//     is about that package and version and allows it, by the provider-terms rule (scripts/provider-terms.mjs
+//     refusal()). Nothing passes while the reading's lab-owner review is open. With the review cleared, a read passes
+//     only when readBy is human, or agent-browser-verbatim with the text's sha256; an agent read of a local file or a
+//     second-hand read never passes. The code cannot verify that a read marked human was made by a human;
 //   - the page goes through the lab kit's page screen (pageLeaks: restricted names, places, money, emails, paths,
 //     links, credentials, and any hash the record does not hold), the leak gate's own machine patterns
 //     (scripts/leak-gate.mjs scanText, with no term set: the protected-term half needs the repository secret and runs
@@ -16,29 +21,37 @@
 // A fixture record (an authored stub run on an authored corpus) builds a page that says so at the top and in the kit's
 // fixture box: "Fixture, not a result".
 //
-//   node scripts/claim-check-page.mjs --proof <proof.json> --record <record.json> --out <index.html> [--terms <file>]
+//   node scripts/claim-check-page.mjs --proof <proof.json> --record <record.json> --out <index.html>
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { box, decode, escape, pageLeaks, recordHashes, shownText } from './lab-kit.mjs';
-import { MONEY_ON_A_PAGE, loadCorpus, loadProof, recordProblems, sha256 } from './claim-check.mjs';
+import { MONEY_ON_A_PAGE, REPO_ROOT, TERMS_FILE, loadCorpus, loadProof, preregProblems, recordProblems, sha256 } from './claim-check.mjs';
 import { scanText } from './leak-gate.mjs';
 import { refusal, validateTerms } from './provider-terms.mjs';
 
-export const TERMS_FILE = 'site/data/claim-checks/tool-terms.json';
+export { TERMS_FILE };
 export const LABEL = "Check your tool's claim";
 const REPO = 'https://github.com/odin-labs-ai/odin-rnd';
 // The leak gate's machine patterns alone: an empty term set, so only home paths, private and loopback addresses and
 // token shapes can hit, read the gate's own way (as written, decoded, untagged).
 const NO_TERMS = { salt: 'claim-check-page-patterns-only', kinds: new Map(), heads: new Set() };
 
-/** Why the tool may not be named next to its numbers (empty when it may). The fixture is ours and needs no reading. */
+/**
+ * Why the tool may not be named next to its numbers (empty when it may). The reading must be about this tool, package
+ * and version: a reading of another version authorises nothing. The fixture is ours and needs no reading.
+ */
 export function termsProblems(proof, termsPath = TERMS_FILE) {
   if (proof.fixture) return [];
   const terms = JSON.parse(readFileSync(termsPath, 'utf8'));
   const errors = validateTerms({ enums: terms.enums, providers: terms.tools });
   if (errors.length) return errors.map(e => `${termsPath}: ${e}`);
-  const why = refusal(terms.tools[proof.tool.termsRef]);
+  const entry = Object.hasOwn(terms.tools, proof.tool.termsRef) ? terms.tools[proof.tool.termsRef] : null;
+  const t = proof.tool;
+  if (entry && (entry.name !== t.name || entry.package !== t.package || entry.version !== t.version)) {
+    return [`the tool's terms reading ${t.termsRef} is about ${entry.name} (${entry.package} ${entry.version}), not ${t.name} (${t.package} ${t.version})`];
+  }
+  const why = refusal(entry);
   return why ? [`the tool's terms reading does not allow naming ${proof.tool.name} next to a number: ${why}`] : [];
 }
 
@@ -136,7 +149,7 @@ export function renderPage({ proof, proofSha256, corpus, record }) {
       <div class="company-section-heading"><h2 id="again-title">Run it again.</h2><p>Node 22 and Docker. The cases run in the pinned image with no network.</p></div>
       <div class="company-prose">
         ${rerunBlock(proof.slug)}
-        <p>It prints the recordHash: ${full(record.recordHash)}. That is the sha256 of the canonical JSON (keys sorted, no white space) of what ran and what it found: the format, version, check, fixture flag, command, the four inputs by sha256 and the result. Where and when it ran are left out, so the same run on another machine gives the same hash.</p>
+        <p>It prints the recordHash: ${full(record.recordHash)}. That is the sha256 of the canonical JSON (keys sorted, no white space) of what ran and what it found: the format, version, check, fixture flag, command, the four inputs by sha256 and the result, case by case. Where and when it ran are left out of the hash, so a run that computes the same thing on another machine should give the same hash: a prediction, which the repeat run checks.</p>
         ${repeated}
       </div>
     </section>
@@ -163,14 +176,19 @@ export function pageProblems(html, { proofPath, record }) {
   return problems;
 }
 
-/** The screened page for one check: throws, with every reason, when the record, the terms reading or a screen refuses. */
-export function buildPage({ proofPath, record, termsPath = TERMS_FILE }) {
+/**
+ * The screened page for one check: throws, with every reason, when the pre-registration, the record, the terms reading
+ * or a screen refuses. `root` is the checkout the corpus, and the runner files at the record's commit, are read from.
+ */
+export function buildPage({ proofPath, record, termsPath = TERMS_FILE, root = REPO_ROOT }) {
   const { proof, bytes } = loadProof(proofPath);
-  const refused = recordProblems(record, { proofPath });
+  const pre = preregProblems(proof, { file: proofPath, root });
+  if (pre.length) throw new Error(`claim-check page: the pre-registration is refused:\n  ${pre.join('\n  ')}`);
+  const refused = recordProblems(record, { proofPath, root, counted: true });
   if (refused.length) throw new Error(`claim-check page: the record is refused:\n  ${refused.join('\n  ')}`);
   const terms = termsProblems(proof, termsPath);
   if (terms.length) throw new Error(`claim-check page: ${terms.join('; ')}`);
-  const { corpus } = loadCorpus(proof);
+  const { corpus } = loadCorpus(proof, root);
   const html = renderPage({ proof, proofSha256: sha256(bytes), corpus, record });
   const problems = pageProblems(html, { proofPath, record });
   if (problems.length) throw new Error(`claim-check page: refused by the screens:\n  ${problems.join('\n  ')}`);
@@ -181,9 +199,9 @@ if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const flag = name => { const i = args.indexOf(`--${name}`); return i < 0 ? undefined : args[i + 1]; };
   const proofPath = flag('proof'), recordPath = flag('record'), out = flag('out');
-  if (!proofPath || !recordPath || !out) { console.error('usage: node scripts/claim-check-page.mjs --proof <proof.json> --record <record.json> --out <index.html> [--terms <file>]'); process.exit(2); }
+  if (!proofPath || !recordPath || !out) { console.error('usage: node scripts/claim-check-page.mjs --proof <proof.json> --record <record.json> --out <index.html>'); process.exit(2); }
   try {
-    const html = buildPage({ proofPath, record: JSON.parse(readFileSync(recordPath, 'utf8')), termsPath: flag('terms') ?? TERMS_FILE });
+    const html = buildPage({ proofPath, record: JSON.parse(readFileSync(recordPath, 'utf8')) });
     mkdirSync(dirname(resolve(out)), { recursive: true });
     writeFileSync(out, html);
     console.log(`claim-check page written (${html.length} bytes), screened`);

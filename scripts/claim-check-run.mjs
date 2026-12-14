@@ -5,12 +5,17 @@
 // pinned image with `docker run --network none`.
 //
 //   node scripts/claim-check-run.mjs --proof <proof.json> --tool <dir> --out <record.json>
-//        --runner github-hosted|laptop|elsewhere --commit <40 hex> [--image <pinned image>] [--network none]
+//        --runner github-hosted|laptop|elsewhere --commit <40 hex> --run-id <digits> [--run-attempt <n>]
+//        [--image <pinned image>] [--network none]
 //     run the cases here (the container's own command) and write the record
-//   node scripts/claim-check-run.mjs --reproduce <slug> [--out <record.json>]
+//   node scripts/claim-check-run.mjs --reproduce <slug> [--out <record.json>] [--run-id <digits> --run-attempt <n>]
 //     the whole check from a clone: fetch the pinned package (npm pack; the fixture needs no fetch), verify its
 //     integrity and its pin, run the cases in the pinned image with no network, print the recordHash, and compare it
-//     with the committed record when there is one
+//     with the committed record when there is one. In the workflow the run id and attempt are the workflow run's own
+//     (GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT); a run elsewhere is identified by its start time in milliseconds
+//   node scripts/claim-check-run.mjs --verify-tool <slug>
+//     no counted run: fetch the pinned package and check its integrity, its file pin, its name and version and the
+//     quoted claim in its source file
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,19 +29,36 @@ import {
 } from './claim-check.mjs';
 
 /**
- * Run one check: returns { result, inputs, wallSeconds }. Throws, before any case runs, when the pre-registration is
- * refused, the tool is not the pinned one or the quoted claim is not in its source file.
+ * Every way the tool folder is not the pinned package (empty when it is): its file pin, the name and version in its
+ * package.json, and the claim's source file by sha256 with the quoted claim in it. The runner and --verify-tool (the
+ * pull request's own CI, before the merge) both apply it.
+ */
+export function toolProblems(proof, toolDir) {
+  const problems = [];
+  let tree = null;
+  try { tree = treeSha256(toolDir); } catch (e) { problems.push(e.message); }
+  if (tree !== null && tree !== proof.tool.sha256) problems.push(`${toolDir} is not the pinned tool (sha256 ${tree}, pinned ${proof.tool.sha256})`);
+  let pkg = null;
+  try { pkg = JSON.parse(readFileSync(join(toolDir, 'package.json'), 'utf8')); } catch (e) { problems.push(`the tool's package.json cannot be read (${e.code ?? e.message})`); }
+  if (pkg && (pkg.name !== proof.tool.package || pkg.version !== proof.tool.version)) problems.push(`the tool is ${pkg.name} ${pkg.version}, not ${proof.tool.package} ${proof.tool.version}`);
+  let source = null;
+  try { source = readFileSync(join(toolDir, proof.claim.source.file)); } catch (e) { problems.push(`the claim's source file cannot be read (${e.code ?? e.message})`); }
+  if (source && sha256(source) !== proof.claim.source.sha256) problems.push(`the claim's source file is not the pinned one (sha256 ${sha256(source)})`);
+  if (source && !source.toString('utf8').includes(proof.claim.source.quote)) problems.push('the quoted claim is not in the source file');
+  return problems;
+}
+
+/**
+ * Run one check: returns { result, inputs, wallSeconds, outcomes }. Throws, before any case runs, when the
+ * pre-registration is refused or the tool is refused (toolProblems).
  */
 export async function runCheck({ proofPath, toolDir, root = REPO_ROOT }) {
   const { proof, bytes } = loadProof(proofPath);
   const refused = preregProblems(proof, { file: proofPath, root });
   if (refused.length) throw new Error(`claim-check: the pre-registration is refused:\n  ${refused.join('\n  ')}`);
+  const toolRefused = toolProblems(proof, toolDir);
+  if (toolRefused.length) throw new Error(`claim-check: the tool is refused:\n  ${toolRefused.join('\n  ')}`);
   const tree = treeSha256(toolDir);
-  if (tree !== proof.tool.sha256) throw new Error(`claim-check: ${toolDir} is not the pinned tool (sha256 ${tree}, pinned ${proof.tool.sha256})`);
-  const pkg = JSON.parse(readFileSync(join(toolDir, 'package.json'), 'utf8'));
-  if (pkg.name !== proof.tool.package || pkg.version !== proof.tool.version) throw new Error(`claim-check: the tool is ${pkg.name} ${pkg.version}, not ${proof.tool.package} ${proof.tool.version}`);
-  const source = readFileSync(join(toolDir, proof.claim.source.file));
-  if (sha256(source) !== proof.claim.source.sha256 || !source.toString('utf8').includes(proof.claim.source.quote)) throw new Error('claim-check: the quoted claim is not in the pinned source file');
 
   const { corpus } = loadCorpus(proof, root);
   const fn = (await import(pathToFileURL(join(resolve(toolDir), proof.tool.entry)).href))[proof.tool.export];
@@ -57,7 +79,7 @@ export async function runCheck({ proofPath, toolDir, root = REPO_ROOT }) {
     return { class: k.id, fixed: mine.filter(c => outcomes.find(o => o.id === c.id).fixed).length, cases: mine.length };
   });
   const counts = { fixed: outcomes.filter(o => o.fixed).length, cases: outcomes.length, classes };
-  const result = { verdict: decide(proof.thresholds, counts), ...counts, outcomesSha256: sha256(canonical(outcomes)), modelCalls: 0 };
+  const result = { verdict: decide(proof.thresholds, counts), ...counts, outcomes, outcomesSha256: sha256(canonical(outcomes)), modelCalls: 0 };
   const inputs = [
     { role: 'corpus', sha256: proof.corpus.sha256 },
     { role: 'preregistration', sha256: sha256(bytes) },
@@ -68,14 +90,14 @@ export async function runCheck({ proofPath, toolDir, root = REPO_ROOT }) {
 }
 
 /** The record of one run: the hash core, then where and when (left out of the hash). */
-export function writeRecord({ run, proof, runner, image = null, network = 'not-isolated', commit, ranAt, replicatedOn = [], differedOn = [] }) {
+export function writeRecord({ run, proof, runner, image = null, network = 'not-isolated', commit, runId, runAttempt = 1, ranAt, replicatedOn = [], differedOn = [] }) {
   const record = {
     format: RECORD_FORMAT, version: 1, check: proof.slug, fixture: proof.fixture, command: COMMAND,
     inputs: run.inputs, result: run.result,
   };
   return {
     ...record, recordHash: recordHash(record), runner, machineClass: CLASS_OF[runner], image, network,
-    commit: { sha: commit }, ranAt, wallSeconds: run.wallSeconds, replicatedOn, differedOn,
+    commit: { sha: commit }, run: { id: String(runId), attempt: runAttempt }, ranAt, wallSeconds: run.wallSeconds, replicatedOn, differedOn,
   };
 }
 
@@ -104,9 +126,18 @@ export function fetchTool(proof, dir) {
   }
 }
 
+/** The run id and attempt a run is told apart by: the workflow run's own, or, off GitHub, the start time in ms. */
+export function runIdentity({ runId, runAttempt, env = process.env, nowMs = Date.now() } = {}) {
+  const id = runId ?? (env.GITHUB_ACTIONS === 'true' ? env.GITHUB_RUN_ID : String(nowMs));
+  const attempt = Number(runAttempt ?? (env.GITHUB_ACTIONS === 'true' ? env.GITHUB_RUN_ATTEMPT : 1));
+  if (!/^[0-9]{1,20}$/.test(id ?? '') || !Number.isInteger(attempt) || attempt < 1) throw new Error('claim-check: a run needs a run id (digits) and an attempt (1 or more)');
+  return { runId: id, runAttempt: attempt };
+}
+
 /** The whole check from a clone, in the pinned image with no network. Returns the record. */
-export function reproduce(slug, { out } = {}) {
+export function reproduce(slug, { out, runId, runAttempt } = {}) {
   if (!/^[a-z0-9][a-z0-9-]{2,40}$/.test(slug)) throw new Error('claim-check: not a check slug');
+  const id = runIdentity({ runId, runAttempt });
   const proofPath = proofPathOf(slug);
   const { proof } = loadProof(join(REPO_ROOT, proofPath));
   const refused = preregProblems(proof, { file: join(REPO_ROOT, proofPath) });
@@ -123,7 +154,7 @@ export function reproduce(slug, { out } = {}) {
     run('docker', ['run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp',
       '-v', `${REPO_ROOT}:/w:ro`, '-v', `${resolve(toolDir)}:/tool:ro`, '-v', `${join(work, 'out')}:/out`, '-w', '/w', image,
       'node', 'scripts/claim-check-run.mjs', '--proof', proofPath, '--tool', '/tool', '--out', '/out/record.json',
-      '--runner', runner, '--commit', commit, '--image', image, '--network', 'none']);
+      '--runner', runner, '--commit', commit, '--run-id', id.runId, '--run-attempt', String(id.runAttempt), '--image', image, '--network', 'none']);
     const record = JSON.parse(readFileSync(join(work, 'out', 'record.json'), 'utf8'));
     const problems = recordProblems(record, { proofPath: join(REPO_ROOT, proofPath) });
     if (problems.length) throw new Error(`claim-check: the run's record is refused:\n  ${problems.join('\n  ')}`);
@@ -139,7 +170,7 @@ if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
   const flag = name => { const i = args.indexOf(`--${name}`); return i < 0 ? undefined : args[i + 1]; };
   try {
     if (flag('verify-tool')) {
-      // No counted run: fetch the pinned package, check its registry integrity and its file pin, and stop.
+      // No counted run: fetch the pinned package, check its registry integrity and toolProblems, and stop.
       const slug = flag('verify-tool');
       if (!/^[a-z0-9][a-z0-9-]{2,40}$/.test(slug)) throw new Error('claim-check: not a check slug');
       const { proof } = loadProof(join(REPO_ROOT, proofPathOf(slug)));
@@ -147,14 +178,14 @@ if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
       const dir = mkdtempSync(join(tmpdir(), 'claim-check-verify-'));
       try {
         const { tarballSha256 } = fetchTool(proof, join(dir, 'tool'));
-        const tree = treeSha256(join(dir, 'tool'));
-        if (tree !== proof.tool.sha256) throw new Error(`claim-check: the unpacked package is not the pinned tool (sha256 ${tree})`);
-        console.log(`${slug}: ${proof.tool.package} ${proof.tool.version} matches its registry integrity and its file pin (tarball sha256 ${tarballSha256})`);
+        const refused = toolProblems(proof, join(dir, 'tool'));
+        if (refused.length) throw new Error(`claim-check: the fetched package is refused:\n  ${refused.join('\n  ')}`);
+        console.log(`${slug}: ${proof.tool.package} ${proof.tool.version} matches its registry integrity, its file pin, its name and version, and its source file holds the quoted claim (tarball sha256 ${tarballSha256})`);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
     } else if (flag('reproduce')) {
-      const record = reproduce(flag('reproduce'), { out: flag('out') });
+      const record = reproduce(flag('reproduce'), { out: flag('out'), runId: flag('run-id'), runAttempt: flag('run-attempt') });
       console.log(`recordHash ${record.recordHash}`);
       const committed = recordPathOf(join(REPO_ROOT, proofPathOf(flag('reproduce'))));
       if (existsSync(committed)) {
@@ -164,15 +195,15 @@ if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
       }
     } else {
       const proofPath = flag('proof'), toolDir = flag('tool'), out = flag('out');
-      const runner = flag('runner'), commit = flag('commit');
-      if (!proofPath || !toolDir || !out || !(runner in CLASS_OF) || !/^[0-9a-f]{40}$/.test(commit ?? '')) {
-        console.error('usage: node scripts/claim-check-run.mjs --proof <proof.json> --tool <dir> --out <record.json> --runner github-hosted|laptop|elsewhere --commit <40 hex> [--image <image>] [--network none] | --reproduce <slug> [--out <record.json>]');
+      const runner = flag('runner'), commit = flag('commit'), runId = flag('run-id'), runAttempt = Number(flag('run-attempt') ?? 1);
+      if (!proofPath || !toolDir || !out || !(runner in CLASS_OF) || !/^[0-9a-f]{40}$/.test(commit ?? '') || !/^[0-9]{1,20}$/.test(runId ?? '') || !Number.isInteger(runAttempt) || runAttempt < 1) {
+        console.error('usage: node scripts/claim-check-run.mjs --proof <proof.json> --tool <dir> --out <record.json> --runner github-hosted|laptop|elsewhere --commit <40 hex> --run-id <digits> [--run-attempt <n>] [--image <image>] [--network none] | --reproduce <slug> [--out <record.json>] [--run-id <digits> --run-attempt <n>] | --verify-tool <slug>');
         process.exit(2);
       }
       const ranAt = now();
       const runResult = await runCheck({ proofPath, toolDir });
       const { proof } = loadProof(proofPath);
-      const record = writeRecord({ run: runResult, proof, runner, image: flag('image') ?? null, network: flag('network') === 'none' ? 'none' : 'not-isolated', commit, ranAt });
+      const record = writeRecord({ run: runResult, proof, runner, image: flag('image') ?? null, network: flag('network') === 'none' ? 'none' : 'not-isolated', commit, runId, runAttempt, ranAt });
       mkdirSync(dirname(resolve(out)), { recursive: true });
       writeFileSync(out, `${JSON.stringify(record, null, 2)}\n`);
       console.log(`${relative(process.cwd(), resolve(out)) || out}: ${record.result.verdict}, ${record.result.fixed} of ${record.result.cases} fixed, recordHash ${record.recordHash}`);

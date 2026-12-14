@@ -1,0 +1,15 @@
+{
+ "$comment": "The files whose bytes the runner role of a claim-check record pins (docs/claim-checks.md): every module the runner imports (scripts/claim-check-run.mjs, scripts/claim-check.mjs and what they import, in turn), the three claim-check schemas and this list. A record is checked against this list as it was at the record's commit, read with git show, so a later change to the list neither invalidates an older record nor validates one. scripts/claim-check.test.mjs checks that the list covers the runner's whole import graph.",
+ "files": [
+  "scripts/claim-check-run.mjs",
+  "scripts/claim-check-runner-files.json",
+  "scripts/claim-check.mjs",
+  "scripts/json-schema-lite.mjs",
+  "scripts/lab-dispatch-publish.mjs",
+  "scripts/lab-kit.mjs",
+  "scripts/lab-record.mjs",
+  "scripts/schemas/odin-claim-check-corpus-v1.schema.json",
+  "scripts/schemas/odin-claim-check-record-v1.schema.json",
+  "scripts/schemas/odin-claim-check-v1.schema.json"
+ ]
+}

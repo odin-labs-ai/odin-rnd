@@ -80,6 +80,13 @@ test('a results-lab builder without the kit, or reaching past it to the publishe
   }
 });
 
+test('every no-money rule of the lab bar holds one pattern: the blueprint cannot share one, so this test holds the copies equal', () => {
+  const bar = JSON.parse(readFileSync(join(root, BAR.blueprint), 'utf8'));
+  const money = bar.constraints.filter(c => /^no-money-figure-/.test(c.id));
+  assert.deepEqual(money.map(c => c.id).sort(), ['no-money-figure-in-a-claim-check-record', 'no-money-figure-in-a-committed-claim-check-record', 'no-money-figure-in-a-lab-record', 'no-money-figure-on-a-claim-check-page', 'no-money-figure-on-a-lab-page']);
+  assert.equal(new Set(money.map(c => c.pattern)).size, 1, 'one pattern in every copy');
+});
+
 test('a money figure on a lab page or in a lab record is refused', () => {
   const page = 'site/labs/rogue/index.html', record = 'site/data/labs/rogue/record.json';
   const dir = copyOf(['site/labs', 'site/data/labs', '.github/workflows']);
@@ -108,6 +115,14 @@ test('a money figure on a claim-check page or in a claim-check record is refused
     }
     for (const price of ['$0.30', '\\u00240.30', '\\u20ac4']) {
       refuses(dir, BAR, record, s => `${s}\n"price": "${price}"\n`, 'no-money-figure-in-a-claim-check-record');
+    }
+    // A counted run's record is committed beside its pre-registration (docs/claim-checks.md), not under site/data.
+    const committed = 'experiments/planted-check/record.json';
+    mkdirSync(join(dir, 'experiments/planted-check'), { recursive: true });
+    writeFileSync(join(dir, committed), '{\n  "format": "odin-claim-check-record",\n  "version": 1\n}\n');
+    assert.equal(grade(dir, BAR).verdict, 'pass', 'a committed record without money passes');
+    for (const price of ['$0.30', '\\u00240.30', '\\u20ac4', 'USD 2']) {
+      refuses(dir, BAR, committed, s => s.replace('"version": 1', () => `"version": 1,\n  "note": "${price}"`), 'no-money-figure-in-a-committed-claim-check-record');
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
