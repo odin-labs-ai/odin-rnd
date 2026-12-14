@@ -1,8 +1,10 @@
 # EXP 028's daily tamper control (experiments/forward-reproducibility-bound/preregistration.json). Runs the frozen
 # analyse.mjs's --tamper-check (a one-byte flip of this record's own committed bytes must keep reading DIFFERENT)
-# and --window-snapshot (today's coverage of the four labs' own published runs[]; fails only on a real BROKEN lab,
-# never on a mere gap). No model call, no secret, no install step; the only network use is the checkout and the artifact upload. Never commits:
-# results.json is written only as a build artifact, for a human to read, not pushed back to any branch.
+# and --window-snapshot (today's coverage of the four labs' own published runs[]; fails on a real BROKEN lab or a lab
+# record it cannot read, never on a mere gap). No model call, no secret, no install step. Network use: the checkout,
+# setup-node (which may download Node 22 when the runner does not have it) and the artifact upload. Effects: the
+# snapshot is written to snapshot.txt and to this job's summary, and results.json is uploaded as a build artifact.
+# Never commits: nothing is pushed back to any branch.
 name: EXP 028 tamper control
 on:
   schedule:
@@ -33,7 +35,7 @@ jobs:
           node-version: '22'
       - name: Daily tamper control (must flip to DIFFERENT)
         run: node experiments/forward-reproducibility-bound/analyse.mjs --tamper-check
-      - name: Today's window snapshot (fails only on a real BROKEN lab, never on a gap)
+      - name: Today's window snapshot (fails on a BROKEN lab or an unreadable lab record, never on a gap)
         # bash with pipefail: a BROKEN lab must fail the step, not be hidden by tee's own exit code.
         shell: bash
         run: |
