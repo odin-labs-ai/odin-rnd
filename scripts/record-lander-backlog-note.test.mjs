@@ -158,11 +158,17 @@ test('the note states the plan commit, the capture fetch and the publishing pull
 
   // The commit is the freeze commit the frozen records themselves name.
   const freeze = /freeze commit ([0-9a-f]{7,40})/.exec(readFileSync('experiments/record-lander-backlog/erratum-01.json', 'utf8'));
-  assert.ok(freeze && (committed[1].startsWith(freeze[1]) || freeze[1].startsWith(committed[1])), `the note's commit ${committed[1]} is the frozen records' freeze commit`);
-  // Where the checkout holds that commit (a shallow CI checkout does not), its committer time must be the one stated.
-  let commitTime = null;
-  try { commitTime = execFileSync('git', ['log', '-1', '--format=%cI', committed[1]], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch {}
-  if (commitTime) assert.equal(new Date(commitTime).toISOString(), new Date(committed[2]).toISOString(), 'the stated commit time is git\'s own');
+  assert.equal(committed[1], 'b2e0c448', 'the note names the freeze commit by its observed abbreviation, exactly');
+  assert.ok(freeze && committed[1].startsWith(freeze[1]), `the note's commit ${committed[1]} is the frozen records' freeze commit ${freeze && freeze[1]}`);
+  // In a full checkout the commit must resolve and its committer time must be the one stated; only a shallow CI
+  // checkout (which does not hold the commit) may skip this, and it says so by being shallow.
+  const git = args => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  let shallow = true;
+  try { shallow = git(['rev-parse', '--is-shallow-repository']) !== 'false'; } catch {}
+  if (!shallow) {
+    const commitTime = git(['log', '-1', '--format=%cI', `${committed[1]}^{commit}`]);
+    assert.equal(new Date(commitTime).toISOString(), new Date(committed[2]).toISOString(), 'the stated commit time is git\'s own');
+  }
 
   // The fetch time is the capture's, not retyped.
   assert.equal(fetched[1], capture.fetchedAt);
