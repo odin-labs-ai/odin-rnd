@@ -3,7 +3,7 @@
 // recipes come from the recorded report, EXP 004 from the committed Laya record, and every pre-registered experiment
 // from the pre-registration published under dist/data/<slug>/, so a new experiment or new results appear without an
 // edit here. The status sentence is copied from the built home page's field-note row, after every qualify step has run.
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { day } from './blueprint-floor-results-site.mjs';
 import { checkCopies, checkDist, checkLedgerEntry, repoBlob } from './ledger-publish.mjs';
 import { withheldBy } from './lab-pages.mjs';
@@ -59,6 +59,7 @@ const expNumber = id => Number(/^EXP (\d{3})$/.exec(id)?.[1] ?? NaN);
 export function ledgerEntries(html, report, dist = 'dist') {
   const rows = journalRows(html);
   const readDist = path => existsSync(`${dist}/${path}`) ? JSON.parse(readFileSync(`${dist}/${path}`, 'utf8')) : null;
+  readDist.exists = path => existsSync(`${dist}/${path}`) && statSync(`${dist}/${path}`).isFile();
   const entries = report.runs.map((run, index) => ({
     id: `EXP ${String(index + 1).padStart(3, '0')}`,
     title: run.title,
@@ -104,7 +105,8 @@ export function ledgerEntries(html, report, dist = 'dist') {
     // An amendment that withholds the results (results: 'withheld', EXP 015's amendment 01) replaces "no field note yet",
     // which would read as a result still to come; a field-note row, when there is one, still speaks for itself. With
     // withheld results nothing may publish a results.json.
-    // The same detector as the lab pages (numbered without gaps, the date required), so the two can never disagree.
+    // The same detector as the lab pages (every amendment-NN.json found, a numbering gap refused, a real calendar date
+    // required), so the two can never disagree.
     const withheld = withheldBy(readDist, slug);
     if (withheld && results) throw new Error(`Experiment ledger: ${id}'s ${withheld.file} withholds its results, but data/${slug}/results.json is published`);
     const status = row ? statusSentence(row.text)

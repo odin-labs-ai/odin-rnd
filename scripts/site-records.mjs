@@ -174,7 +174,7 @@ export function amendmentsBeside(sitePath, distDir = 'dist') {
   if (!existsSync(join(distDir, dir))) return [];
   return readdirSync(join(distDir, dir)).filter(name => /^amendment-\d{2}\.json$/.test(name)).sort().map(name => {
     const a = JSON.parse(readFileSync(join(distDir, dir, name), 'utf8'));
-    const date = [a.date, a.authoredOn].find(d => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '')) ?? null;
+    const date = [a.date, a.authoredOn].find(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d) ?? null;
     return { href: `${dir}/${name}`, label: `Amendment ${name.slice('amendment-'.length, -'.json'.length)}`, date, title: typeof a.title === 'string' ? a.title : null };
   });
 }

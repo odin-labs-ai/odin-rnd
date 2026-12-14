@@ -3,9 +3,11 @@
 // that its results are withheld.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { experiment, renderEvidence, renderProviderBrief, siteReader, withheldBy } from './lab-pages.mjs';
+import { experiment, isCalendarDate, renderEvidence, renderProviderBrief, siteReader, withheldBy } from './lab-pages.mjs';
 import { amendmentsBeside, renderRecordPage } from './site-records.mjs';
 import { BROKER_PATTERNS } from './provider-terms.mjs';
 
@@ -15,12 +17,45 @@ const pinned = file => readFileSync(file, 'utf8').trim().split(/\s+/)[0];
 const amendment = JSON.parse(readFileSync(`${dir}/amendment-01/amendment.json`, 'utf8'));
 const prereg = JSON.parse(readFileSync(`${dir}/preregistration.json`, 'utf8'));
 
-/** Every string anywhere in a JSON value. */
-const strings = (node, out = []) => {
-  if (typeof node === 'string') out.push(node);
-  else if (Array.isArray(node)) node.forEach(n => strings(n, out));
-  else if (node && typeof node === 'object') Object.values(node).forEach(n => strings(n, out));
+/** A key or token split into words, so a compound like viaOpenRouter, openrouterShare or orq_share reads as separate words. */
+const words = s => String(s).replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[_\-./:\d]+/g, ' ');
+
+/** Every key, string and number anywhere in a JSON value, with its JSON pointer: [{ at, kind, value }]. */
+const leaves = (node, at = '', out = []) => {
+  if (typeof node === 'string') out.push({ at, kind: 'string', value: node });
+  else if (typeof node === 'number') out.push({ at, kind: 'number', value: node });
+  else if (Array.isArray(node)) node.forEach((n, i) => leaves(n, `${at}/${i}`, out));
+  else if (node && typeof node === 'object') {
+    for (const [key, n] of Object.entries(node)) {
+      out.push({ at: `${at}/${key}`, kind: 'key', value: key });
+      leaves(n, `${at}/${key}`, out);
+    }
+  }
   return out;
+};
+
+// What in an amendment is not a measurement: its own number and schema version (by pointer, not by value), and inside
+// any text its dates, experiment ids, file names, hashes and the word sha256 (also as part of a key such as
+// preregistrationSha256).
+const NOT_MEASURED = new Map([['/schemaVersion', 'number'], ['/amendment', 'string']]);
+const strip = text => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, '').replace(/\bEXP \d{3}\b/g, '').replace(/\bamendment-\d{2}\b/g, '').replace(/\b[0-9a-f]{40,64}\b/g, '').replace(/sha256/gi, '');
+
+/** Every way `doc` could state a measurement or name a broker: a digit left in a key or a string, any number, a broker named in a key or a string. */
+const measurementsIn = doc => leaves(doc).flatMap(({ at, kind, value }) => {
+  const problems = [];
+  if (kind !== 'number') for (const [broker, pattern] of Object.entries(BROKER_PATTERNS)) if (pattern.test(value) || pattern.test(words(value))) problems.push(`${at} names ${broker}`);
+  if (NOT_MEASURED.get(at) === kind && (kind === 'number' ? Number.isInteger(value) : /^\d{2}$/.test(value))) return problems;
+  if (kind === 'number' || /\d/.test(strip(value))) problems.push(`${at} states a number: ${JSON.stringify(value)}`);
+  return problems;
+});
+
+/** Every entry under `root` that is not a real directory (files, and links of any kind), at any depth, as a sorted list of root-relative paths. */
+const filesUnder = root => readdirSync(root, { recursive: true }).map(String).filter(p => !lstatSync(join(root, p)).isDirectory()).map(p => relative(root, join(root, p)).split('\\').join('/')).sort();
+
+// The only files EXP 015 has, in the repository and on the site: the frozen record, its pin, its analysis, the amendment.
+const EXPECTED = {
+  [dir]: ['amendment-01/amendment.json', 'amendment-01/amendment.sha256', 'analyse.mjs', 'preregistration.json', 'preregistration.sha256'],
+  'site/data/telemetry-truth': ['amendment-01.json', 'preregistration.json'],
 };
 
 test('EXP 015 amendment 01 is pinned, copied to the site byte for byte, and leaves the frozen record unchanged', () => {
@@ -36,28 +71,129 @@ test('EXP 015 amendment 01 is pinned, copied to the site byte for byte, and leav
 });
 
 test('nothing measured in the window is committed or stated, and no broker is named', () => {
-  for (const where of [dir, 'site/data/telemetry-truth']) {
-    for (const name of readdirSync(where)) assert.ok(!/^(results|fleet)\.json$|^capture$|^runs/.test(name), `${where}/${name} would publish a result`);
+  // Exactly the expected files, at any depth: nothing such as amendment-01/rows.json or capture.jsonl beside them.
+  for (const [where, files] of Object.entries(EXPECTED)) assert.deepEqual(filesUnder(where), files, `${where} holds only the record, its pin, its analysis and the amendment`);
+  assert.deepEqual(measurementsIn(amendment), []);
+});
+
+test('the measurement scan reads keys and numbers, not only strings', () => {
+  assert.deepEqual(measurementsIn({ ...amendment, fleetRatio: 1.25 }), ['/fleetRatio states a number: 1.25']);
+  assert.deepEqual(measurementsIn({ ...amendment, changes: [{ ...amendment.changes[0], calls: 0 }] }), ['/changes/0/calls states a number: 0']);
+  assert.deepEqual(measurementsIn({ ...amendment, schemaVersion: 1.25 }), ['/schemaVersion states a number: 1.25'], 'the schema version is allowed only as a whole number');
+  assert.deepEqual(measurementsIn({ ...amendment, gapPct12: 'x' }), ['/gapPct12 states a number: "gapPct12"'], 'a digit in a key');
+  const [broker, pattern] = Object.entries(BROKER_PATTERNS)[0];
+  const name = [broker, broker.toLowerCase(), broker.toUpperCase()].find(n => pattern.test(n));
+  assert.ok(name, `a key spelled like ${broker} is matched by its pattern`);
+  const named = measurementsIn({ ...amendment, verdicts: { [name]: 'over' } });
+  assert.ok(named.includes(`/verdicts/${name} names ${broker}`), `a broker named as a key: ${named}`);
+  assert.ok(measurementsIn({ ...amendment, amendment: name }).some(p => p.includes(`names ${broker}`)), 'the amendment field is not exempt from the broker scan');
+});
+
+test('a broker named inside a compound key or token is still caught', () => {
+  for (const name of ['viaOpenRouter', 'openrouterShare', 'orq_share', 'EUROUTER_RATE', 'requesty-ratio']) {
+    const hits = measurementsIn({ ...amendment, verdicts: { [name]: 'over' } });
+    assert.ok(hits.some(p => p.includes('names ')), `${name}: ${hits}`);
   }
-  assert.equal(existsSync(`${dir}/capture`), false);
-  // Strip what is not a measurement (dates, experiment ids, file names, hashes, the word sha256); no digit may remain.
-  for (const text of strings(amendment)) {
-    const rest = text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, '').replace(/\bEXP \d{3}\b/g, '').replace(/\bamendment-\d{2}\b/g, '').replace(/\b[0-9a-f]{40,64}\b/g, '').replace(/\bsha256\b/g, '');
-    if (text === amendment.amendment) continue;
-    assert.doesNotMatch(rest, /\d/, `a number in: ${text}`);
-    for (const [broker, pattern] of Object.entries(BROKER_PATTERNS)) assert.doesNotMatch(text, pattern, `names ${broker}: ${text}`);
+  assert.deepEqual(measurementsIn({ ...amendment, verdicts: { orchestration: 'x', sourceShare: 'y' } }).filter(p => p.includes('names ')), [], 'ordinary words that merely contain a broker-like substring are not flagged');
+});
+
+test('the file check walks every directory and allows only the expected files', () => {
+  const root = mkdtempSync(join(tmpdir(), 'exp015-files-'));
+  try {
+    const want = EXPECTED[dir];
+    for (const f of want) { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), ''); }
+    assert.deepEqual(filesUnder(root), want);
+    for (const extra of ['amendment-01/rows.json', 'capture.jsonl', 'amendment-01/deep/fleet.json']) {
+      mkdirSync(join(root, extra, '..'), { recursive: true });
+      writeFileSync(join(root, extra), '[]');
+      assert.notDeepEqual(filesUnder(root), want, `${extra} is found`);
+      assert.ok(filesUnder(root).includes(extra), `${extra} is listed`);
+      rmSync(join(root, extra));
+    }
+    // A link named capture, pointing at a directory elsewhere, is found too: a link is never walked past unseen.
+    const elsewhere = mkdtempSync(join(tmpdir(), 'exp015-capture-'));
+    try {
+      writeFileSync(join(elsewhere, 'rows.jsonl'), '{}');
+      symlinkSync(elsewhere, join(root, 'capture'), 'dir');
+      assert.ok(filesUnder(root).includes('capture'), 'a directory link named capture is listed');
+      assert.notDeepEqual(filesUnder(root), want);
+      rmSync(join(root, 'capture'));
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
 test('the withholding amendment is found by number, needs a date, and cannot sit beside published results', () => {
   const files = { 'data/x/amendment-01.json': { title: 'a' }, 'data/x/amendment-02.json': { results: 'withheld', date: '2026-12-13' } };
   assert.deepEqual(withheldBy(path => files[path], 'x'), { file: 'amendment-02.json', date: '2026-12-13' });
-  assert.equal(withheldBy(path => ({ 'data/x/amendment-02.json': files['data/x/amendment-02.json'] })[path], 'x'), null, 'numbering stops at the first gap');
+  // A numbering gap stops the build when a later amendment exists: the record page would still list amendment 02.
+  assert.throws(() => withheldBy(path => ({ 'data/x/amendment-02.json': files['data/x/amendment-02.json'] })[path], 'x'), /amendment-02\.json breaks the amendment numbering: amendment-01\.json is missing/);
+  assert.throws(() => withheldBy(path => ({ ...files, 'data/x/amendment-04.json': { title: 'd' } })[path], 'x'), /amendment-04\.json breaks the amendment numbering: amendment-03\.json is missing/);
+  assert.throws(() => withheldBy(path => ({ 'data/x/amendment-00.json': { title: 'z' }, ...files })[path], 'x'), /amendment-00\.json breaks the amendment numbering: amendments are numbered from 01/);
   assert.throws(() => withheldBy(path => ({ 'data/x/amendment-01.json': { results: 'withheld' } })[path], 'x'), /has no date/);
+  // A present amendment counts whatever it holds: one holding null, false or 0 is refused, not skipped.
+  for (const content of [null, false, 0, '', ['withheld']]) {
+    const reader = path => ({ 'data/x/amendment-01.json': content, 'data/x/amendment-02.json': files['data/x/amendment-02.json'] })[path] ?? null;
+    reader.exists = path => path === 'data/x/amendment-01.json' || path === 'data/x/amendment-02.json';
+    assert.throws(() => withheldBy(reader, 'x'), /amendment-01\.json is not an amendment record/, `amendment 01 holding ${JSON.stringify(content)}`);
+  }
   const record = { experiment: { id: 'EXP 999', title: 'Q?' } };
   const read = path => ({ 'data/x/preregistration.json': record, 'data/x/results.json': { n: 1 }, ...files })[path];
   read.quoteProblem = () => null;
   assert.throws(() => experiment(read, 'x'), /withholds the results, but data\/x\/results\.json is published/);
+});
+
+test('a published results.json counts whatever it holds: false, 0 or null still sits beside the withholding amendment', () => {
+  const record = { experiment: { id: 'EXP 999', title: 'Q?' } };
+  const amendment01 = { results: 'withheld', date: '2026-12-13' };
+  for (const content of [false, 0, null, '']) {
+    const files = { 'data/x/preregistration.json': record, 'data/x/amendment-01.json': amendment01, 'data/x/results.json': content };
+    const read = path => (path in files ? files[path] : null);
+    read.exists = path => path in files;
+    read.quoteProblem = () => null;
+    assert.throws(() => experiment(read, 'x'), /withholds the results, but data\/x\/results\.json is published/, `results.json holding ${JSON.stringify(content)}`);
+  }
+  // The same through the site reader, over real files on disk.
+  const root = mkdtempSync(join(tmpdir(), 'exp015-results-'));
+  try {
+    mkdirSync(join(root, 'data/x'), { recursive: true });
+    writeFileSync(join(root, 'data/x/preregistration.json'), JSON.stringify(record));
+    writeFileSync(join(root, 'data/x/amendment-01.json'), JSON.stringify(amendment01));
+    for (const text of ['false', '0', 'null']) {
+      writeFileSync(join(root, 'data/x/results.json'), text);
+      const read = siteReader(root);
+      read.quoteProblem = () => null;
+      assert.equal(read.exists('data/x/results.json'), true);
+      assert.throws(() => experiment(read, 'x'), /withholds the results, but data\/x\/results\.json is published/, `results.json holding ${text}`);
+      // Without a withholding amendment, a results.json that is not a record is refused rather than read as "no result yet".
+      rmSync(join(root, 'data/x/amendment-01.json'));
+      const plain = siteReader(root);
+      plain.quoteProblem = () => null;
+      assert.throws(() => experiment(plain, 'x'), /results\.json is published but holds no result record/, `results.json holding ${text}, no amendment`);
+      writeFileSync(join(root, 'data/x/amendment-01.json'), JSON.stringify(amendment01));
+    }
+    rmSync(join(root, 'data/x/results.json'));
+    const none = siteReader(root);
+    none.quoteProblem = () => null;
+    assert.equal(experiment(none, 'x').results, null, 'no results.json: nothing is published');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the withholding amendment needs a real calendar date, written as a string', () => {
+  const withDate = date => path => ({ 'data/x/amendment-01.json': { results: 'withheld', date } })[path];
+  for (const date of ['2026-02-31', '2026-13-01', '2026-00-10', '2026-04-31', '2025-02-29', ['2026-12-13'], 20261213, '2026-12-13T00:00:00Z', ' 2026-12-13']) {
+    assert.throws(() => withheldBy(withDate(date), 'x'), /has no date \(a real calendar date, YYYY-MM-DD\)/, `date ${JSON.stringify(date)}`);
+    assert.equal(isCalendarDate(date), false, `date ${JSON.stringify(date)}`);
+  }
+  for (const date of ['2026-12-13', '2028-02-29', '2026-01-31']) {
+    assert.deepEqual(withheldBy(withDate(date), 'x'), { file: 'amendment-01.json', date });
+    assert.equal(isCalendarDate(date), true);
+  }
 });
 
 test('the evidence page and the provider brief say EXP 015 is withheld, not that its result is still to come', () => {
