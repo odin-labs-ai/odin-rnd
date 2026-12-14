@@ -7,11 +7,11 @@
 #         with npm pack, and its registry integrity, its file pin, its name and version and the quoted claim in its
 #         source file are checked. The pinned image is pulled by digest. Then the kit's own fixture (an authored stub,
 #         never a real tool) runs end to end in that image (docker run --network none), so the container path is proven
-#         before any counted run.
+#         before any counted run. The fixture record is kept as an artifact when it exists.
 #   run:  workflow_dispatch from main only. The counted run of one check, or a repeat of it. A check is merged before
 #         it runs: the merge is the freeze. The record names this workflow run's id and attempt, so a repeat through the
-#         same workflow is told apart from the counted run. It is kept as an artifact and committed in its own pull
-#         request.
+#         same workflow is told apart from the counted run. The record is kept as an artifact, and the job fails if
+#         it is missing. This workflow does not commit it: committing it, in its own pull request, is a separate step.
 #
 # The job names its runner literally (docs/lab-bar.md: no matrix expression in runs-on). The image below is the one
 # every pre-registration pins (scripts/claim-check.test.mjs checks that they agree).
