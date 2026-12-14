@@ -78,6 +78,24 @@ export function quantile(xs, q) {
   return s[Math.min(s.length - 1, Math.max(0, Math.ceil(q * s.length) - 1))];
 }
 
+/** Counts of the failed calls by observed class: the HTTP status ("401", "402", "429", ...), "200-no-message" for
+ * a 200 whose body held no message string (unparseable JSON, or no choices[0].message.content), or the thrown error's name ("TimeoutError", "TypeError"). It reports the class
+ * that was observed, not a diagnosis: one class can cover several causes. Only the class is recorded, never a
+ * response body. Counted in a Map, so any error name (even "constructor" or "__proto__") is an ordinary key. */
+export function errorClasses(calls) {
+  const out = new Map();
+  for (const c of calls) {
+    if (c.ok) continue;
+    const k = c.status == null ? String(c.error || 'error') : c.status === 200 ? '200-no-message' : String(c.status);
+    out.set(k, (out.get(k) || 0) + 1);
+  }
+  const rec = Object.create(null);
+  for (const k of [...out.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+    Object.defineProperty(rec, k, { value: out.get(k), enumerable: true, writable: true, configurable: true });
+  }
+  return rec;
+}
+
 /** Aggregates of one broker's calls for one model. */
 export function summarise(calls) {
   const ok = calls.filter(c => c.ok);
@@ -88,6 +106,7 @@ export function summarise(calls) {
     ok: ok.length,
     status5xx: calls.filter(c => c.status >= 500).length,
     otherErrors: calls.filter(c => !c.ok && !(c.status >= 500)).length,
+    errorClasses: errorClasses(calls),
     servedMismatch: ok.filter(c => c.servedMatches === false).length,
     servedModels: [...new Set(ok.map(c => c.servedModel).filter(Boolean))].sort(),
     latencyMsP50: quantile(lat, 0.5),
