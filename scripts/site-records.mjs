@@ -80,7 +80,7 @@ const footer = up => `<footer class="site-footer"><a class="footer-brand" href="
  * The record page for one ledger entry. `entry` is a ledgerEntries() row; `record` the parsed JSON; `bytes` its file;
  * `links` { github?, site? } (site relative to the site root). Two levels down: records/<slug>/index.html.
  */
-export function renderRecordPage({ entry, slug, record, bytes, links, notes = [] }) {
+export function renderRecordPage({ entry, slug, record, bytes, links, notes = [], amendments = [] }) {
   if (!SLUG.test(slug ?? '')) throw new Error(`Record pages: "${slug}" is not a plain slug`);
   if (record?.experiment?.id !== entry.id) throw new Error(`Record pages: the record for ${entry.id} names ${record?.experiment?.id}`);
   if (record.experiment.title !== entry.title) throw new Error(`Record pages: the record for ${entry.id} is titled "${record.experiment.title}", the ledger "${entry.title}"`);
@@ -96,6 +96,14 @@ export function renderRecordPage({ entry, slug, record, bytes, links, notes = []
     links.github ? `<li><a href="${escape(links.github)}">The record on GitHub <span aria-hidden="true">↗</span></a></li>` : '',
     links.site ? `<li><a href="${up}${escape(links.site)}">The same file on this site (JSON)</a></li>` : '',
   ].join('');
+  // Amendments published beside the record (data/<slug>/amendment-NN.json): each one's own title and date, as written,
+  // and the file. The frozen record does not name its amendments, so without this list the page would show only the
+  // record's original status (EXP 015: "not yet run") and not that a dated amendment withholds its results.
+  const amendmentList = amendments.map(a => `<li><a href="${up}${escape(a.href)}">${escape(a.label)} (JSON)</a>${a.date ? `, dated ${escape(a.date)}` : ''}${a.title ? `: ${escape(a.title)}${/[.!?]$/.test(a.title) ? '' : '.'}` : ''}</li>`).join('');
+  const amendmentSection = amendments.length ? `
+      <h2 id="record-amendments-title">${amendments.length === 1 ? 'Its amendment' : 'Its amendments'}</h2>
+      <p>Published after the record, each dated. The record itself is unchanged; an amendment states what it changes.</p>
+      <ul class="record-links">${amendmentList}</ul>` : '';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -127,7 +135,7 @@ export function renderRecordPage({ entry, slug, record, bytes, links, notes = []
     </section>
     <section class="company-section company-width record-body" aria-labelledby="record-fields-title">
       <h2 id="record-fields-title">The record</h2>
-      <dl class="record-fields">${list}</dl>
+      <dl class="record-fields">${list}</dl>${amendmentSection}
       <h2 id="record-file-title">The file</h2>
       <ul class="record-links">${fileLinks}</ul>
       <p class="record-sha">sha256 of the file: <code>${sha}</code></p>
@@ -157,6 +165,21 @@ export function notesNaming(id, distDir = 'dist') {
 }
 
 /**
+ * The amendments published beside a site record (data/<slug>/amendment-NN.json in the built site), in number order:
+ * [{ href, label, date, title }], each title and date read from the amendment as written (EXP 012's first amendment has
+ * no title, so none is shown for it). A file that is not valid JSON stops the build.
+ */
+export function amendmentsBeside(sitePath, distDir = 'dist') {
+  const dir = sitePath.split('/').slice(0, -1).join('/');
+  if (!existsSync(join(distDir, dir))) return [];
+  return readdirSync(join(distDir, dir)).filter(name => /^amendment-\d{2}\.json$/.test(name)).sort().map(name => {
+    const a = JSON.parse(readFileSync(join(distDir, dir, name), 'utf8'));
+    const date = [a.date, a.authoredOn].find(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d) ?? null;
+    return { href: `${dir}/${name}`, label: `Amendment ${name.slice('amendment-'.length, -'.json'.length)}`, date, title: typeof a.title === 'string' ? a.title : null };
+  });
+}
+
+/**
  * Writes a record page for every ledger entry of the built home whose link is a JSON record and returns the map
  * { ledger href → 'records/<slug>/' } that scripts/site-index.mjs applies to experiment and update items. `root` holds
  * the repository (experiments/), `distDir` the built site.
@@ -180,7 +203,7 @@ export function renderRecordPages({ root = '.', distDir = 'dist' } = {}) {
     slugs.add(slug);
     const page = join(distDir, RECORDS_DIR, slug, 'index.html');
     if (existsSync(page)) throw new Error(`Record pages: ${RECORDS_DIR}/${slug}/index.html already exists in ${distDir}; it is rendered here, not committed`);
-    const html = renderRecordPage({ entry, slug, record, bytes, links: { github, site: sitePath ?? null }, notes: notesNaming(entry.id, distDir) });
+    const html = renderRecordPage({ entry, slug, record, bytes, links: { github, site: sitePath ?? null }, notes: notesNaming(entry.id, distDir), amendments: sitePath ? amendmentsBeside(sitePath, distDir) : [] });
     mkdirSync(join(distDir, RECORDS_DIR, slug), { recursive: true });
     writeFileSync(page, html);
     map.set(entry.href, recordPageHref(entry.href));
