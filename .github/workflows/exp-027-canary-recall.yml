@@ -17,8 +17,8 @@ on:
   schedule:
     - cron: '5 5 * * 1'
   workflow_dispatch:
-permissions:
-  contents: read
+# Least privilege: nothing at workflow level; each job declares its own (contents: read).
+permissions: {}
 concurrency:
   group: exp-027-canary-recall-${{ github.ref }}
   cancel-in-progress: true
@@ -26,6 +26,8 @@ jobs:
   canary-recall:
     name: Recall and false positives, per class
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     # Scanning this repository's full tracked tree (two large raw-evidence tarballs included) is slow -- the same
     # cost leak-screen-pr.yml's "Source screen" job already pays on every pull request, just not shared with other
     # experiments' tests here. Generous on purpose; this job runs only when its own path filter matches.

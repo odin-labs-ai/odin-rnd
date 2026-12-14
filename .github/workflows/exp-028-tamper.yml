@@ -1,7 +1,7 @@
 # EXP 028's daily tamper control (experiments/forward-reproducibility-bound/preregistration.json). Runs the frozen
 # analyse.mjs's --tamper-check (a one-byte flip of this record's own committed bytes must keep reading DIFFERENT)
 # and --window-snapshot (today's coverage of the four labs' own published runs[]; fails only on a real BROKEN lab,
-# never on a mere gap). No model call, no network beyond the checkout, no secret, no install step. Never commits:
+# never on a mere gap). No model call, no secret, no install step; the only network use is the checkout and the artifact upload. Never commits:
 # results.json is written only as a build artifact, for a human to read, not pushed back to any branch.
 name: EXP 028 tamper control
 on:
@@ -12,8 +12,8 @@ on:
       - experiments/forward-reproducibility-bound/**
       - .github/workflows/exp-028-tamper.yml
   workflow_dispatch:
-permissions:
-  contents: read
+# Least privilege: nothing at workflow level; each job declares its own (contents: read).
+permissions: {}
 concurrency:
   group: exp-028-tamper-${{ github.ref }}
   cancel-in-progress: true
@@ -21,6 +21,8 @@ jobs:
   tamper-control:
     name: Tamper control and window snapshot
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
