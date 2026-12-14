@@ -8,7 +8,7 @@ The counted run is GitHub Actions run [47597099313](https://github.com/odin-labs
 
 - **Validity control:** the baseline arm (bce-engine 0.3.1) reproduced every field of the published baseline exactly, in all 3 reps, for all 3 recipes. INVALID-HARNESS did not apply.
 - **Self-consistency control:** the candidate arm (bce-engine 0.6.4) agreed with itself across all 3 reps, for all 3 recipes. UNSTABLE did not apply.
-- **Transcript-integrity control:** every recipe's committed fields were re-derived from its own committed transcript and matched; every transcript's own sha256 matched its committed transcriptSha256.
+- **Transcript-integrity control:** for every recipe, `passed`, `cleanScore`, `driftScore` and `violation` were re-derived from its own committed transcript and matched the committed values, and every transcript's own sha256 matched its committed transcriptSha256. `processExitCode` is not re-derived: it is the process exit status the harness recorded, which cannot be read from the transcript text, and the re-derivation of `passed` uses it as recorded. The analysis trusts it as recorded, requires it to be an exit status a process can report (an integer from 0 to 255), and relies on `provenance.json` (below) to bind the records holding it to the counted run (erratum-02.json #7).
 - **Comparison:** every primary field (`passed`) and every secondary field (`cleanScore`, `driftScore`, `processExitCode`) matched the published baseline, for all 3 recipes, run on ubuntu-latest / Node v22.23.5.
 
 | recipe | baseline (passed/clean/drift/violation/exit) | candidate (0.6.4) | per-recipe verdict |
@@ -17,7 +17,23 @@ The counted run is GitHub Actions run [47597099313](https://github.com/odin-labs
 | python-module-layering | true / 100 / 60 / domain-cannot-import-api / 0 | true / 100 / 60 / domain-cannot-import-api / 0 | SAME |
 | configuration-allowlist | true / 100 / 60 / no-feature-beyond-the-day-one-trio / 0 | true / 100 / 60 / no-feature-beyond-the-day-one-trio / 0 | SAME |
 
-`experiments/engine-version-delta/results.json` is the committed record, pinned to run 47597099313. `node experiments/engine-version-delta/analyse.mjs --check` recomputes it exactly from the committed `runs/*.json` (the 6 per-job records this run produced, raw transcripts included). Run it exactly as written, with that relative path from the repository root: `analyse.mjs` (like `run.mjs`) only starts when the path it is given is its own real path, so invoking it through a symlinked absolute path, such as a symlinked temporary directory, exits 0 without checking anything.
+`experiments/engine-version-delta/results.json` is the committed record, computed from run 47597099313's six records. `node experiments/engine-version-delta/analyse.mjs --check` recomputes it exactly from the committed `runs/*.json` (the 6 per-job records this run produced, raw transcripts included), after refusing to start unless `runs/` holds exactly the six files `provenance.json` lists, byte for byte.
+
+## Binding the committed records to the counted run
+
+`provenance.json` names the counted run (id 47597099313, attempt 1, head `3dd199ba0f484718ca704089a77c421052f5ff35`) and, for each committed record, the artifact it was uploaded as, the sha256 digest GitHub reports for that artifact, and the sha256 of the `result.json` inside it, which equals the committed file's sha256. On 2026-12-14 all seven artifacts of that run were downloaded and checked: every zip matched its reported digest, every `result.json` was byte-identical to its committed record, and the run's own results artifact was byte-identical to `results.json` as committed before erratum-02. A reader can repeat this while the artifacts are retained (until 2027-03-06):
+
+```
+gh api repos/odin-labs-ai/odin-rnd/actions/runs/47597099313 --jq '{run_attempt, head_sha, event, conclusion}'
+gh api repos/odin-labs-ai/odin-rnd/actions/runs/47597099313/artifacts --jq '.artifacts[] | {id, name, digest}'
+gh api repos/odin-labs-ai/odin-rnd/actions/artifacts/<id>/zip > a.zip   # then: sha256sum a.zip; unzip -p a.zip <member> | sha256sum
+```
+
+`<member>` is the artifact's own `member` in `provenance.json`: `result.json` for each of the six `engine-run-*` artifacts, `results.json` for the run's results artifact. The digests and file hashes to compare against are in `provenance.json`. Offline, `--check` compares each of the six committed records with its listed sha256; it does not compare the results artifact's listed sha256 with any bytes (that file is the pre-erratum `results.json`, which differs from the committed one in its `preregistrationSha256` line), so that hash is checked only by the download above. `analyse.mjs` pins `provenance.json`'s own sha256, so editing the manifest (a record hash, the results hash, or the run and artifact metadata) makes `--check` refuse too.
+
+## Corrections after the counted run
+
+`erratum-02.json` (14 Dec 2026) records seven defects an independent review found after the counted run, and their fixes: four in `analyse.mjs` (a symlinked invocation that checked nothing, arm identity taken from a label alone, duplicate recipes resolved by first match, a timed-out recipe readable as a FORMAT verdict), harness fixes in `run.mjs` for any later run (the same symlink check, refusing a timed-out or signalled recipe, and checking the installed tarball's own bytes against the pin), the provenance binding above, and the overstated transcript-integrity wording corrected in this note. No counted field of `results.json` changed; only its `preregistrationSha256` line did, because `analyse.mjs` was re-pinned. For the counted run itself, the harness compared the pin with the registry's reported integrity, not with the installed bytes, so that the executed bytes equal the pinned bytes is not claimed for it.
 
 ## Earlier attempt, not counted
 

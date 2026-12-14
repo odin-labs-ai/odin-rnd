@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.counted-run-provenance",
+  "experiment": "EXP 030",
+  "date": "2026-12-14",
+  "note": "Written after the counted run, by erratum-02.json #6: binds each committed runs/*.json to the counted run's own uploaded artifact. On 2026-12-14 every artifact below was downloaded from the GitHub API and its zip's sha256 matched the digest GitHub reports for it. Each of the six engine-run artifacts holds a result.json byte-for-byte identical to the committed record named here; the seventh, the run's results artifact, holds a results.json identical to the pre-erratum results.json (see results.note). analyse.mjs (default mode, and --check) refuses to run unless the committed runs/ holds exactly these six files with exactly these sha256 values; the run id, attempt, head sha and artifact digests are for a reader to re-check against GitHub, as results-note.md describes.",
+  "countedRun": {
+    "repository": "odin-labs-ai/odin-rnd",
+    "workflow": ".github/workflows/bench-version-delta.yml",
+    "runId": 47597099313,
+    "runAttempt": 1,
+    "event": "pull_request",
+    "headSha": "3dd199ba0f484718ca704089a77c421052f5ff35",
+    "startedAt": "2026-12-06T02:13:28Z",
+    "conclusion": "success"
+  },
+  "records": [
+    {
+      "file": "0.3.1-rep1.json",
+      "sha256": "ae34dd030e1cc145dee5655593d8ae36ebcdfeb271c7fb1c09b12556bcece50e",
+      "artifact": {
+        "name": "engine-run-0.3.1-rep1",
+        "id": 15965341204,
+        "digest": "sha256:1df9d6d89f78121f604ee63e9e96fd8302eb39343dce3c5e3ff34cc6d679d9b6",
+        "member": "result.json"
+      }
+    },
+    {
+      "file": "0.3.1-rep2.json",
+      "sha256": "1a370acf05de8d521744f500283f4e8a5f87a0cc163984bf6592699b858eb568",
+      "artifact": {
+        "name": "engine-run-0.3.1-rep2",
+        "id": 15964979211,
+        "digest": "sha256:834c2f0e2326db1f729b6fcdfb7a7f3825d8e56c17d06345bbf81be71e3b10c9",
+        "member": "result.json"
+      }
+    },
+    {
+      "file": "0.3.1-rep3.json",
+      "sha256": "adc529c7d2c1a22c9c152653dde6c5265626cb473c142b65e9182cea7519cd07",
+      "artifact": {
+        "name": "engine-run-0.3.1-rep3",
+        "id": 15965098697,
+        "digest": "sha256:e70f5ad782c096f96ae46291da2dba14e7fd8085d5b67c10f2d4081cf8107d82",
+        "member": "result.json"
+      }
+    },
+    {
+      "file": "0.6.4-rep1.json",
+      "sha256": "2b514ccb12373abb1cd9698b4906acf10bc1fbdb19eadb9a3ef24e6c7bbfecd5",
+      "artifact": {
+        "name": "engine-run-0.6.4-rep1",
+        "id": 15964809946,
+        "digest": "sha256:2d45e0f7a6484d06d4789cf6d9fae1dae073881dfe49b9d7af5b6fb10b3cdab7",
+        "member": "result.json"
+      }
+    },
+    {
+      "file": "0.6.4-rep2.json",
+      "sha256": "c8b3edae2d3021be45660d939e5e43c230f9863d1e908424dbdab2f41f1f6a9f",
+      "artifact": {
+        "name": "engine-run-0.6.4-rep2",
+        "id": 15964259774,
+        "digest": "sha256:fbb47ec1a687fa504e3e0ca3d4c7b656fd3076da2aca7f2d45a33f1df1b25ff0",
+        "member": "result.json"
+      }
+    },
+    {
+      "file": "0.6.4-rep3.json",
+      "sha256": "db302384065ef79100582e9aec391025e8a68353ff4c355da74529e7605bc46a",
+      "artifact": {
+        "name": "engine-run-0.6.4-rep3",
+        "id": 15965620348,
+        "digest": "sha256:67e94806f4bf14bf1edf202f398f5599ad40c43e81b6d4e60d5b268fc72a656d",
+        "member": "result.json"
+      }
+    }
+  ],
+  "results": {
+    "sha256": "bd162e26c130b012e13c4091515f6279077b3146408e109130b01938c82520bf",
+    "artifact": {
+      "name": "engine-version-delta-results-47597099313-1",
+      "id": 15964619052,
+      "digest": "sha256:9cd463a14f72d21b40dcdb4b18fa19f283324c83b4ce11c11d626278007455e8",
+      "member": "results.json"
+    },
+    "note": "The counted run's own analyse job output. It is byte-for-byte the results.json committed before erratum-02; erratum-02 changes only that file's preregistrationSha256 line (preregistration.json was re-pinned), so the committed results.json now differs from this artifact in that one line and nowhere else."
+  }
+}

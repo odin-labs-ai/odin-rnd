@@ -7,9 +7,22 @@
 //   node experiments/engine-version-delta/analyse.mjs --check   recompute and exit 1 unless it equals results.json
 //   node experiments/engine-version-delta/analyse.mjs --runs-dir <dir> --out <file>   used by the CI analyse job,
 //     which downloads each matrix job's artifact into its own subdirectory under <dir> first.
+//   --check takes no other argument: it checks the committed runs/ against the committed results.json. --check, and
+//   any mode whose --runs-dir resolves to the committed runs/ (or is absent), first requires the records to match
+//   provenance.json (itself pinned by PROVENANCE_SHA256 below) byte for byte; any other --runs-dir must not write
+//   the committed results.json (see main()). Any other argument is a usage error.
+//
+// erratum-02.json (14 Dec 2026) discloses the changes this file received after the counted run, each with its
+// discriminating test in analyse.test.mjs and each verified to leave every counted field of results.json unchanged:
+// the entry-point check compares real paths (a symlinked invocation used to exit 0 without running anything),
+// recordProblems() refuses a record whose schema, experiment, runner or package identity contradicts the frozen
+// record, which repeats a frozen recipe or carries any other recipe id, or whose processExitCode is not an exit
+// status (0-255), and provenanceProblems()/verifiedRuns() bind the records --check reads to the counted run's own
+// artifacts via provenance.json. A recipe missing from a job is left to controls.validity /
+// controls.selfConsistency, exactly as frozen. analysis.sha256 in preregistration.json was re-pinned.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseDemo } from './vendor/parse-demo.mjs';
 
@@ -19,17 +32,86 @@ const SECONDARY_FIELDS = ['cleanScore', 'driftScore', 'processExitCode'];
 
 export const sha256Hex = bytes => createHash('sha256').update(bytes).digest('hex');
 
+/** True only when `moduleUrl` is the module Node started as its entry point. Node resolves the entry module's own
+ * import.meta.url to its real path, while argv[1] keeps whatever path was typed, so comparing the two unresolved
+ * (as this file and run.mjs did before erratum-02) made an invocation through a symlinked path skip main() and
+ * exit 0 having checked nothing. Both sides are resolved to real paths here. A path that cannot be resolved is an
+ * error, never a quiet "not the entry point": answering false there would skip main() and exit 0 the same way.
+ * The one exception is argv[1] === '-', which is not a path: it is the marker Node leaves when the entry script is
+ * read from stdin (`node --input-type=module -`), and a stdin script is never this module, which merely imports it. */
+export function isEntryPoint(moduleUrl, argv1) {
+  if (!argv1 || argv1 === '-') return false;
+  const real = p => {
+    try { return realpathSync(p); } catch (e) { throw new Error(`EXP 030: cannot resolve ${p} (${e.code ?? e.message}), so cannot tell whether this module is the entry point; refusing rather than skipping main()`); }
+  };
+  return real(fileURLToPath(moduleUrl)) === real(resolve(argv1));
+}
+
 /** Every *.json file under `dir`, any depth (the committed experiments/engine-version-delta/runs/ is flat; the CI
  * analyse job's downloaded-artifacts directory nests one subfolder per job) -- each parsed as one run.mjs record. */
 export function loadRuns(dir) {
-  const files = [];
-  const walk = d => { for (const name of readdirSync(d).sort()) { const p = join(d, name); statSync(p).isDirectory() ? walk(p) : name.endsWith('.json') && files.push(p); } };
-  walk(dir);
-  return files.sort().map(f => JSON.parse(readFileSync(f, 'utf8')));
+  return readRunFiles(dir).map(e => JSON.parse(e.bytes.toString('utf8')));
 }
 
 export const recipeFields = r => ({ passed: r.passed, cleanScore: r.cleanScore, driftScore: r.driftScore, violation: r.violation, processExitCode: r.processExitCode });
 const sameRecipe = (a, b) => JSON.stringify(recipeFields(a)) === JSON.stringify(recipeFields(b));
+
+/** Structural and identity checks on one run.mjs record, before any field of it is trusted (erratum-02.json #4, #5
+ * and #2): (a) the record must be the schema run.mjs writes (schemaVersion 1) from the frozen runner
+ * (preregistration.json#/harness/runner: ubuntu-latest, Node 22, so platform linux and a v22 Node); (b) for a record
+ * naming one of the frozen arms, its package block must name that arm's package, version and frozen integrity -- the
+ * top-level engine label alone is not identity, so a baseline record relabelled as a candidate is refused; (c) no
+ * frozen recipe id may appear more than once in a job, and no other id may appear -- a duplicate would let a
+ * contradictory second measurement be silently discarded by a first-match lookup. A recipe MISSING from a job is not
+ * refused here: preregistration.json#/controls already decides it (a baseline rep that does not reproduce every
+ * recipe is INVALID-HARNESS, a candidate rep that disagrees with its sibling reps is UNSTABLE), and turning it into a
+ * refusal after the counted run would redefine a frozen decision outcome, which only a dated amendment may do;
+ * (d) every processExitCode must be an exit status a process can report, an integer from 0 to 255 -- null means the
+ * recipe's process timed out, was killed by a signal or never launched, an infrastructure fault the stopping rule
+ * re-runs, never an experimental finding such as VERDICT-CHANGED (FORMAT). An engine no arm names is left to
+ * groupByArm, which refuses it by name. Returns the (possibly empty) list. */
+export function recordProblems(run, prereg) {
+  const problems = [];
+  const at = `${run.engine} rep ${run.rep}`;
+  if (run.schemaVersion !== 1) problems.push(`${at}: record schemaVersion ${JSON.stringify(run.schemaVersion)} is not the schema run.mjs writes (1)`);
+  if (run.experiment !== prereg.experiment.id) problems.push(`${at}: record names experiment ${JSON.stringify(run.experiment)}, not ${JSON.stringify(prereg.experiment.id)}`);
+  if (run.platform !== 'linux') problems.push(`${at}: record platform ${JSON.stringify(run.platform)} is not the frozen runner's (ubuntu-latest, linux)`);
+  if (typeof run.node !== 'string' || !/^v22\.\d+\.\d+$/.test(run.node)) problems.push(`${at}: record node ${JSON.stringify(run.node)} is not the frozen runner's Node 22`);
+  const arm = prereg.arms.find(a => a.version === run.engine);
+  if (arm) {
+    const pkg = run.package ?? {};
+    if (pkg.name !== arm.engine) problems.push(`${at}: package.name ${JSON.stringify(pkg.name)} is not the arm's package ${JSON.stringify(arm.engine)}`);
+    if (pkg.version !== arm.version) problems.push(`${at}: package.version ${JSON.stringify(pkg.version)} contradicts the arm's frozen version ${JSON.stringify(arm.version)}`);
+    for (const field of ['registryIntegrity', 'expectedIntegrity']) {
+      if (pkg[field] !== arm.integrity) problems.push(`${at}: package.${field} ${JSON.stringify(pkg[field])} is not the arm's frozen integrity ${arm.integrity}`);
+    }
+    // Written by run.mjs from erratum-02 on (a sha512 of the tarball bytes it actually installed); the counted
+    // run predates it, so it is checked whenever present and never invented for a record that lacks it.
+    if ('tarballIntegrity' in pkg && pkg.tarballIntegrity !== arm.integrity) problems.push(`${at}: package.tarballIntegrity ${JSON.stringify(pkg.tarballIntegrity)} is not the arm's frozen integrity ${arm.integrity}`);
+  }
+  const recipes = Array.isArray(run.recipes) ? run.recipes : [];
+  if (!Array.isArray(run.recipes)) problems.push(`${at}: record has no recipes array`);
+  const seen = new Map();
+  for (const r of recipes) seen.set(r.id, (seen.get(r.id) ?? 0) + 1);
+  for (const [id, count] of seen) {
+    if (!RECIPES.includes(id)) problems.push(`${at}: unexpected recipe id ${JSON.stringify(id)}, not one of the frozen recipes (${RECIPES.join(', ')})`);
+    if (count > 1) problems.push(`${at}: recipe ${JSON.stringify(id)} appears ${count} times; a frozen recipe may appear at most once per job`);
+  }
+  for (const r of recipes) {
+    const code = r.processExitCode;
+    if (!Number.isInteger(code) || code < 0 || code > 255) problems.push(`${at} ${r.id}: processExitCode ${JSON.stringify(code)} is not an exit status a process can report (an integer from 0 to 255; null means the recipe's process timed out, was killed by a signal or never launched): a harness fault, not a verdict`);
+  }
+  return problems;
+}
+
+/** The set-level half of recordProblems (erratum-02.json #3/#4): package.tarballIntegrity is written by every
+ * run.mjs from erratum-02 on and by none before it, so one set of records either all carry it (a later run) or none
+ * do (the counted run). A mix means the records did not come from one run of one harness. */
+export function recordSetProblems(runs) {
+  const withTarball = runs.filter(run => run.package && 'tarballIntegrity' in run.package);
+  if (withTarball.length === 0 || withTarball.length === runs.length) return [];
+  return [`${withTarball.length} of ${runs.length} records carry package.tarballIntegrity and the rest do not: the records are not one run of one harness version`];
+}
 
 /** The transcript-integrity control (preregistration.json#/controls/transcriptIntegrity): every recipe's
  * committed passed/cleanScore/driftScore/violation must equal what the vendored parseDemo itself derives from
@@ -125,6 +207,8 @@ export function compareRecipe(baseline, measured) {
  * tampering (transcriptProblems) is checked before any of that and throws rather than returning a verdict: it
  * means the committed data is not what it claims to be, not that the experiment produced an interesting result. */
 export function analyse(runs, prereg) {
+  const shapeProblems = [...runs.flatMap(run => recordProblems(run, prereg)), ...recordSetProblems(runs)];
+  if (shapeProblems.length) throw new Error(`EXP 030: committed data is not a set of well-formed records for this record's frozen arms:\n${shapeProblems.join('\n')}`);
   const tamperProblems = runs.flatMap(transcriptProblems);
   if (tamperProblems.length) throw new Error(`EXP 030: committed data does not match its own transcripts:\n${tamperProblems.join('\n')}`);
 
@@ -165,6 +249,59 @@ export function checkPins({ preregText, pinnedPreregHash, analyseBytes, pinnedAn
   return problems;
 }
 
+/** Every *.json file under `dir`, any depth, sorted, as a path relative to `dir` with '/' separators. */
+export function listRunFiles(dir) {
+  const files = [];
+  const walk = d => { for (const name of readdirSync(d).sort()) { const p = join(d, name); statSync(p).isDirectory() ? walk(p) : name.endsWith('.json') && files.push(relative(dir, p).split(sep).join('/')); } };
+  walk(dir);
+  return files.sort();
+}
+
+/** sha256 of provenance.json as committed with erratum-02. Pinning it here puts provenance.json under the same
+ * frozen chain as everything else (this file -> preregistration.json#/analysis/sha256 -> preregistration.sha256 ->
+ * results.json): a record edited together with its listed hash, or a manifest stripped of its run, artifact or
+ * results metadata, no longer passes on the strength of editing provenance.json alone. */
+export const PROVENANCE_SHA256 = '64e046fea98999005bb3ab7784c62939aa31a8323e9ad077c55559efde8be062';
+
+/** Every *.json file under `dir` (see listRunFiles) with its bytes, each file read exactly once. */
+export function readRunFiles(dir, read = readFileSync) {
+  return listRunFiles(dir).map(file => ({ file, bytes: read(join(dir, file)) }));
+}
+
+/** The counted-run binding (erratum-02.json #6): every record in `entries` ([{file, bytes}], from readRunFiles) must
+ * be byte-for-byte one that provenance.json lists, by sha256, as the result.json of one of the counted run's own
+ * uploaded artifacts -- no file missing, none extra, none altered, and no file listed twice. provenance.json itself
+ * names the run id, attempt, head sha and each artifact's GitHub-reported digest, which a reader re-checks against
+ * the GitHub API (results-note.md says how); this function checks the half that needs no network. Returns the
+ * (possibly empty) list of problems. */
+export function provenanceProblems(entries, provenance) {
+  const problems = [];
+  const records = Array.isArray(provenance.records) ? provenance.records : [];
+  if (!Array.isArray(provenance.records) || records.length === 0) problems.push('provenance.json lists no records');
+  const listed = new Map();
+  for (const r of records) {
+    if (listed.has(r.file)) problems.push(`provenance.json lists runs/${r.file} more than once`);
+    else listed.set(r.file, r.sha256);
+  }
+  const present = entries.map(e => e.file);
+  for (const { file, bytes } of entries) {
+    if (!listed.has(file)) { problems.push(`runs/${file} is not one of the counted run's records listed in provenance.json`); continue; }
+    const actual = sha256Hex(bytes);
+    if (actual !== listed.get(file)) problems.push(`runs/${file} (sha256 ${actual}) is not the counted run's artifact bytes provenance.json lists (${listed.get(file)})`);
+  }
+  for (const file of listed.keys()) if (!present.includes(file)) problems.push(`provenance.json lists runs/${file}, which is missing`);
+  return problems;
+}
+
+/** Reads the records under `runsDir` once, checks those bytes against `provenance` when one is given, and parses
+ * the same bytes: what is analysed is exactly what was verified, never a second read of a file that may have
+ * changed in between. Returns {problems, runs}; runs is empty whenever problems is not. */
+export function verifiedRuns(runsDir, provenance, read = readFileSync) {
+  const entries = readRunFiles(runsDir, read);
+  const problems = provenance ? provenanceProblems(entries, provenance) : [];
+  return { problems, runs: problems.length ? [] : entries.map(e => JSON.parse(e.bytes.toString('utf8'))) };
+}
+
 /** A Markdown decision table for $GITHUB_STEP_SUMMARY and the results note: one row per recipe plus the overall
  * verdict, so a reader never has to parse results.json by hand to see what changed. */
 export function summaryTable(result) {
@@ -185,9 +322,42 @@ export function summaryTable(result) {
   ].join('\n');
 }
 
+const USAGE = 'usage: analyse.mjs [--check] [--runs-dir <dir>] [--out <file>]';
+
+/** Parses argv strictly: an unknown flag, a repeated flag or a flag missing its value is a usage error, never a
+ * flag silently read as absent (which is how `--check --provenance`, value missing, used to skip provenance).
+ * --check takes no other argument: preregistration.json#/analysis/check defines it on the committed runs/ and the
+ * committed results.json, so `--check --out <a clean copy>` or `--check --runs-dir <a clean copy>` would report
+ * "results.json recomputes exactly" without ever reading the committed file it names. */
+export function parseArgs(argv) {
+  const opts = { check: false, runsDir: null, out: null };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--check' && !opts.check) { opts.check = true; continue; }
+    const key = arg === '--runs-dir' ? 'runsDir' : arg === '--out' ? 'out' : null;
+    if (!key || opts[key] !== null) throw new Error(`EXP 030: unexpected or repeated argument ${JSON.stringify(arg)}; ${USAGE}`);
+    const value = argv[++i];
+    if (typeof value !== 'string' || value === '' || value.startsWith('--')) throw new Error(`EXP 030: ${arg} needs a value; ${USAGE}`);
+    opts[key] = value;
+  }
+  if (opts.check && (opts.runsDir !== null || opts.out !== null)) throw new Error(`EXP 030: --check takes no other argument: it checks the committed runs/ against the committed results.json; ${USAGE}`);
+  return opts;
+}
+
+/** The real path `p` would be written at: the file's own real path when it exists, else its real directory plus
+ * its name (a directory that does not exist cannot hold the committed file, so `p` is returned resolved). */
+function realTarget(p) {
+  const abs = resolve(p);
+  if (existsSync(abs)) return realpathSync(abs);
+  return existsSync(dirname(abs)) ? join(realpathSync(dirname(abs)), basename(abs)) : abs;
+}
+
 function main(argv) {
-  const runsDirArg = argv.includes('--runs-dir') ? argv[argv.indexOf('--runs-dir') + 1] : join(HERE, 'runs');
-  const outArg = argv.includes('--out') ? argv[argv.indexOf('--out') + 1] : join(HERE, 'results.json');
+  let opts;
+  try { opts = parseArgs(argv); } catch (e) { console.error(e.message); return 1; }
+  const committedRuns = join(HERE, 'runs');
+  const runsDirArg = opts.runsDir ?? committedRuns;
+  const outArg = opts.out ?? join(HERE, 'results.json');
 
   const preregText = readFileSync(join(HERE, 'preregistration.json'), 'utf8');
   const prereg = JSON.parse(preregText);
@@ -197,11 +367,37 @@ function main(argv) {
   if (pinProblems.length) { console.error(`EXP 030: ${pinProblems.join('; ')}`); return 1; }
   prereg.sha256 = pinnedPreregHash;
 
-  const runs = loadRuns(runsDirArg);
+  if (!existsSync(runsDirArg)) { console.error(`EXP 030: runs directory ${runsDirArg} does not exist`); return 1; }
+  // provenance.json binds the counted run's records. It is checked by --check (which reads only the committed runs/)
+  // and in any mode whose --runs-dir resolves to the committed runs/ (a symlinked alias or '..' spelling included).
+  // Any other --runs-dir is the CI analyse job's shape, read without it: a new run's records, which no provenance
+  // file could list in advance (a directory that merely nests a link to runs/ among its own files is such a
+  // directory too). That mode refuses to write the committed results.json when --out is absent or resolves to it
+  // (directly, through '..' or through a symlink); a hard link is not recognised, and --check, which recomputes the
+  // committed results.json from the counted records, is the backstop for any write this check does not catch.
+  const readsCommittedRuns = existsSync(committedRuns) && realpathSync(runsDirArg) === realpathSync(committedRuns);
+  const needsProvenance = opts.check || readsCommittedRuns;
+  if (!opts.check && !readsCommittedRuns && realTarget(outArg) === realTarget(join(HERE, 'results.json'))) {
+    console.error(`EXP 030: refusing to write the committed results.json from ${runsDirArg}, which is not the committed runs/ (its records are not bound to the counted run); name another file with --out`);
+    return 1;
+  }
+
+  let provenance = null;
+  if (needsProvenance) {
+    const provenancePath = join(HERE, 'provenance.json');
+    if (!existsSync(provenancePath)) { console.error(`EXP 030: ${provenancePath} is missing; the records cannot be bound to the counted run`); return 1; }
+    const provenanceBytes = readFileSync(provenancePath);
+    const actual = sha256Hex(provenanceBytes);
+    if (actual !== PROVENANCE_SHA256) { console.error(`EXP 030: provenance.json (sha256 ${actual}) no longer matches its pin in analyse.mjs (${PROVENANCE_SHA256})`); return 1; }
+    provenance = JSON.parse(provenanceBytes.toString('utf8'));
+  }
+  const { problems: provProblems, runs } = verifiedRuns(runsDirArg, provenance);
+  if (provProblems.length) { console.error(`EXP 030: ${provProblems.join('; ')}`); return 1; }
+
   const result = analyse(runs, prereg);
   const text = JSON.stringify(result, null, 2) + '\n';
 
-  if (argv.includes('--check')) {
+  if (opts.check) {
     if (!existsSync(outArg) || readFileSync(outArg, 'utf8') !== text) { console.error('EXP 030: results.json is not what the frozen analysis computes from the committed runs/'); return 1; }
     console.log('EXP 030: results.json recomputes exactly');
     console.log(summaryTable(result));
@@ -213,4 +409,4 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) process.exit(main(process.argv.slice(2)));
+if (isEntryPoint(import.meta.url, process.argv[1])) process.exit(main(process.argv.slice(2)));
