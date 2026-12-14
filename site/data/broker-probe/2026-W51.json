@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kind": "odin-rnd.broker-probe",
   "week": "2026-W51",
-  "startedAt": "2026-12-14T07:35:57.403Z",
+  "startedAt": "2026-12-14T14:32:16.904Z",
   "probe": {
     "callsPerModel": 20,
     "prompt": "Reply with the single word: pong",
@@ -18,113 +18,92 @@
       "models": {
         "claude-haiku-4-5": {
           "attempted": 20,
-          "ok": 0,
+          "ok": 20,
           "status5xx": 0,
-          "otherErrors": 20,
-          "errorClasses": {
-            "401": 20
-          },
+          "otherErrors": 0,
+          "errorClasses": {},
           "servedMismatch": 0,
-          "servedModels": [],
-          "latencyMsP50": null,
-          "latencyMsP95": null,
-          "costUsdTotal": 0,
-          "costReported": 0
+          "servedModels": [
+            "anthropic/claude-haiku-4.5"
+          ],
+          "latencyMsP50": 565,
+          "latencyMsP95": 837,
+          "costUsdTotal": 0.0008,
+          "costReported": 20
         },
         "gpt-4o-mini": {
           "attempted": 20,
-          "ok": 0,
+          "ok": 20,
           "status5xx": 0,
-          "otherErrors": 20,
-          "errorClasses": {
-            "401": 20
-          },
+          "otherErrors": 0,
+          "errorClasses": {},
           "servedMismatch": 0,
-          "servedModels": [],
-          "latencyMsP50": null,
-          "latencyMsP95": null,
-          "costUsdTotal": 0,
-          "costReported": 0
+          "servedModels": [
+            "openai/gpt-4o-mini"
+          ],
+          "latencyMsP50": 521,
+          "latencyMsP95": 654,
+          "costUsdTotal": 0.000066,
+          "costReported": 20
         }
       },
       "catalogue": {
         "status": 200,
-        "models": 466,
-        "sha256": "06fd9a8687d3a99f549158784a575c0e9a58f6acfe87d62386e0990a56764f1f",
+        "models": 437,
+        "sha256": "7be8c4c9b3fe96967cbf0614155c291d8b9d1e6b33817a02a9ca9e8148298781",
         "diff": {
-          "added": 16,
-          "removed": 14,
-          "repriced": 35,
+          "added": 3,
+          "removed": 32,
+          "repriced": 9,
           "addedIds": [
-            "amazon/ergo-1.0:tee",
-            "google/gemini-3.1-flash-lite-image:batch",
-            "google/gemini-nano-banana-2.1:batch",
-            "google/gemini-nano-banana-3",
-            "google/gemma-4-26b-a4b-it:tee",
-            "google/gemma-4-31b-it:tee",
-            "inclusionai/ling-3.2-flash",
-            "meta/muse-ember-1.1:free",
-            "openai/gpt-6.3-astra",
-            "openai/gpt-6.3-astra:batch",
-            "qwen/qwen3.5-27b:tee",
-            "qwen/qwen3.6-27b:tee",
-            "qwen/qwen3.8-27b:tee",
-            "qwen/qwen4-35b-a3b:tee",
-            "thinkingmachines/inkling-2-mini:tee",
-            "z-ai/glm-5.1:tee"
+            "~z-ai/glm-latest:free",
+            "deepseek/deepseek-v4.1-flash-1214",
+            "z-ai/glm-5.3:free"
           ],
           "removedIds": [
-            "amazon/nova-premier-v1",
-            "openai/gpt-5-image",
-            "openai/gpt-5-mini:batch",
-            "openai/gpt-5-nano:batch",
-            "openai/gpt-5-pro",
-            "openai/gpt-5-pro:batch",
-            "openai/gpt-5:batch",
-            "openai/o3",
-            "openai/o3-pro",
-            "openai/o3:batch",
-            "particle-ai/particle-1:free",
-            "stealth/tinsel-alpha",
-            "tencent/hy3",
-            "tencent/hy4-preview"
+            "~unbiased/pareto-latest",
+            "anthropic/claude-fable-5:batch",
+            "anthropic/claude-haiku-4.5:batch",
+            "anthropic/claude-mythos-5",
+            "anthropic/claude-mythos-5.1",
+            "anthropic/claude-mythos-5.2",
+            "anthropic/claude-opus-4.1:batch",
+            "anthropic/claude-opus-4.5:batch",
+            "anthropic/claude-opus-4.6:batch",
+            "anthropic/claude-opus-4.7:batch",
+            "anthropic/claude-opus-4.8:batch",
+            "anthropic/claude-sonnet-4.6:batch",
+            "anthropic/claude-sonnet-5:batch",
+            "meta/muse-spark-1.2-contributor",
+            "meta/muse-spark-1.3-contributor",
+            "openai/gpt-4.1-mini:batch",
+            "openai/gpt-4.1:batch",
+            "openai/gpt-4o-mini:batch",
+            "openai/gpt-4o:batch",
+            "openai/gpt-5.1:batch",
+            "openai/gpt-5.2-chat",
+            "openai/gpt-5.2-pro:batch",
+            "openai/gpt-5.2:batch",
+            "openai/gpt-5.4-mini:batch",
+            "openai/gpt-5.4-nano:batch",
+            "openai/gpt-5.4-pro:batch",
+            "openai/gpt-5.4:batch",
+            "openai/gpt-5.5-pro:batch",
+            "openai/gpt-5.5:batch",
+            "openai/gpt-5.6-cyber",
+            "openrouter/bodybuilder",
+            "sakana/sakana-namazu"
           ],
           "repricedIds": [
             "~deepseek/deepseek-flash-latest",
             "~deepseek/deepseek-pro-latest",
-            "~moonshotai/kimi-latest",
             "~moonshotai/kimi-pro-latest",
             "deepseek/deepseek-v4-pro",
-            "deepseek/deepseek-v4-pro-0813",
-            "deepseek/deepseek-v4.1-flash",
             "deepseek/deepseek-v4.1-flash-1017",
-            "google/gemma-4-26b-a4b-it",
-            "inclusionai/lingsante-3.1-air-vl",
-            "meta/muse-glimmer-30b",
-            "moonshotai/kimi-k2.6",
-            "moonshotai/kimi-k3",
+            "google/gemini-3.8-flash",
             "moonshotai/kimi-k3.1-pro",
-            "nvidia/nemotron-3-ultra-550b-a55b",
-            "nvidia/nemotron-3.5-lightning",
-            "qwen/qwen3-235b-a22b-2507",
-            "qwen/qwen3-coder-30b-a3b-instruct",
-            "qwen/qwen3-next-80b-a3b-instruct",
-            "qwen/qwen3-vl-235b-a22b-instruct",
-            "qwen/qwen3.5-397b-a17b",
-            "qwen/qwen3.6-27b",
-            "qwen/qwen3.6-35b-a3b",
-            "qwen/qwen3.7-plus",
-            "qwen/qwen3.8-27b",
-            "qwen/qwen4-35b-a3b",
-            "reflection/beam-1.0-501b-a23b",
-            "tencent/hy4",
-            "thinkingmachines/inkling",
-            "thinkingmachines/inkling-2-mini",
-            "thinkingmachines/inkling-2-small",
-            "xiaomi/mimo-v2.6-flash-mopd",
-            "z-ai/glm-4.7",
-            "z-ai/glm-5.2",
-            "z-ai/glm-5.3-flash"
+            "openai/gpt-5.6-sol",
+            "qwen/qwen3.7-plus"
           ]
         },
         "probeModelPrices": {
@@ -162,5 +141,5 @@
       "agree": null
     }
   },
-  "endedAt": "2026-12-14T07:36:00.069Z"
+  "endedAt": "2026-12-14T14:32:41.619Z"
 }

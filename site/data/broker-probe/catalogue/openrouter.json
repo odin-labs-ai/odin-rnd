@@ -23,8 +23,8 @@
    "currency": "USD"
   },
   "~deepseek/deepseek-flash-latest": {
-   "in": 0.026,
-   "out": 0.26,
+   "in": 0.075,
+   "out": 0.3,
    "currency": "USD"
   },
   "~deepseek/deepseek-flash-latest:tee": {
@@ -33,8 +33,8 @@
    "currency": "USD"
   },
   "~deepseek/deepseek-pro-latest": {
-   "in": 0.55,
-   "out": 2,
+   "in": 0.5491,
+   "out": 1.6474,
    "currency": "USD"
   },
   "~deepseek/deepseek-v4-flash-latest": {
@@ -73,7 +73,7 @@
    "currency": "USD"
   },
   "~moonshotai/kimi-pro-latest": {
-   "in": 0.23,
+   "in": 0.21,
    "out": 8.1,
    "currency": "USD"
   },
@@ -107,11 +107,6 @@
    "out": 0,
    "currency": "USD"
   },
-  "~unbiased/pareto-latest": {
-   "in": -1000000,
-   "out": -1000000,
-   "currency": "USD"
-  },
   "~x-ai/grok-latest": {
    "in": 2,
    "out": 6,
@@ -130,6 +125,11 @@
   "~z-ai/glm-latest": {
    "in": 1.2,
    "out": 4,
+   "currency": "USD"
+  },
+  "~z-ai/glm-latest:free": {
+   "in": 0,
+   "out": 0,
    "currency": "USD"
   },
   "aion-labs/aion-2.0": {
@@ -197,11 +197,6 @@
    "out": 50,
    "currency": "USD"
   },
-  "anthropic/claude-fable-5:batch": {
-   "in": 5,
-   "out": 25,
-   "currency": "USD"
-  },
   "anthropic/claude-fable-5.1": {
    "in": 10,
    "out": 50,
@@ -227,11 +222,6 @@
    "out": 5,
    "currency": "USD"
   },
-  "anthropic/claude-haiku-4.5:batch": {
-   "in": 0.5,
-   "out": 2.5,
-   "currency": "USD"
-  },
   "anthropic/claude-haiku-5.5": {
    "in": 0.1,
    "out": 0.5,
@@ -242,29 +232,9 @@
    "out": 0.25,
    "currency": "USD"
   },
-  "anthropic/claude-mythos-5": {
-   "in": 10,
-   "out": 50,
-   "currency": "USD"
-  },
-  "anthropic/claude-mythos-5.1": {
-   "in": 10,
-   "out": 50,
-   "currency": "USD"
-  },
-  "anthropic/claude-mythos-5.2": {
-   "in": 8,
-   "out": 40,
-   "currency": "USD"
-  },
   "anthropic/claude-opus-4.1": {
    "in": 15,
    "out": 75,
-   "currency": "USD"
-  },
-  "anthropic/claude-opus-4.1:batch": {
-   "in": 7.5,
-   "out": 37.5,
    "currency": "USD"
   },
   "anthropic/claude-opus-4.5": {
@@ -272,19 +242,9 @@
    "out": 25,
    "currency": "USD"
   },
-  "anthropic/claude-opus-4.5:batch": {
-   "in": 2.5,
-   "out": 12.5,
-   "currency": "USD"
-  },
   "anthropic/claude-opus-4.6": {
    "in": 5,
    "out": 25,
-   "currency": "USD"
-  },
-  "anthropic/claude-opus-4.6:batch": {
-   "in": 2.5,
-   "out": 12.5,
    "currency": "USD"
   },
   "anthropic/claude-opus-4.7": {
@@ -292,19 +252,9 @@
    "out": 25,
    "currency": "USD"
   },
-  "anthropic/claude-opus-4.7:batch": {
-   "in": 2.5,
-   "out": 12.5,
-   "currency": "USD"
-  },
   "anthropic/claude-opus-4.8": {
    "in": 5,
    "out": 25,
-   "currency": "USD"
-  },
-  "anthropic/claude-opus-4.8:batch": {
-   "in": 2.5,
-   "out": 12.5,
    "currency": "USD"
   },
   "anthropic/claude-opus-5": {
@@ -337,19 +287,9 @@
    "out": 15,
    "currency": "USD"
   },
-  "anthropic/claude-sonnet-4.6:batch": {
-   "in": 1.5,
-   "out": 7.5,
-   "currency": "USD"
-  },
   "anthropic/claude-sonnet-5": {
    "in": 2,
    "out": 10,
-   "currency": "USD"
-  },
-  "anthropic/claude-sonnet-5:batch": {
-   "in": 1,
-   "out": 5,
    "currency": "USD"
   },
   "anthropic/claude-sonnet-5.5": {
@@ -478,8 +418,8 @@
    "currency": "USD"
   },
   "deepseek/deepseek-v4-pro": {
-   "in": 0.8882,
-   "out": 1.5069,
+   "in": 0.7758,
+   "out": 1.5863,
    "currency": "USD"
   },
   "deepseek/deepseek-v4-pro-0813": {
@@ -493,8 +433,8 @@
    "currency": "USD"
   },
   "deepseek/deepseek-v4.1-flash-1017": {
-   "in": 0.3,
-   "out": 1.2,
+   "in": 0.026,
+   "out": 0.26,
    "currency": "USD"
   },
   "deepseek/deepseek-v4.1-flash-1017:batch": {
@@ -505,6 +445,11 @@
   "deepseek/deepseek-v4.1-flash-1017:tee": {
    "in": 0.3,
    "out": 1.2,
+   "currency": "USD"
+  },
+  "deepseek/deepseek-v4.1-flash-1214": {
+   "in": 0.075,
+   "out": 0.3,
    "currency": "USD"
   },
   "deepseek/deepseek-v4.1-flash:batch": {
@@ -648,8 +593,8 @@
    "currency": "USD"
   },
   "google/gemini-3.8-flash": {
-   "in": 0.825,
-   "out": 4.125,
+   "in": 0.75,
+   "out": 3.75,
    "currency": "USD"
   },
   "google/gemini-3.8-flash:batch": {
@@ -917,19 +862,9 @@
    "out": 4.25,
    "currency": "USD"
   },
-  "meta/muse-spark-1.2-contributor": {
-   "in": 0.1,
-   "out": 0.2,
-   "currency": "USD"
-  },
   "meta/muse-spark-1.3": {
    "in": 1.25,
    "out": 4.25,
-   "currency": "USD"
-  },
-  "meta/muse-spark-1.3-contributor": {
-   "in": 0.1,
-   "out": 0.2,
    "currency": "USD"
   },
   "meta/muse-spark-open": {
@@ -1098,7 +1033,7 @@
    "currency": "USD"
   },
   "moonshotai/kimi-k3.1-pro": {
-   "in": 0.23,
+   "in": 0.21,
    "out": 8.1,
    "currency": "USD"
   },
@@ -1197,19 +1132,9 @@
    "out": 1.6,
    "currency": "USD"
   },
-  "openai/gpt-4.1-mini:batch": {
-   "in": 0.2,
-   "out": 0.8,
-   "currency": "USD"
-  },
   "openai/gpt-4.1-nano": {
    "in": 0.1,
    "out": 0.4,
-   "currency": "USD"
-  },
-  "openai/gpt-4.1:batch": {
-   "in": 1,
-   "out": 4,
    "currency": "USD"
   },
   "openai/gpt-4o": {
@@ -1240,16 +1165,6 @@
   "openai/gpt-4o-mini-2024-07-18": {
    "in": 0.15,
    "out": 0.6,
-   "currency": "USD"
-  },
-  "openai/gpt-4o-mini:batch": {
-   "in": 0.075,
-   "out": 0.3,
-   "currency": "USD"
-  },
-  "openai/gpt-4o:batch": {
-   "in": 1.25,
-   "out": 5,
    "currency": "USD"
   },
   "openai/gpt-5": {
@@ -1287,17 +1202,7 @@
    "out": 2,
    "currency": "USD"
   },
-  "openai/gpt-5.1:batch": {
-   "in": 0.625,
-   "out": 5,
-   "currency": "USD"
-  },
   "openai/gpt-5.2": {
-   "in": 1.75,
-   "out": 14,
-   "currency": "USD"
-  },
-  "openai/gpt-5.2-chat": {
    "in": 1.75,
    "out": 14,
    "currency": "USD"
@@ -1310,16 +1215,6 @@
   "openai/gpt-5.2-pro": {
    "in": 21,
    "out": 168,
-   "currency": "USD"
-  },
-  "openai/gpt-5.2-pro:batch": {
-   "in": 10.5,
-   "out": 84,
-   "currency": "USD"
-  },
-  "openai/gpt-5.2:batch": {
-   "in": 0.875,
-   "out": 7,
    "currency": "USD"
   },
   "openai/gpt-5.3-codex": {
@@ -1342,34 +1237,14 @@
    "out": 4.5,
    "currency": "USD"
   },
-  "openai/gpt-5.4-mini:batch": {
-   "in": 0.375,
-   "out": 2.25,
-   "currency": "USD"
-  },
   "openai/gpt-5.4-nano": {
    "in": 0.2,
    "out": 1.25,
    "currency": "USD"
   },
-  "openai/gpt-5.4-nano:batch": {
-   "in": 0.1,
-   "out": 0.625,
-   "currency": "USD"
-  },
   "openai/gpt-5.4-pro": {
    "in": 30,
    "out": 180,
-   "currency": "USD"
-  },
-  "openai/gpt-5.4-pro:batch": {
-   "in": 15,
-   "out": 90,
-   "currency": "USD"
-  },
-  "openai/gpt-5.4:batch": {
-   "in": 1.25,
-   "out": 7.5,
    "currency": "USD"
   },
   "openai/gpt-5.5": {
@@ -1380,21 +1255,6 @@
   "openai/gpt-5.5-pro": {
    "in": 30,
    "out": 180,
-   "currency": "USD"
-  },
-  "openai/gpt-5.5-pro:batch": {
-   "in": 15,
-   "out": 90,
-   "currency": "USD"
-  },
-  "openai/gpt-5.5:batch": {
-   "in": 2.5,
-   "out": 15,
-   "currency": "USD"
-  },
-  "openai/gpt-5.6-cyber": {
-   "in": 12.5,
-   "out": 75,
    "currency": "USD"
   },
   "openai/gpt-5.6-luna": {
@@ -1418,8 +1278,8 @@
    "currency": "USD"
   },
   "openai/gpt-5.6-sol": {
-   "in": 5.5,
-   "out": 33,
+   "in": 5,
+   "out": 30,
    "currency": "USD"
   },
   "openai/gpt-5.6-sol-pro": {
@@ -1662,11 +1522,6 @@
    "out": -1000000,
    "currency": "USD"
   },
-  "openrouter/bodybuilder": {
-   "in": -1000000,
-   "out": -1000000,
-   "currency": "USD"
-  },
   "openrouter/free": {
    "in": 0,
    "out": 0,
@@ -1898,8 +1753,8 @@
    "currency": "USD"
   },
   "qwen/qwen3.7-plus": {
-   "in": 0.2208,
-   "out": 0.8808,
+   "in": 0.32,
+   "out": 1.28,
    "currency": "USD"
   },
   "qwen/qwen3.7-plus:batch": {
@@ -2020,11 +1875,6 @@
   "sakana/fugu-ultra-v2": {
    "in": 5,
    "out": 30,
-   "currency": "USD"
-  },
-  "sakana/sakana-namazu": {
-   "in": 1.9,
-   "out": 6,
    "currency": "USD"
   },
   "sao10k/l3-lunaris-8b": {
@@ -2320,6 +2170,11 @@
   "z-ai/glm-5.3:batch": {
    "in": 0.28,
    "out": 1.249,
+   "currency": "USD"
+  },
+  "z-ai/glm-5.3:free": {
+   "in": 0,
+   "out": 0,
    "currency": "USD"
   },
   "z-ai/glm-5.4": {
