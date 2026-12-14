@@ -56,7 +56,8 @@ test('text search covers title, summary and topics, ignoring case and accents', 
   assert.deepEqual(ids(filter(items, { q: 'blueprints' })), ['exp-005', 'bce']);
   assert.deepEqual(ids(filter(items, { q: 'self check' })), ['exp-012'], 'every word must match, in any field');
   assert.deepEqual(ids(filter(items, { q: 'drift zebra' })), []);
-  assert.deepEqual(ids(filter(items, { q: 'exp-005' })), [], 'ids and hrefs are not searched');
+  assert.deepEqual(ids(filter(items, { q: 'note-cafe' })), [], 'arbitrary ids are not searched');
+  assert.deepEqual(ids(filter(items, { q: 'jev-gate.html' })), [], 'hrefs are not searched');
   assert.equal(normalize('  Ångström  Café '), 'angstrom cafe');
 });
 
@@ -81,6 +82,50 @@ test('number labels from experiment and lab ids are searchable and visible in re
   assert.equal(numberLabel({ type: 'update', id: 'update-exp-005-results' }), '');
   assert.deepEqual(ids(filter([amendment], { q: 'amendment 04' })), ['update-exp-020-amendment-04']);
   assert.match(source, /if \(label\) meta\.append\(element\(doc, 'span', \{\}, label\)\)/, 'the same label is rendered in the visible meta line');
+});
+
+test('numbered references match alternate spellings and retain related records', () => {
+  const experiment = items[0];
+  const lab = items[3];
+  const amendment = { ...experiment, id: 'update-exp-005-amendment-02', type: 'update', stage: 'amendment' };
+  const note = { ...items[2], summary: 'This note cites EXP 005 and Lab 06.' };
+  const longer = { ...items[2], id: 'note-longer', summary: 'Compare EXP 050 and Lab 16.' };
+  const unrelated = { ...items[2], id: 'note-unrelated', title: 'From the lab', summary: '6 new runs.' };
+  const catalog = [experiment, lab, amendment, note, longer, unrelated];
+  for (const q of ['EXP 005', 'EXP-005', 'exp5', 'exp‑5', '_EXP-005_', '__exp5__']) {
+    assert.deepEqual(ids(filter(catalog, { q })), ['exp-005', 'update-exp-005-amendment-02', 'note-cafe'], q);
+  }
+  for (const q of ['Lab 06', 'Lab 6', 'Lab-06', 'lab06', '(Lab 06)', 'Lab 06.', '_Lab 06_']) {
+    assert.deepEqual(ids(filter(catalog, { q })), ['lab-06', 'note-cafe'], q);
+  }
+  assert.deepEqual(ids(filter(catalog, { q: 'EXP‑005 amendment 02', type: ['update'] })), ['update-exp-005-amendment-02']);
+  assert.deepEqual(ids(filter(catalog, { q: 'exp5 lab6' })), ['note-cafe']);
+  assert.deepEqual(ids(filter(catalog, { q: 'lab06', topic: ['ci'] })), ['lab-06']);
+});
+
+test('a numbered reference in one topic still matches, but words from different fields never form one', () => {
+  const topical = { ...items[2], id: 'note-topic', title: 'Runner notes', summary: 'Machines.', topics: ['lab-6'] };
+  const split = { ...items[2], id: 'note-split', title: 'Runner notes', summary: 'Machines.', topics: ['lab', '6'] };
+  const across = { ...items[2], id: 'note-across', title: 'From the lab', summary: 'Machines.', topics: ['6'] };
+  const catalog = [topical, split, across];
+  for (const q of ['lab-6', 'lab 6', 'Lab 06']) {
+    assert.deepEqual(ids(filter(catalog, { q })), ['note-topic'], q);
+  }
+  assert.deepEqual(ids(filter(catalog, { q: 'lab-6 runner' })), ['note-topic']);
+  assert.deepEqual(ids(filter(catalog, { q: 'lab 7' })), []);
+});
+
+test('experiment number searches include dated updates and shared recordings', () => {
+  const results = { type: 'update', id: 'update-exp-005-results', title: 'The result', summary: 'A new measurement.' };
+  const plan = { ...results, id: 'update-exp-005-preregistration', title: 'The plan' };
+  const recording = { ...results, id: 'update-exp-001-003-recorded', title: 'Three recorded recipes' };
+  const catalog = [results, plan, recording];
+  assert.deepEqual(ids(filter(catalog, { q: '(EXP-005)', type: ['update'] })), [results.id, plan.id]);
+  for (const q of ['EXP 001', 'exp2', 'EXP-003']) {
+    assert.deepEqual(ids(filter(catalog, { q })), [recording.id], q);
+  }
+  assert.deepEqual(filter(catalog, { q: 'exp-004' }), []);
+  assert.equal(numberLabel(results), '', 'extra references are for search');
 });
 
 test('the stage options omit Kind duplicates while saved stage links still filter', () => {
