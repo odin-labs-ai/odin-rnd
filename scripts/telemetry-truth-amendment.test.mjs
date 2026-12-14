@@ -14,7 +14,25 @@ import { BROKER_PATTERNS } from './provider-terms.mjs';
 const dir = 'experiments/telemetry-truth';
 const sha = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 const pinned = file => readFileSync(file, 'utf8').trim().split(/\s+/)[0];
-const amendment = JSON.parse(readFileSync(`${dir}/amendment-01/amendment.json`, 'utf8'));
+/** Object keys that occur more than once in the same JSON object, read from the raw text (JSON.parse keeps only the last). */
+export function duplicateKeys(text) {
+  const dups = []; const stack = []; let i = 0;
+  const str = () => { let s = ''; i++; while (text[i] !== '"') { if (text[i] === '\\') { s += text[i] + text[i + 1]; i += 2; } else s += text[i++]; } i++; return JSON.parse(`"${s}"`); };
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '{') { stack.push({ obj: true, keys: new Set(), expectKey: true }); i++; }
+    else if (c === '[') { stack.push({ obj: false }); i++; }
+    else if (c === '}' || c === ']') { stack.pop(); i++; }
+    else if (c === ',') { const top = stack[stack.length - 1]; if (top?.obj) top.expectKey = true; i++; }
+    else if (c === '"') {
+      const top = stack[stack.length - 1]; const s = str();
+      if (top?.obj && top.expectKey) { if (top.keys.has(s)) dups.push(s); top.keys.add(s); top.expectKey = false; }
+    } else i++;
+  }
+  return dups;
+}
+const amendmentText = readFileSync(`${dir}/amendment-01/amendment.json`, 'utf8');
+const amendment = JSON.parse(amendmentText);
 const prereg = JSON.parse(readFileSync(`${dir}/preregistration.json`, 'utf8'));
 
 /** A key or token split into words, so a compound like viaOpenRouter, openrouterShare or orq_share reads as separate words. */
@@ -87,6 +105,15 @@ test('the measurement scan reads keys and numbers, not only strings', () => {
   const named = measurementsIn({ ...amendment, verdicts: { [name]: 'over' } });
   assert.ok(named.includes(`/verdicts/${name} names ${broker}`), `a broker named as a key: ${named}`);
   assert.ok(measurementsIn({ ...amendment, amendment: name }).some(p => p.includes(`names ${broker}`)), 'the amendment field is not exempt from the broker scan');
+});
+
+test('the amendment has no duplicate keys, so nothing can hide behind a later value', () => {
+  assert.deepEqual(duplicateKeys(amendmentText), [], 'the committed amendment repeats no key in any object');
+  assert.deepEqual(duplicateKeys(readFileSync('site/data/telemetry-truth/amendment-01.json', 'utf8')), [], 'the published site copy repeats no key either');
+  const smuggled = amendmentText.replace('"changes"', '"changes": [{ "fleetRatio": 1.25 }], "changes"');
+  assert.notEqual(smuggled, amendmentText, 'the probe edit applied');
+  assert.deepEqual(duplicateKeys(smuggled), ['changes'], 'a duplicated key carrying a measurement is caught before parsing hides it');
+  assert.deepEqual(duplicateKeys('{"a":{"b":1},"c":{"b":2},"s":"x\\"y","t":["a","a"]}'), [], 'the same key in different objects, escaped quotes and repeated array strings are not duplicates');
 });
 
 test('a broker named inside a compound key or token is still caught', () => {
