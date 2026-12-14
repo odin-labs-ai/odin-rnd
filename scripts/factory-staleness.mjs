@@ -5,13 +5,21 @@
 //   2. record-pr-age  open records/* PRs (this repo's own head only) older than 3h.
 //   3. lab-run-age    age of lab-kits.yml's newest scheduled success run ("re-run age", not
 //                      record freshness -- the daily record itself comes from an upstream
-//                      runner this token cannot read; see the PR body).
+//                      runner this token cannot read).
+//
+// What this does NOT cover: whether a record is still being produced at all. Signals 1 and 2 only
+// see a record once its PR exists -- one left unmerged (2), or merged but not deployed (1). If the
+// upstream producer simply stops opening records/* PRs, HEAD stays deployed, the queue stays empty
+// and lab-kits.yml keeps succeeding, so all three signals stay GREEN. That case needs evidence this
+// probe does not read (when the last record was produced); no signal here claims it.
 //
 // Deliberately narrower than scripts/rnd-factory-health.mjs's own PR tracking: this probe's filter
 // and output cover only the records/* prefix below, nothing wider.
 //
 //   node scripts/factory-staleness.mjs [--out DIR] [--fixture DIR] [--now ISO] [--post]
 //
+// --now takes a UTC ISO 8601 timestamp only (YYYY-MM-DDTHH:MM:SS[.sss]Z); any other spelling, a
+// rolled-over date, a flag with no value, or an unknown argument is refused with exit 2.
 // --fixture DIR replaces every network call with the raw API bodies captured under DIR
 // (commit-main.json, deployments.json, deployment-statuses.json, publish-runs.json, pulls.json,
 // lab-kits-runs.json) and --now fixes the clock, so a fixture run is fully deterministic.
@@ -33,8 +41,9 @@ const LAB_RUN_AGE_HOURS = 26;
 // failed or in-progress redeploys in a row must not read as "nothing ever deployed": a failed
 // redeploy does not replace the one already live.
 const DEPLOYMENT_LOOKBACK = 30;
-// The open-PR list is paged; past this many full pages the read is refused (RED/unreadable)
-// rather than silently cut short.
+// The open-PR list is paged; up to this many full pages are read. Page MAX_PR_PAGES + 1 is then
+// read only to learn whether the list ended exactly at the cap (empty: complete) or goes on (any
+// entry: refused, RED/unreadable) -- never silently cut short, never refused at exactly the cap.
 const MAX_PR_PAGES = 10;
 // A stalled call must become its own signal's RED/unreadable row, not eat the whole job. Each call
 // gets REQUEST_TIMEOUT_MS, and the whole live run gets RUN_BUDGET_MS, so the report is always
@@ -91,16 +100,43 @@ const fixtureDeployDriftRaw = dir => ({
  * deploy-drift signal. RED only when the newest successfully-deployed sha differs from HEAD AND HEAD is
  * already older than the threshold -- a sha mismatch alone is normal for the first few minutes after a push. */
 export function deployDriftSignal({ commit, deployments, statusesById, publishRuns }, now) {
-  const headSha = commit.sha;
-  const headDate = commit.commit.committer.date;
-  const deployed = deployments.find(d => (statusesById[d.id] ?? statusesById[String(d.id)] ?? []).some(s => s.state === 'success'));
+  // Shape checks on every field the status decision reads (head sha, the deployment list, each scanned
+  // deployment's id/sha and statuses, the publish-run list and each run's head_sha). A malformed answer
+  // throws, so buildReport reports it as this signal's own RED/unreadable row -- never a default ([] or
+  // "not a success") that could let an older deployment, or a missing publish-run list, stand in for
+  // evidence that was not read. headDate is checked through the gap below (anything but a real UTC ISO
+  // instant is a non-finite gap). The display-only evidence fields (deployment created_at, the publish
+  // run's id and conclusion) are passed through as read, not checked.
+  const headSha = commit?.sha;
+  if (typeof headSha !== 'string' || !headSha) throw new Error('commits/main: response has no sha');
+  const headDate = commit.commit?.committer?.date; // a missing date is the non-finite gap below
+  if (!Array.isArray(deployments)) throw new Error('deployments: response is not an array');
+  if (!Array.isArray(publishRuns?.workflow_runs)) throw new Error('publish runs: response has no workflow_runs array');
+  for (const r of publishRuns.workflow_runs) {
+    if (!r || typeof r !== 'object' || typeof r.head_sha !== 'string') throw new Error('publish runs: a run has no head_sha');
+  }
+  // Newest-first: every deployment scanned before the first success must have a readable statuses
+  // list (an absent list, or an entry with no state, cannot be told apart from a success), and the
+  // scan stops at that first success -- the live read fetches nothing past it.
+  let deployed = null;
+  for (const d of deployments) {
+    if (!d || typeof d !== 'object' || (typeof d.id !== 'number' && typeof d.id !== 'string') || typeof d.sha !== 'string' || !d.sha) {
+      throw new Error('deployments: an entry has no id or sha');
+    }
+    const statuses = statusesById?.[d.id];
+    if (!Array.isArray(statuses)) throw new Error(`deployments/${d.id}/statuses: not read, or not an array`);
+    for (const st of statuses) {
+      if (!st || typeof st !== 'object' || typeof st.state !== 'string') throw new Error(`deployments/${d.id}/statuses: an entry has no state`);
+    }
+    if (statuses.some(st => st.state === 'success')) { deployed = d; break; }
+  }
   if (!deployed) {
     return { id: 'deploy-drift', status: 'RED', observed: null, threshold: `${DEPLOY_DRIFT_MINUTES}m`,
       evidence: { cause: 'unreadable', reason: 'no github-pages deployment with a success status in the lookback window', headSha, headDate } };
   }
   // Compare the RAW gap against the threshold, before any rounding: rounding first (e.g. 30.4m -> 30)
   // can slide a true positive across the boundary and read it as GREEN.
-  const rawGapMinutes = (Date.parse(now) - Date.parse(headDate)) / 60000;
+  const rawGapMinutes = (instant(now) - instant(headDate)) / 60000;
   // A non-finite gap (a missing/malformed headDate, or main()'s own --now validation somehow bypassed)
   // must fail closed: `NaN > threshold` is false, which would otherwise read as GREEN.
   if (!Number.isFinite(rawGapMinutes)) {
@@ -109,7 +145,7 @@ export function deployDriftSignal({ commit, deployments, statusesById, publishRu
   }
   const gapMinutes = Math.round(rawGapMinutes);
   const same = deployed.sha === headSha;
-  const run = (publishRuns.workflow_runs ?? []).find(r => r.head_sha === headSha) ?? null;
+  const run = publishRuns.workflow_runs.find(r => r.head_sha === headSha) ?? null;
   const status = !same && rawGapMinutes > DEPLOY_DRIFT_MINUTES ? 'RED' : 'GREEN';
   return {
     id: 'deploy-drift', status,
@@ -122,13 +158,20 @@ export function deployDriftSignal({ commit, deployments, statusesById, publishRu
 
 /** Every page of open PRs, not just the first: the list is newest-first, so the oldest (stale)
  * records/* PR is exactly the one a single page would drop once more than 100 PRs are open. Same
- * loop as rnd-factory-health.mjs's openRecordsPRs(); a non-array page, or more than MAX_PR_PAGES
- * full pages, is a refused read (RED/unreadable), never a partial list reported as complete. */
+ * loop as rnd-factory-health.mjs's openRecordsPRs(); a non-array page, or any open PR past
+ * MAX_PR_PAGES full pages (page MAX_PR_PAGES + 1 not empty), is a refused read (RED/unreadable), never
+ * a partial list reported as complete. Exactly MAX_PR_PAGES full pages and an empty next page is a
+ * complete read. */
 async function fetchRecordPRsRaw(ctx) {
   const prs = [];
-  for (let page = 1; page <= MAX_PR_PAGES; page++) {
+  for (let page = 1; page <= MAX_PR_PAGES + 1; page++) {
     const json = await get(`/repos/${OWNER}/${REPO}/pulls?state=open&per_page=100&page=${page}`, ctx);
     if (!Array.isArray(json)) throw new Error(`pulls page ${page}: response is not an array`);
+    if (page > MAX_PR_PAGES) {
+      // Only read to see whether the list ended exactly at the cap.
+      if (json.length === 0) return prs;
+      break;
+    }
     prs.push(...json);
     if (json.length < 100) return prs;
   }
@@ -139,10 +182,24 @@ const fixtureRecordPRsRaw = dir => readFixture(dir, 'pulls.json');
 /** A fork PR's head lives in the fork, not this repo, but the API still reports whatever ref name the
  * fork author chose (same hazard rnd-factory-health.mjs's openRecordsPRs() defends against) -- only a
  * records/* head whose own repo is this one is this factory's own automation. Never widened to
- * any other prefix: this probe tracks records/* only. */
+ * any other prefix: this probe tracks records/* only.
+ *
+ * Every entry is shape-checked first, whatever its prefix: an entry with no head object, no string
+ * head.ref, or a head.repo that is neither null nor carries a string full_name throws (RED/unreadable)
+ * instead of failing the filter and silently shrinking the queue toward a GREEN "0 open". A null
+ * head.repo is the API's real shape for a PR whose source repository was deleted: a valid
+ * non-match, not an error. */
 export function normalizeRecordPRs(raw) {
+  if (!Array.isArray(raw)) throw new Error('pulls: response is not an array');
+  for (const pr of raw) {
+    const head = pr?.head;
+    if (!pr || typeof pr !== 'object' || !head || typeof head !== 'object' || typeof head.ref !== 'string'
+      || (head.repo !== null && (typeof head.repo !== 'object' || typeof head.repo.full_name !== 'string'))) {
+      throw new Error(`pulls: entry${pr?.number !== undefined ? ` #${pr.number}` : ''} has no readable head ref/repo`);
+    }
+  }
   return raw
-    .filter(pr => pr.head?.repo?.full_name === `${OWNER}/${REPO}` && /^records\//.test(pr.head?.ref ?? ''))
+    .filter(pr => pr.head.repo?.full_name === `${OWNER}/${REPO}` && /^records\//.test(pr.head.ref))
     .map(pr => ({ number: pr.number, ref: pr.head.ref, createdAt: pr.created_at }));
 }
 
@@ -157,7 +214,7 @@ export function recordPrAgeSignal(prs, now) {
   let unreadable = false;
   const items = prs
     .map(pr => {
-      const raw = (Date.parse(now) - Date.parse(pr.createdAt)) / 3600000;
+      const raw = (instant(now) - instant(pr.createdAt)) / 3600000;
       const finite = Number.isFinite(raw);
       if (!finite) unreadable = true;
       return { number: pr.number, ref: pr.ref, ageHours: finite ? Math.round(raw * 10) / 10 : null, over: !finite || raw > RECORD_PR_AGE_HOURS };
@@ -171,24 +228,29 @@ export function recordPrAgeSignal(prs, now) {
     threshold: `${RECORD_PR_AGE_HOURS}h`, evidence };
 }
 
-async function fetchLabRunRaw(ctx) {
-  const json = await get(`/repos/${OWNER}/${REPO}/actions/workflows/lab-kits.yml/runs?event=schedule&status=success&per_page=1`, ctx);
-  if (!Array.isArray(json.workflow_runs)) throw new Error('lab-kits runs: response has no workflow_runs array');
+// One shape check for the live answer and the fixture alike: a fixture must not be able to pass a
+// shape (e.g. workflow_runs as an object with a "0" key) that the live read refuses.
+const newestLabRun = json => {
+  if (!Array.isArray(json?.workflow_runs)) throw new Error('lab-kits runs: response has no workflow_runs array');
   return json.workflow_runs[0] ?? null;
+};
+async function fetchLabRunRaw(ctx) {
+  return newestLabRun(await get(`/repos/${OWNER}/${REPO}/actions/workflows/lab-kits.yml/runs?event=schedule&status=success&per_page=1`, ctx));
 }
-const fixtureLabRunRaw = dir => readFixture(dir, 'lab-kits-runs.json').workflow_runs?.[0] ?? null;
+const fixtureLabRunRaw = dir => newestLabRun(readFixture(dir, 'lab-kits-runs.json'));
 
 /** Pure: {id, created_at} | null (the newest scheduled-success lab-kits.yml run, raw shape) + now -> the
  * lab-run-age signal. null (never a run found) is RED/unreadable, same as a read failure -- fail closed,
  * never read "nothing found yet" as healthy. Labelled "re-run age" on purpose: lab-kits.yml writes no
- * record itself, so this is not a record-freshness signal (that is signals 1 and 2; see the PR body). */
+ * record itself, so this is not a record-freshness signal -- and neither are signals 1 and 2, which
+ * only see a record once its PR exists (see "What this does NOT cover" at the top of this file). */
 export function labRunAgeSignal(run, now) {
   if (!run) return { id: 'lab-run-age', status: 'RED', observed: null, threshold: `${LAB_RUN_AGE_HOURS}h`,
     evidence: { cause: 'unreadable', reason: 'no scheduled success run of lab-kits.yml found' } };
   // Same reasoning as recordPrAgeSignal: compare the RAW age against the threshold, round only for
   // display, and fail closed on a non-finite age (a missing/malformed created_at) instead of letting
   // `NaN > threshold` read as GREEN.
-  const rawAgeHours = (Date.parse(now) - Date.parse(run.created_at)) / 3600000;
+  const rawAgeHours = (instant(now) - instant(run.created_at)) / 3600000;
   if (!Number.isFinite(rawAgeHours)) {
     return { id: 'lab-run-age', status: 'RED', observed: null, threshold: `${LAB_RUN_AGE_HOURS}h`,
       evidence: { cause: 'unreadable', reason: 'the age is not a finite number', runId: run.id, createdAt: run.created_at } };
@@ -260,21 +322,53 @@ async function postToMattermost(markdown) {
   if (response.status >= 300) throw new Error(`factory-staleness: webhook answered ${response.status}`);
 }
 
+const VALUE_FLAGS = { '--out': 'out', '--fixture': 'fixture', '--now': 'now' };
+
+/** argv -> options, or { error } for anything it cannot take as written. A value flag with no value
+ * (last argument, an empty string, or followed by another flag) is refused rather than read as unset:
+ * a bare or empty --fixture would otherwise fall through to the live network, an empty --out to
+ * stdout, and a bare --now to the wall clock. */
 function parseArgs(argv) {
   const opt = { post: false };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--post') { opt.post = true; continue; }
-    if (argv[i] === '--out') { opt.out = argv[++i]; continue; }
-    if (argv[i] === '--fixture') { opt.fixture = argv[++i]; continue; }
-    if (argv[i] === '--now') { opt.now = argv[++i]; continue; }
+    const arg = argv[i];
+    if (arg === '--post') { opt.post = true; continue; }
+    if (Object.hasOwn(VALUE_FLAGS, arg)) {
+      const value = argv[i + 1];
+      if (value === undefined || value === '' || value.startsWith('--')) return { error: `${arg} needs a value` };
+      opt[VALUE_FLAGS[arg]] = value;
+      i++;
+      continue;
+    }
+    return { error: `unknown argument: ${arg}` };
   }
   return opt;
 }
 
+/** True only for a UTC ISO 8601 timestamp, YYYY-MM-DDTHH:MM:SS[.sss]Z, naming a real instant.
+ * Date.parse alone also takes other spellings ("January 1, 2026 00:00:00 GMT") and rolls an
+ * impossible date over (2026-02-31 -> 2026-03-03), so the text must match the pattern AND survive a
+ * round trip through toISOString() unchanged. */
+export function isUtcIsoTimestamp(text) {
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d{3})?Z$/.exec(String(text));
+  if (!m) return false;
+  const ms = Date.parse(text);
+  return Number.isFinite(ms) && new Date(ms).toISOString() === `${m[1]}${m[2] ?? '.000'}Z`;
+}
+
+/** Epoch ms for a UTC ISO 8601 instant, NaN for anything else. Every timestamp a signal computes an age
+ * or a gap from (--now, the HEAD commit date, a PR's created_at, a lab run's created_at) goes through
+ * this one strict reading, so an impossible evidence date (2026-02-31) is a non-finite age -- the
+ * signal's RED/unreadable path -- never silently rolled over into a plausible one. */
+function instant(text) {
+  return isUtcIsoTimestamp(text) ? Date.parse(text) : NaN;
+}
+
 export async function main(argv) {
   const opt = parseArgs(argv);
-  if (opt.now !== undefined && !Number.isFinite(Date.parse(opt.now))) {
-    console.error(`factory-staleness: --now is not a valid ISO timestamp: ${opt.now}`);
+  if (opt.error) { console.error(`factory-staleness: ${opt.error}`); return 2; }
+  if (opt.now !== undefined && !isUtcIsoTimestamp(opt.now)) {
+    console.error(`factory-staleness: --now is not a UTC ISO 8601 timestamp (YYYY-MM-DDTHH:MM:SS[.sss]Z): ${opt.now}`);
     return 2;
   }
   if (opt.post && !process.env.MM_WEBHOOK_URL) { console.error('factory-staleness: --post needs MM_WEBHOOK_URL'); return 2; }

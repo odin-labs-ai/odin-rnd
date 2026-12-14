@@ -95,6 +95,51 @@ test('deployDriftSignal: the newest deployment failed and an older one succeeded
   assert.equal(signal.evidence.deployedSha, 'oldersha0000000000000000000000000000000');
 });
 
+test('deployDriftSignal: a publish-runs answer with no workflow_runs array throws (RED/unreadable), never read as "no run for HEAD"', () => {
+  // The deployment matches HEAD, so a mutant that defaults the missing list to [] reads this as GREEN.
+  const raw = driftRaw({ deployments: [{ id: 1, sha: 'headsha0000000000000000000000000000000', created_at: '2026-01-01T00:01:00Z' }], publishRuns: {} });
+  assert.throws(() => deployDriftSignal(raw, '2026-01-01T01:00:00Z'), /workflow_runs/);
+});
+
+test('deployDriftSignal: a newest deployment whose status entry has no state throws, never skipped to an older success at HEAD', () => {
+  // Newest deployment (an older sha, so possibly live and stale) has an unreadable status entry; the
+  // next one is HEAD with a success. A mutant that treats [{}] as "not a success" moves on and reads GREEN.
+  const raw = driftRaw({
+    deployments: [
+      { id: 2, sha: 'oldersha0000000000000000000000000000000', created_at: '2026-01-01T02:00:00Z' },
+      { id: 1, sha: 'headsha0000000000000000000000000000000', created_at: '2026-01-01T00:01:00Z' },
+    ],
+    statusesById: { 2: [{}], 1: [{ state: 'success' }] },
+  });
+  assert.throws(() => deployDriftSignal(raw, '2026-01-01T04:00:00Z'), /deployments\/2\/statuses: an entry has no state/);
+});
+
+test('deployDriftSignal: a deployment scanned before the first success with no statuses read at all throws, never counted as "not a success"', () => {
+  const raw = driftRaw({
+    deployments: [
+      { id: 2, sha: 'oldersha0000000000000000000000000000000', created_at: '2026-01-01T02:00:00Z' },
+      { id: 1, sha: 'headsha0000000000000000000000000000000', created_at: '2026-01-01T00:01:00Z' },
+    ],
+    statusesById: { 1: [{ state: 'success' }] },
+  });
+  assert.throws(() => deployDriftSignal(raw, '2026-01-01T04:00:00Z'), /deployments\/2\/statuses: not read/);
+});
+
+test('buildReport: a 200 statuses answer of [{}] on the newest deployment is RED/unreadable, not GREEN off an older deployment at HEAD', async t => {
+  const head = 'a'.repeat(40);
+  withFetch(t, url => {
+    if (url.includes('/deployments/2/statuses')) return new Response(JSON.stringify([{}]), { status: 200 });
+    if (url.includes('/deployments/1/statuses')) return new Response(JSON.stringify([{ state: 'success' }]), { status: 200 });
+    if (url.includes('/deployments?')) return new Response(JSON.stringify([{ id: 2, sha: 'b'.repeat(40), created_at: '2026-01-01T02:00:00Z' }, { id: 1, sha: head, created_at: '2026-01-01T00:01:00Z' }]), { status: 200 });
+    if (url.includes('/pulls')) return new Response(JSON.stringify([]), { status: 200 });
+    if (url.includes('/commits/main')) return new Response(JSON.stringify({ sha: head, commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 });
+    return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
+  });
+  const drift = (await buildReport({ token: 'tok', now: '2026-01-01T04:00:00Z' })).signals.find(s => s.id === 'deploy-drift');
+  assert.equal(drift.status, 'RED');
+  assert.equal(drift.evidence.cause, 'unreadable');
+});
+
 // ---- normalizeRecordPRs: same-repo guard and prefix, never widened to any other prefix ----
 
 const sameRepoHead = ref => ({ ref, repo: { full_name: 'odin-labs-ai/odin-rnd' } });
@@ -107,6 +152,27 @@ test('normalizeRecordPRs keeps only same-repo records/* heads', () => {
     { number: 4, head: { ref: 'records/y', repo: null }, created_at: '2026-11-01T00:00:00Z' },
   ]);
   assert.deepEqual(prs.map(p => p.number), [1]);
+});
+
+test('normalizeRecordPRs: an entry with no readable head ref/repo throws (RED/unreadable), never filtered into a GREEN empty queue', () => {
+  for (const bad of [{}, { number: 5, head: null }, { number: 5, head: { repo: null } }, { number: 5, head: { ref: 'records/x' } },
+    { number: 5, head: { ref: 'records/x', repo: {} } }, { number: 5, head: { ref: 7, repo: null } }]) {
+    assert.throws(() => normalizeRecordPRs([bad]), /has no readable head ref\/repo/, JSON.stringify(bad));
+  }
+  // A deleted source repository (head.repo: null) is the API's real shape: a non-match, not an error.
+  assert.deepEqual(normalizeRecordPRs([{ number: 4, head: { ref: 'records/y', repo: null }, created_at: '2026-11-01T00:00:00Z' }]), []);
+});
+
+test('buildReport: a 200 open-PR page of [{}] is RED/unreadable, not GREEN with 0 records/* PRs', async t => {
+  withFetch(t, url => (url.includes('/pulls')
+    ? new Response(JSON.stringify([{}]), { status: 200 })
+    : new Response(JSON.stringify({ message: 'not under test' }), { status: 404 })));
+  const prs = (await buildReport({ token: 'tok', now: '2026-01-01T00:00:00Z' })).signals.find(s => s.id === 'record-pr-age');
+  assert.equal(prs.status, 'RED');
+  assert.equal(prs.evidence.cause, 'unreadable');
+  // The entry check's own refusal, not some incidental TypeError further down: without the check this
+  // entry fails on pr.head.repo with a different message.
+  assert.match(prs.evidence.error, /pulls: entry has no readable head ref\/repo/);
 });
 
 test('normalizeRecordPRs never matches any prefix other than records/ -- this probe tracks no other PR class', () => {
@@ -163,6 +229,23 @@ test('labRunAgeSignal: a run with no created_at (a non-finite age) is RED/unread
   const signal = labRunAgeSignal({ id: 1 }, '2026-01-01T00:00:00Z');
   assert.equal(signal.status, 'RED');
   assert.equal(signal.evidence.cause, 'unreadable');
+});
+
+test('an impossible evidence date (2026-02-31) is RED/unreadable in every signal, never rolled over into 2026-03-03', () => {
+  // now is 2026-03-03T01:00Z: Date.parse rolls each 2026-02-31 date over to 2026-03-03 (minutes or an
+  // hour earlier), which reads as a fresh, GREEN age or gap.
+  const now = '2026-03-03T01:00:00Z';
+  const drift = deployDriftSignal(driftRaw({ commit: { sha: 'headsha0000000000000000000000000000000', commit: { committer: { date: '2026-02-31T00:55:00Z' } } } }), now);
+  assert.equal(drift.status, 'RED');
+  assert.equal(drift.evidence.cause, 'unreadable');
+  const prs = recordPrAgeSignal([{ number: 1, ref: 'records/x', createdAt: '2026-02-31T00:00:00Z' }], now);
+  assert.equal(prs.status, 'RED');
+  assert.equal(prs.evidence.cause, 'unreadable');
+  const lab = labRunAgeSignal({ id: 1, created_at: '2026-02-31T00:00:00Z' }, now);
+  assert.equal(lab.status, 'RED');
+  assert.equal(lab.evidence.cause, 'unreadable');
+  // The API's own spelling of a real instant still reads as before.
+  assert.equal(labRunAgeSignal({ id: 1, created_at: '2026-03-03T00:00:00Z' }, now).status, 'GREEN');
 });
 
 // ---- buildReport: one signal's read failure never drops the other two ----
@@ -243,11 +326,44 @@ test('buildReport: a stale records/* PR on page 2 of the open-PR list is RED, ne
 
 test('buildReport: an open-PR list that never ends is a refused read (RED/unreadable), not a partial list', async t => {
   const full = Array.from({ length: 100 }, (_, i) => ({ number: i, created_at: '2026-01-01T00:00:00Z', head: { ref: `feature/${i}`, repo: { full_name: 'odin-labs-ai/odin-rnd' } } }));
-  withFetch(t, url => (url.includes('/pulls')
+  const calls = withFetch(t, url => (url.includes('/pulls')
     ? new Response(JSON.stringify(full), { status: 200 })
     : new Response(JSON.stringify({ message: 'not under test' }), { status: 404 })));
   const report = await buildReport({ token: 'tok', now: '2026-01-01T00:00:00Z' });
   const prs = report.signals.find(s => s.id === 'record-pr-age');
+  assert.equal(prs.status, 'RED');
+  assert.equal(prs.evidence.cause, 'unreadable');
+  assert.match(prs.evidence.error, /refusing a partial read/);
+  assert.equal(calls.filter(c => c.url.includes('/pulls')).length, 11, 'ten full pages, then one more to see the list goes on');
+});
+
+test('buildReport: exactly ten full pages of open PRs (1,000) and an empty page 11 is a complete read, not a refusal', async t => {
+  // Every PR is fresh (1h old), so the complete read is GREEN; a mutant that refuses right after page
+  // ten without looking at page 11 reads this as RED/unreadable.
+  const pageOf = n => Array.from({ length: 100 }, (_, i) => ({ number: n * 100 + i, created_at: '2026-01-01T00:00:00Z',
+    head: { ref: i === 0 ? `records/p${n}` : `feature/${n}-${i}`, repo: { full_name: 'odin-labs-ai/odin-rnd' } } }));
+  const calls = withFetch(t, url => {
+    if (!url.includes('/pulls')) return new Response(JSON.stringify({ message: 'not under test' }), { status: 404 });
+    const page = Number(new URL(url).searchParams.get('page'));
+    return new Response(JSON.stringify(page <= 10 ? pageOf(page) : []), { status: 200 });
+  });
+  const prs = (await buildReport({ token: 'tok', now: '2026-01-01T01:00:00Z' })).signals.find(s => s.id === 'record-pr-age');
+  assert.equal(prs.evidence.cause, undefined, prs.evidence.error);
+  assert.equal(prs.status, 'GREEN');
+  assert.equal(prs.evidence.prs.length, 10, 'one records/* PR from each of the ten pages');
+  assert.equal(calls.filter(c => c.url.includes('/pulls')).length, 11);
+});
+
+test('buildReport: ten full pages and a PARTLY filled page 11 (1,001 open PRs) is still a refused read, never 1,000 reported as all', async t => {
+  // Page 11 holds one stale records/* PR. A mutant that treats any short page 11 as "the list ended"
+  // drops it and reads the 1,000 fresh PRs as GREEN.
+  const full = Array.from({ length: 100 }, (_, i) => ({ number: i, created_at: '2026-01-01T00:00:00Z', head: { ref: `feature/${i}`, repo: { full_name: 'odin-labs-ai/odin-rnd' } } }));
+  const tail = [{ number: 7, created_at: '2025-12-01T00:00:00Z', head: { ref: 'records/stale', repo: { full_name: 'odin-labs-ai/odin-rnd' } } }];
+  withFetch(t, url => {
+    if (!url.includes('/pulls')) return new Response(JSON.stringify({ message: 'not under test' }), { status: 404 });
+    return new Response(JSON.stringify(Number(new URL(url).searchParams.get('page')) <= 10 ? full : tail), { status: 200 });
+  });
+  const prs = (await buildReport({ token: 'tok', now: '2026-01-01T01:00:00Z' })).signals.find(s => s.id === 'record-pr-age');
   assert.equal(prs.status, 'RED');
   assert.equal(prs.evidence.cause, 'unreadable');
   assert.match(prs.evidence.error, /refusing a partial read/);
@@ -323,15 +439,63 @@ test('renderMarkdown draws GREEN/RED rows and the threshold column', () => {
 
 // ---- main(): fixture replay (deterministic, no network) and the CLI's own refusals ----
 
-test('main() --fixture 2026-12-05-drift --now 2026-12-05T02:28:08Z: overall RED, signals 1 and 2 RED, signal 3 GREEN', async t => {
+// The replay must prove the captured drift itself, not just three statuses: an unreadable deployment or
+// PR input is also RED, so every number below is worked out by hand from the fixture's timestamps, and
+// no signal may carry an unreadable cause.
+async function replayDrift(t, fixtureDir) {
   const { out } = withConsole(t);
-  const code = await main(['--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']);
+  const dir = mkdtempSync(join(tmpdir(), 'factory-staleness-replay-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const argv = ['--fixture', fixtureDir, '--now', '2026-12-05T02:28:08Z'];
+  const code = await main([...argv, '--out', dir]);
+  // The same replay without --out, as a person runs it: the markdown goes to stdout instead.
+  const printedCode = await main(argv);
+  return { code, printedCode, printed: out.join('\n'), report: JSON.parse(readFileSync(join(dir, 'staleness.json'), 'utf8')), md: readFileSync(join(dir, 'staleness.md'), 'utf8') };
+}
+
+function assertCapturedDrift({ code, printedCode, printed, report, md }) {
   assert.equal(code, 1);
-  const printed = out.join('\n');
-  assert.match(printed, /Factory staleness:.*RED/);
-  assert.match(printed, /deploy-drift \| .*RED/);
-  assert.match(printed, /record-pr-age \| .*RED/);
-  assert.match(printed, /lab-run-age \| .*GREEN/);
+  assert.equal(printedCode, 1);
+  assert.equal(report.overall, 'RED');
+  for (const s of report.signals) assert.equal(s.evidence.cause, undefined, `${s.id}: ${s.evidence.error ?? s.evidence.reason}`);
+  const [drift, prs, lab] = ['deploy-drift', 'record-pr-age', 'lab-run-age'].map(id => report.signals.find(s => s.id === id));
+  // HEAD 0621d03 committed 2026-12-02T09:26:01Z; newest successful deployment 91d4c8a; gap to now = 3902.1m.
+  assert.equal(drift.status, 'RED');
+  assert.equal(drift.evidence.headSha, '0621d03ecc8c4d89ce7c499a572f08c1b13b2064');
+  assert.equal(drift.evidence.deployedSha, '91d4c8a7c89ff1b4508fcf3753e234242870b07c');
+  assert.equal(drift.evidence.gapMinutes, 3902);
+  assert.deepEqual(drift.evidence.publishRunForHead, { id: 46850943668, conclusion: 'cancelled' });
+  // #339 opened 2026-12-03T05:43:45Z (44.74h), #340 opened 05:54:47Z (44.56h): both over 3h, oldest first.
+  assert.equal(prs.status, 'RED');
+  assert.deepEqual(prs.evidence.prs.map(p => [p.number, p.ageHours, p.over]), [[339, 44.7, true], [340, 44.6, true]]);
+  // lab-kits.yml's last scheduled success 2026-12-04T04:43:24Z: 21.75h, under 26h.
+  assert.equal(lab.status, 'GREEN');
+  assert.equal(lab.evidence.runId, 47268643749);
+  assert.equal(lab.evidence.ageHours, 21.7);
+  assert.match(md, /^### Factory staleness: .*RED$/m);
+  assert.match(md, /deploy-drift \| .*RED \| deployed 91d4c8a vs head 0621d03, gap 3902m/);
+  assert.match(md, /record-pr-age \| .*RED \| 2 open records\/\* PR\(s\), oldest 44\.7h/);
+  assert.match(md, /lab-run-age \| .*GREEN \| 21\.7h since lab-kits\.yml's last scheduled success/);
+  // Without --out, stdout carries exactly the report --out writes (the file adds one trailing newline).
+  assert.equal(printed, md.replace(/\n$/, ''));
+}
+
+test('main() --fixture 2026-12-05-drift --now 2026-12-05T02:28:08Z: the captured drift, number for number, no unreadable input', async t => {
+  assertCapturedDrift(await replayDrift(t, join(FIXTURES, '2026-12-05-drift')));
+});
+
+test('main() fixture replay: the same assertions refuse a copy of the fixture with its deployment and PR inputs removed', async t => {
+  // Without these inputs both signals are still RED (unreadable) and the lab row still GREEN, exit 1 --
+  // the replay above must not be satisfiable that way.
+  const copy = mkdtempSync(join(tmpdir(), 'factory-staleness-fixture-'));
+  t.after(() => rmSync(copy, { recursive: true, force: true }));
+  for (const f of ['commit-main.json', 'deployment-statuses.json', 'publish-runs.json', 'lab-kits-runs.json']) {
+    writeFileSync(join(copy, f), readFileSync(join(FIXTURES, '2026-12-05-drift', f)));
+  }
+  const replay = await replayDrift(t, copy);
+  assert.equal(replay.code, 1);
+  assert.equal(replay.report.signals.find(s => s.id === 'lab-run-age').status, 'GREEN');
+  assert.throws(() => assertCapturedDrift(replay));
 });
 
 test('main() --fixture synthetic-green: deploy == HEAD, no open records/* PRs, lab run 2h old -> overall GREEN', async t => {
@@ -345,6 +509,73 @@ test('main() refuses a non-ISO --now with exit 2, before reading the fixture or 
   const code = await main(['--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', 'garbage']);
   assert.equal(code, 2);
   assert.match(err.join('\n'), /--now/);
+});
+
+test('main() refuses a --now that Date.parse accepts but is not a UTC ISO 8601 timestamp, or names a rolled-over date', async t => {
+  // One capture for the whole test: t.after hooks run first-registered-first, so a capture per loop
+  // pass would restore the real console and then put a later pass's fake back over it.
+  const { err } = withConsole(t);
+  for (const now of ['January 1, 2026 00:00:00 GMT', '2026-01-02', '2026-01-02T00:00:00+01:00', '2026-02-31T00:00:00Z', '2026-01-02T24:00:00Z']) {
+    err.length = 0;
+    const code = await main(['--fixture', join(FIXTURES, 'synthetic-green'), '--now', now]);
+    assert.equal(code, 2, now);
+    assert.match(err.join('\n'), /--now is not a UTC ISO 8601 timestamp/, now);
+  }
+  // The spellings the workflow and the tests use are still taken.
+  for (const now of ['2026-01-02T00:00:00Z', '2026-01-02T00:00:00.000Z']) {
+    assert.equal(await main(['--fixture', join(FIXTURES, 'synthetic-green'), '--now', now]), 0, now);
+  }
+});
+
+test('main() refuses a value flag with no value (exit 2) instead of falling back to the wall clock or the live network', async t => {
+  const { err } = withConsole(t); // one capture each for the whole test (see the --now test above)
+  const calls = withFetch(t, () => { throw new Error('no network call expected'); });
+  for (const argv of [['--fixture', join(FIXTURES, 'synthetic-green'), '--now'], ['--now', '2026-01-02T00:00:00Z', '--fixture'],
+    ['--fixture', '--now', '2026-01-02T00:00:00Z'], ['--fixture', join(FIXTURES, 'synthetic-green'), '--now', '2026-01-02T00:00:00Z', '--out']]) {
+    err.length = 0;
+    assert.equal(await main(argv), 2, argv.join(' '));
+    assert.match(err.join('\n'), /needs a value/, argv.join(' '));
+    assert.equal(calls.length, 0);
+  }
+});
+
+test('main() refuses an EMPTY --fixture or --out value (exit 2) instead of reading the live network or printing to stdout', async t => {
+  const { out, err } = withConsole(t);
+  const calls = withFetch(t, () => { throw new Error('no network call expected'); });
+  const saved = process.env.GH_TOKEN;
+  t.after(() => { if (saved === undefined) delete process.env.GH_TOKEN; else process.env.GH_TOKEN = saved; });
+  process.env.GH_TOKEN = 'tok'; // with a token, an empty --fixture would otherwise fall through to live reads
+  for (const argv of [['--fixture', '', '--now', '2026-01-02T00:00:00Z'], ['--fixture', join(FIXTURES, 'synthetic-green'), '--now', '2026-01-02T00:00:00Z', '--out', ''],
+    ['--fixture', join(FIXTURES, 'synthetic-green'), '--now', '']]) {
+    err.length = 0;
+    assert.equal(await main(argv), 2, JSON.stringify(argv));
+    assert.match(err.join('\n'), /needs a value/, JSON.stringify(argv));
+  }
+  assert.equal(calls.length, 0);
+  assert.deepEqual(out, [], 'nothing printed in place of a report file');
+});
+
+test('main() fixture replay: a lab-kits fixture whose workflow_runs is not an array is RED/unreadable, as the live read is', async t => {
+  withConsole(t);
+  const copy = mkdtempSync(join(tmpdir(), 'factory-staleness-fixture-'));
+  const dir = mkdtempSync(join(tmpdir(), 'factory-staleness-out-'));
+  t.after(() => { rmSync(copy, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }); });
+  for (const f of ['commit-main.json', 'deployments.json', 'deployment-statuses.json', 'publish-runs.json', 'pulls.json']) {
+    writeFileSync(join(copy, f), readFileSync(join(FIXTURES, 'synthetic-green', f)));
+  }
+  // An object with a "0" key: workflow_runs?.[0] still finds a fresh run here and would read GREEN.
+  const run = JSON.parse(readFileSync(join(FIXTURES, 'synthetic-green', 'lab-kits-runs.json'), 'utf8')).workflow_runs[0];
+  writeFileSync(join(copy, 'lab-kits-runs.json'), JSON.stringify({ workflow_runs: { 0: run } }));
+  assert.equal(await main(['--fixture', copy, '--now', '2026-01-02T00:00:00Z', '--out', dir]), 1);
+  const lab = JSON.parse(readFileSync(join(dir, 'staleness.json'), 'utf8')).signals.find(s => s.id === 'lab-run-age');
+  assert.equal(lab.status, 'RED');
+  assert.match(lab.evidence.error, /lab-kits runs: response has no workflow_runs array/);
+});
+
+test('main() refuses an unknown argument with exit 2 rather than ignoring it', async t => {
+  const { err } = withConsole(t);
+  assert.equal(await main(['--fixture', join(FIXTURES, 'synthetic-green'), '--now', '2026-01-02T00:00:00Z', '--nwo', 'x']), 2);
+  assert.match(err.join('\n'), /unknown argument: --nwo/);
 });
 
 test('main() refuses --post with no MM_WEBHOOK_URL, before any webhook call', async t => {
