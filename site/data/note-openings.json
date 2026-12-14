@@ -50,6 +50,11 @@
       "exp": "EXP 021",
       "plan": "journal/failover-pre-registration.html",
       "result": "journal/failover-results.html"
+    },
+    {
+      "exp": "EXP 023",
+      "plan": "data/record-lander-backlog/preregistration.json",
+      "result": "journal/record-lander-backlog-results.html"
     }
   ],
   "notes": {
@@ -635,6 +640,44 @@
       "glossary": {
         "nina": "nina"
       }
+    },
+    "journal/record-lander-backlog-results.html": {
+      "short": [
+        "When the daily job that publishes each lab's record has to hold a day back, how long does that day take to reach this site? Over the window we fixed in advance, ",
+        {
+          "quote": "Rogue and review are current"
+        },
+        ", and ",
+        {
+          "quote": "Red-build and measured-blind are backlogged"
+        },
+        "."
+      ],
+      "found": [
+        [
+          "For rogue and review, ",
+          {
+            "quote": "every one of their 30 in-window days landed, with a median latency under a third of a day"
+          },
+          "."
+        ],
+        [
+          "The other labs fell behind: ",
+          {
+            "quote": "red-build landed 10 of 30 days (coverage 0.333) and measured-blind 8 of 30 (coverage 0.267)"
+          },
+          ", but some of the days they did not land fall before that lab kept a record at all."
+        ],
+        [
+          "The record was corrected after it was published, and ",
+          {
+            "quote": "none changes a counted number"
+          },
+          "."
+        ]
+      ],
+      "why": "If automated jobs publish their records through a shared limit on open pull requests, counting which days actually reached the main branch, and how late, shows which labs keep up and which fall behind.",
+      "limit": "It reads only this repository's own public pull-request history over a window fixed in advance, so it cannot tell a day that was held back from a run that failed outright, and another window could sort the labs differently."
     },
     "journal/review-frontier-results.html": {
       "short": [
