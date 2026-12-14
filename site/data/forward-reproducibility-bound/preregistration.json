@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.preregistration",
+  "experiment": {
+    "id": "EXP 028",
+    "slug": "forward-reproducibility-bound",
+    "title": "Over the next 30 days, does every lab that has been reproducing stay reproducing, with no silent gap, and does a planted one-byte tamper keep flipping the check to DIFFERENT?",
+    "status": "pre-registered",
+    "statusText": "Pre-registered, not yet run",
+    "authoredOn": "2026-12-05",
+    "note": "Written, hashed and committed before the window it covers opens (2026-12-07T00:00:00Z), and before any run in that window exists anywhere. Nothing in this record may change afterwards; a later change is a new, dated amendment, published first. analysis.sha256 (below) names the frozen harness's own hash; it is filled in after this question, window and decision rule are already frozen text, but strictly before the window opens and before any in-window data exists anywhere to see -- so unlike EXP 023 (erratum-01, erratum-02), writing the harness after the prose carries no result-dependent freedom here: there is nothing yet to have seen."
+  },
+  "question": "Four of this site's results labs (05 rogue, 06 review, 08 red-build, 13 measured-blind) each hold a growing runs[] in their published record (site/data/labs/<lab>/record.json), one entry per org-machine check per day, each stating a verdict of SAME or DIFFERENT between the commit's committed state and what running the check again now gives. Every run published on main so far says SAME. Over a fixed, pre-registered 30-day window starting after this record is committed: (a) does every lab's own org-machine check keep landing a run for (very nearly) every day, or does coverage have gaps; (b) of the runs that do land, does any ever say DIFFERENT, or report a breach; and (c) run independently of these four labs' own machinery, does a trivial one-byte tamper of this record's own frozen bytes keep being caught as DIFFERENT by the same committed-hash-equals-now-hash rule the labs themselves use -- proving, every day of the window, that the rule is still capable of saying DIFFERENT at all, and is not a check that would say SAME no matter what?",
+  "calibration": {
+    "disclosed": "Read directly from the four labs' own published records (site/data/labs/{rogue,review,red-build,measured-blind}/record.json, each record's runs[].result.verdict), by this command, run once while drafting this pre-registration and not re-run to shop for a better number: for each of the four files, parse runs[] and tally result.verdict. The result, as of 2026-12-05T01:48Z: rogue 73 runs (2026-10-27T11:25:33Z - 2026-12-02T05:33:54Z), review 70 runs (2026-10-29T22:46:52Z - 2026-12-02T05:45:30Z), red-build 50 runs (2026-11-04T19:32:06Z - 2026-11-28T16:58:46Z), measured-blind 46 runs (2026-11-06T06:08:21Z - 2026-11-29T11:20:31Z) -- 239 runs total, every one SAME, zero DIFFERENT, zero breaches. These are disclosed as calibration only: all 239 happened before this window opens, on main already, and are not re-counted as if they were in-window evidence.",
+    "priorCoverage": "Measured over each lab's OWN active span (its first run's UTC day to its last run's UTC day, inclusive), the fraction of days with at least one run: rogue 37/37 days (1.000), review 35/35 (1.000), red-build 25/25 (1.000), measured-blind 23/24 (0.958). This grounds decision.rule.minCoverage below: while active, every lab ran on very nearly every day; 0.9 asks for that same cadence, not a laxer one.",
+    "prediction": "As of this record's own authoring, no lab's runs[] has gained a new entry in several days: rogue and review last ran 2026-12-02 (3 days before authoring), red-build last ran 2026-11-28 (7 days before) and measured-blind 2026-11-29 (6 days before) -- all four currently silent, which lines up with the live site's own deploy freeze (91d4c8a7 since 2026-12-02T07:03:43Z) rather than a problem in these four labs' own checks. Written down before the window opens: if whatever is holding the record-PR pipeline back is not resolved by 2026-12-07, this record predicts GAPPED for some or all four labs, not SOUND, however clean the 239/0 calibration above looks. A lab landing SOUND despite the current silence, or one still silent and landing GAPPED, are both reportable as exactly what the frozen script finds -- this prediction does not change what gets reported.",
+    "excludedFromCounting": "The 239 runs named above, and the fact of the current silence, are cited only as background motivating this question and the prediction; this record's own counted window (below) is read fresh, after this commit, from the then-current committed records, by the frozen analysis script, not by re-using the counts glanced at here."
+  },
+  "window": {
+    "from": "2026-12-07T00:00:00Z",
+    "to": "2027-01-06T00:00:00Z",
+    "unit": "30 whole UTC days, half-open [from, to). Opens two days after this record is committed, so no run that could fall in the window exists anywhere yet when the window and the decision rule are frozen.",
+    "rationale": "30 days matches EXP 023's own window length and gives each of the 4 labs roughly 30 possible run-days, long enough to show a gap or a real DIFFERENT if one happens, short enough that the committed records stay small and the window closes inside the mission's own near-term horizon."
+  },
+  "labs": ["rogue", "review", "red-build", "measured-blind"],
+  "source": {
+    "what": "Each of the four labs' own published record, read whole: site/data/labs/<lab>/record.json, specifically its runs[] array (format odin-lab-record v1 per entry: ranAt, machineClass, runner, commit, result.{verdict,committed,now,breaches}). No capture step and no network call: this is the same repository's own committed, public data, re-read fresh every time the script runs, never snapshotted into a separate capture file the way EXP 023 snapshots a GitHub API response -- there is nothing external to snapshot.",
+    "where": "<repository root>/site/data/labs/{rogue,review,red-build,measured-blind}/record.json, resolved relative to this script's own location, never by an absolute path or a path outside this checkout.",
+    "rule": "A run counts toward a UTC day if its ranAt's first 10 characters (YYYY-MM-DD) equal that day. A day is covered if at least one run of that lab names it. A day is broken if any run naming it has result.verdict other than 'SAME' or result.breaches not equal to 0."
+  },
+  "metric": {
+    "coverage": "For each lab: the count of distinct in-window UTC days (from window.from up to but excluding window.to) named by at least one of that lab's runs, divided by 30. A day with zero runs is a gap, counted as missing, never estimated or carried forward from a neighbouring day.",
+    "forwardVerdict": "For each lab: 'BROKEN' if any in-window run has verdict other than SAME or breaches other than 0; otherwise 'HOLDS'. A single DIFFERENT or a single breach, anywhere in the window, makes the lab BROKEN for the whole window -- not averaged away by the SAME runs around it.",
+    "missingDays": "For each lab: the sorted list of in-window UTC days with zero runs.",
+    "tamperControl": "Independent of the four labs: once per UTC day of the window that the check actually runs (scheduled job; see analysis.script), two results from the SAME rule the labs' own records use (result.verdict = committed === now ? 'SAME' : 'DIFFERENT'): (1) committed = sha256 of this record's own committed preregistration.json bytes (frozen in preregistration.sha256), now = sha256 of those same bytes read fresh -- must be SAME, a sanity check that the frozen file has not bit-rotted; (2) committed = the same frozen hash, now = sha256 of an in-memory copy of those bytes with exactly one byte changed (one ASCII letter's case flipped, the same technique scripts/lab-rogue-tamper.mjs's 'byte-flip' case uses, documented there as: one byte, one letter's case flipped, via charCodeAt XOR 0x20) -- must be DIFFERENT. Nothing on disk is ever written by the tampered copy; it exists only in memory for the comparison. A day where (2) comes back SAME (the tamper went undetected) means the discriminating mechanism itself is broken that day, and is reported as such, never silently skipped."
+  },
+  "decision": {
+    "rule": {
+      "minCoverage": 0.9
+    },
+    "perLab": {
+      "precedence": "Checked in this order; the first that holds is reported, and the others are never reached for that lab.",
+      "broken": "forwardVerdict is BROKEN (decision.rule is not consulted: any in-window DIFFERENT or breach fails the bound outright, however high coverage is).",
+      "gapped": "coverage < decision.rule.minCoverage (0.9): more than 3 of the 30 in-window days have no run from this lab.",
+      "sound": "Neither of the above: coverage >= 0.9 and every in-window run of this lab is SAME with 0 breaches."
+    },
+    "tamperControlDaily": {
+      "pass": "Both results.verdict and results2.verdict (above) come back exactly SAME then DIFFERENT, every day the job runs.",
+      "fail": "Either comparison comes back the wrong way on any day the job runs: reported immediately (the job itself fails that day), not batched into the window-end report."
+    }
+  },
+  "stoppingRule": "A single pre-registered 30-day window, not a cadence. At or after 2027-01-06T00:00:00Z, re-run the frozen analyse.mjs by hand against the then-current committed lab records and publish its output as results.json, exactly as it computes, whatever it shows. The daily scheduled job (analysis.script) runs throughout the window as a continuous tamper-control and early-warning signal; it does not itself produce or commit the final results.json, and a red day on that job is itself a finding, not a reason to extend or shorten the window. A follow-up recheck beyond this one window (same shape as EXP 015's amendment-01) would be its own, separately pre-registered follow-up.",
+  "cost": "$0. No model call anywhere in this record's harness or its daily job: only reading already-public, already-committed JSON files in this repository and computing sha256 over in-memory byte strings. No private-repo read, no broker call, no new spend, no code changed outside this record's own experiment directory and its own two small GitHub Actions workflow files.",
+  "analysis": {
+    "script": "experiments/forward-reproducibility-bound/analyse.mjs",
+    "sha256": "df72d9bc67cfa5ded7639de222709f7ea49603e70433bd3889dba163aa34459d",
+    "inputs": "site/data/labs/{rogue,review,red-build,measured-blind}/record.json, read fresh at run time (no capture file; see source.what above), plus this record's own committed bytes (for the tamper control).",
+    "check": "node experiments/forward-reproducibility-bound/analyse.mjs --check exits 0 only if: this file's bytes match preregistration.sha256 and analyse.mjs's own bytes match this file's analysis.sha256 (both pins, same discipline as EXP 023's checkPins); the daily tamper comparison discriminates right now (SAME then DIFFERENT); and, if experiments/forward-reproducibility-bound/results.json exists locally, it is exactly what a fresh recompute from the current committed lab records gives."
+  },
+  "needsReview": true,
+  "reviewNote": "Two adversarial reviews, with distinct lenses, one after the other, before this record's PR is called ready: WIN-BL-RVW pre-reads it in its own queue order (DEPLOY, EXP, PUBLISH, DOOR, TRUST, FRESH per PLAN.md), then a second review commissioned by this lane. mitchells-mbp lands the PR after the landing hold lifts.",
+  "limits": [
+    "This bound is read entirely from what the four labs' own records already publish. It cannot see a day the private lab runner ran but whose record PR never landed (PLAN.md's own open question, 'why no record PRs appeared on 12-04 and 12-05') differently from a day the runner itself never ran at all -- both look like a gap here. This record measures what reached main, not what happened on the org's machines.",
+    "The tamper control proves the committed/now hash-equality rule can still say DIFFERENT on this record's own bytes. It does not re-run any of the four labs' own private checks, and a flaw specific to one lab's own comparison code (rather than the shared rule) would not be caught by it.",
+    "30 days, 4 labs, one snapshot window -- not a trend line. A shorter or longer window, or a different minCoverage, could classify differently.",
+    "This record does not change, weaken or even touch any of the four labs' own record-contract code, the record-PR landing pipeline, or the live site's deploy freeze. It only measures what the public records show once the window closes."
+  ]
+}

@@ -1,0 +1,45 @@
+# EXP 028's daily tamper control (experiments/forward-reproducibility-bound/preregistration.json). Runs the frozen
+# analyse.mjs's --tamper-check (a one-byte flip of this record's own committed bytes must keep reading DIFFERENT)
+# and --window-snapshot (today's coverage of the four labs' own published runs[]; fails only on a real BROKEN lab,
+# never on a mere gap). No model call, no network beyond the checkout, no secret, no install step. Never commits:
+# results.json is written only as a build artifact, for a human to read, not pushed back to any branch.
+name: EXP 028 tamper control
+on:
+  schedule:
+    - cron: '50 4 * * *'
+  pull_request:
+    paths:
+      - experiments/forward-reproducibility-bound/**
+      - .github/workflows/exp-028-tamper.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: exp-028-tamper-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tamper-control:
+    name: Tamper control and window snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Daily tamper control (must flip to DIFFERENT)
+        run: node experiments/forward-reproducibility-bound/analyse.mjs --tamper-check
+      - name: Today's window snapshot (fails only on a real BROKEN lab, never on a gap)
+        run: |
+          node experiments/forward-reproducibility-bound/analyse.mjs --window-snapshot | tee snapshot.txt
+          { echo '### EXP 028 window snapshot'; sed 's/^/- /' snapshot.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Recompute results.json (artifact only; never committed)
+        run: node experiments/forward-reproducibility-bound/analyse.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: exp-028-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: experiments/forward-reproducibility-bound/results.json
+          retention-days: 35
+          if-no-files-found: error
