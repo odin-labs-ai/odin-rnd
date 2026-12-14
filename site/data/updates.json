@@ -118,7 +118,7 @@
       "experiment": "EXP 023",
       "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
       "kind": "Pre-registered",
-      "text": "The question and how it will be scored were committed before the counted capture was fetched, but the branch carrying that commit reached this repository only about eleven minutes after it; the capture is a retrospective read of pull requests that already existed.",
+      "text": "The question and how it will be scored were committed before the counted capture was fetched, and published in a pull request opened about eleven minutes after it; the capture is a retrospective read of pull requests that already existed.",
       "href": "journal/record-lander-backlog-results.html",
       "source": "data/record-lander-backlog/preregistration.json",
       "date": "2026-11-28"

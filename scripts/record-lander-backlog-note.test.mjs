@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { PREREG_TEXT } from './updates.mjs';
 
 // EXP 023's results note (site/journal/record-lander-backlog-results.html): the four coverage figures it states must
 // be exactly the ones the frozen analysis computed, not retyped by hand where they could drift from the record.
@@ -111,21 +113,66 @@ test('the note names every field the capture holds, the pull-request number incl
 
 const feed = JSON.parse(readFileSync('site/data/updates.json', 'utf8'));
 
-test('the EXP 023 pre-registration update does not claim the plan was published before the capture, and its "about eleven minutes" is the note\'s own stated time', () => {
+test('the EXP 023 pre-registration update does not claim the plan was published before the capture, only that a pull request published it about eleven minutes after', () => {
   const entry = feed.updates.find(u => u.key === 'exp-023-preregistration');
   assert.ok(entry, 'the feed lists the EXP 023 pre-registration');
   assert.doesNotMatch(entry.text, /published before any counted run/);
-  assert.match(entry.text, /committed before the counted capture was fetched, but the branch carrying that commit reached this repository only about eleven minutes after it/);
-  // The note states only what was observed: the branch's first push (the repository's public activity record, a
-  // branch_creation event) and the pull request's own createdAt. It no longer claims when the commit reached GitHub.
-  assert.ok(!note.includes('the commit reached GitHub itself'));
+  assert.match(entry.text, /committed before the counted capture was fetched, and published in a pull request opened about eleven minutes after it/);
+});
+
+// What this repository can verify on its own about when EXP 023's plan was fixed: the plan commit (named by the
+// frozen records), the capture's own fetch time, and the opening of the public pull request that published the plan.
+// When a branch was first pushed is not in the committed capture or the pull request, so no surface may state it.
+test('no EXP 023 surface claims when the plan\'s branch was pushed to, or reached, this repository', () => {
+  const noArrival = /\bpush(?:ed|es|ing)?\b|first reached|reached this repository|reached GitHub|\barriv/i;
+  // Only EXP 023's own items on the two rendered pages, so an unrelated record's wording cannot trip this.
+  const exp023Items = html => [...html.matchAll(/<li class="update-item"[\s\S]*?<\/li>/g)].map(m => m[0]).filter(li => li.includes('· EXP 023<'));
+  const home = readFileSync('site/index.html', 'utf8');
+  const page = readFileSync('site/updates/index.html', 'utf8');
+  const journalRow = home.slice(home.indexOf('<a class="journal-row" href="journal/record-lander-backlog-results.html">'));
+  const pageItems = exp023Items(page);
+  assert.ok(pageItems.some(li => li.includes('committed before the counted capture was fetched')), 'the updates page renders the EXP 023 pre-registration line');
+  const surfaces = { note, homeJournalRow: journalRow.slice(0, journalRow.indexOf('</a>')), ...Object.fromEntries(exp023Items(home).map((li, i) => [`home item ${i}`, li])), ...Object.fromEntries(pageItems.map((li, i) => [`updates page item ${i}`, li])), ...Object.fromEntries(feed.updates.filter(u => u.experiment === 'EXP 023').map(u => [u.key, u.text])) };
+  for (const [key, text] of PREREG_TEXT) surfaces[`PREREG_TEXT ${key}`] = text;
+  for (const [where, text] of Object.entries(surfaces)) assert.doesNotMatch(text, noArrival, where);
+});
+
+test('the note states the plan commit, the capture fetch and the publishing pull request\'s opening, in that order, with the fetch time taken from the capture itself', () => {
+  const capture = JSON.parse(readFileSync('experiments/record-lander-backlog/capture/records-prs.json', 'utf8'));
+  assert.equal(results.capturedAt, capture.fetchedAt, 'results.json and the capture agree on the fetch time');
   const fixedInAdvance = note.slice(note.indexOf('<h2>What was fixed in advance</h2>'), note.indexOf('</p>', note.indexOf('<h2>What was fixed in advance</h2>')));
-  assert.match(fixedInAdvance, /and the pull request that published it opened at 09:17:11Z\./);
-  const pushed = /the branch carrying that commit was first pushed to this repository at (\d{2}:\d{2}:\d{2})Z/.exec(fixedInAdvance);
-  assert.ok(pushed, 'the note states when the branch first reached this repository');
-  const arrival = Date.parse(`${results.capturedAt.slice(0, 10)}T${pushed[1]}Z`);
-  const mins = (arrival - Date.parse(results.capturedAt)) / 60000;
-  assert.ok(mins >= 10.5 && mins < 11.5, `the branch arrived ${mins.toFixed(2)} min after the capture, which is not "about eleven minutes"`);
+  const iso = '(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z)';
+  const committed = new RegExp(`committed \\(<code>([0-9a-f]{7,40})</code>, ${iso}\\)`).exec(fixedInAdvance);
+  const fetched = new RegExp(`fetched \\(${iso}\\)`).exec(fixedInAdvance);
+  const opened = /the pull request that opened at (\d{2}:\d{2}:\d{2})Z, about eleven minutes after the capture\./.exec(fixedInAdvance);
+  // Neither the plan commit's time nor the publishing pull request's creation time is held in this repository's data
+  // (the capture holds only records/<lab>-* pull requests, and a CI checkout is too shallow to hold the freeze commit),
+  // so both are pinned here as the observed values: the freeze commit's committer time, and the public pull request's
+  // createdAt. Only the fetch time is read from the capture below.
+  assert.equal(committed?.[2], '2026-11-28T09:02:43Z', 'the freeze commit\'s own committer time');
+  assert.equal(opened?.[1], '09:17:11', 'the publishing pull request\'s own creation time');
+  assert.ok(committed, 'the note states the plan commit and its time');
+  assert.ok(fetched, 'the note states the capture fetch time');
+  assert.ok(opened, 'the note states when the publishing pull request opened');
+  assert.ok(committed.index < fetched.index && fetched.index < opened.index, 'commit, fetch, pull request: stated in that order');
+
+  // The commit is the freeze commit the frozen records themselves name.
+  const freeze = /freeze commit ([0-9a-f]{7,40})/.exec(readFileSync('experiments/record-lander-backlog/erratum-01.json', 'utf8'));
+  assert.ok(freeze && (committed[1].startsWith(freeze[1]) || freeze[1].startsWith(committed[1])), `the note's commit ${committed[1]} is the frozen records' freeze commit`);
+  // Where the checkout holds that commit (a shallow CI checkout does not), its committer time must be the one stated.
+  let commitTime = null;
+  try { commitTime = execFileSync('git', ['log', '-1', '--format=%cI', committed[1]], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch {}
+  if (commitTime) assert.equal(new Date(commitTime).toISOString(), new Date(committed[2]).toISOString(), 'the stated commit time is git\'s own');
+
+  // The fetch time is the capture's, not retyped.
+  assert.equal(fetched[1], capture.fetchedAt);
+  const fetchedAt = Date.parse(capture.fetchedAt);
+  const committedAt = Date.parse(committed[2]);
+  const openedAt = Date.parse(`${capture.fetchedAt.slice(0, 10)}T${opened[1]}Z`);
+  assert.ok(committedAt < fetchedAt, 'the plan was committed before the capture was fetched');
+  assert.ok(fetchedAt < openedAt, 'the publishing pull request opened after the capture was fetched');
+  const mins = (openedAt - fetchedAt) / 60000;
+  assert.ok(mins >= 10.5 && mins < 11.5, `the pull request opened ${mins.toFixed(2)} min after the capture, which is not "about eleven minutes"`);
 });
 
 test('the EXP 023 erratum 02 update says what that erratum\'s own record says changed in results.json', () => {
