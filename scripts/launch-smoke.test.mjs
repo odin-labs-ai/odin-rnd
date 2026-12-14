@@ -119,6 +119,39 @@ test('extractLinks and metaTags read tags in any case, with ">" inside a quoted 
   assert.equal(metaTags(`<meta property="og:title" content="a > b">`).ogTitle, 'a > b');
 });
 
+test('a "<!--" inside a quoted attribute value or a script/style body opens no comment: the tags after it are still read', () => {
+  // A browser loads /broken.png here; stripping from "<!--" to the end of the document would hide it.
+  assert.deepEqual(extractLinks(`<div data-example="<!--"></div><img src="/broken.png">`, DEFAULT_BASE).images, [DEFAULT_BASE + 'broken.png']);
+  assert.deepEqual(extractLinks(`<a title='<!--' href="/x/">x</a><a href="/y/">y</a>`, DEFAULT_BASE).links, [DEFAULT_BASE + 'x/', DEFAULT_BASE + 'y/']);
+  const raw = extractLinks(`<script>var s = "<!--"; if (a<b && c>'d') {}</script><style>a[title="<!--"]{}</style><img src="/after.png"><a href="/after/">a</a>`, DEFAULT_BASE);
+  assert.deepEqual(raw.images, [DEFAULT_BASE + 'after.png'], 'a script or style body is text, not markup');
+  assert.deepEqual(raw.links, [DEFAULT_BASE + 'after/']);
+  assert.equal(metaTags(`<div data-example="<!--"></div><title>t</title><meta property="og:image" content="/o.png">`).ogImage, '/o.png');
+});
+
+test('tag-shaped text inside another tag\'s quoted attribute value is part of that value, not a tag', () => {
+  const html = `<div data-example='<meta property="og:image" content="/healthy.png">'></div><div title="<a href='/fake/'><img src='/fake.png'>"></div>`;
+  assert.equal(metaTags(html).ogImage, null, 'a card tag written inside an attribute is not a card the page has');
+  assert.deepEqual(extractLinks(html, DEFAULT_BASE), { links: [], images: [] });
+  assert.deepEqual(extractLinks(`<script>document.write('<img src="/in-script.png">')</script>`, DEFAULT_BASE).images, [], 'nor is markup inside a script body');
+});
+
+test('attribute values are read with their character references decoded, as a browser uses them', () => {
+  const { links, images } = extractLinks(`<img srcset="/small.webp&#32;800w, /large.webp 1600w"><a href="/q?a=1&amp;b=2">q</a><a href="&#x2f;labs&sol;">l</a>`, DEFAULT_BASE);
+  assert.deepEqual(images, [DEFAULT_BASE + 'small.webp', DEFAULT_BASE + 'large.webp'], '"&#32;" is the space that ends the first candidate');
+  assert.deepEqual(links, [DEFAULT_BASE + 'q?a=1&b=2', DEFAULT_BASE + 'labs/']);
+  assert.equal(attr('<a href="?a=1&copy=2">', 'href'), '?a=1&copy=2', 'a no-semicolon name followed by "=" stays as written');
+  assert.equal(attr('<a href="?a=1&amp">', 'href'), '?a=1&', 'a no-semicolon legacy name otherwise decodes');
+  assert.equal(attr('<a href="&amp;#32;">', 'href'), '&#32;', 'one pass: a decoded "&" does not start another reference');
+  assert.equal(attr('<a href="&#x80;&#0;&unknown;">', 'href'), '\u20ac\ufffd&unknown;', 'windows-1252 fix-up, NUL replaced, an unknown name left as written');
+  assert.equal(metaTags(`<title>R&amp;D</title><meta property="og:image" content="/og.png?v=1&amp;w=2">`).ogImage, '/og.png?v=1&w=2');
+  assert.equal(metaTags(`<title>R&amp;D</title>`).title, 'R&D');
+});
+
+test('srcsetUrls splits on HTML whitespace only: a no-break space (e.g. a decoded &nbsp;) is part of a URL', () => {
+  assert.deepEqual(srcsetUrls('a\u00a0b.png 1x, c.png 2x'), ['a\u00a0b.png', 'c.png']);
+});
+
 test('metaTags reads each tag independently regardless of attribute order or quoting, and returns null for any that is missing', () => {
   const full = `<title>Odin R&D</title><meta content="desc" name="description"><meta property='og:title' content='og t'><meta property="og:image" content="https://x/og.png"><meta name=twitter:card content=summary_large_image>`;
   assert.deepEqual(metaTags(full), { title: 'Odin R&D', description: 'desc', ogTitle: 'og t', ogImage: 'https://x/og.png', twitterCard: 'summary_large_image' });
@@ -433,4 +466,135 @@ test('runSmoke: a URL linked from two different entry pages is fetched once, not
     return { status: 200, body: FULL_PAGE('T', shared) };
   }, () => runSmoke(DEFAULT_BASE, () => {}));
   assert.equal(calls.filter(u => u.endsWith('/shared')).length, 1, `shared URL fetched ${calls.filter(u => u.endsWith('/shared')).length} times`);
+});
+
+test('runSmoke: a broken responsive candidate written with a character reference is requested at the URL a browser loads, and reported', async () => {
+  const enough = Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
+  const home = `<img src="large.webp" srcset="small.webp&#32;800w, large.webp 1600w">` + enough;
+  const { result: problems, calls } = await withStubFetch((url) => {
+    if (url === DEFAULT_BASE + 'small.webp') return { status: 404 };
+    return { status: 200, body: url === DEFAULT_BASE ? FULL_PAGE('T', home) : FULL_PAGE() };
+  }, () => runSmoke(DEFAULT_BASE, () => {}));
+  assert.ok(calls.includes(DEFAULT_BASE + 'small.webp'), 'the decoded candidate is requested\n' + calls.join('\n'));
+  assert.ok(problems.includes(`${DEFAULT_BASE}: linked/embedded ${DEFAULT_BASE}small.webp: HTTP 404`), problems.join('\n'));
+});
+
+test('runSmoke: an og:image written only inside another tag\'s attribute value is not taken for the page\'s card', async () => {
+  const labsUrl = DEFAULT_BASE + 'labs/';
+  const fakeCard = `<!doctype html><title>T</title><meta name="description" content="d"><meta property="og:title" content="og"><meta name="twitter:card" content="summary_large_image"><div data-example='<meta property="og:image" content="/healthy.png">'></div>`;
+  const { result: problems } = await withStubFetch(
+    (url) => ({ status: 200, body: url === labsUrl ? fakeCard : FULL_PAGE() }),
+    () => runSmoke(DEFAULT_BASE, () => {}),
+  );
+  assert.ok(problems.includes(`${labsUrl}: missing og:image`), problems.join('\n'));
+});
+
+test('runSmoke: an off-site link the page names directly is listed and counted as not requested, like an off-site image, and never fetched', async () => {
+  const offLink = 'https://github.com/example/repo';
+  const offImg = 'https://cdn.other.example/a.png';
+  const html = `<a href="${offLink}">src</a><img src="${offImg}">` + Array.from({ length: MIN_EXPECTED_CHECKS }, (_, i) => `<img src="a${i}.png">`).join('');
+  const lines = [];
+  const { result: problems, calls } = await withStubFetch(
+    (url) => ({ status: 200, body: url === DEFAULT_BASE ? FULL_PAGE('T', html) : FULL_PAGE() }),
+    () => runSmoke(DEFAULT_BASE, (...a) => lines.push(a.join(' '))),
+  );
+  assert.deepEqual(problems, []);
+  assert.ok(!calls.includes(offLink) && !calls.includes(offImg), 'neither off-site URL is requested\n' + calls.join('\n'));
+  assert.ok(lines.includes(`not requested (off-site): ${offLink}`), lines.join('\n'));
+  assert.ok(lines.includes(`not requested (off-site): ${offImg}`), lines.join('\n'));
+  assert.ok(lines.some(l => l.includes('; 2 off-site, not requested)')), 'the summary counts the link as well as the image\n' + lines.join('\n'));
+});
+
+test('named character references are read from the whole HTML table, longest name first, with the attribute and text rules', () => {
+  // A broken responsive candidate written as "/a&UnderBar;b.webp" is loaded by a browser at "/a_b.webp".
+  assert.deepEqual(extractLinks(`<img srcset="/a&UnderBar;b.webp 1x">`, DEFAULT_BASE).images, [DEFAULT_BASE + 'a_b.webp']);
+  assert.equal(attr('<a href="&lbrack;&vert;&rbrack;&notin;">', 'href'), '[|]∉');
+  assert.equal(attr('<a href="?x=&notit;">', 'href'), '?x=&notit;', 'in an attribute a no-semicolon legacy name followed by a letter stays as written');
+  // In text (a <title>) the same legacy names decode whatever follows them.
+  assert.equal(metaTags('<title>&copy=2026 &notit;</title>').title, '©=2026 ¬it;');
+});
+
+test('SVG/MathML content: "/>" closes an element, nothing there is raw text, a CDATA section is text, a breakout tag returns to HTML', () => {
+  assert.deepEqual(extractLinks(`<svg><title/></svg><img src="/broken.png">`, DEFAULT_BASE).images, [DEFAULT_BASE + 'broken.png'], 'a self-closed SVG <title> has no body');
+  assert.deepEqual(extractLinks(`<svg><style/><script/></svg><a href="/after/">a</a>`, DEFAULT_BASE).links, [DEFAULT_BASE + 'after/']);
+  assert.deepEqual(extractLinks(`<svg><![CDATA[ a > b <img src="/fake.png"> ]]></svg><img src="/real.png">`, DEFAULT_BASE).images, [DEFAULT_BASE + 'real.png']);
+  assert.deepEqual(extractLinks(`<svg><path><img src="/out.png"><script>"<img src='/in.png'>"</script>`, DEFAULT_BASE).images, [DEFAULT_BASE + 'out.png'], 'after the breakout <img> a <script> is raw text again');
+  assert.deepEqual(extractLinks(`<svg><foreignObject><script>"<img src='/in.png'>"</script></foreignObject></svg>`, DEFAULT_BASE).images, [], 'inside foreignObject the content is HTML');
+  assert.equal(metaTags(`<svg><title>icon</title></svg>`).title, null, 'an SVG <title> labels a drawing, not the page');
+  assert.equal(metaTags(`<svg role="img"><title>chart</title><desc>d</desc></svg><title>Page</title>`).title, 'Page');
+});
+
+test('a script body ends where the tokenizer\'s escaped script states end it, not at the first "</script"', () => {
+  const fake = `<script type="application/json">"<!--<script></script><meta property='og:image' content='/healthy.png'>-->"</script>`;
+  assert.equal(metaTags(fake).ogImage, null, 'a card tag inside a double-escaped script body is not the page\'s card');
+  assert.deepEqual(extractLinks(`<script><!--<script></script><img src="/in.png"></script>--></script><img src="/after.png">`, DEFAULT_BASE).images, [DEFAULT_BASE + 'after.png']);
+  assert.deepEqual(extractLinks(`<script><!-- </script><img src="/a.png">`, DEFAULT_BASE).images, [DEFAULT_BASE + 'a.png'], 'in the escaped state "</script>" still ends the body');
+  assert.deepEqual(extractLinks(`<script><!--></script><img src="/b.png">`, DEFAULT_BASE).images, [DEFAULT_BASE + 'b.png'], '"<!-->" returns to plain script data');
+});
+
+test('runSmoke: a page whose markup stops being read part-way (it ends inside a title, comment, script or tag, or starts <plaintext>) is reported', async () => {
+  const head = `<!doctype html><meta name="description" content="d"><meta property="og:title" content="og"><meta property="og:image" content="${DEFAULT_BASE}assets/og.png"><meta name="twitter:card" content="summary_large_image">`;
+  const cut = {
+    'labs/': [`${head}<title>T</head><body><img src="/broken.png">`, 'the document ends inside a <title> element'],
+    'experiments/': [`${head}<title>T</title><!-- <img src="/broken.png">`, 'the document ends inside a comment'],
+    'journal/': [`${head}<title>T</title><script>var a = 1;<img src="/broken.png">`, 'the document ends inside a <script> element'],
+    'one-pager/': [`${head}<title>T</title><img src="/broken.png`, 'the document ends inside a tag'],
+    'probe/': [`${head}<title>T</title><plaintext><img src="/broken.png">`, 'a <plaintext> element turns the rest of the document into text'],
+  };
+  const { result: problems } = await withStubFetch((url) => {
+    const page = Object.keys(cut).find((p) => url === DEFAULT_BASE + p);
+    return { status: 200, body: page ? cut[page][0] : FULL_PAGE() };
+  }, () => runSmoke(DEFAULT_BASE, () => {}));
+  for (const [page, [, why]] of Object.entries(cut)) {
+    assert.ok(problems.includes(`${DEFAULT_BASE}${page}: ${why}, so a browser reads nothing after that point as markup`), `${page}\n${problems.join('\n')}`);
+  }
+  assert.ok(!problems.some((p) => p.startsWith(`${DEFAULT_BASE}: `) || p.startsWith(`${DEFAULT_BASE}partners/: `)), 'a whole page is not reported');
+});
+
+test('runSmoke: an og:image that resolves to the page itself, and a card image, title or description of only whitespace, are reported', async () => {
+  const card = (og, title = 'T', desc = 'd') => `<!doctype html><title>${title}</title><meta name="description" content="${desc}"><meta property="og:title" content="og"><meta property="og:image" content="${og}"><meta name="twitter:card" content="summary_large_image">`;
+  const pages = { 'labs/': card('&#32;'), 'experiments/': card('#top'), 'probe/': card('&#32;#card'), 'journal/': card(`${DEFAULT_BASE}assets/og.png`, '&#32;', ' \t') };
+  const { result: problems } = await withStubFetch(
+    (url) => ({ status: 200, body: pages[url.slice(DEFAULT_BASE.length)] ?? FULL_PAGE() }),
+    () => runSmoke(DEFAULT_BASE, () => {}),
+  );
+  // "&#32;" decodes to a space; a 200 for the page itself must not pass for its card image.
+  assert.ok(problems.includes(`${DEFAULT_BASE}labs/: missing og:image`), problems.join('\n'));
+  assert.ok(problems.includes(`${DEFAULT_BASE}experiments/: og:image "#top" resolves to the page itself, not to an image`), problems.join('\n'));
+  assert.ok(problems.includes(`${DEFAULT_BASE}probe/: og:image " #card" resolves to the page itself, not to an image`), problems.join('\n'));
+  assert.ok(problems.includes(`${DEFAULT_BASE}journal/: missing <title>`), problems.join('\n'));
+  assert.ok(problems.includes(`${DEFAULT_BASE}journal/: missing meta description`), problems.join('\n'));
+});
+
+test('reading a page is linear in its length: many comments in a row, or end tags naming no open element, do not rescan for each one', () => {
+  const html = '<!--test-->'.repeat(20000) + '<title>T</title><img src="/x.png">';
+  const deep = '<svg>' + '<g>'.repeat(40000) + '</x>'.repeat(40000) + '</svg><img src="/y.png">';
+  const started = performance.now();
+  assert.equal(metaTags(html).title, 'T');
+  assert.deepEqual(extractLinks(html, DEFAULT_BASE).images, [DEFAULT_BASE + 'x.png']);
+  assert.deepEqual(extractLinks(deep, DEFAULT_BASE).images, [DEFAULT_BASE + 'y.png']);
+  const ms = performance.now() - started;
+  assert.ok(ms < 2000, `took ${Math.round(ms)} ms`);
+});
+
+test('the workflow\'s sparse checkout carries every file the script reads: run from only those files, it still decodes the whole table', async () => {
+  const { mkdtempSync, mkdirSync, copyFileSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join, dirname } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const lines = readFileSync(join(root, '.github/workflows/launch-smoke.yml'), 'utf8').split('\n');
+  const at = lines.findIndex((l) => /^\s*sparse-checkout:\s*\|\s*$/.test(l));
+  assert.ok(at >= 0, 'the workflow has a sparse-checkout list');
+  const indent = lines[at].search(/\S/);
+  const listed = [];
+  for (const l of lines.slice(at + 1)) { if (l.search(/\S/) <= indent) break; listed.push(l.trim()); }
+  const dir = mkdtempSync(join(tmpdir(), 'launch-smoke-sparse-'));
+  try {
+    for (const f of listed) { mkdirSync(join(dir, dirname(f)), { recursive: true }); copyFileSync(join(root, f), join(dir, f)); }
+    const sparse = await import(pathToFileURL(join(dir, 'scripts/launch-smoke.mjs')).href);
+    assert.equal(sparse.attr('<a href="/a&UnderBar;b/">', 'href'), '/a_b/');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
