@@ -93,7 +93,10 @@ export function candidates(root = '.') {
       const own = typeof record.title === 'string' && record.title ? titleSentence(record.title) : typeof record.why === 'string' && record.why ? record.why.trim() : '';
       if (!own) throw new Error(`Updates: data/${slug}/${file} has no title and no why to quote`);
       const date = [record.date, record.title ? undefined : record.authoredOn].find(d => /^\d{4}-\d{2}-\d{2}$/.test(d ?? ''));
-      add({ key: `exp-${n}-${file.replace(/\.json$/, '')}`, experiment: id, title, kind, text: own, href, source: `data/${slug}/${file}`, file: `site/data/${slug}/${file}`, ownDate: date });
+      // With no page of its own the experiment links its raw pre-registration, whose frozen words an amendment may override
+      // (EXP 015's amendment 01 withdraws its promise to publish the rows): link the amendment or erratum itself instead.
+      const ownHref = href.startsWith('data/') ? `data/${slug}/${file}` : href;
+      add({ key: `exp-${n}-${file.replace(/\.json$/, '')}`, experiment: id, title, kind, text: own, href: ownHref, source: `data/${slug}/${file}`, file: `site/data/${slug}/${file}`, ownDate: date });
     }
     if (existsSync(join(dir, 'results.json'))) {
       if (!listed) throw new Error(`Updates: ${id} publishes results but is not in the experiment ledger`);
