@@ -33,6 +33,7 @@ export const FIND_EXEMPT = new Map([
 export const CHROME_WITHOUT_ITEM = new Map([
   ['labs/runs/index.html', 'the list of every run of every lab: a page about the labs, not a lab, so it is not an index item'],
   ['labs/how-we-decide/index.html', 'the list of every frozen plan, veto, change and admitted gap across the labs: a page about the labs, not a lab'],
+  ['labs/health/index.html', "every lab's cadence and freshness pill: a page about the labs, not a lab, so it is not an index item"],
 ]);
 
 /**
