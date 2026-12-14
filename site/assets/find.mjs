@@ -8,8 +8,9 @@
 export const KEYS = Object.freeze(['q', 'type', 'stage', 'outcome', 'topic', 'date']);
 const MULTI = new Set(['type', 'stage', 'outcome', 'topic']);
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-const NUMBERED_REFERENCE = /\b(exp|lab) *[-‐‑–]? *(\d+)\b/g;
-const referenceKey = ([, kind, number]) => `${kind} ${number.replace(/^0+(?=\d)/, '')}`;
+// Letters and digits end a reference; underscores and other punctuation do not, so `_EXP-005_` still reads as EXP 005.
+const NUMBERED_REFERENCE = /(^|[^\p{L}\p{N}])(exp|lab) *[-‐‑–]? *(\d+)(?![\p{L}\p{N}])/gu;
+const referenceKey = ([, , kind, number]) => `${kind} ${number.replace(/^0+(?=\d)/, '')}`;
 
 export const TYPE_LABELS = Object.freeze({ experiment: 'Experiment', lab: 'Lab', note: 'Field note', update: 'Update', tool: 'Tool' });
 export const OUTCOME_LABELS = Object.freeze({ supported: 'Supported', refuted: 'Refuted', mixed: 'Mixed' });
@@ -101,7 +102,7 @@ export function isEmpty(params) {
 
 /**
  * The items that match: every set facet must match (AND), any selected value within a facet may match (OR).
- * Numbered references match a complete experiment or lab number in the title, summary, label or update key.
+ * Numbered references match a complete experiment or lab number in the title, summary, label, one topic or update key.
  * Other search words may appear anywhere in those fields or topics. Search ignores case and accents.
  * Input order is kept.
  */
@@ -122,7 +123,7 @@ export function filter(items, params = {}) {
     const fields = [item.title, item.summary, numberLabel(item)];
     if (references.length) {
       const available = new Set(updateReferences(item));
-      for (const field of fields) {
+      for (const field of [...fields, ...topics]) {
         for (const match of normalize(field).matchAll(NUMBERED_REFERENCE)) available.add(referenceKey(match));
       }
       if (!references.every(reference => available.has(reference))) return false;

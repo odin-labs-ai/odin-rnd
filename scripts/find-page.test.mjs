@@ -92,15 +92,27 @@ test('numbered references match alternate spellings and retain related records',
   const longer = { ...items[2], id: 'note-longer', summary: 'Compare EXP 050 and Lab 16.' };
   const unrelated = { ...items[2], id: 'note-unrelated', title: 'From the lab', summary: '6 new runs.' };
   const catalog = [experiment, lab, amendment, note, longer, unrelated];
-  for (const q of ['EXP 005', 'EXP-005', 'exp5', 'exp‑5']) {
+  for (const q of ['EXP 005', 'EXP-005', 'exp5', 'exp‑5', '_EXP-005_', '__exp5__']) {
     assert.deepEqual(ids(filter(catalog, { q })), ['exp-005', 'update-exp-005-amendment-02', 'note-cafe'], q);
   }
-  for (const q of ['Lab 06', 'Lab 6', 'Lab-06', 'lab06', '(Lab 06)', 'Lab 06.']) {
+  for (const q of ['Lab 06', 'Lab 6', 'Lab-06', 'lab06', '(Lab 06)', 'Lab 06.', '_Lab 06_']) {
     assert.deepEqual(ids(filter(catalog, { q })), ['lab-06', 'note-cafe'], q);
   }
   assert.deepEqual(ids(filter(catalog, { q: 'EXP‑005 amendment 02', type: ['update'] })), ['update-exp-005-amendment-02']);
   assert.deepEqual(ids(filter(catalog, { q: 'exp5 lab6' })), ['note-cafe']);
   assert.deepEqual(ids(filter(catalog, { q: 'lab06', topic: ['ci'] })), ['lab-06']);
+});
+
+test('a numbered reference in one topic still matches, but words from different fields never form one', () => {
+  const topical = { ...items[2], id: 'note-topic', title: 'Runner notes', summary: 'Machines.', topics: ['lab-6'] };
+  const split = { ...items[2], id: 'note-split', title: 'Runner notes', summary: 'Machines.', topics: ['lab', '6'] };
+  const across = { ...items[2], id: 'note-across', title: 'From the lab', summary: 'Machines.', topics: ['6'] };
+  const catalog = [topical, split, across];
+  for (const q of ['lab-6', 'lab 6', 'Lab 06']) {
+    assert.deepEqual(ids(filter(catalog, { q })), ['note-topic'], q);
+  }
+  assert.deepEqual(ids(filter(catalog, { q: 'lab-6 runner' })), ['note-topic']);
+  assert.deepEqual(ids(filter(catalog, { q: 'lab 7' })), []);
 });
 
 test('experiment number searches include dated updates and shared recordings', () => {
