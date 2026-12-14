@@ -163,9 +163,10 @@ test('the note states the plan commit, the capture fetch and the publishing pull
   // In a full checkout the commit must resolve and its committer time must be the one stated; only a shallow CI
   // checkout (which does not hold the commit) may skip this, and it says so by being shallow.
   const git = args => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  let shallow = true;
-  try { shallow = git(['rev-parse', '--is-shallow-repository']) !== 'false'; } catch {}
-  if (!shallow) {
+  // The probe must answer exactly 'true' or 'false'; a git error or any other answer fails the test (never a skip).
+  const shallowAnswer = git(['rev-parse', '--is-shallow-repository']);
+  assert.ok(shallowAnswer === 'true' || shallowAnswer === 'false', `git rev-parse --is-shallow-repository answered ${JSON.stringify(shallowAnswer)}`);
+  if (shallowAnswer === 'false') {
     const commitTime = git(['log', '-1', '--format=%cI', `${committed[1]}^{commit}`]);
     assert.equal(new Date(commitTime).toISOString(), new Date(committed[2]).toISOString(), 'the stated commit time is git\'s own');
   }
