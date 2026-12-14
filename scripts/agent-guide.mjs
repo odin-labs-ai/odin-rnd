@@ -18,7 +18,7 @@ export const witnessMeasures = {
 // Only these tools can appear as quickstarts while they lack a witness record.
 // Once a witness exists, require its measure and cite the dated result.
 export const unrecordedTools = new Set([
-  'agent-checks-mcp', 'verify-before-done-search', 'recommendation-tracker', 'search-settle-meter', 'pgvector-filter-recall',
+  'agent-trace-replay', 'agent-checks-mcp', 'verify-before-done-search', 'recommendation-tracker', 'search-settle-meter', 'pgvector-filter-recall',
 ]);
 
 function required(value, what) {

@@ -53,6 +53,16 @@ export const toolGuide = {
     sourceLabel: 'Runner source',
     sourceHref: researchRepo + '/blob/main/scripts/run-experiments.mjs',
   },
+  'agent-trace-replay': {
+    title: 'Agent trace replay',
+    group: 'Odin tools',
+    what: 'A browser-only reader for Claude Code and Codex session files.',
+    use: 'Inspect messages, tool calls and explicitly flagged failures without uploading the trace.',
+    startLabel: 'Open a trace locally',
+    startHref: 'projects/agent-trace-replay/#first-step',
+    sourceLabel: 'Viewer source',
+    sourceHref: researchRepo + '/blob/main/docs/agent-trace-replay.md',
+  },
   'agent-checks-mcp': {
     title: 'Agent Checks MCP server',
     group: 'Odin tools',

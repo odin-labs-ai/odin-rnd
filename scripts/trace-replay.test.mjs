@@ -1,0 +1,176 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parseTrace, matchingEvents, MAX_BYTES, MAX_LINES, EXAMPLE } from '../site/assets/trace-parser.mjs';
+const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n');
+const claude = (type, content, extra = {}) => ({ type, message: { content }, ...extra });
+const codex = payload => ({ type: 'response_item', payload });
+
+test('synthetic example covers both formats and links each result to its own call', () => {
+  const parsed = parseTrace(EXAMPLE);
+  assert.equal(parsed.records, 7);
+  assert.equal(parsed.events.length, 7);
+  assert.equal(parsed.malformed + parsed.unsupported, 0);
+  assert.deepEqual(parsed.formats, ['Codex', 'Claude Code']);
+  const results = parsed.events.filter(e => e.kind === 'tool result');
+  assert.deepEqual(results.map(e => [e.tool, e.callEventId, e.failed]), [['shell', 2, true], ['Read', 5, false]]);
+});
+
+test('Claude multi-block text, calls and results preserve source evidence', () => {
+  const parsed = parseTrace(jsonl([
+    claude('assistant', [{ type: 'text', text: 'First' }, { type: 'text', text: 'Second' }, { type: 'tool_use', id: 'a', name: 'Read', input: { file_path: 'example' } }], { timestamp: 'bad timestamp' }),
+    claude('user', [{ type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'value' }, { type: 'image', source: {} }], is_error: true }]),
+    { type: 'result', result: 'Run stopped', is_error: true },
+    { type: 'system', subtype: 'compact_boundary' },
+  ]));
+  assert.deepEqual(parsed.events.map(e => [e.line, e.kind]), [[1,'assistant'],[1,'assistant'],[1,'tool call'],[2,'tool result'],[3,'result'],[4,'system']]);
+  assert.deepEqual(parsed.events.slice(0, 2).map(e => e.text), ['First', 'Second']);
+  assert.equal(parsed.events[0].validTimestamp, false);
+  assert.equal(parsed.events[3].text, 'value\n[Non-text result omitted]');
+  assert.equal(parsed.events[3].tool, 'Read');
+});
+
+test('file order wins over timestamps; empty/unknown/invalid lines remain accounted for', () => {
+  const parsed = parseTrace('\uFEFF' + jsonl([
+    claude('user', 'late', { timestamp: '2026-12-14T09:00:02Z' }),
+    claude('assistant', 'early', { timestamp: '2026-12-14T09:00:01Z' }),
+    { type: 'future_record' }, null, [],
+  ]) + '\nnot JSON\n\n');
+  assert.deepEqual(parsed.events.map(e => e.text), ['late','early']);
+  assert.equal(parsed.records, 6);
+  assert.equal(parsed.malformed, 3);
+  assert.equal(parsed.unsupported, 1);
+  assert.deepEqual(parsed.diagnostics.map(d => d.line), [3,4,5,6]);
+  assert.ok(parsed.events.every(e => e.validTimestamp));
+});
+
+test('Codex roles and event mirrors remain explicit, with unsupported shapes counted', () => {
+  const rows = [
+    { type: 'event_msg', payload: { type: 'agent_message', message: 'same message' } },
+    codex({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'same message' }] }),
+    codex({ type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'policy' }] }),
+    codex({ type: 'reasoning', summary: [{ text: 'not supported' }] }),
+    codex({ type: 'custom_tool_call', name: 'future' }),
+  ];
+  const parsed = parseTrace(jsonl(rows));
+  assert.deepEqual(parsed.events.map(e => e.kind), ['assistant','assistant','developer']);
+  assert.equal(parsed.unsupported, 2);
+});
+
+test('tool result linking is bounded by format and unique id, even before a call', () => {
+  const parsed = parseTrace(jsonl([
+    codex({ type: 'function_call_output', call_id: 'x', output: 'before' }),
+    codex({ type: 'function_call', call_id: 'x', name: 'CodexTool', arguments: '{}' }),
+    claude('assistant', [{ type: 'tool_use', id: 'x', name: 'ClaudeTool', input: {} }]),
+    claude('user', [{ type: 'tool_result', tool_use_id: 'x', content: 'after' }]),
+    codex({ type: 'function_call_output', call_id: 'missing', output: 'orphan' }),
+  ]));
+  assert.equal(parsed.events[0].tool, 'CodexTool');
+  assert.equal(parsed.events[3].tool, 'ClaudeTool');
+  assert.equal(parsed.events[4].callEventId, undefined);
+  const duplicate = parseTrace(jsonl([
+    codex({ type: 'function_call', call_id: 'x', name: 'A', arguments: '{}' }),
+    codex({ type: 'function_call', call_id: 'x', name: 'B', arguments: '{}' }),
+    codex({ type: 'function_call_output', call_id: 'x', output: 'ambiguous' }),
+  ]));
+  assert.equal(duplicate.events[2].tool, undefined);
+});
+
+test('only explicit result failure flags mark failure; prose cannot prove an outcome', () => {
+  const parsed = parseTrace(jsonl([
+    codex({ type: 'function_call_output', output: 'Error! failed test, exit 1' }),
+    codex({ type: 'function_call_output', output: 'stopped', status: 'failed' }),
+    claude('user', [{ type: 'tool_result', content: 'false string', is_error: 'true' }]),
+  ]));
+  assert.deepEqual(parsed.events.map(e => e.failed), [false,true,false]);
+});
+
+test('search combines kind with case-insensitive content, tool and id matching', () => {
+  const events = parseTrace(EXAMPLE).events;
+  assert.equal(matchingEvents(events, 'DEMO-1', 'tool result').length, 1);
+  assert.equal(matchingEvents(events, 'READ', 'tool call').length, 1);
+  assert.equal(matchingEvents(events, '<unknown>').length, 0);
+});
+
+test('file byte bounds include multibyte text and line bounds include a trailing newline', () => {
+  assert.throws(() => parseTrace('x'.repeat(MAX_BYTES + 1)), /2 MiB/);
+  assert.throws(() => parseTrace('é'.repeat(MAX_BYTES / 2 + 1)), /2 MiB/);
+  assert.equal(parseTrace('{}\n'.repeat(MAX_LINES)).records, MAX_LINES);
+  assert.throws(() => parseTrace('{}\n'.repeat(MAX_LINES + 1)), /10,000-line/);
+  assert.throws(() => parseTrace(null), /UTF-8/);
+});
+
+test('event expansion is bounded independently of source lines', () => {
+  const row = claude('assistant', Array.from({ length: 20001 }, (_, i) => ({ type: 'tool_use', name: 'A', id: String(i) })));
+  assert.throws(() => parseTrace(JSON.stringify(row)), /20,000-event/);
+});
+
+test('empty traces and non-text content cannot fabricate events or success', () => {
+  assert.equal(parseTrace('').events.length, 0);
+  const parsed = parseTrace(jsonl([claude('assistant', [{ type: 'image', source: {} }]), {}, { type: 'response_item', payload: { type: 'message', role: 'unexpected', content: 'value' } }]));
+  assert.equal(parsed.events.length, 0);
+  assert.equal(parsed.unsupported, 3);
+});
+
+test('input markup stays data; the shipped viewer has no content-to-HTML or outbound path', () => {
+  const markup = '<b>example markup</b>';
+  assert.equal(parseTrace(jsonl([claude('user', markup)])).events[0].text, markup);
+  const viewer = readFileSync('site/assets/trace-replay.mjs', 'utf8');
+  assert.doesNotMatch(viewer, /innerHTML|outerHTML|insertAdjacentHTML|\beval\s*\(|\bfetch\s*\(|sendBeacon|localStorage|sessionStorage|indexedDB|WebSocket/);
+  assert.match(viewer, /node\.textContent = text/);
+  assert.match(viewer, /version !== loadVersion/);
+  const page = readFileSync('site/projects/agent-trace-replay/index.html', 'utf8');
+  assert.match(page, /connect-src 'none'/);
+  assert.match(page, /script-src 'self'/);
+  assert.match(page, /id="trace-clear" type="button"/);
+});
+
+
+test('Claude interleaved blocks preserve their recorded order and block references', () => {
+  const parsed = parseTrace(jsonl([claude('assistant', [
+    {type:'tool_use', name:'A', id:'a'}, {type:'text', text:'between'},
+    {type:'tool_use', name:'B', id:'b'}, {type:'text', text:'after'},
+  ])]));
+  assert.deepEqual(parsed.events.map(e => [e.kind,e.block]), [['tool call',1],['assistant',2],['tool call',3],['assistant',4]]);
+});
+
+test('clear, failed loads and cancelled reads remove old content from the DOM', async () => {
+  class Element {
+    constructor(){this.children=[];this.value='';this.listeners={};this.attributes={};this._text='';}
+    set textContent(value){this._text=value;this.children=[];}
+    get textContent(){return this._text+this.children.map(c=>c.textContent).join('');}
+    append(...nodes){this.children.push(...nodes);}
+    replaceChildren(...nodes){this._text='';this.children=[...nodes];}
+    setAttribute(key,value){this.attributes[key]=value;}
+    addEventListener(key,handler){this.listeners[key]=handler;}
+    focus(){}
+    emit(key,event={}){return this.listeners[key](event);}
+  }
+  const nodes=new Map();
+  const previous=globalThis.document;
+  globalThis.document={createElement:()=>new Element(),getElementById:id=>{
+    if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);
+  }};
+  const get=id=>document.getElementById(id);
+  try {
+    await import('../site/assets/trace-replay.mjs?dom-regression');
+    get('trace-example').emit('click');
+    assert.match(get('trace-detail').textContent,/synthetic-example/);
+    get('trace-clear').emit('click');
+    assert.equal(get('trace-detail').textContent,'');
+    assert.equal(get('trace-events').textContent,'');
+    assert.equal(get('trace-position').textContent,'');
+    assert.equal(get('trace-workbench').hidden,true);
+    get('trace-example').emit('click');
+    await get('trace-file').emit('change',{target:{files:[{size:MAX_BYTES+1,name:'large',text:()=>{throw new Error('must not read');}}]}});
+    assert.equal(get('trace-detail').textContent,'');
+    assert.match(get('trace-status').textContent,/2 MiB/);
+    let finish;
+    const pending=get('trace-file').emit('change',{target:{files:[{size:10,name:'cancelled',text:()=>new Promise(resolve=>{finish=resolve;})}]}});
+    get('trace-clear').emit('click');
+    finish(EXAMPLE);await pending;
+    assert.equal(get('trace-workbench').hidden,true);
+    assert.equal(get('trace-detail').textContent,'');
+    assert.match(get('trace-status').textContent,/Cleared/);
+  } finally {globalThis.document=previous;}
+});

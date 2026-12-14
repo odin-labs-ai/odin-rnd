@@ -404,7 +404,7 @@ test('both agent guides cite the dated measurements in the published data, in di
   const lines = markdown.split('\n').filter(line => line.startsWith('- '));
   // Only the named tools can appear as quickstarts while they lack a witness record.
   assert.deepEqual([...unrecordedTools].sort(),
-    ['agent-checks-mcp', 'pgvector-filter-recall', 'recommendation-tracker', 'search-settle-meter', 'verify-before-done-search']);
+    ['agent-checks-mcp', 'agent-trace-replay', 'pgvector-filter-recall', 'recommendation-tracker', 'search-settle-meter', 'verify-before-done-search']);
   for (const key of unrecordedTools) assert.equal(toolGuide[key]?.group, 'Odin tools', key);
   // A synthetic witness without a measure stops the build. With a measure, the tool moves from the quickstarts
   // to the dated results in both guides.

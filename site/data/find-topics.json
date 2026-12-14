@@ -82,6 +82,7 @@
   "methods": ["evaluation"]
  },
  "tools": {
+  "agent-trace-replay": ["agents", "evaluation"],
   "agent-checks-mcp": ["agents", "databases", "evaluation"],
   "ci-witness": ["infrastructure", "evaluation"],
   "laya-browser": ["models"],
