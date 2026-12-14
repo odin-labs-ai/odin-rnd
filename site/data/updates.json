@@ -4,12 +4,42 @@
   "about": "Every record this site publishes, newest first. A date is the record's own date, or the day it was first published in this repository.",
   "updates": [
     {
+      "key": "exp-028-erratum-02",
+      "experiment": "EXP 028",
+      "title": "Over the next 30 days, does every lab that has been reproducing stay reproducing, with no silent gap, and does a planted one-byte tamper keep flipping the check to DIFFERENT?",
+      "kind": "Erratum",
+      "text": "Four published statements qualified: Lab 05's 24-of-30 ceiling, what the 0.9 threshold asks, which code changed, and when the plan was published.",
+      "href": "data/forward-reproducibility-bound/erratum-02.json",
+      "source": "data/forward-reproducibility-bound/erratum-02.json",
+      "date": "2026-12-14"
+    },
+    {
+      "key": "exp-028-amendment-02",
+      "experiment": "EXP 028",
+      "title": "Over the next 30 days, does every lab that has been reproducing stay reproducing, with no silent gap, and does a planted one-byte tamper keep flipping the check to DIFFERENT?",
+      "kind": "Amendment",
+      "text": "Inside the window: a lab record that cannot be read now fails the analysis instead of counting as no runs, and every run time must be written in UTC.",
+      "href": "data/forward-reproducibility-bound/amendment-02.json",
+      "source": "data/forward-reproducibility-bound/amendment-02.json",
+      "date": "2026-12-14"
+    },
+    {
+      "key": "exp-027-amendment-01",
+      "experiment": "EXP 027",
+      "title": "Of about 300 fictional canaries planted across the leak gate's seven machine-shaped classes, how many does the unmodified screen catch, and how many hits do those classes raise on the tracked tree?",
+      "kind": "Amendment",
+      "text": "Before any result: an earlier run is disclosed and withdrawn, the check prints no result until one is authorized, and every canary must occur in its own planted line.",
+      "href": "data/canary-recall/amendment-01.json",
+      "source": "data/canary-recall/amendment-01.json",
+      "date": "2026-12-14"
+    },
+    {
       "key": "exp-028-erratum-01",
       "experiment": "EXP 028",
       "title": "Over the next 30 days, does every lab that has been reproducing stay reproducing, with no silent gap, and does a planted one-byte tamper keep flipping the check to DIFFERENT?",
       "kind": "Erratum",
       "text": "Editorial re-freeze before publication: three passages no longer name internal working references.",
-      "href": "data/forward-reproducibility-bound/preregistration.json",
+      "href": "data/forward-reproducibility-bound/erratum-01.json",
       "source": "data/forward-reproducibility-bound/erratum-01.json",
       "date": "2026-12-13"
     },
@@ -19,7 +49,7 @@
       "title": "Of about 300 fictional canaries planted across the leak gate's seven machine-shaped classes, how many does the unmodified screen catch, and how many hits do those classes raise on the tracked tree?",
       "kind": "Erratum",
       "text": "Editorial re-freeze before publication: the review note no longer names internal working references.",
-      "href": "data/canary-recall/preregistration.json",
+      "href": "data/canary-recall/erratum-01.json",
       "source": "data/canary-recall/erratum-01.json",
       "date": "2026-12-13"
     },
@@ -29,7 +59,7 @@
       "title": "Over the next 30 days, does every lab that has been reproducing stay reproducing, with no silent gap, and does a planted one-byte tamper keep flipping the check to DIFFERENT?",
       "kind": "Amendment",
       "text": "Disclosures before publication: the scheduled tamper control missed the window's first days, and Lab 05's in-window runs were declined inside the window.",
-      "href": "data/forward-reproducibility-bound/preregistration.json",
+      "href": "data/forward-reproducibility-bound/amendment-01.json",
       "source": "data/forward-reproducibility-bound/amendment-01.json",
       "date": "2026-12-13"
     },
@@ -88,7 +118,7 @@
       "experiment": "EXP 028",
       "title": "Over the next 30 days, does every lab that has been reproducing stay reproducing, with no silent gap, and does a planted one-byte tamper keep flipping the check to DIFFERENT?",
       "kind": "Pre-registered",
-      "text": "The question and how it will be scored were published before any counted run.",
+      "text": "The question and how it will be scored were committed on 5 Dec 2026, before the window opened on 7 Dec, and published here after it had opened.",
       "href": "data/forward-reproducibility-bound/preregistration.json",
       "source": "data/forward-reproducibility-bound/preregistration.json",
       "date": "2026-12-05"
@@ -98,7 +128,7 @@
       "experiment": "EXP 027",
       "title": "Of about 300 fictional canaries planted across the leak gate's seven machine-shaped classes, how many does the unmodified screen catch, and how many hits do those classes raise on the tracked tree?",
       "kind": "Pre-registered",
-      "text": "The question and how it will be scored were published before any counted run.",
+      "text": "The question and how it will be scored were committed on 5 Dec 2026. The analysis was run before publication; that result was withdrawn, and no result is published.",
       "href": "data/canary-recall/preregistration.json",
       "source": "data/canary-recall/preregistration.json",
       "date": "2026-12-05"

@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 027",
+  "amendment": "01",
+  "title": "Before any result: an earlier run is disclosed and withdrawn, the check prints no result until one is authorized, and every canary must occur in its own planted line",
+  "date": "2026-12-14",
+  "authoredOn": "2026-12-14",
+  "amends": {
+    "preregistration": "experiments/canary-recall/preregistration.json",
+    "preregistrationSha256": "33019dcafe70559029ce6e6b0f1e6cc0b91c15ba55ce182b62035bd83c2b485f",
+    "preregistrationSha256AtFrozenCommit": "37f5de1a6d89939a772a273d1326ae91fc2ef5b470772b92b4f84e7aa601d245",
+    "refrozenBy": "experiments/canary-recall/erratum-01/erratum.json (2026-12-13): an editorial re-freeze of the review note; no method, metric, decision rule, prediction or analysis changed",
+    "frozenCommit": "afcd3e15966074e3923881a5a36ffb41b391a9b5",
+    "frozenCommitDate": "2026-12-05T02:18:47Z"
+  },
+  "why": "Review before publication found that the record's check would print per-class figures into a public job summary although no result is authorized, that self-validation did not establish that each canary's value occurs in the line where it is planted, and that the record's status text and its sample size can be misread. This amendment discloses an earlier run, corrects the analysis script before any result exists, and states the sample size plainly. It is published with the record.",
+  "writtenWithSightOf": "Written with sight of the withdrawn result described below and of the tracked-tree pattern counts the pre-registration's own note already discloses. The script changes below withhold output, tighten self-validation and add a count of distinct values; none of them changes what recall or false positives measure on the committed canaries.json and tree.",
+  "execution": {
+    "statusText": "The pre-registration's status reads \"Pre-registered, not yet run\". Read it as \"no result published\", not as \"never executed\". The analysis was run before this record was published: while its harness was being built (the pre-registration's note says this showed its author the tracked-tree pattern counts), and on 2026-12-05, when a results file was committed on this record's pull request and that commit's check run wrote the per-class table to its job summary. Both remain visible in the pull request's history.",
+    "withdrawn": "That results file was removed before publication and is not a result of this record. It did not recompute from the frozen analysis on the tree as committed. And its false-positive side measures more than the question asks: the scan of the tracked tree reads every tracked file, including this record's own canaries.json, whose planted canaries are themselves hits in every class. As frozen, the tracked-tree measurement therefore includes this record's own planted fixtures.",
+    "notSettledHere": "This amendment does not settle the false-positive input. A later dated amendment must settle it before any result of this record is published, and only an amendment can authorize publishing a result (see results below)."
+  },
+  "sampleSize": {
+    "placements": "301 canaries, 43 per class, as the pre-registration states, are 301 placements: one planted line each. Several placements can carry the same value.",
+    "distinctValues": "Distinct values among each class's 43 placements: home-path 43, private-address 43, loopback 30, github-token 43, api-key 36, jwt 43, private-key 7. The 43 private-key placements carry only 7 distinct header values.",
+    "reading": "Recall is a share of placements, not of independent pattern variants. For private-key it rests on 7 header forms, for loopback on 30 values and for api-key on 36. The analysis now reports each class's distinct values beside its placements."
+  },
+  "analysis": {
+    "script": "experiments/canary-recall/analyse.mjs",
+    "rebind": {
+      "from": "7f43c98c9822e356df6340bcdce410eee63ce36f9efd82e55c9d5bba8cfcff71",
+      "to": "c136a6430c1d9415312709121ceeac302a32ffbc64673c090ee0c247fc899e31"
+    },
+    "changes": [
+      {
+        "what": "No result is printed until one is authorized",
+        "rule": "--check, --table and the mode that writes results.json print no per-class figure (recall, false positives or verdict) unless a pinned amendment of this record authorizes publishing exactly the results.json bytes, by their sha256. Otherwise --check prints only whether its validation passed, --table refuses, and the write mode prints only where it wrote and that no figure is printed. The record's workflow writes the check's output to a public job summary, so a figure printed there would publish a result no amendment has authorized."
+      },
+      {
+        "what": "Every canary must occur in its own planted line",
+        "rule": "Self-validation now also requires each canary's declared value to occur in its planted line, and checks the planted line itself, not only the value, against every class's pattern: the line must match its own class's pattern and no other class's. The recall measurement refuses canaries whose value is missing from their line, rather than counting them as planted. The committed canaries.json passes both checks unchanged, so no canary and no canary pin changes."
+      },
+      {
+        "what": "Placements and distinct values",
+        "rule": "Each class's result carries distinctValues beside planted (its placements), and the table states both."
+      },
+      {
+        "what": "Pins",
+        "rule": "analyse.mjs checks this amendment against its own pin (amendment.sha256) and against the pre-registration bytes it amends, and accepts only the script this rebind names, reached from the frozen analysis.sha256. The pre-registration still names the original script; with this amendment present, that script no longer passes the check."
+      }
+    ],
+    "workflowNote": "The record's workflow names its check step as writing the SOUND/GAPPED table to the job summary. From this amendment on, that step writes only the check's validation status there, unless an amendment authorizes a result. The workflow file itself is unchanged.",
+    "unchanged": "The recall measurement (one temporary file per class, line-indexed), the tracked-tree false-positive scan, the subtraction of reviewed rows and the SOUND and GAPPED rule are unchanged."
+  },
+  "results": {
+    "authorized": false,
+    "note": "This amendment authorizes no result, and no results.json is committed."
+  },
+  "preregistrationNotice": "The question and how it will be scored were committed on 5 Dec 2026. The analysis was run before publication; that result was withdrawn, and no result is published.",
+  "unchanged": "The question, calibration and prediction, canaries.json and its pin, the source, metric, decision rule, stopping rule, cost and limits are unchanged, and preregistration.json and preregistration.sha256 stay byte-identical. Erratum 01 says the analysis script and its pin are unchanged; that was true when it was written, and erratum 01 stays as published. From this amendment on, the analysis is the script this amendment's rebind names."
+}

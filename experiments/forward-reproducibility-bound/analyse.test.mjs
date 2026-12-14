@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyse, analyseLab, checkPins, flipOneByte, sha256Hex, tamperCheck, verdictOf, windowDays } from './analyse.mjs';
+// Namespace import for what amendment 02 added, so each test below fails on its own when an export is missing.
+import * as A from './analyse.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -139,4 +143,150 @@ test('--window-snapshot reports every lab, and exits 1 exactly when it prints a 
   for (const lab of ['rogue', 'review', 'red-build', 'measured-blind']) assert.match(r.stdout, new RegExp(`EXP 028 ${lab}: coverage \\d+/30 .*verdict (SOUND|GAPPED|BROKEN)`));
   const failed = /verdict BROKEN/.test(r.stdout) || /tamper control: FAIL/.test(r.stdout);
   assert.equal(r.status, failed ? 1 : 0, r.stderr);
+});
+
+// ---- Amendment 02: failed reads are failures, never zero runs; one timestamp convention; the rebound pin. ----
+
+const WINDOW = { fromMs: Date.parse('2026-12-07T00:00:00Z'), toMs: Date.parse('2027-01-06T00:00:00Z'), minCoverage: 0.9 };
+
+/** A throwaway repository root with one lab's record.json holding `text` verbatim. */
+function withLabRecord(text, fn) {
+  const root = mkdtempSync(join(tmpdir(), 'exp-028-test-'));
+  try {
+    if (text !== undefined) {
+      mkdirSync(join(root, 'site', 'data', 'labs', 'rogue'), { recursive: true });
+      writeFileSync(join(root, 'site', 'data', 'labs', 'rogue', 'record.json'), text);
+    }
+    return fn(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('readLabRuns: a well-formed record gives its runs; an empty runs[] is a genuine gap, not a failure', () => {
+  const ok = withLabRecord(JSON.stringify({ runs: [run('2026-12-07T05:00:00Z')] }), root => A.readLabRuns('rogue', root));
+  assert.deepEqual(ok.problems, []);
+  assert.equal(ok.runs.length, 1);
+  const empty = withLabRecord(JSON.stringify({ runs: [] }), root => A.readLabRuns('rogue', root));
+  assert.deepEqual(empty, { runs: [], problems: [] });
+});
+
+test('readLabRuns: every failed read names a problem and is never read as zero runs (and never throws, JSON null included)', () => {
+  const truncated = JSON.stringify({ runs: [run('2026-12-08T05:00:00Z', { verdict: 'DIFFERENT' })] }).slice(0, -3);
+  const cases = {
+    missing: undefined,
+    'invalid or truncated JSON (it held a DIFFERENT run)': truncated,
+    'JSON null': 'null',
+    'a JSON array, not an object': '[]',
+    'runs missing': '{}',
+    'runs not an array': JSON.stringify({ runs: { 0: run('2026-12-08T05:00:00Z') } }),
+    'a run that is null': JSON.stringify({ runs: [run('2026-12-07T05:00:00Z'), null] }),
+    'a run with no ranAt': JSON.stringify({ runs: [{ result: { verdict: 'DIFFERENT', breaches: 0 } }] }),
+  };
+  for (const [name, text] of Object.entries(cases)) {
+    let got;
+    assert.doesNotThrow(() => { got = withLabRecord(text, root => A.readLabRuns('rogue', root)); }, name);
+    assert.ok(Array.isArray(got?.problems) && got.problems.length > 0, `${name}: must report a problem, got ${JSON.stringify(got)}`);
+    assert.match(got.problems[0], /site\/data\/labs\/rogue\/record\.json/, `${name}: the problem names the record`);
+  }
+});
+
+test('runDay: a UTC ranAt counts toward the day its first 10 characters name; any other form throws', () => {
+  assert.equal(A.runDay('2026-12-07T00:00:00Z'), '2026-12-07');
+  assert.equal(A.runDay('2026-12-07T23:59:59.999Z'), '2026-12-07');
+  for (const bad of ['2026-12-07T00:15:00+01:00', '2026-12-06T23:30:00-01:00', '2026-12-07T05:00:00', '2026-12-07', '2026-02-30T05:00:00Z', 'yesterday', '', null, undefined, 20261207]) {
+    assert.throws(() => A.runDay(bad), /not a UTC time/, `${JSON.stringify(bad)} must throw`);
+  }
+});
+
+test('window boundaries in UTC: 23:59:59.999Z the day before is out, 00:00:00Z on the first day is in, the last day is in, `to` is out', () => {
+  const runs = [
+    run('2026-12-06T23:59:59.999Z', { verdict: 'DIFFERENT' }),
+    run('2026-12-07T00:00:00Z'),
+    run('2027-01-05T23:59:59Z'),
+    run('2027-01-06T00:00:00Z', { verdict: 'DIFFERENT' }),
+  ];
+  const r = analyseLab(runs, WINDOW);
+  assert.equal(r.coveredDays, 2);
+  assert.equal(r.forwardVerdict, 'HOLDS', 'neither out-of-window DIFFERENT run leaks in');
+  assert.ok(!r.missingDays.includes('2026-12-07') && !r.missingDays.includes('2027-01-05'));
+});
+
+test('a run time with an offset is never silently dropped or moved: a DIFFERENT run at 00:15+01:00 on the first day throws', () => {
+  // Under the frozen day rule this run names 2026-12-07, though its instant (2026-12-06T23:15Z) precedes the window.
+  assert.throws(() => analyseLab([run('2026-12-07T00:15:00+01:00', { verdict: 'DIFFERENT' })], WINDOW), /not a UTC time/);
+  // And the converse: an in-window instant (2027-01-05T22:30Z) whose written day (2027-01-06) is outside the window.
+  assert.throws(() => analyseLab([run('2027-01-06T00:30:00+02:00', { verdict: 'DIFFERENT' })], WINDOW), /not a UTC time/);
+  // readLabRuns refuses the same record outright, so no mode ever analyses it.
+  const read = withLabRecord(JSON.stringify({ runs: [run('2026-12-07T00:15:00+01:00', { verdict: 'DIFFERENT' })] }), root => A.readLabRuns('rogue', root));
+  assert.deepEqual(read.runs, []);
+  assert.match(read.problems[0], /runs\[0\]: ranAt "2026-12-07T00:15:00\+01:00" is not a UTC time/);
+});
+
+test('checkPins with an amendment: the live script must be the rebind target, from exactly the frozen pin, of an amendment that is itself pinned and amends these bytes', () => {
+  const preregText = '{"a":1}';
+  const frozenScript = Buffer.from('export const v = 1;\n'), liveScript = Buffer.from('export const v = 2;\n');
+  const amendment = { amends: { preregistrationSha256: sha256Hex(preregText) }, analysis: { rebind: { from: sha256Hex(frozenScript), to: sha256Hex(liveScript) } } };
+  const amendmentText = JSON.stringify(amendment);
+  const ok = { preregText, pinnedPreregHash: sha256Hex(preregText), analyseBytes: liveScript, pinnedAnalyseHash: sha256Hex(frozenScript), amendmentText, pinnedAmendmentHash: sha256Hex(amendmentText) };
+  assert.deepEqual(checkPins(ok), []);
+  assert.equal(checkPins({ ...ok, analyseBytes: frozenScript }).length, 1, 'with the amendment present the frozen script no longer passes');
+  assert.equal(checkPins({ ...ok, analyseBytes: Buffer.from('export const v = 3;\n') }).length, 1, 'any third script fails');
+  assert.equal(checkPins({ ...ok, pinnedAmendmentHash: '0'.repeat(64) }).length, 1, 'an edited amendment fails its own pin');
+  const fromElsewhere = JSON.stringify({ ...amendment, analysis: { rebind: { from: '0'.repeat(64), to: sha256Hex(liveScript) } } });
+  assert.ok(checkPins({ ...ok, amendmentText: fromElsewhere, pinnedAmendmentHash: sha256Hex(fromElsewhere) }).some(p => /rebinds the analysis from/.test(p)));
+  const otherRecord = JSON.stringify({ ...amendment, amends: { preregistrationSha256: '0'.repeat(64) } });
+  assert.ok(checkPins({ ...ok, amendmentText: otherRecord, pinnedAmendmentHash: sha256Hex(otherRecord) }).some(p => /amends preregistration sha256/.test(p)));
+  assert.ok(checkPins({ ...ok, amendmentText: 'not json', pinnedAmendmentHash: sha256Hex('not json') }).some(p => /not valid JSON/.test(p)));
+});
+
+test('the committed pins hold: preregistration, amendment 02 and the script it rebinds', () => {
+  assert.deepEqual(A.pinProblems(), []);
+});
+
+/** A copy of this record's directory inside a throwaway repository root, with the four labs' records as given. */
+function copiedRecord(records, fn) {
+  const root = mkdtempSync(join(tmpdir(), 'exp-028-copy-'));
+  try {
+    const dir = join(root, 'experiments', 'forward-reproducibility-bound');
+    cpSync(HERE, dir, { recursive: true, filter: src => !src.endsWith('results.json') });
+    for (const [lab, text] of Object.entries(records)) {
+      mkdirSync(join(root, 'site', 'data', 'labs', lab), { recursive: true });
+      writeFileSync(join(root, 'site', 'data', 'labs', lab, 'record.json'), text);
+    }
+    return fn(dir);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('every mode that reads lab records fails on one truncated record, and the write mode writes nothing', () => {
+  const good = JSON.stringify({ runs: [run('2026-12-07T05:00:00Z')] });
+  const truncated = JSON.stringify({ runs: [run('2026-12-08T05:00:00Z', { verdict: 'DIFFERENT' })] }).slice(0, -3);
+  copiedRecord({ rogue: good, review: good, 'red-build': good, 'measured-blind': truncated }, dir => {
+    for (const mode of [['--window-snapshot'], ['--check'], []]) {
+      const r = spawnSync('node', [join(dir, 'analyse.mjs'), ...mode], { encoding: 'utf8' });
+      assert.equal(r.status, 1, `${mode.join(' ') || 'write mode'} must fail: ${r.stdout}${r.stderr}`);
+      assert.match(r.stderr, /measured-blind\/record\.json: not valid JSON/);
+      assert.doesNotMatch(r.stdout, /verdict (SOUND|GAPPED|HOLDS)/, 'no verdict is printed from a failed read');
+    }
+    assert.ok(!existsSync(join(dir, 'results.json')), 'the write mode wrote no results.json');
+    // The tamper control reads no lab record, so it still runs.
+    assert.equal(spawnSync('node', [join(dir, 'analyse.mjs'), '--tamper-check'], { encoding: 'utf8' }).status, 0);
+  });
+  // The same copy with all four records well formed passes, so the failure above is the record, not the copy.
+  copiedRecord({ rogue: good, review: good, 'red-build': good, 'measured-blind': good }, dir => {
+    const r = spawnSync('node', [join(dir, 'analyse.mjs'), '--window-snapshot'], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /EXP 028 measured-blind: coverage 1\/30/);
+  });
+});
+
+test('the committed records all read whole: every published ranAt is UTC, so amendment 02 changes no count', () => {
+  for (const lab of ['rogue', 'review', 'red-build', 'measured-blind']) {
+    const { runs, problems } = A.readLabRuns(lab);
+    assert.deepEqual(problems, [], lab);
+    assert.ok(runs.length > 0, lab);
+    assert.equal(readFileSync(join(HERE, '..', '..', 'site', 'data', 'labs', lab, 'record.json'), 'utf8').includes('"runs"'), true);
+  }
 });

@@ -92,15 +92,23 @@ export function candidates(root = '.') {
     const listed = byId.get(id);
     const href = listed && !listed.href.startsWith('data/') ? listed.href : `data/${slug}/preregistration.json`;
     const n = String(expNumber(id)).padStart(3, '0');
-    add({ key: `exp-${n}-preregistration`, experiment: id, title, kind: 'Pre-registered', text: 'The question and how it will be scored were published before any counted run.', href, source: `data/${slug}/preregistration.json`, file: `site/data/${slug}/preregistration.json` });
-    for (const file of readdirSync(dir).filter(name => /^(amendment|erratum)-\d{2}\.json$/.test(name)).sort()) {
-      const record = JSON.parse(readFileSync(join(dir, file), 'utf8'));
+    const later = readdirSync(dir).filter(name => /^(amendment|erratum)-\d{2}\.json$/.test(name)).sort().map(file => ({ file, record: JSON.parse(readFileSync(join(dir, file), 'utf8')) }));
+    // The plan's entry says it was published before any counted run. Where that overstates it, a later dated record of
+    // the experiment says how it was published instead, in its own words (preregistrationNotice); at most one may.
+    const notices = later.filter(({ record }) => typeof record.preregistrationNotice === 'string' && record.preregistrationNotice.trim());
+    if (notices.length > 1) throw new Error(`Updates: ${id} has more than one record with a preregistrationNotice (${notices.map(({ file }) => file).join(', ')})`);
+    const planText = notices.length ? notices[0].record.preregistrationNotice.trim() : 'The question and how it will be scored were published before any counted run.';
+    add({ key: `exp-${n}-preregistration`, experiment: id, title, kind: 'Pre-registered', text: planText, href, source: `data/${slug}/preregistration.json`, file: `site/data/${slug}/preregistration.json` });
+    for (const { file, record } of later) {
       const kind = file.startsWith('amendment') ? 'Amendment' : 'Erratum';
       // EXP 012's amendment 01 (frozen 2026-10-21) has no title; its full `why` is retained so a later limitation cannot be dropped.
       const own = typeof record.title === 'string' && record.title ? titleSentence(record.title) : typeof record.why === 'string' && record.why ? record.why.trim() : '';
       if (!own) throw new Error(`Updates: data/${slug}/${file} has no title and no why to quote`);
       const date = [record.date, record.title ? undefined : record.authoredOn].find(d => /^\d{4}-\d{2}-\d{2}$/.test(d ?? ''));
-      add({ key: `exp-${n}-${file.replace(/\.json$/, '')}`, experiment: id, title, kind, text: own, href, source: `data/${slug}/${file}`, file: `site/data/${slug}/${file}`, ownDate: date });
+      // An experiment with a page links it from every update; without one, an amendment or erratum links its own record,
+      // never the frozen pre-registration, which does not carry what the amendment or erratum says.
+      const ownHref = href.startsWith('data/') ? `data/${slug}/${file}` : href;
+      add({ key: `exp-${n}-${file.replace(/\.json$/, '')}`, experiment: id, title, kind, text: own, href: ownHref, source: `data/${slug}/${file}`, file: `site/data/${slug}/${file}`, ownDate: date });
     }
     if (existsSync(join(dir, 'results.json'))) {
       if (!listed) throw new Error(`Updates: ${id} publishes results but is not in the experiment ledger`);

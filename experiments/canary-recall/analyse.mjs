@@ -10,7 +10,13 @@
 //
 //   node experiments/canary-recall/analyse.mjs           recompute, write results.json
 //   node experiments/canary-recall/analyse.mjs --check   recompute and exit 1 unless it matches results.json
-//   node experiments/canary-recall/analyse.mjs --table   print the per-class SOUND/GAPPED table (for the PR body)
+//   node experiments/canary-recall/analyse.mjs --table   print the per-class SOUND/GAPPED table
+//
+// Amendment 01 (amendment-01/amendment.json) rebinds this script. No mode prints a per-class figure (recall, false
+// positives, verdict) unless a pinned amendment of this record authorizes publication of exactly the results.json
+// bytes, by sha256; --check otherwise prints only whether its validation passed. The check's output goes to a public
+// job summary, so printing a figure there would publish a result no amendment has authorized. Amendment 01
+// authorizes none.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,6 +28,8 @@ import { loadKnown, PATTERNS, scanPaths, settle } from '../../scripts/leak-gate.
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');
 export const CLASSES = PATTERNS.map(([kind]) => kind);
+export const AMENDMENT_FILE = join('amendment-01', 'amendment.json');
+export const AMENDMENT_PIN = join('amendment-01', 'amendment.sha256');
 
 export const sha256Hex = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -29,33 +37,64 @@ export const sha256Hex = bytes => createHash('sha256').update(bytes).digest('hex
  * script never reads, requests or needs the real LEAK_SCREEN_SECRET. */
 export const noSecret = () => ({ salt: 'EXP-027-no-secret-used', kinds: new Map(), heads: new Set() });
 
-export function checkPins({ preregText, pinnedPreregHash, analyseBytes, pinnedAnalyseHash, canariesBytes, pinnedCanariesHash, preregCanariesHash }) {
+/** Every way the committed pins no longer match the bytes on disk (empty when all hold). With an amendment, the
+ * amendment's own bytes must match its pin, it must amend these pre-registration bytes, and its analysis.rebind must
+ * lead from the frozen analysis.sha256 to the live script; the frozen pin alone no longer suffices then, and neither
+ * does a rebind from any other hash. */
+export function checkPins({ preregText, pinnedPreregHash, analyseBytes, pinnedAnalyseHash, canariesBytes, pinnedCanariesHash, preregCanariesHash, amendmentText = null, pinnedAmendmentHash = null }) {
   const problems = [];
   const actualPrereg = sha256Hex(preregText);
   if (actualPrereg !== pinnedPreregHash) problems.push(`preregistration.json (sha256 ${actualPrereg}) no longer matches its own pin, preregistration.sha256 (${pinnedPreregHash})`);
+  let expectedAnalyse = pinnedAnalyseHash, where = 'preregistration.json#/analysis/sha256';
+  if (amendmentText !== null) {
+    const actualAmendment = sha256Hex(amendmentText);
+    if (actualAmendment !== pinnedAmendmentHash) problems.push(`${AMENDMENT_FILE} (sha256 ${actualAmendment}) no longer matches its own pin, ${AMENDMENT_PIN} (${pinnedAmendmentHash})`);
+    let amendment = null;
+    try { amendment = JSON.parse(amendmentText); } catch { problems.push(`${AMENDMENT_FILE} is not valid JSON`); }
+    const rebind = amendment?.analysis?.rebind;
+    if (amendment && amendment.amends?.preregistrationSha256 !== actualPrereg) problems.push(`${AMENDMENT_FILE} amends preregistration sha256 ${amendment.amends?.preregistrationSha256}, not the live ${actualPrereg}`);
+    if (amendment && rebind?.from !== pinnedAnalyseHash) problems.push(`${AMENDMENT_FILE} rebinds the analysis from ${rebind?.from}, not from preregistration.json#/analysis/sha256 (${pinnedAnalyseHash})`);
+    expectedAnalyse = rebind?.to;
+    where = `${AMENDMENT_FILE}#/analysis/rebind/to`;
+  }
   const actualAnalyse = sha256Hex(analyseBytes);
-  if (actualAnalyse !== pinnedAnalyseHash) problems.push(`analyse.mjs (sha256 ${actualAnalyse}) no longer matches preregistration.json#/analysis/sha256 (${pinnedAnalyseHash})`);
+  if (actualAnalyse !== expectedAnalyse) problems.push(`analyse.mjs (sha256 ${actualAnalyse}) no longer matches ${where} (${expectedAnalyse})`);
   const actualCanaries = sha256Hex(canariesBytes);
   if (actualCanaries !== pinnedCanariesHash) problems.push(`canaries.json (sha256 ${actualCanaries}) no longer matches its own pin, canaries.sha256 (${pinnedCanariesHash})`);
   if (actualCanaries !== preregCanariesHash) problems.push(`canaries.json (sha256 ${actualCanaries}) no longer matches preregistration.json#/canaries/sha256 (${preregCanariesHash})`);
   return problems;
 }
 
-/** Every canary matches only its own class's pattern, and no canary matches a different class's pattern. Re-checked
- * here (not just trusted from generation time) so a PATTERNS change that widens or narrows a class is caught. */
-export function selfValidate(canariesDoc) {
+/** Whether `re` matches anywhere in `text`, on a fresh copy (a shared /g regex would carry lastIndex between calls). */
+const matches = (re, text) => new RegExp(re.source, re.flags.replace('g', '')).test(text);
+
+/** How each canary is planted: its `line` is one line, and its declared `value` occurs in that line. Recall credits a
+ * hit on the line, so a value missing from its line would be counted as planted without being there. */
+export function plantingProblems(canariesDoc) {
   const problems = [];
+  for (const list of Object.values(canariesDoc.classes)) {
+    for (const c of list) {
+      if (typeof c.line !== 'string' || typeof c.value !== 'string' || !c.value) { problems.push(`${c.id}: value and line must both be non-empty text`); continue; }
+      if (c.line.includes('\n')) problems.push(`${c.id}: line is not single-line`);
+      if (!c.line.includes(c.value)) problems.push(`${c.id}: value does not occur in its planted line`);
+    }
+  }
+  return problems;
+}
+
+/** Every canary is planted (plantingProblems), and both its value and the whole line it is planted in match its own
+ * class's pattern and no other class's. Re-checked here (not just trusted from generation time) so a PATTERNS change
+ * that widens or narrows a class is caught, and so a line that would also raise another class's hit is refused. */
+export function selfValidate(canariesDoc) {
+  const problems = plantingProblems(canariesDoc);
   for (const [cls, list] of Object.entries(canariesDoc.classes)) {
     const [, re] = PATTERNS.find(([k]) => k === cls) ?? [];
     if (!re) { problems.push(`canaries.json names an unknown class ${cls}`); continue; }
     for (const c of list) {
-      if (c.line.includes('\n')) problems.push(`${c.id}: line is not single-line`);
-      const own = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
-      if (!own.test(c.value)) problems.push(`${c.id}: value does not match its own class's pattern`);
-      for (const [otherCls, otherRe] of PATTERNS) {
-        if (otherCls === cls) continue;
-        const other = new RegExp(otherRe.source, otherRe.flags.includes('g') ? otherRe.flags : `${otherRe.flags}g`);
-        if (other.test(c.value)) problems.push(`${c.id}: value also matches ${otherCls}`);
+      if (typeof c.line !== 'string' || typeof c.value !== 'string') continue;
+      for (const [what, text] of [['value', c.value], ['line', c.line]]) {
+        if (!matches(re, text)) problems.push(`${c.id}: ${what} does not match its own class's pattern`);
+        for (const [otherCls, otherRe] of PATTERNS) if (otherCls !== cls && matches(otherRe, text)) problems.push(`${c.id}: ${what} also matches ${otherCls}`);
       }
     }
   }
@@ -74,6 +113,8 @@ export function selfValidate(canariesDoc) {
  * and makes the scratch directory with a RELATIVE prefix, so every path scanPaths sees and reports is a short
  * relative name ('exp-027-xxxxxx/<class>.txt') that cannot itself match any of the seven patterns. */
 export function measureRecall(canariesDoc, secret = noSecret()) {
+  const planting = plantingProblems(canariesDoc);
+  if (planting.length) throw new Error(`canary-recall: refusing to measure recall on canaries that are not planted as declared: ${planting.join('; ')}`);
   const prevCwd = process.cwd();
   process.chdir(tmpdir());
   let dirRel;
@@ -87,7 +128,9 @@ export function measureRecall(canariesDoc, secret = noSecret()) {
       const caughtLines = new Set(inFile.filter(h => h.kind === cls).map(h => h.line));
       const crossClassHits = inFile.filter(h => h.kind !== cls).map(h => ({ line: h.line, kind: h.kind }));
       const caught = list.filter((c, i) => caughtLines.has(i + 1)).length;
-      perClass[cls] = { planted: list.length, caught, recall: Math.round((caught / list.length) * 1000) / 1000, crossClassHits };
+      // `planted` counts placements; distinctValues counts the different values among them (canaries.json repeats some:
+      // its 43 private-key placements carry 7 distinct header values), so recall is a share of placements.
+      perClass[cls] = { planted: list.length, distinctValues: new Set(list.map(c => c.value)).size, caught, recall: Math.round((caught / list.length) * 1000) / 1000, crossClassHits };
     }
     return perClass;
   } finally {
@@ -146,41 +189,73 @@ export function analyse(canariesDoc, { root = ROOT, secret = noSecret() } = {}) 
 export function markdownTable(result) {
   const rows = CLASSES.map(cls => {
     const c = result.perClass[cls];
-    return `| ${cls} | ${c.caught}/${c.planted} (${c.recall}) | ${c.falsePositives} | ${c.verdict} |`;
+    return `| ${cls} | ${c.caught}/${c.planted} (${c.recall}) | ${c.distinctValues} | ${c.falsePositives} | ${c.verdict} |`;
   });
-  return ['| class | recall | false positives | verdict |', '| --- | --- | --- | --- |', ...rows].join('\n');
+  return ['| class | recall (caught/placements) | distinct values | false positives | verdict |', '| --- | --- | --- | --- | --- |', ...rows].join('\n');
+}
+
+/** Whether a pinned amendment authorizes publishing exactly these results.json bytes: its `results` names
+ * authorized: true and their sha256. Anything else -- no amendment, authorized false, another file -- is no. */
+export function resultsAuthorized(amendment, resultsBytes) {
+  const r = amendment?.results;
+  return Boolean(r && r.authorized === true && typeof r.sha256 === 'string' && resultsBytes != null && r.sha256 === sha256Hex(resultsBytes));
+}
+
+/** What a mode prints, as { code, out: [stdout lines], err: [stderr lines] }. Pure. `committed` is results.json's
+ * text, or null when there is none. A per-class figure (the table) is printed only when `amendment` authorizes the
+ * results bytes in question (resultsAuthorized); otherwise only a validation status is. */
+export function report(mode, { result, committed = null, amendment = null }) {
+  const text = `${JSON.stringify(result, null, 1)}\n`;
+  const withheld = 'no amendment of this record authorizes publishing these results, so no per-class figure is printed';
+  if (mode === '--table') {
+    return resultsAuthorized(amendment, text) ? { code: 0, out: [markdownTable(result)], err: [] } : { code: 1, out: [], err: [`EXP 027: ${withheld}`] };
+  }
+  if (mode === '--check') {
+    if (committed !== null && committed !== text) return { code: 1, out: [], err: ['EXP 027: results.json is not what the analysis computes from canaries.json and the current tree'] };
+    if (committed === null) return { code: 0, out: ['EXP 027: pins and self-validation pass; the analysis ran; no results.json is committed, and no result is printed'], err: [] };
+    return resultsAuthorized(amendment, committed)
+      ? { code: 0, out: ['EXP 027: results.json recomputes exactly', markdownTable(result)], err: [] }
+      : { code: 0, out: [`EXP 027: results.json recomputes exactly; ${withheld}`], err: [] };
+  }
+  return { code: 0, out: resultsAuthorized(amendment, text) ? [markdownTable(result)] : [`EXP 027: ${withheld}`], err: [] };
+}
+
+/** The live pins of this record's own directory, with amendment 01 (which must exist): -> { problems, amendment }. */
+export function pinProblems(dir = HERE, analysePath = fileURLToPath(import.meta.url)) {
+  const first = text => text.trim().split(/\s+/)[0];
+  const preregText = readFileSync(join(dir, 'preregistration.json'), 'utf8');
+  let prereg;
+  try { prereg = JSON.parse(preregText); } catch { return { problems: ['preregistration.json is not valid JSON'], amendment: null }; }
+  if (!existsSync(join(dir, AMENDMENT_FILE)) || !existsSync(join(dir, AMENDMENT_PIN))) return { problems: [`${AMENDMENT_FILE} or its pin ${AMENDMENT_PIN} is missing: this script is bound by that amendment`], amendment: null };
+  const amendmentText = readFileSync(join(dir, AMENDMENT_FILE), 'utf8');
+  const problems = checkPins({
+    preregText, pinnedPreregHash: first(readFileSync(join(dir, 'preregistration.sha256'), 'utf8')),
+    analyseBytes: readFileSync(analysePath), pinnedAnalyseHash: prereg.analysis?.sha256,
+    canariesBytes: readFileSync(join(dir, 'canaries.json')), pinnedCanariesHash: first(readFileSync(join(dir, 'canaries.sha256'), 'utf8')), preregCanariesHash: prereg.canaries?.sha256,
+    amendmentText, pinnedAmendmentHash: first(readFileSync(join(dir, AMENDMENT_PIN), 'utf8')),
+  });
+  return { problems, amendment: problems.length ? null : JSON.parse(amendmentText) };
 }
 
 function main(argv) {
-  const preregText = readFileSync(join(HERE, 'preregistration.json'), 'utf8');
-  const prereg = JSON.parse(preregText);
-  const pinnedPreregHash = readFileSync(join(HERE, 'preregistration.sha256'), 'utf8').trim().split(/\s+/)[0];
-  const analyseBytes = readFileSync(fileURLToPath(import.meta.url));
-  const canariesBytes = readFileSync(join(HERE, 'canaries.json'));
-  const pinnedCanariesHash = readFileSync(join(HERE, 'canaries.sha256'), 'utf8').trim().split(/\s+/)[0];
-  const pinProblems = checkPins({ preregText, pinnedPreregHash, analyseBytes, pinnedAnalyseHash: prereg.analysis.sha256, canariesBytes, pinnedCanariesHash, preregCanariesHash: prereg.canaries.sha256 });
-  if (pinProblems.length) { console.error(`EXP 027: ${pinProblems.join('; ')}`); return 1; }
+  const { problems, amendment } = pinProblems();
+  if (problems.length) { console.error(`EXP 027: ${problems.join('; ')}`); return 1; }
 
-  const canariesDoc = JSON.parse(canariesBytes.toString('utf8'));
+  const canariesDoc = JSON.parse(readFileSync(join(HERE, 'canaries.json'), 'utf8'));
   const svProblems = selfValidate(canariesDoc);
   if (svProblems.length) { console.error(`EXP 027: canaries.json no longer self-validates:\n  ${svProblems.join('\n  ')}`); return 1; }
 
   const result = analyse(canariesDoc);
-
-  if (argv.includes('--table')) { console.log(markdownTable(result)); return 0; }
-
-  const text = `${JSON.stringify(result, null, 1)}\n`;
   const out = join(HERE, 'results.json');
-  if (argv.includes('--check')) {
-    if (existsSync(out) && readFileSync(out, 'utf8') !== text) { console.error('EXP 027: results.json is not what the frozen analysis computes from canaries.json and the current tree'); return 1; }
-    console.log(existsSync(out) ? 'EXP 027: results.json recomputes exactly' : 'EXP 027: pins and self-validation pass (no results.json committed yet)');
-    console.log(markdownTable(result));
-    return 0;
+  const mode = argv.includes('--table') ? '--table' : argv.includes('--check') ? '--check' : 'write';
+  if (mode === 'write') {
+    writeFileSync(out, `${JSON.stringify(result, null, 1)}\n`);
+    console.log(`EXP 027: wrote ${out}`);
   }
-  writeFileSync(out, text);
-  console.log(`EXP 027: wrote ${out}`);
-  console.log(markdownTable(result));
-  return 0;
+  const printed = report(mode, { result, committed: mode === '--check' && existsSync(out) ? readFileSync(out, 'utf8') : null, amendment });
+  for (const line of printed.out) console.log(line);
+  for (const line of printed.err) console.error(line);
+  return printed.code;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) process.exit(main(process.argv.slice(2)));

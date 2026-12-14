@@ -9,7 +9,12 @@
 //                                                                               matches results.json (when one exists)
 //   node experiments/forward-reproducibility-bound/analyse.mjs --tamper-check   the daily control alone, no lab reads
 //   node experiments/forward-reproducibility-bound/analyse.mjs --window-snapshot  today's coverage, never fails on a
-//                                                                               gap, fails only on a real BROKEN lab
+//                                                                               gap; fails on a real BROKEN lab or on a
+//                                                                               lab record it cannot read
+//
+// Amendment 02 (amendment-02/amendment.json) rebinds this script: a lab record that cannot be read whole is a failure,
+// never zero runs, and a run's ranAt must be written in UTC ('Z'), so the frozen day rule (its first 10 characters)
+// and the window's 30 UTC days name the same day.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -18,6 +23,8 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
 const DAY_MS = 86400000;
+export const AMENDMENT_FILE = join('amendment-02', 'amendment.json');
+export const AMENDMENT_PIN = join('amendment-02', 'amendment.sha256');
 export const LABS = ['rogue', 'review', 'red-build', 'measured-blind'];
 
 export const sha256Hex = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -45,15 +52,60 @@ export function tamperCheck(preregBytes, pinnedHash) {
   return { sameVerdict, tamperedVerdict, pass: sameVerdict === 'SAME' && tamperedVerdict === 'DIFFERENT' };
 }
 
-/** Every way the committed pins no longer match what is actually on disk (empty when both hold). Same discipline
- * as EXP 023's checkPins: a real re-hash of the live bytes, never an echo of a sidecar's own claim. */
-export function checkPins({ preregText, pinnedPreregHash, analyseBytes, pinnedAnalyseHash }) {
+/** Every way the committed pins no longer match what is actually on disk (empty when all hold). Same discipline
+ * as EXP 023's checkPins: a real re-hash of the live bytes, never an echo of a sidecar's own claim. With an amendment,
+ * the amendment's own bytes must match its pin, it must amend these pre-registration bytes, and its
+ * analysis.rebind must lead from the frozen analysis.sha256 to the live script; the frozen pin alone no longer
+ * suffices then, and neither does a rebind from any other hash. */
+export function checkPins({ preregText, pinnedPreregHash, analyseBytes, pinnedAnalyseHash, amendmentText = null, pinnedAmendmentHash = null }) {
   const problems = [];
   const actualPrereg = sha256Hex(preregText);
   if (actualPrereg !== pinnedPreregHash) problems.push(`preregistration.json (sha256 ${actualPrereg}) no longer matches its own pin, preregistration.sha256 (${pinnedPreregHash})`);
+  let expectedAnalyse = pinnedAnalyseHash, where = 'preregistration.json#/analysis/sha256';
+  if (amendmentText !== null) {
+    const actualAmendment = sha256Hex(amendmentText);
+    if (actualAmendment !== pinnedAmendmentHash) problems.push(`${AMENDMENT_FILE} (sha256 ${actualAmendment}) no longer matches its own pin, ${AMENDMENT_PIN} (${pinnedAmendmentHash})`);
+    let amendment = null;
+    try { amendment = JSON.parse(amendmentText); } catch { problems.push(`${AMENDMENT_FILE} is not valid JSON`); }
+    const rebind = amendment?.analysis?.rebind;
+    if (amendment && amendment.amends?.preregistrationSha256 !== actualPrereg) problems.push(`${AMENDMENT_FILE} amends preregistration sha256 ${amendment.amends?.preregistrationSha256}, not the live ${actualPrereg}`);
+    if (amendment && rebind?.from !== pinnedAnalyseHash) problems.push(`${AMENDMENT_FILE} rebinds the analysis from ${rebind?.from}, not from preregistration.json#/analysis/sha256 (${pinnedAnalyseHash})`);
+    expectedAnalyse = rebind?.to;
+    where = `${AMENDMENT_FILE}#/analysis/rebind/to`;
+  }
   const actualAnalyse = sha256Hex(analyseBytes);
-  if (actualAnalyse !== pinnedAnalyseHash) problems.push(`analyse.mjs (sha256 ${actualAnalyse}) no longer matches preregistration.json#/analysis/sha256 (${pinnedAnalyseHash})`);
+  if (actualAnalyse !== expectedAnalyse) problems.push(`analyse.mjs (sha256 ${actualAnalyse}) no longer matches ${where} (${expectedAnalyse})`);
   return problems;
+}
+
+/** The live pins of this record's own directory: checkPins over the bytes on disk, with amendment 02 (which must exist). */
+export function pinProblems(dir = HERE, analysePath = fileURLToPath(import.meta.url)) {
+  const preregText = readFileSync(join(dir, 'preregistration.json'), 'utf8');
+  const first = text => text.trim().split(/\s+/)[0];
+  let pinnedAnalyseHash;
+  try { pinnedAnalyseHash = JSON.parse(preregText).analysis?.sha256; } catch { return ['preregistration.json is not valid JSON']; }
+  if (!existsSync(join(dir, AMENDMENT_FILE)) || !existsSync(join(dir, AMENDMENT_PIN))) return [`${AMENDMENT_FILE} or its pin ${AMENDMENT_PIN} is missing: this script is bound by that amendment`];
+  return checkPins({
+    preregText, pinnedPreregHash: first(readFileSync(join(dir, 'preregistration.sha256'), 'utf8')),
+    analyseBytes: readFileSync(analysePath), pinnedAnalyseHash,
+    amendmentText: readFileSync(join(dir, AMENDMENT_FILE), 'utf8'), pinnedAmendmentHash: first(readFileSync(join(dir, AMENDMENT_PIN), 'utf8')),
+  });
+}
+
+/** A run time in the one form this record reads: UTC, 'YYYY-MM-DDTHH:MM:SS', an optional fraction, then 'Z'. For
+ * such a time the frozen rule's day (its first 10 characters) IS its UTC day, so the rule and the window's UTC days
+ * can never disagree. */
+const UTC_STAMP = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
+
+/** -> the UTC day ('YYYY-MM-DD') a run counts toward, by the frozen rule. Throws on any ranAt not written in UTC
+ * ('Z'), or naming no real calendar time: such a run is never dropped and never moved to another day. */
+export function runDay(ranAt) {
+  const m = typeof ranAt === 'string' ? UTC_STAMP.exec(ranAt) : null;
+  const t = m ? Date.parse(ranAt) : NaN;
+  if (!m || !Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== m[1]) {
+    throw new Error(`ranAt ${JSON.stringify(ranAt)} is not a UTC time of the form YYYY-MM-DDTHH:MM:SS[.fff]Z`);
+  }
+  return m[1];
 }
 
 /** Every in-window UTC day (window.to excluded), 'YYYY-MM-DD', ascending. */
@@ -63,25 +115,40 @@ export function windowDays(fromMs, toMs) {
   return out;
 }
 
-/** -> runs[] of one lab's published record, or [] if the record or its runs are missing/malformed. Never throws:
- * a lab with no runs yet is reported as zero coverage, not a crash. */
+/** -> { runs, problems } for one lab's published record. Never throws. A record read whole, as a JSON object whose
+ * runs[] holds only objects with a UTC ranAt, gives its runs (possibly none: a lab with no runs is zero coverage,
+ * a gap). Anything else -- a missing or unreadable file, invalid JSON, a value that is not an object (JSON null
+ * included), runs[] missing or not an array, or a run that is not an object or has no UTC ranAt -- is a failed
+ * read: it gives no runs and names the problem, and every mode that reads lab records then fails. A failed read is
+ * never zero runs: a truncated record that held a DIFFERENT run must not read as a quiet gap. */
 export function readLabRuns(lab, root = ROOT) {
+  const file = `site/data/labs/${lab}/record.json`;
+  const fail = why => ({ runs: [], problems: [`${file}: ${why}`] });
   const path = join(root, 'site', 'data', 'labs', lab, 'record.json');
-  if (!existsSync(path)) return [];
+  if (!existsSync(path)) return fail('missing');
+  let text;
+  try { text = readFileSync(path, 'utf8'); } catch (err) { return fail(`unreadable (${err.code ?? err.message})`); }
   let record;
-  try { record = JSON.parse(readFileSync(path, 'utf8')); } catch { return []; }
-  return Array.isArray(record.runs) ? record.runs : [];
+  try { record = JSON.parse(text); } catch { return fail('not valid JSON'); }
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) return fail('not a JSON object');
+  if (!Array.isArray(record.runs)) return fail('runs is missing or not an array');
+  const problems = [];
+  record.runs.forEach((r, i) => {
+    if (r === null || typeof r !== 'object' || Array.isArray(r)) { problems.push(`${file}: runs[${i}] is not an object`); return; }
+    try { runDay(r.ranAt); } catch (err) { problems.push(`${file}: runs[${i}]: ${err.message}`); }
+  });
+  return problems.length ? { runs: [], problems } : { runs: record.runs, problems: [] };
 }
 
 /** One lab's forward-bound result over [fromMs, toMs). Precedence: BROKEN, then GAPPED, then SOUND -- the first
- * that holds is reported; the others are never consulted once one matches. */
+ * that holds is reported; the others are never consulted once one matches. A run is in the window exactly when its
+ * day (runDay: the frozen rule's first 10 characters, which for a UTC ranAt is its UTC day) is one of the window's
+ * days. One convention, no second instant-based filter. Throws on a run without a UTC ranAt (runDay). */
 export function analyseLab(runs, { fromMs, toMs, minCoverage }) {
   const days = windowDays(fromMs, toMs);
   const byDay = new Map(days.map(d => [d, []]));
   for (const r of runs) {
-    const t = Date.parse(r?.ranAt ?? '');
-    if (!Number.isFinite(t) || t < fromMs || t >= toMs) continue;
-    const day = String(r.ranAt).slice(0, 10);
+    const day = runDay(r?.ranAt);
     if (byDay.has(day)) byDay.get(day).push(r);
   }
   const missingDays = days.filter(d => byDay.get(d).length === 0);
@@ -113,9 +180,8 @@ function main(argv) {
   const preregText = readFileSync(join(HERE, 'preregistration.json'), 'utf8');
   const prereg = JSON.parse(preregText);
   const pinnedPreregHash = readFileSync(join(HERE, 'preregistration.sha256'), 'utf8').trim().split(/\s+/)[0];
-  const analyseBytes = readFileSync(fileURLToPath(import.meta.url));
-  const pinProblems = checkPins({ preregText, pinnedPreregHash, analyseBytes, pinnedAnalyseHash: prereg.analysis.sha256 });
-  if (pinProblems.length) { console.error(`EXP 028: ${pinProblems.join('; ')}`); return 1; }
+  const pins = pinProblems();
+  if (pins.length) { console.error(`EXP 028: ${pins.join('; ')}`); return 1; }
 
   const tamper = tamperCheck(Buffer.from(preregText), pinnedPreregHash);
   if (!tamper.pass) console.error(`EXP 028: tamper control failed -- unflipped verdict ${tamper.sameVerdict}, flipped verdict ${tamper.tamperedVerdict} (both must read SAME then DIFFERENT)`);
@@ -126,7 +192,13 @@ function main(argv) {
   }
 
   const labRunsByLab = {};
-  for (const lab of LABS) labRunsByLab[lab] = readLabRuns(lab);
+  const readProblems = [];
+  for (const lab of LABS) {
+    const { runs, problems } = readLabRuns(lab);
+    labRunsByLab[lab] = runs;
+    readProblems.push(...problems);
+  }
+  if (readProblems.length) { console.error(`EXP 028: a lab record could not be read, so no coverage or verdict is reported:\n  ${readProblems.join('\n  ')}`); return 1; }
   const result = analyse(labRunsByLab, prereg, tamper);
 
   if (argv.includes('--window-snapshot')) {

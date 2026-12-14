@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLASSES, checkPins, classify, markdownTable, measureRecall, noSecret, selfValidate, sha256Hex } from './analyse.mjs';
+// Namespace import for what amendment 01 added, so each test below fails on its own when an export is missing.
+import * as A from './analyse.mjs';
 import { PATTERNS } from '../../scripts/leak-gate.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -37,8 +39,7 @@ test('selfValidate passes on the real committed canaries.json', () => {
 test('selfValidate catches a value that no longer matches its own class\'s pattern', () => {
   const doc = { classes: { 'home-path': [{ id: 'home-path-001', class: 'home-path', value: 'not a path at all', line: 'not a path at all' }] } };
   const problems = selfValidate(doc);
-  assert.equal(problems.length, 1);
-  assert.match(problems[0], /does not match its own class/);
+  assert.deepEqual(problems, ['home-path-001: value does not match its own class\'s pattern', 'home-path-001: line does not match its own class\'s pattern']);
 });
 
 test('selfValidate catches a value that matches a DIFFERENT class\'s pattern (an ambiguous canary)', () => {
@@ -61,20 +62,48 @@ test('classify: SOUND needs full recall AND zero false positives; either shortfa
 
 test('markdownTable lists every class exactly once, in CLASSES order', () => {
   const perClass = {};
-  for (const cls of CLASSES) perClass[cls] = { caught: 1, planted: 1, recall: 1, falsePositives: 0, verdict: 'SOUND' };
+  for (const cls of CLASSES) perClass[cls] = { caught: 1, planted: 1, distinctValues: 1, recall: 1, falsePositives: 0, verdict: 'SOUND' };
   const table = markdownTable({ perClass });
   const rows = table.split('\n').slice(2); // drop header + separator
   assert.equal(rows.length, CLASSES.length);
   CLASSES.forEach((cls, i) => assert.match(rows[i], new RegExp(`^\\| ${cls} \\|`)));
 });
 
-test('measureRecall: a canary that is actually planted is caught; one that is not, is not -- and never leaks into another class\'s count', () => {
-  const doc = { classes: { loopback: [{ id: 'loopback-001', class: 'loopback', value: '127.0.0.1', line: 'fictional-canary-001: 127.0.0.1' }, { id: 'loopback-002', class: 'loopback', value: 'localhost:9999', line: 'fictional-canary-002: nothing to see here' }] } };
+test('measureRecall: canaries planted as declared are each caught, by their own class only', () => {
+  const doc = { classes: { loopback: [{ id: 'loopback-001', class: 'loopback', value: '127.0.0.1', line: 'fictional-canary-001: 127.0.0.1' }, { id: 'loopback-002', class: 'loopback', value: 'localhost:9999', line: 'fictional-canary-002: dial localhost:9999 to reach it' }] } };
   const result = measureRecall(doc);
   assert.equal(result.loopback.planted, 2);
-  assert.equal(result.loopback.caught, 1, 'only the first line actually carries a loopback pattern');
-  assert.equal(result.loopback.recall, 0.5);
+  assert.equal(result.loopback.caught, 2);
+  assert.equal(result.loopback.recall, 1);
   assert.deepEqual(result.loopback.crossClassHits, []);
+});
+
+test('measureRecall refuses a canary whose declared value is not in its planted line, rather than counting it as planted', () => {
+  const doc = { classes: { loopback: [{ id: 'loopback-001', class: 'loopback', value: '127.0.0.1', line: 'fictional-canary-001: 127.0.0.1' }, { id: 'loopback-002', class: 'loopback', value: 'localhost:9999', line: 'fictional-canary-002: nothing to see here' }] } };
+  assert.throws(() => measureRecall(doc), /loopback-002: value does not occur in its planted line/);
+});
+
+test('selfValidate requires the declared value to occur in its planted line', () => {
+  const doc = { classes: { loopback: [{ id: 'x', class: 'loopback', value: '127.0.0.1', line: 'the address was redacted' }] } };
+  assert.ok(selfValidate(doc).some(p => /x: value does not occur in its planted line/.test(p)));
+});
+
+test('selfValidate checks the planted line itself: a clean value in a line that also matches another class is refused', () => {
+  const doc = { classes: { 'home-path': [{ id: 'x', class: 'home-path', value: '/Users/example', line: 'copied /Users/example from 127.0.0.1' }] } };
+  assert.ok(selfValidate(doc).some(p => /x: line also matches loopback/.test(p)));
+});
+
+test('selfValidate checks the planted line itself: a value whose line context stops its own class matching is refused', () => {
+  // home-path's pattern will not match a path glued to a preceding word character, so this line raises no home-path hit.
+  const doc = { classes: { 'home-path': [{ id: 'x', class: 'home-path', value: '/Users/example', line: 'see dir/Users/example' }] } };
+  assert.ok(selfValidate(doc).some(p => /x: line does not match its own class's pattern/.test(p)));
+});
+
+test('measureRecall reports placements and distinct values: the committed private-key class is 43 placements of 7 values', () => {
+  const doc = JSON.parse(readFileSync(join(HERE, 'canaries.json'), 'utf8'));
+  const result = measureRecall(doc);
+  const sizes = Object.fromEntries(Object.entries(result).map(([cls, c]) => [cls, [c.planted, c.distinctValues]]));
+  assert.deepEqual(sizes, { 'home-path': [43, 43], 'private-address': [43, 43], loopback: [43, 30], 'github-token': [43, 43], 'api-key': [43, 36], jwt: [43, 43], 'private-key': [43, 7] });
 });
 
 test('measureRecall leaves no temporary directory behind', () => {
@@ -85,9 +114,83 @@ test('measureRecall leaves no temporary directory behind', () => {
   assert.deepEqual(after, before);
 });
 
-function listExpTempDirs() {
-  try { return readdirSync(tmpdir()).filter(n => n.startsWith('exp-027-')).sort(); } catch { return []; }
+test('the temporary-directory listing propagates a failed enumeration instead of reading it as empty', () => {
+  assert.throws(() => listExpTempDirs(join(tmpdir(), `exp-027-test-missing-${process.pid}-${Date.now()}`)), { code: 'ENOENT' });
+});
+
+/** The OS temp dir's exp-027- entries. A failed enumeration throws: an empty list must mean an observed empty list. */
+function listExpTempDirs(dir = tmpdir()) {
+  return readdirSync(dir).filter(n => n.startsWith('exp-027-')).sort();
 }
+
+// ---- Amendment 01: no per-class figure is printed unless an amendment authorizes these results; the rebound pin. ----
+
+function fakeResult() {
+  const perClass = {};
+  for (const cls of CLASSES) perClass[cls] = { planted: 43, distinctValues: 41, caught: 42, recall: 0.977, crossClassHits: [], falsePositives: 9, verdict: 'GAPPED' };
+  return { experiment: 'EXP 027', filesScanned: 12345, staleKnownRows: 6, perClass };
+}
+const resultText = result => `${JSON.stringify(result, null, 1)}\n`;
+/** Whether any output line carries a per-class figure: a class name, a verdict, or one of the result's numbers. */
+const carriesFigures = lines => lines.some(l => CLASSES.some(cls => l.includes(cls)) || /SOUND|GAPPED|0\.977|\b42\b|12345/.test(l));
+
+test('--check without a committed results.json prints only its validation status: no recall, no false positive, no verdict', () => {
+  const r = A.report('--check', { result: fakeResult(), committed: null, amendment: { results: { authorized: false } } });
+  assert.equal(r.code, 0);
+  assert.equal(carriesFigures([...r.out, ...r.err]), false, r.out.join('\n'));
+  assert.match(r.out.join('\n'), /pins and self-validation pass/);
+});
+
+test('--check with a matching results.json still prints no figure unless an amendment authorizes exactly those bytes', () => {
+  const result = fakeResult(), committed = resultText(result);
+  for (const amendment of [null, {}, { results: { authorized: false, sha256: sha256Hex(committed) } }, { results: { authorized: true, sha256: '0'.repeat(64) } }, { results: { authorized: 'yes', sha256: sha256Hex(committed) } }]) {
+    const r = A.report('--check', { result, committed, amendment });
+    assert.equal(r.code, 0);
+    assert.equal(carriesFigures(r.out), false, JSON.stringify(amendment));
+  }
+  const authorized = A.report('--check', { result, committed, amendment: { results: { authorized: true, sha256: sha256Hex(committed) } } });
+  assert.equal(authorized.code, 0);
+  assert.equal(carriesFigures(authorized.out), true, 'an authorized results file is printed');
+});
+
+test('--check fails on a results.json that does not recompute, and prints no figure doing so', () => {
+  const r = A.report('--check', { result: fakeResult(), committed: '{"stale":true}\n', amendment: null });
+  assert.equal(r.code, 1);
+  assert.equal(carriesFigures([...r.out, ...r.err]), false);
+});
+
+test('--table and the write mode print no figure without an authorization', () => {
+  const result = fakeResult();
+  const table = A.report('--table', { result, amendment: { results: { authorized: false } } });
+  assert.equal(table.code, 1);
+  assert.equal(carriesFigures([...table.out, ...table.err]), false);
+  const write = A.report('write', { result, amendment: null });
+  assert.equal(write.code, 0);
+  assert.equal(carriesFigures(write.out), false);
+  assert.equal(carriesFigures(A.report('--table', { result, amendment: { results: { authorized: true, sha256: sha256Hex(resultText(result)) } } }).out), true);
+});
+
+test('checkPins with an amendment: the live script must be the rebind target, from exactly the frozen pin, of an amendment that is itself pinned and amends these bytes', () => {
+  const preregText = '{"a":1}', canariesBytes = Buffer.from('{"b":2}');
+  const frozenScript = Buffer.from('export const v = 1;\n'), liveScript = Buffer.from('export const v = 2;\n');
+  const amendment = { amends: { preregistrationSha256: sha256Hex(preregText) }, analysis: { rebind: { from: sha256Hex(frozenScript), to: sha256Hex(liveScript) } } };
+  const amendmentText = JSON.stringify(amendment);
+  const ok = { preregText, pinnedPreregHash: sha256Hex(preregText), analyseBytes: liveScript, pinnedAnalyseHash: sha256Hex(frozenScript), canariesBytes, pinnedCanariesHash: sha256Hex(canariesBytes), preregCanariesHash: sha256Hex(canariesBytes), amendmentText, pinnedAmendmentHash: sha256Hex(amendmentText) };
+  assert.deepEqual(checkPins(ok), []);
+  assert.equal(checkPins({ ...ok, analyseBytes: frozenScript }).length, 1, 'with the amendment present the frozen script no longer passes');
+  assert.equal(checkPins({ ...ok, pinnedAmendmentHash: '0'.repeat(64) }).length, 1, 'an edited amendment fails its own pin');
+  const fromElsewhere = JSON.stringify({ ...amendment, analysis: { rebind: { from: '0'.repeat(64), to: sha256Hex(liveScript) } } });
+  assert.ok(checkPins({ ...ok, amendmentText: fromElsewhere, pinnedAmendmentHash: sha256Hex(fromElsewhere) }).some(p => /rebinds the analysis from/.test(p)));
+  const otherRecord = JSON.stringify({ ...amendment, amends: { preregistrationSha256: '0'.repeat(64) } });
+  assert.ok(checkPins({ ...ok, amendmentText: otherRecord, pinnedAmendmentHash: sha256Hex(otherRecord) }).some(p => /amends preregistration sha256/.test(p)));
+});
+
+test('the committed pins hold (preregistration, canaries, amendment 01 and the script it rebinds), and amendment 01 authorizes no result', () => {
+  const { problems, amendment } = A.pinProblems();
+  assert.deepEqual(problems, []);
+  assert.equal(amendment.results.authorized, false);
+  assert.equal(A.resultsAuthorized(amendment, Buffer.from('{}\n')), false);
+});
 
 // A full `node analyse.mjs --check` run (measureFalsePositives scanning this whole ~300MB tracked tree, including
 // two large tarballs) takes several minutes -- far more than this shared, no-install `experiment-tests` CI job's

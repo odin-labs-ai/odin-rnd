@@ -138,3 +138,51 @@ test('explicit refresh repairs stale source and built updates before feeds, reta
     assert.equal(readFileSync(join(root, 'dist/data/updates.json'), 'utf8'), before, 'refresh is stable on identical input');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('an amendment or erratum of an experiment with no page links its own record; the plan keeps the plan', () => {
+  const { root } = updateFixture();
+  try {
+    writeFileSync(join(root, 'dist/data/example/erratum-01.json'), JSON.stringify({ title: 'A correction', date: '2026-01-03' }));
+    const list = candidates(root);
+    const by = Object.fromEntries(list.map(u => [u.key, u]));
+    assert.equal(by['exp-012-amendment-01'].href, 'data/example/amendment-01.json');
+    assert.equal(by['exp-012-erratum-01'].href, 'data/example/erratum-01.json');
+    assert.equal(by['exp-012-preregistration'].href, 'data/example/preregistration.json');
+    for (const u of list.filter(u => u.kind === 'Amendment' || u.kind === 'Erratum')) assert.equal(u.href, u.source, `${u.key} opens its own record`);
+    // And the rendered blocks link exactly those records.
+    const feed = buildFeed(list, null, { commitDay: () => '2026-01-02' });
+    assert.ok(renderHome(feed).includes('href="./data/example/erratum-01.json"'));
+    const page = renderPage(feed);
+    for (const file of ['amendment-01', 'erratum-01', 'preregistration']) assert.ok(page.includes(`href="../data/example/${file}.json"`), file);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a later record\'s preregistrationNotice replaces the plan entry\'s default sentence; two notices are refused', () => {
+  const { root } = updateFixture();
+  try {
+    const notice = 'Committed before the window opened, and published after it had opened.';
+    writeFileSync(join(root, 'dist/data/example/erratum-01.json'), JSON.stringify({ title: 'A correction', date: '2026-01-03', preregistrationNotice: notice }));
+    assert.equal(candidates(root).find(u => u.key === 'exp-012-preregistration').text, notice);
+    writeFileSync(join(root, 'dist/data/example/erratum-02.json'), JSON.stringify({ title: 'Another', date: '2026-01-04', preregistrationNotice: 'Something else.' }));
+    assert.throws(() => candidates(root), /EXP 012 has more than one record with a preregistrationNotice \(erratum-01\.json, erratum-02\.json\)/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('as committed: every EXP 027 and EXP 028 amendment and erratum opens its own record, on the home page and the updates page', () => {
+  const feed = JSON.parse(readFileSync(FEED_PATH, 'utf8'));
+  const home = readFileSync('site/index.html', 'utf8');
+  const page = readFileSync('site/updates/index.html', 'utf8');
+  const later = feed.updates.filter(u => /^EXP 02[78]$/.test(u.experiment ?? '') && (u.kind === 'Amendment' || u.kind === 'Erratum'));
+  assert.ok(later.length >= 5, 'EXP 027 amendment 01 and erratum 01; EXP 028 amendments 01-02 and errata 01-02');
+  for (const u of later) {
+    assert.equal(u.href, u.source, `${u.key} links its own record`);
+    assert.ok(existsSync(join('site', u.href)), `${u.key}: site/${u.href} exists`);
+    assert.ok(page.includes(`<a href="../${u.href}"><time datetime="${u.date}">`), `${u.key} is rendered on the updates page with its own link`);
+  }
+  const shown = feed.updates.slice(0, HOME_LATEST);
+  for (const u of shown) assert.ok(home.includes(`<a href="./${u.href}"><time datetime="${u.date}">`), `${u.key} is rendered on the home page with its own link`);
+  for (const id of ['EXP 027', 'EXP 028']) {
+    const plan = feed.updates.find(u => u.experiment === id && u.kind === 'Pre-registered');
+    assert.doesNotMatch(plan.text, /published before any counted run/, `${id}: the plan entry does not claim publication before any counted run`);
+  }
+});
