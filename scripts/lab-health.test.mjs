@@ -55,6 +55,43 @@ test('a published tile whose cadence this page has no reading for is refused on 
   assert.equal(CADENCE.failover, 'one-shot');
 });
 
+test('Lab 01 (agent-space) passes through the same cadence check as every tile: an unsupported cadence on it, and on another tile, is refused by name on any root, never rendered as one-shot (discriminating: Lab 01 has real dispatch dates, so a copy that skips the check would show it)', () => {
+  const was = { 'agent-space': CADENCE['agent-space'], rogue: CADENCE.rogue };
+  const root = mkdtempSync(join(tmpdir(), 'lab-health-agent-space-cadence-'));
+  try {
+    // The same fixture the failover test above reads: the labs' run data (with Lab 01's dated dispatches) and failover's.
+    cpSync('site/data/labs', join(root, 'data/labs'), { recursive: true });
+    cpSync('site/data/failover', join(root, 'data/failover'), { recursive: true });
+    const now = new Date(latestDailyAt.getTime() + 1000);
+    CADENCE['agent-space'] = 'weekly';
+    assert.throws(() => labHealth('site', { now, tiles }), /agent-space: cadence 'weekly' has no health reading on this page/);
+    assert.throws(() => labHealth(root, { now, tiles }), /agent-space: cadence 'weekly' has no health reading on this page/, 'a fixture is refused too');
+    // A class this page renders, but not one Lab 01 has a reading for, is refused too: it is dated by sessions, not once.
+    CADENCE['agent-space'] = 'one-shot';
+    assert.throws(() => labHealth('site', { now, tiles }), /agent-space: cadence 'one-shot' has no health reading on this page/);
+    // Both at once: every reason in one refusal, Lab 01 and the tile alike.
+    CADENCE['agent-space'] = 'weekly';
+    CADENCE.rogue = 'weekly';
+    assert.throws(() => labHealth('site', { now, tiles }), error => /agent-space: cadence 'weekly'/.test(error.message) && /rogue: cadence 'weekly'/.test(error.message));
+  } finally {
+    Object.assign(CADENCE, was);
+    rmSync(root, { recursive: true, force: true });
+  }
+  assert.deepEqual({ 'agent-space': CADENCE['agent-space'], rogue: CADENCE.rogue }, { 'agent-space': 'on-demand', rogue: 'daily' });
+});
+
+test('the health table renders only daily, on-demand and one-shot rows: any other cadence on an entry is refused by name, never drawn as one-shot', () => {
+  const now = new Date(latestDailyAt.getTime() + 1000);
+  const entries = labHealth('site', { now, tiles });
+  const lab01 = entries.find(e => e.experiment === 'agent-space');
+  const oneShot = entries.find(e => e.cadence === 'one-shot');
+  for (const entry of [lab01, oneShot]) {
+    assert.throws(() => renderLabHealth([{ ...entry, cadence: 'weekly' }], { now }), new RegExp(`${entry.experiment}: cadence 'weekly' has no health reading on this page`));
+    assert.throws(() => renderLabHealth([{ ...entry, cadence: undefined }], { now }), /cadence 'undefined' has no health reading/);
+  }
+  assert.doesNotThrow(() => renderLabHealth(entries, { now }));
+});
+
 test('every daily lab renders stale once its own last run is more than 48h before "now" (here: one second past the newest counted daily run, plus the window); a lab whose counted commit disagrees renders different and says it is past the window', () => {
   const now = new Date(Math.max(latestCountedAt.getTime() + (STALE_AFTER_HOURS * 3600 + 1) * 1000, latestDailyAt.getTime() + 1000));
   const entries = labHealth('site', { now, tiles });

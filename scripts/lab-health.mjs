@@ -47,6 +47,26 @@ const ONE_SHOT_DATE = {
   'ai-jury': record => [...(record.rounds ?? [])].map(r => r.on).filter(Boolean).sort().at(-1),
 };
 
+/** The cadence classes this page renders a health reading for; anything else is refused, never shown as one of these. */
+export const CADENCE_CLASSES = Object.freeze(['daily', 'on-demand', 'one-shot']);
+
+// The reading each path of labHealth has: Lab 01 (agent-space) is dated by its dispatch files, every published tile
+// by its runs (daily) or its pinned record (one-shot). A class outside a path's own readings is refused on that path.
+const AGENT_SPACE_READINGS = Object.freeze(['on-demand']);
+const TILE_READINGS = Object.freeze(['daily', 'one-shot']);
+
+/**
+ * The one supported-cadence check every lab passes through, agent-space and every published tile alike: the lab's
+ * declared cadence when it is a class this page renders and one this lab's path has a reading for, else the reason
+ * it is refused. Fail closed: never a default class, never a value inherited from Object.prototype.
+ */
+function cadenceOf(slug, readings) {
+  if (!Object.hasOwn(CADENCE, slug)) return { missing: `${slug}: no cadence in scripts/lab-health.mjs CADENCE` };
+  const cadence = CADENCE[slug];
+  if (!CADENCE_CLASSES.includes(cadence) || !readings.includes(cadence)) return { refused: `${slug}: cadence '${String(cadence)}' has no health reading on this page` };
+  return { cadence };
+}
+
 const AGENT_SPACE_DISPATCH_DIR = 'data/labs/agent-space/dispatches';
 
 /** The newest dispatch date Lab 01 (agent-space) has published, read straight from its dispatch files; null when none. */
@@ -72,8 +92,9 @@ const pageOf = tile => tile.links.find(l => /^labs\/[a-z0-9-]+\/index\.html$/.te
 /**
  * Every lab's health. On the published site (`required`, the default there): fail-closed on a lab with no cadence
  * here, a cadence naming no real lab, a daily lab whose record carries no runs, or a one-shot lab with no date
- * extractor or no recorded date, throwing with every reason at once. On any root, a published tile whose cadence
- * is neither daily nor one-shot is refused rather than shown as either. On a fixture (`required: false`, the default
+ * extractor or no recorded date, throwing with every reason at once. On any root, every lab's cadence passes through
+ * cadenceOf: Lab 01 (agent-space) whose cadence is not on-demand, or a published tile whose cadence is neither daily
+ * nor one-shot, is refused rather than shown as another class. On a fixture (`required: false`, the default
  * for any other root): the same honest entries for whatever subset of labs it actually carries, skipping a lab this
  * page cannot yet date rather than refusing a test of something else entirely.
  */
@@ -81,7 +102,7 @@ export function labHealth(root = 'site', { now = new Date(), tiles = readTiles(r
   const problems = [];
   const covered = new Set([...tiles.map(t => t.experiment), 'agent-space']);
   if (required) {
-    for (const slug of covered) if (!CADENCE[slug]) problems.push(`${slug}: no cadence in scripts/lab-health.mjs CADENCE`);
+    for (const slug of covered) if (!Object.hasOwn(CADENCE, slug)) problems.push(`${slug}: no cadence in scripts/lab-health.mjs CADENCE`);
     for (const slug of Object.keys(CADENCE)) if (!covered.has(slug)) problems.push(`${slug}: CADENCE names a lab that is neither a published tile nor agent-space`);
     if (problems.length) throw new Error(`Lab health refused:\n  ${problems.join('\n  ')}`);
   }
@@ -89,17 +110,26 @@ export function labHealth(root = 'site', { now = new Date(), tiles = readTiles(r
   const dailyLabs = new Map(readLabRuns(root, { now, tiles }).map(lab => [lab.tile.experiment, lab]));
   const entries = [];
 
-  const agentSpaceRecorded = agentSpaceLastRecorded(root);
-  if (agentSpaceRecorded && asInstant(agentSpaceRecorded)) {
-    entries.push({ experiment: 'agent-space', label: 'Lab 01', title: 'Agent space: recorded sessions', cadence: CADENCE['agent-space'], page: 'labs/agent-space/index.html', recorded: agentSpaceRecorded });
-  } else if (required) {
-    problems.push('agent-space: no dispatch carries a real date');
+  // Lab 01 passes through the same cadence check as every tile below, on any root, before its date is read.
+  const agentSpace = cadenceOf('agent-space', AGENT_SPACE_READINGS);
+  if (agentSpace.refused) problems.push(agentSpace.refused);
+  else if (agentSpace.missing) { if (required) problems.push(agentSpace.missing); }
+  else {
+    const agentSpaceRecorded = agentSpaceLastRecorded(root);
+    if (agentSpaceRecorded && asInstant(agentSpaceRecorded)) {
+      entries.push({ experiment: 'agent-space', label: 'Lab 01', title: 'Agent space: recorded sessions', cadence: agentSpace.cadence, page: 'labs/agent-space/index.html', recorded: agentSpaceRecorded });
+    } else if (required) {
+      problems.push('agent-space: no dispatch carries a real date');
+    }
   }
 
   for (const tile of tiles) {
-    const cadence = CADENCE[tile.experiment];
+    // On any root, fixture or published: a cadence this page has no reading for must never render as another class.
+    const checked = cadenceOf(tile.experiment, TILE_READINGS);
+    if (checked.refused) { problems.push(checked.refused); continue; }
+    if (checked.missing) { if (required) problems.push(checked.missing); continue; }
+    const { cadence } = checked;
     const page = pageOf(tile) ?? `labs/${tile.experiment}/index.html`;
-    if (!cadence) { if (required) problems.push(`${tile.experiment}: no cadence in scripts/lab-health.mjs CADENCE`); continue; }
     if (cadence === 'daily') {
       const lab = dailyLabs.get(tile.experiment);
       if (!lab) { if (required) problems.push(`${tile.experiment}: cadence is daily but its record carries no runs`); continue; }
@@ -121,9 +151,6 @@ export function labHealth(root = 'site', { now = new Date(), tiles = readTiles(r
       const recorded = extract(record);
       if (!recorded || !asInstant(recorded)) { if (required) problems.push(`${tile.experiment}: ${tile.record.href} carries no real recorded date at the path this page reads`); continue; }
       entries.push({ experiment: tile.experiment, label: tile.label, title: tile.title, cadence, page, recorded });
-    } else {
-      // On any root, fixture or published: a cadence this page has no reading for must never render as one-shot.
-      problems.push(`${tile.experiment}: cadence '${cadence}' has no health reading on this page`);
     }
   }
   if (problems.length) throw new Error(`Lab health refused:\n  ${problems.join('\n  ')}`);
@@ -138,16 +165,17 @@ const when = iso => {
 };
 const ageWords = hours => hours < 48 ? `${hours.toFixed(1)}h ago` : `${(hours / 24).toFixed(1)} days ago`;
 
-/** One row of the health table, from one `labHealth` entry. */
+/** One row of the health table, from one `labHealth` entry; a cadence outside CADENCE_CLASSES is refused, never drawn. */
 function row(entry) {
+  if (!CADENCE_CLASSES.includes(entry.cadence)) throw new Error(`Lab health refused: ${entry.experiment}: cadence '${String(entry.cadence)}' has no health reading on this page`);
   // labs/health/index.html is as deep as labs/runs/index.html (two segments below the site root), so a link to a
   // site-root-relative page (e.g. labs/rogue/index.html) needs the same ../../ renderRuns itself uses, not ../.
   const name = `<a href="../../${escape(entry.page)}">${escape(entry.label)}: ${escape(entry.title)}</a>`;
   if (entry.cadence === 'on-demand') {
     return `<tr><td>${name}</td><td>on demand</td><td>${when(entry.recorded)}</td><td><p class="lab-badge" data-state="on-demand"><strong>On demand</strong> newest session recorded ${when(entry.recorded)}; a new session is recorded when one is run, on no schedule.</p></td></tr>`;
   }
-  if (entry.cadence !== 'daily') {
-    return `<tr><td>${name}</td><td>${escape(entry.cadence)}</td><td>${when(entry.recorded)}</td><td><p class="lab-badge" data-state="one-shot"><strong>One-shot</strong> recorded ${when(entry.recorded)}.</p></td></tr>`;
+  if (entry.cadence === 'one-shot') {
+    return `<tr><td>${name}</td><td>one-shot</td><td>${when(entry.recorded)}</td><td><p class="lab-badge" data-state="one-shot"><strong>One-shot</strong> recorded ${when(entry.recorded)}.</p></td></tr>`;
   }
   const state = entry.different ? 'different' : entry.ageHours > STALE_AFTER_HOURS ? 'stale' : 'current';
   const label = state === 'different' ? 'Different' : state === 'current' ? 'Current' : 'Stale';
