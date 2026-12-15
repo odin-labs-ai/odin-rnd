@@ -34,7 +34,7 @@ test('the topic list is a small set of plain lower-case words, each with a label
 
 test('every mapped list names only known topic words, at least one, none twice, and every topic is used', () => {
   const used = new Set();
-  for (const group of ['experiments', 'labs', 'notes', 'tools']) {
+  for (const group of ['experiments', 'labs', 'notes', 'tools', 'guides']) {
     for (const [key, list] of Object.entries(topics[group])) {
       assert.ok(Array.isArray(list) && list.length >= 1, `${group} ${key} has a topic`);
       assert.equal(new Set(list).size, list.length, `${group} ${key} names no topic twice`);
