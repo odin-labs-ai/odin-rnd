@@ -9,9 +9,10 @@
 # step; network use is the checkout and setup-node (which may download Node 22 when the runner does not have it). Effects: --check's output,
 # stderr included, is written to check.txt and to this job's summary on a pass AND on a failure, and the step then
 # fails with --check's own exit code. It prints no per-class figure unless a pinned amendment authorizes a committed
-# results file. Never commits. Credentials: the job's token is contents: read, the checkout keeps no credential
-# (persist-credentials: false), and the analysis process runs under `env -i` with only PATH and HOME, so no
-# runner-provided token or variable reaches it.
+# results file. Never commits. Credentials: the job's token is contents: read and the checkout keeps no credential
+# (persist-credentials: false). The analysis is started under `env -i` with only PATH and HOME, so no runner variable
+# or token is passed to it; it still runs as the runner user on the host, so this is not an isolation boundary, and
+# the most it could obtain is this job's contents: read token.
 name: EXP 027 canary recall
 on:
   pull_request:
