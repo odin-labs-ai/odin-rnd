@@ -46,7 +46,7 @@ jobs:
           node-version: '22'
       - name: Install bce-engine ${{ matrix.engine }} (its own prefix, never this repo's node_modules), run all 3 recipes
         run: node experiments/engine-version-delta/run.mjs --engine ${{ matrix.engine }} --rep ${{ matrix.rep }} --out result.json
-      - name: Keep this job's per-recipe record, raw transcripts included, even on failure
+      - name: Keep this job's per-recipe record, raw transcripts included (run.mjs writes it only when the run completes; if it is missing, this step fails)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
