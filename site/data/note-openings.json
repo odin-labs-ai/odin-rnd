@@ -663,7 +663,7 @@
           "."
         ],
         [
-          "The test shard limit stopped ",
+          "The first test shard ran for its full time limit in ",
           {
             "quote": "4 of 506 runs"
           },

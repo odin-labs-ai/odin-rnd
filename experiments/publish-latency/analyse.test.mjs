@@ -142,6 +142,22 @@ test('cancelEvidence: a stopped job with an unreadable or reversed start and end
   assert.throws(() => cancelEvidence(runs, [{ runId: 1, jobs: [missing] }], rule), /no readable, ordered start and end time/);
 });
 
+test('cancelEvidence: every attempt of a read run has job evidence; only a single-attempt run cancelled before any job may have none', () => {
+  // A run attempted twice whose first attempt's jobs are missing would silently drop a stop at the limit.
+  const runs = [run(1, 'success', 2), run(2, 'cancelled'), run(3, 'failure')];
+  assert.throws(() => cancelEvidence(runs, [{ runId: 1, jobs: [job(12, 2, 1, 'success', 500)] }, { runId: 2, jobs: [] }, { runId: 3, jobs: [job(31, 1, 1, 'failure', 300)] }], rule), /run 1: attempt 1 has no jobs/);
+  // A failed run cannot have failed with no job at all.
+  assert.throws(() => cancelEvidence(runs, [{ runId: 1, jobs: [job(11, 1, 1, 'success', 500), job(12, 2, 1, 'success', 500)] }, { runId: 2, jobs: [] }, { runId: 3, jobs: [] }], rule), /run 3: attempt 1 has no jobs/);
+  // A single-attempt run cancelled before any job was created is allowed, and counted as ended cancelled.
+  const c = cancelEvidence(runs, [{ runId: 1, jobs: [job(11, 1, 1, 'success', 500), job(12, 2, 1, 'success', 500)] }, { runId: 2, jobs: [] }, { runId: 3, jobs: [job(31, 1, 1, 'failure', 300)] }], rule);
+  assert.deepEqual(c.endedCancelledNotAtCap.map(r => r.runId), [2]);
+});
+
+test('liveFor: a deployment without a status list stops the analysis instead of counting as not live', () => {
+  const byId = new Map([[1, { deploymentId: 1, sha: 'a'.repeat(40), createdAt: '2026-11-01T00:10:00Z' }]]);
+  assert.throws(() => liveFor({ prNumber: 7, mergedAt: '2026-11-01T00:00:00Z', mergeSha: 'a'.repeat(40), containedBy: [1] }, byId, UNTIL), /deployment 1 has no status list/);
+});
+
 const prereg = {
   experiment: { id: 'EXP 025 (test)' },
   window: { from: '2026-11-01T00:00:00Z', to: '2026-11-01T12:00:00Z', observeUntil: '2026-11-02T00:00:00Z' },
@@ -153,10 +169,10 @@ const prereg = {
 test('analyse(): end to end over a small synthetic capture', () => {
   const s = n => String(n).repeat(40).slice(0, 40);
   const merges = [
-    { prNumber: 1, mergedAt: '2026-11-01T01:00:00Z', mergeSha: s(1), onMain: true, containedBy: [1, 2] },
-    { prNumber: 2, mergedAt: '2026-11-01T01:05:00Z', mergeSha: s(2), onMain: true, containedBy: [2] },
-    { prNumber: 3, mergedAt: '2026-11-01T02:00:00Z', mergeSha: s(3), onMain: true, containedBy: [] },
-    { prNumber: 4, mergedAt: '2026-11-01T03:00:00Z', mergeSha: s(4), onMain: false, containedBy: [] },
+    { prNumber: 1, mergedAt: '2026-11-01T01:00:00Z', baseRef: 'main', mergeSha: s(1), onMain: true, containedBy: [1, 2] },
+    { prNumber: 2, mergedAt: '2026-11-01T01:05:00Z', baseRef: 'main', mergeSha: s(2), onMain: true, containedBy: [2] },
+    { prNumber: 3, mergedAt: '2026-11-01T02:00:00Z', baseRef: 'main', mergeSha: s(3), onMain: true, containedBy: [] },
+    { prNumber: 4, mergedAt: '2026-11-01T03:00:00Z', baseRef: 'main', mergeSha: s(4), onMain: false, containedBy: [] },
   ];
   const runs = [
     { ...run(10), headSha: s(1), createdAt: '2026-11-01T01:00:03Z' },
@@ -183,6 +199,31 @@ test('analyse(): end to end over a small synthetic capture', () => {
   assert.equal(r.cancelRate.shard1StoppedAtCap, 1);
   assert.equal(r.cancelRate.shard1Share, 0.025);
   assert.equal(r.cancelRate.verdict, 'a minor, recurring tail cost');
+});
+
+test('analyse(): a merge into another branch is left out even when its commit later reached main', () => {
+  const s = n => String(n).repeat(40).slice(0, 40);
+  const merges = [
+    { prNumber: 1, mergedAt: '2026-11-01T01:00:00Z', baseRef: 'main', mergeSha: s(1), onMain: true, containedBy: [1] },
+    { prNumber: 2, mergedAt: '2026-11-01T01:05:00Z', baseRef: 'feature', mergeSha: s(2), onMain: true, containedBy: [1] },
+  ];
+  const deployments = [dep(1, s(1), '2026-11-01T01:14:00Z', '2026-11-01T01:14:30Z')];
+  const r = analyse({ merges, runs: [run(10)], runJobs: [], deployments }, prereg);
+  assert.equal(r.merges.onMain, 1);
+  assert.deepEqual(r.merges.notOnMainPrNumbers, [2]);
+  assert.equal(r.mergeToLive.n, 1);
+});
+
+test('analyse(): every merge, run and deployment must fall in its window', () => {
+  const s = n => String(n).repeat(40).slice(0, 40);
+  const merge = { prNumber: 1, mergedAt: '2026-11-01T01:00:00Z', baseRef: 'main', mergeSha: s(1), onMain: true, containedBy: [1] };
+  const deployment = dep(1, s(1), '2026-11-01T01:14:00Z', '2026-11-01T01:14:30Z');
+  const ok = { merges: [merge], runs: [run(10)], runJobs: [], deployments: [deployment] };
+  assert.equal(analyse(ok, prereg).merges.live, 1);
+  assert.throws(() => analyse({ ...ok, merges: [{ ...merge, mergedAt: '2026-11-01T12:00:00Z' }] }, prereg), /PR 1 merged at 2026-11-01T12:00:00Z, outside the window/);
+  assert.throws(() => analyse({ ...ok, runs: [{ ...run(10), createdAt: '2026-11-01T12:00:00Z' }] }, prereg), /run 10 was created at 2026-11-01T12:00:00Z, outside the window/);
+  assert.throws(() => analyse({ ...ok, runs: [{ ...run(10), createdAt: 'garbage' }] }, prereg), /run 10 was created at garbage, outside the window/);
+  assert.throws(() => analyse({ ...ok, deployments: [{ ...deployment, createdAt: '2026-11-02T00:00:00Z' }] }, prereg), /deployment 1 was created at 2026-11-02T00:00:00Z, outside the observation period/);
 });
 
 test('analyse(): the share rule is "5% or more is material"', () => {

@@ -62,6 +62,7 @@ export function liveFor(row, deploymentsById, untilMs) {
   for (const id of row.containedBy) {
     const d = deploymentsById.get(id);
     if (!d) throw new Error(`PR ${row.prNumber}: deployment ${id} is not in deployments.json`);
+    if (!Array.isArray(d.statuses)) throw new Error(`deployment ${id} has no status list`);
     const ok = firstSuccess(d.statuses, untilMs);
     if (!ok) continue;
     if (Date.parse(ok.createdAt) < Date.parse(row.mergedAt)) throw new Error(`PR ${row.prNumber}: deployment ${id} contains the merge but went live before it merged`);
@@ -97,7 +98,9 @@ const SHARD = /^test \(shard (\d+) of (\d+)\)$/;
 const STOPPED = new Set(['cancelled', 'timed_out']);
 
 /** Classifies every test-shard job of every run that was read. Refuses job evidence for a run that is not one of the
- *  window's runs, the same run twice, a run that should have been read and was not, or an attempt the run never had. */
+ *  window's runs, the same run twice, a run that should have been read and was not, an attempt the run never had, or
+ *  an attempt with no job at all. The one run allowed no jobs is a single-attempt run that ended cancelled: it was
+ *  cancelled before any job was created. */
 export function cancelEvidence(runs, runJobs, rule) {
   const runsById = new Map(runs.map(r => [r.runId, r]));
   if (runsById.size !== runs.length) throw new Error('runs.json repeats a run id');
@@ -109,6 +112,11 @@ export function cancelEvidence(runs, runJobs, rule) {
     if (!Array.isArray(entry.jobs)) throw new Error(`run-jobs.json run ${entry.runId} has no job list`);
     const run = runsById.get(entry.runId);
     for (const j of entry.jobs) if (!(j.runAttempt >= 1 && j.runAttempt <= run.runAttempt)) throw new Error(`run ${entry.runId}: job ${j.jobId} names attempt ${j.runAttempt}, but the run had ${run.runAttempt}`);
+    const cancelledBeforeAnyJob = entry.jobs.length === 0 && run.runAttempt === 1 && run.conclusion === 'cancelled';
+    if (!cancelledBeforeAnyJob) {
+      const attempts = new Set(entry.jobs.map(j => j.runAttempt));
+      for (let a = 1; a <= run.runAttempt; a++) if (!attempts.has(a)) throw new Error(`run ${entry.runId}: attempt ${a} has no jobs`);
+    }
   }
   for (const r of runs) {
     if (!r.conclusion) throw new Error(`run ${r.runId} has no conclusion`);
@@ -157,13 +165,22 @@ export function analyse(capture, prereg) {
   for (const [name, value] of Object.entries({ merges, runs, runJobs, deployments })) if (!Array.isArray(value)) throw new Error(`capture ${name} is not a list`);
   const untilMs = Date.parse(prereg.window.observeUntil);
   if (!Number.isFinite(untilMs)) throw new Error('protocol.json window.observeUntil is missing');
+  const fromMs = Date.parse(prereg.window.from), toMs = Date.parse(prereg.window.to);
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) throw new Error('protocol.json window.from or window.to is missing');
+  const inRange = (iso, lo, hi) => { const t = Date.parse(iso); return Number.isFinite(t) && t >= lo && t < hi; };
+  for (const r of merges) if (!inRange(r.mergedAt, fromMs, toMs)) throw new Error(`PR ${r.prNumber} merged at ${r.mergedAt}, outside the window`);
+  for (const r of runs) if (!inRange(r.createdAt, fromMs, toMs)) throw new Error(`run ${r.runId} was created at ${r.createdAt}, outside the window`);
+  for (const d of deployments) if (!inRange(d.createdAt, fromMs, untilMs)) throw new Error(`deployment ${d.deploymentId} was created at ${d.createdAt}, outside the observation period`);
   const deploymentsById = new Map(deployments.map(d => [d.deploymentId, d]));
   if (deploymentsById.size !== deployments.length) throw new Error('deployments.json repeats a deployment id');
   const runsById = new Map(runs.map(r => [r.runId, r]));
   const prs = merges.map(r => r.prNumber);
   if (new Set(prs).size !== prs.length) throw new Error('merges.json repeats a PR');
 
-  const onMain = merges.filter(r => r.onMain);
+  // The population: merged into main (baseRef) and on main. A merge into another branch is left out even when its
+  // commit later reached main, since its merged_at is not when it reached main.
+  const inPopulation = r => r.onMain && r.baseRef === 'main';
+  const onMain = merges.filter(inPopulation);
   const rows = onMain.map(r => {
     const live = liveFor(r, deploymentsById, untilMs);
     return { prNumber: r.prNumber, live, total: live ? seconds(live.successAt, r.mergedAt) : null, ...stagesFor(r, live, runsById) };
@@ -188,7 +205,7 @@ export function analyse(capture, prereg) {
     merges: {
       total: merges.length,
       onMain: onMain.length,
-      notOnMainPrNumbers: merges.filter(r => !r.onMain).map(r => r.prNumber),
+      notOnMainPrNumbers: merges.filter(r => !inPopulation(r)).map(r => r.prNumber),
       live: live.length,
       liveByOwnCommit: live.filter(r => r.live.exactSha).length,
       liveByLaterCommit: live.filter(r => !r.live.exactSha).length,
