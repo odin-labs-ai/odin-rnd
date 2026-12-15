@@ -9,7 +9,9 @@
 # step; network use is the checkout and setup-node (which may download Node 22 when the runner does not have it). Effects: --check's output,
 # stderr included, is written to check.txt and to this job's summary on a pass AND on a failure, and the step then
 # fails with --check's own exit code. It prints no per-class figure unless a pinned amendment authorizes a committed
-# results file. Never commits.
+# results file. Never commits. Credentials: the job's token is contents: read, the checkout keeps no credential
+# (persist-credentials: false), and the analysis process runs under `env -i` with only PATH and HOME, so no
+# runner-provided token or variable reaches it.
 name: EXP 027 canary recall
 on:
   pull_request:
@@ -49,7 +51,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          node experiments/canary-recall/analyse.mjs --check 2>&1 | tee check.txt
+          env -i PATH="$PATH" HOME="$HOME" node experiments/canary-recall/analyse.mjs --check 2>&1 | tee check.txt
           rc=${PIPESTATUS[0]}
           { echo '### EXP 027 canary recall'; echo "exit status: $rc"; cat check.txt; } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"

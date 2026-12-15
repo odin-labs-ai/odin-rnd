@@ -7,7 +7,9 @@
 # snapshot's output, stderr included, is written to snapshot.txt and to this job's summary on a pass AND on a
 # failure, and the step then fails with the snapshot's own exit code. Only when the tamper control and the snapshot
 # both pass is results.json recomputed and uploaded as a build artifact; a failing run uploads nothing.
-# Never commits: nothing is pushed back to any branch.
+# Never commits: nothing is pushed back to any branch. Credentials: the job's token is contents: read, the checkout
+# keeps no credential (persist-credentials: false), and every analysis process runs under `env -i` with only PATH
+# and HOME, so no runner-provided token or variable reaches it.
 name: EXP 028 tamper control
 on:
   schedule:
@@ -37,18 +39,18 @@ jobs:
         with:
           node-version: '22'
       - name: Tamper control (must flip to DIFFERENT)
-        run: node experiments/forward-reproducibility-bound/analyse.mjs --tamper-check
+        run: env -i PATH="$PATH" HOME="$HOME" node experiments/forward-reproducibility-bound/analyse.mjs --tamper-check
       - name: Today's window snapshot (fails on a BROKEN lab or an unreadable lab record, never on a gap)
         # The summary is written on a failure too, then the step exits with the snapshot's own status (never tee's).
         shell: bash
         run: |
           set +e
-          node experiments/forward-reproducibility-bound/analyse.mjs --window-snapshot 2>&1 | tee snapshot.txt
+          env -i PATH="$PATH" HOME="$HOME" node experiments/forward-reproducibility-bound/analyse.mjs --window-snapshot 2>&1 | tee snapshot.txt
           rc=${PIPESTATUS[0]}
           { echo '### EXP 028 window snapshot'; echo "- exit status: $rc"; sed 's/^/- /' snapshot.txt; } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
       - name: Recompute results.json (artifact only; never committed)
-        run: node experiments/forward-reproducibility-bound/analyse.mjs
+        run: env -i PATH="$PATH" HOME="$HOME" node experiments/forward-reproducibility-bound/analyse.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: exp-028-results-${{ github.run_id }}-${{ github.run_attempt }}
