@@ -18,7 +18,7 @@
       "experiment": null,
       "title": "EXP 025: How fast does a merged change reach the public R&D site?",
       "kind": "Field note",
-      "text": "All 124 pull requests merged to main in 30 days reached the live site, with a median of 14.9 minutes from merge, matching a prior estimate of about 17. Six waited for a later deployment, one for 9.1 hours. 4 of 506 workflow runs had their first test shard stopped at its 12-minute limit. Not pre-registered.",
+      "text": "All 124 pull requests merged to main in 30 days reached the live site, with a median of 14.9 minutes from merge, matching a prior estimate of about 17. Six waited for a later deployment, one for 9.1 hours. In 4 of 506 workflow runs the first test shard was cancelled after its full 12-minute limit: consistent with the limit, though GitHub does not record the cause. Not pre-registered.",
       "href": "journal/publish-latency-results.html",
       "source": "journal/publish-latency-results.html",
       "date": "2026-12-13"
