@@ -190,11 +190,14 @@ export function resultPage(items, limit = RESULT_PAGE_SIZE) {
   return { visible, remaining: items.length - visible.length };
 }
 
+const primaryEntry = group => group.find(entry => entry.type !== 'update') ?? group[0];
+const titleKey = text => normalize(text).replace(/[.!?]+$/, '').trimEnd();
+
 /**
- * Group matching entries by their exact destination, keeping distinct anchors and every dated entry. An entry whose
- * destination fails safeHref is left out: it is not a page of this site, so it never becomes a result of its own.
+ * Group matching entries by their exact on-site destination. For a multi-word query, show matching result titles
+ * first. Keep the existing order within each set of results and every dated entry within each group.
  */
-export function groupResults(matches) {
+export function groupResults(matches, query) {
   const byDestination = new Map();
   const groups = [];
   for (const item of matches) {
@@ -209,7 +212,15 @@ export function groupResults(matches) {
       byDestination.set(href, group);
     }
   }
-  return groups;
+  const wantedTitle = titleKey(query);
+  if (!wantedTitle.includes(' ')) return groups;
+  const exact = [];
+  const other = [];
+  for (const group of groups) {
+    if (titleKey(primaryEntry(group).title) === wantedTitle) exact.push(group);
+    else other.push(group);
+  }
+  return [...exact, ...other];
 }
 
 /** Show identical descriptions once per result and keep every entry’s metadata. */
@@ -332,7 +343,7 @@ function init(doc, win) {
     }
 
     function render(current) {
-      const groups = groupResults(filter(items, current));
+      const groups = groupResults(filter(items, current), current.q);
       const shown = groups.reduce((total, group) => total + group.length, 0);
       const { visible, remaining } = resultPage(groups);
       const rows = visible.map(row);
@@ -371,7 +382,7 @@ function init(doc, win) {
     }
 
     function row(group) {
-      const item = group.find(entry => entry.type !== 'update') ?? group[0];
+      const item = primaryEntry(group);
       const li = element(doc, 'li', { class: 'find-result' });
       const heading = element(doc, 'h3');
       const href = safeHref(item.href);
