@@ -9,9 +9,9 @@
 # both pass is results.json recomputed and uploaded as a build artifact; a failing run uploads nothing.
 # Never commits: nothing is pushed back to any branch. Credentials: the job's token is contents: read and the checkout
 # keeps no credential (persist-credentials: false). Each analysis is started under `env -i` with only PATH and HOME,
-# so no runner variable or token is passed to it; it still runs as the runner user on the host, so this is not an
-# isolation boundary, and the most it could obtain is this job's contents: read token or this run's artifact-upload
-# credential.
+# so no runner variable or token is passed to it. It still runs as the runner user on the host, so this is not an
+# isolation boundary: whatever that user can reach on a hosted runner, the analysis can too. No secret is used
+# anywhere in this workflow.
 name: EXP 028 tamper control
 on:
   schedule:
