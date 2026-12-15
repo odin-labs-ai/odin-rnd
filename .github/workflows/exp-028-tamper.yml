@@ -1,9 +1,12 @@
-# EXP 028's daily tamper control (experiments/forward-reproducibility-bound/preregistration.json). Runs the frozen
+# EXP 028's tamper control (experiments/forward-reproducibility-bound/preregistration.json): daily on a schedule, and
+# also on a pull request that touches the paths below or on a manual dispatch. Runs the frozen
 # analyse.mjs's --tamper-check (a one-byte flip of this record's own committed bytes must keep reading DIFFERENT)
 # and --window-snapshot (today's coverage of the four labs' own published runs[]; fails on a real BROKEN lab or a lab
 # record it cannot read, never on a mere gap). No model call, no secret, no install step. Network use: the checkout,
 # setup-node (which may download Node 22 when the runner does not have it) and the artifact upload. Effects: the
-# snapshot is written to snapshot.txt and to this job's summary, and results.json is uploaded as a build artifact.
+# snapshot's output, stderr included, is written to snapshot.txt and to this job's summary on a pass AND on a
+# failure, and the step then fails with the snapshot's own exit code. Only when the tamper control and the snapshot
+# both pass is results.json recomputed and uploaded as a build artifact; a failing run uploads nothing.
 # Never commits: nothing is pushed back to any branch.
 name: EXP 028 tamper control
 on:
@@ -33,14 +36,17 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      - name: Daily tamper control (must flip to DIFFERENT)
+      - name: Tamper control (must flip to DIFFERENT)
         run: node experiments/forward-reproducibility-bound/analyse.mjs --tamper-check
       - name: Today's window snapshot (fails on a BROKEN lab or an unreadable lab record, never on a gap)
-        # bash with pipefail: a BROKEN lab must fail the step, not be hidden by tee's own exit code.
+        # The summary is written on a failure too, then the step exits with the snapshot's own status (never tee's).
         shell: bash
         run: |
-          node experiments/forward-reproducibility-bound/analyse.mjs --window-snapshot | tee snapshot.txt
-          { echo '### EXP 028 window snapshot'; sed 's/^/- /' snapshot.txt; } >> "$GITHUB_STEP_SUMMARY"
+          set +e
+          node experiments/forward-reproducibility-bound/analyse.mjs --window-snapshot 2>&1 | tee snapshot.txt
+          rc=${PIPESTATUS[0]}
+          { echo '### EXP 028 window snapshot'; echo "- exit status: $rc"; sed 's/^/- /' snapshot.txt; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
       - name: Recompute results.json (artifact only; never committed)
         run: node experiments/forward-reproducibility-bound/analyse.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
