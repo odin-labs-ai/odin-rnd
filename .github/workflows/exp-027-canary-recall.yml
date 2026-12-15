@@ -33,7 +33,8 @@ jobs:
       contents: read
     # Scanning this repository's full tracked tree (two large raw-evidence tarballs included) is slow -- the same
     # cost leak-screen-pr.yml's "Source screen" job already pays on every pull request, just not shared with other
-    # experiments' tests here. Generous on purpose; this job runs only when its own path filter matches.
+    # experiments' tests here. Generous on purpose. On a pull request it runs only when its path filter matches;
+    # the weekly schedule and a manual dispatch also run it.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
