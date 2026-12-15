@@ -152,7 +152,7 @@ test('group matching entries by exact destination and keep every matching amendm
 test('a full multi-word title ranks ahead of mentions while groups keep their history', () => {
   const mention = { ...items[2], title: 'What we learned', summary: 'We tested the agent space.' };
   const hiddenTitle = { ...mention, id: 'update-mention', type: 'update', title: 'The agent space' };
-  const exact = { ...items[3], title: 'The Agént Space?' };
+  const exact = { ...items[3], title: 'The Agént Space?!' };
   const exactUpdate = { ...exact, id: 'update-space', type: 'update', title: 'An update from the agent space' };
   const secondExact = { ...exact, id: 'lab-08', href: 'labs/08/' };
   const secondMention = { ...mention, id: 'note-later', href: 'journal/other.html' };
@@ -161,6 +161,11 @@ test('a full multi-word title ranks ahead of mentions while groups keep their hi
   const groups = groupResults(filter(records, { q }), q);
   assert.deepEqual(groups, [[exactUpdate, exact], [secondExact], [hiddenTitle, mention], [secondMention]]);
   assert.deepEqual(resultPage(groups, 1).visible, [[exactUpdate, exact]]);
+
+  const titleWithoutPunctuation = { ...exact, title: 'The agent space' };
+  const punctuatedQuery = 'the agent space?';
+  assert.deepEqual(groupResults(filter([mention, titleWithoutPunctuation], { q: punctuatedQuery }), punctuatedQuery),
+    [[titleWithoutPunctuation]]);
 });
 
 test('a single-word topic search keeps the incoming order', () => {

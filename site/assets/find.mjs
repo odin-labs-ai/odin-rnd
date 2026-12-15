@@ -100,6 +100,13 @@ export function isEmpty(params) {
   return !clean.q && !clean.date && ['type', 'stage', 'outcome', 'topic'].every(key => !clean[key].length);
 }
 
+function titleKey(text) {
+  const title = normalize(text);
+  let end = title.length;
+  while (end > 0 && '.!?'.includes(title[end - 1])) end--;
+  return title.slice(0, end).trimEnd();
+}
+
 /**
  * The items that match: every set facet must match (AND), any selected value within a facet may match (OR).
  * Numbered references match a complete experiment or lab number in the title, summary, label, one topic or update key.
@@ -109,6 +116,8 @@ export function isEmpty(params) {
 export function filter(items, params = {}) {
   const clean = cleanParams(params);
   const query = normalize(clean.q);
+  const exactTitle = titleKey(query);
+  const isFullTitle = exactTitle.includes(' ');
   const references = Array.from(query.matchAll(NUMBERED_REFERENCE), referenceKey);
   const words = query.replace(NUMBERED_REFERENCE, ' ').split(' ')
     .filter(word => word && (!references.length || /[\p{L}\p{N}]/u.test(word)));
@@ -119,7 +128,7 @@ export function filter(items, params = {}) {
     const topics = Array.isArray(item.topics) ? item.topics : [];
     if (clean.topic.length && !topics.some(topic => clean.topic.includes(topic))) return false;
     if (clean.date && !String(item.date ?? '').startsWith(clean.date)) return false;
-    if (!query) return true;
+    if (!query || (isFullTitle && titleKey(item.title) === exactTitle)) return true;
     const fields = [item.title, item.summary, numberLabel(item)];
     if (references.length) {
       const available = new Set(updateReferences(item));
@@ -191,7 +200,6 @@ export function resultPage(items, limit = RESULT_PAGE_SIZE) {
 }
 
 const primaryEntry = group => group.find(entry => entry.type !== 'update') ?? group[0];
-const titleKey = text => normalize(text).replace(/[.!?]+$/, '').trimEnd();
 
 /**
  * Group matching entries by their exact on-site destination. For a multi-word query, show matching result titles
