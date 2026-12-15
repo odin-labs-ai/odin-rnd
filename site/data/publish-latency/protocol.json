@@ -9,10 +9,10 @@
     "statusText": "Measured; method, capture and results published together. Not pre-registered, and the method was revised after review of an earlier capture of the same window.",
     "authoredOn": "2026-11-29",
     "revisedOn": "2026-12-15",
-    "summary": "This site publishes itself: a push to main runs the GitHub Actions workflow publish.yml, which tests, builds and deploys the site to GitHub Pages. This measurement takes every pull request merged to main in one fixed 30-day window and finds, from the repository's own public history, when a GitHub Pages deployment that contains each merge first reported success. Separately it counts how often the test suite's first shard was stopped at its 12-minute limit, over every publish run in the window and every attempt of each run.",
+    "summary": "This site publishes itself: a push to main runs the GitHub Actions workflow publish.yml, which tests, builds and deploys the site to GitHub Pages. This measurement takes every pull request merged to main in one fixed 30-day window and finds, from the repository's own public history, when a GitHub Pages deployment that contains each merge first reported success. Separately it counts how often the test suite's first shard timed out, or was cancelled after running for its full 12-minute limit, over every publish run in the window and every attempt of each run. GitHub records no reason for a cancellation, so a cancellation at that length is consistent with the limit, not proven to be caused by it.",
     "note": "Not pre-registered. Nothing about this study was published before data was pulled, and the window was already in the past. An earlier version of this record (written 2026-11-29, never merged) matched a merge to a publish run by exact commit or, failing that, to the nearest run within five minutes; it read only the first attempt of a rerun run and only the first page of some lists, and it counted a merge as not live when its own commit was never deployed. A review of that version found those gaps. This version's method was written after the earlier capture's numbers had been seen, so it carries no claim that the method was fixed blind; those earlier numbers are disclosed under calibration. A later change is a new, dated amendment, published first."
   },
-  "question": "Once a pull request is merged to main, how long before the public site serves a build that contains it, and how often does the publish pipeline's first test shard hit its time limit? This is a measurement of our own pipeline, not a claim about anyone else's.",
+  "question": "Once a pull request is merged to main, how long before the public site serves a build that contains it, and how often is the publish pipeline's first test shard stopped after running for its full time limit? This is a measurement of our own pipeline, not a claim about anyone else's.",
   "window": {
     "from": "2026-10-30T17:00:00Z",
     "to": "2026-11-29T17:00:00Z",
@@ -25,7 +25,7 @@
     "access": "Anonymous reads of public data; no token is needed and none is stored. No private repository, no broker, no spend.",
     "capture": {
       "script": "experiments/publish-latency/capture.mjs",
-      "sha256": "2f76b637e32a8b8018d01a8d4bc6d0d10002831c18efd6658d5ee388a58f3f6d",
+      "sha256": "b5759cb5d9d81ec3b4b55ec59c3364dd125fe59a19f91222a00e7721f9658933",
       "capturedOn": "2026-12-13",
       "files": [
         "capture/merges.json",
@@ -34,7 +34,7 @@
         "capture/deployments.json",
         "capture/capture-meta.json"
       ],
-      "note": "The API was read once for this version, on 2026-12-13, through the script's response cache; the committed files were then written from that cache, after branch names were dropped from the run rows (no API data changed). The script was then tightened to refuse more, and the pinned version, run again over the same cache and clone with no API request, writes the same five files except capture-meta.json's capturedAt; the committed files are the earlier write. capture-meta.json keeps protocol.json's window block as it read at capture; only the wording of window.observeUnitNote has changed since, on 2026-12-15, not a time. It reads every page of every list and fails without writing anything when a read cannot be completed, when a URL to read (a next-page link included) is not on api.github.com, when the run list's own count disagrees with the runs returned, when the clone's main is older than observeUntil, or when a merge commit or a deployed commit is missing from the clone. It writes raw rows only; every classification is done by analysis.script from the committed files. GitHub can prune or change its history, so a later pull of the same window may differ; the committed capture is what this record reports."
+      "note": "The API was read once for this version, on 2026-12-13, through the script's response cache; the committed files were then written from that cache, after branch names were dropped from the run rows (no API data changed). The script was then tightened to refuse more, and the pinned version, run again over the same cache and clone with no API request, writes the same five files except capture-meta.json's capturedAt; the committed files are the earlier write. On 2026-12-15 the script was changed once more, to refuse any HTTP redirect instead of following it, and that version is the one pinned here. The change touches only a live API read, which a run from the cache does not make; this version has not itself been rerun. capture-meta.json keeps protocol.json's window block as it read at capture; only the wording of window.observeUnitNote has changed since, on 2026-12-15, not a time. It reads every page of every list and fails without writing anything when a read cannot be completed, when a URL to read (a next-page link included) is not on api.github.com, when an API response is a redirect, when the run list's own count disagrees with the runs returned, when the clone's main is older than observeUntil, or when a merge commit or a deployed commit is missing from the clone. It writes raw rows only; every classification is done by analysis.script from the committed files. GitHub can prune or change its history, so a later pull of the same window may differ; the committed capture is what this record reports."
     }
   },
   "metric": {
@@ -63,7 +63,7 @@
       "slowerAboveSec": 1530
     },
     "shard1Share": {
-      "rule": "runs with a shard-1 job stopped at the limit, as a share of all publish.yml runs in the window: below 5% is 'a minor, recurring tail cost'; 5% or more is 'a material share of runs, worth fixing'.",
+      "rule": "runs with a shard-1 job counted under metric.cancelRate (timed out, or cancelled after the full limit), as a share of all publish.yml runs in the window: below 5% is 'a minor, recurring tail cost'; 5% or more is 'a material share of runs, worth fixing'.",
       "belowShare": 0.05,
       "note": "5% is a round line fixed with the earlier version of this record, before either capture; it is unchanged."
     }

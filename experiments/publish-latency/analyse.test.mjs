@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { median, mean, percentile, firstSuccess, runIdFromLogUrl, liveFor, stagesFor, latencyVerdict, cancelEvidence, analyse, loadCapture, CAPTURE_FILES } from './analyse.mjs';
-import { nextLink, within, requireApiUrl } from './capture.mjs';
+import { nextLink, within, requireApiUrl, apiGet } from './capture.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const UNTIL = Date.parse('2026-11-02T00:00:00Z');
@@ -259,6 +259,36 @@ test('capture helpers: only the GitHub API origin is ever read, whatever a next-
   assert.throws(() => requireApiUrl('https://api.github.com.evil.example/x'), /only/);
   assert.throws(() => requireApiUrl('http://api.github.com/x'), /only/);
   assert.throws(() => requireApiUrl('not a url'), /only/);
+});
+
+test('capture: a redirect is refused, never followed, so no request (and no token) reaches the origin it points to', async () => {
+  const { createServer } = await import('node:http');
+  const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)));
+  const seen = [];
+  const other = createServer((req, res) => { seen.push(req.headers.authorization ?? null); res.writeHead(200, { 'content-type': 'application/json' }); res.end('[]'); });
+  const otherOrigin = await listen(other);
+  let status = 302;
+  const first = createServer((req, res) => { res.writeHead(status, { location: `${otherOrigin}/elsewhere` }); res.end(); });
+  const firstOrigin = await listen(first);
+  try {
+    for (status of [301, 302, 303, 307, 308]) {
+      await assert.rejects(apiGet(`${firstOrigin}/repos/x/pulls`, { authorization: 'Bearer test-only' }), err => {
+        assert.match(err.message, new RegExp(`refusing a redirect .*HTTP ${status}`));
+        assert.ok(!err.retryable, 'a refused redirect is final, not retried');
+        return true;
+      });
+    }
+    assert.deepEqual(seen, [], 'the redirect target received no request');
+  } finally {
+    for (const s of [first, other]) { s.closeAllConnections(); s.close(); }
+  }
+});
+
+test('capture: every network read in this experiment goes through apiGet, which never follows a redirect', () => {
+  const sources = readdirSync(HERE).filter(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs'));
+  const calls = sources.flatMap(f => [...readFileSync(join(HERE, f), 'utf8').matchAll(/\bfetch\s*\(|node:https?\b|\bundici\b/g)].map(m => `${f}: ${m[0]}`));
+  assert.deepEqual(calls, ['capture.mjs: fetch('], 'one fetch call, the one inside apiGet');
+  assert.match(readFileSync(join(HERE, 'capture.mjs'), 'utf8'), /fetch\(url, \{ headers, redirect: 'manual' \}\)/);
 });
 
 test('the site copies are the experiment record and its results, byte for byte', () => {

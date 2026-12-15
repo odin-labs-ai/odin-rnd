@@ -11,12 +11,13 @@
 //
 // No token is needed: everything read is public. If GITHUB_TOKEN is set it is sent, only to raise the rate limit, and
 // only to https://api.github.com: every URL read, including a next-page link from a response or from the cache, must
-// be on that origin, or the capture stops.
+// be on that origin, and a redirect is never followed, or the capture stops.
 //
 // The capture keeps raw rows and classifies nothing; analyse.mjs does every classification from the committed files.
-// It fails closed: an API read that cannot be completed, a list that is cut off, a clone whose main is older than
-// the end of the observation period, or a merge commit or deployed commit missing from the clone stops the capture
-// with a non-zero exit, and nothing is written. Missing evidence is never written down as a negative outcome.
+// It fails closed: an API read that cannot be completed or that answers with a redirect, a list that is cut off, a
+// clone whose main is older than the end of the observation period, or a merge commit or deployed commit missing from
+// the clone stops the capture with a non-zero exit, and nothing is written. Missing evidence is never written down as
+// a negative outcome.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -62,6 +63,22 @@ export function within(iso, from, to) {
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+/** One GET, the only network read in this capture. A redirect is never followed: following one would send the
+ *  request, and the token, to whatever its Location names, past requireApiUrl. Any 3xx response is refused, and the
+ *  refusal is final, not retried. A network failure is marked retryable. */
+export async function apiGet(url, headers) {
+  let res;
+  try {
+    res = await fetch(url, { headers, redirect: 'manual' });
+  } catch (e) {
+    throw Object.assign(new Error(`GET ${url}: ${e.message}`), { retryable: true });
+  }
+  if ((res.status >= 300 && res.status < 400) || res.type === 'opaqueredirect') {
+    throw new Error(`GET ${url}: refusing a redirect (HTTP ${res.status}); a redirect is never followed`);
+  }
+  return res;
+}
+
 function makeClient(cacheDir) {
   let requests = 0, cached = 0;
   const headers = { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'odin-rnd-exp025-capture' };
@@ -75,9 +92,9 @@ function makeClient(cacheDir) {
     for (let attempt = 1; ; attempt++) {
       let res;
       try {
-        res = await fetch(url, { headers });
+        res = await apiGet(url, headers);
       } catch (e) {
-        if (attempt >= 5) throw new Error(`GET ${url}: ${e.message}`);
+        if (!e.retryable || attempt >= 5) throw e;
         await sleep(5000 * attempt);
         continue;
       }
