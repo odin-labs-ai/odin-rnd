@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { analyse, checkPins, parseBranch, sha256Hex, windowDays } from './analyse.mjs';
 
 const PREREG = {
@@ -188,4 +190,22 @@ test('erratum-02.json #7: checkPins actually hashes the live bytes, never just e
   assert.match(editedAnalyse[0], /analyse\.mjs .* no longer matches preregistration\.json#\/analysis\/sha256/);
   // Both edited at once: both are reported, neither masks the other.
   assert.equal(checkPins({ preregText: '{"a":2}', pinnedPreregHash, analyseBytes: Buffer.from('export const x = 2;\n'), pinnedAnalyseHash }).length, 2);
+});
+
+test('results.json, once committed, is exactly what the frozen analysis computes from the committed capture (the real guard: not a synthetic fixture)', () => {
+  // Every input is resolved against this file, not the current directory, so the test compares the real record from
+  // wherever it is run, and a missing file fails it (ENOENT) instead of passing it silently.
+  const here = p => fileURLToPath(new URL(p, import.meta.url));
+  const preregText = readFileSync(here('./preregistration.json'), 'utf8');
+  const prereg = JSON.parse(preregText);
+  const pinnedPreregHash = readFileSync(here('./preregistration.sha256'), 'utf8').trim().split(/\s+/)[0];
+  // main()'s own first step: both pins must hold against the live bytes, so an edit to analyse.mjs or
+  // preregistration.json without updating its pin fails here rather than being recomputed with the edited bytes.
+  assert.deepEqual(checkPins({ preregText, pinnedPreregHash, analyseBytes: readFileSync(here('./analyse.mjs')), pinnedAnalyseHash: prereg.analysis.sha256 }), []);
+  // main()'s own step before calling analyse(): the preregistration's sha256 field is filled from its sidecar pin,
+  // never from the file's own text (which is PENDING-FILLED-IN-WHEN-FROZEN at commit time, erratum-01.json #2).
+  prereg.sha256 = pinnedPreregHash;
+  const capture = JSON.parse(readFileSync(here('./capture/records-prs.json'), 'utf8'));
+  const out = analyse(capture, prereg);
+  assert.equal(readFileSync(here('./results.json'), 'utf8'), JSON.stringify(out, null, 2) + '\n');
 });

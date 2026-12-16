@@ -1,0 +1,15 @@
+{
+  "window": {
+    "from": "2026-10-30T17:00:00Z",
+    "to": "2026-11-29T17:00:00Z",
+    "unit": "30 whole days, half-open [from, to): a merge or a publish run counts when it falls in this window",
+    "observeUntil": "2026-11-30T17:00:00Z",
+    "observeUnitNote": "a deployment counts as putting a merge live only when its first success status is before observeUntil, 24 hours after the window closes, so the last merges of the window get the same follow-up as the rest"
+  },
+  "repository": "odin-labs-ai/odin-rnd",
+  "capturedAt": "2026-12-13T12:06:50Z",
+  "cloneMainHead": "bc163c13b703ccaa359fd9993db61a101f06ec05",
+  "pullRequestsRead": 347,
+  "deploymentsListed": 303,
+  "runsReportedByApi": 506
+}

@@ -32,6 +32,8 @@ export function siteReader(root = 'site', repoRoot = join(root, '..')) {
     if (!cache.has(path)) { const full = join(root, path); cache.set(path, existsSync(full) ? JSON.parse(readFileSync(full, 'utf8')) : null); }
     return cache.get(path);
   };
+  // Whether a file is there, apart from what it holds: a file holding null, false or 0 is still a published file.
+  read.exists = path => isFile(join(root, path));
   // The same record check the build gate runs: a number comes only from a measured experiment record.
   read.recordProblem = path => { const full = join(root, path); return existsSync(full) ? recordProblem(path, readFileSync(full, 'utf8'), repoRoot) : `${path} does not exist`; };
   read.quoteProblem = path => { const full = join(root, path); return existsSync(full) ? quoteProblem(path, readFileSync(full, 'utf8'), repoRoot) : `${path} does not exist`; };
@@ -135,10 +137,60 @@ export function experiment(read, slug) {
   const why = read.quoteProblem ? read.quoteProblem(`data/${slug}/preregistration.json`) : 'the reader cannot check pre-registrations';
   if (why) throw new Error(`EXP title of ${slug}: ${why}`);
   const title = `<cite data-quote="data/${escape(slug)}/preregistration.json#/experiment/title">${escape(prereg.experiment.title)}</cite>`;
-  return { slug, id: prereg.experiment.id, title, prereg, results: read(`data/${slug}/results.json`) };
+  const results = read(`data/${slug}/results.json`);
+  const withheld = withheldBy(read, slug);
+  // Presence is checked apart from content: a results.json holding false, 0 or null is still a published file.
+  const published = present(read, `data/${slug}/results.json`);
+  if (withheld && published) throw new Error(`data/${slug}/${withheld.file} withholds the results, but data/${slug}/results.json is published`);
+  if (published && (results === null || typeof results !== 'object' || Array.isArray(results))) throw new Error(`data/${slug}/results.json is published but holds no result record`);
+  return { slug, id: prereg.experiment.id, title, prereg, results, withheld };
 }
 
+/** Whether `path` is there, apart from its content: the reader's own check when it has one, else a non-null read. */
+function present(read, path) {
+  if (typeof read.exists === 'function') return read.exists(path) === true;
+  const value = read(path);
+  return value !== null && value !== undefined;
+}
+
+/** Whether `value` is a real calendar date written YYYY-MM-DD: a string, not an array of one, and not 2026-02-31. */
+export function isCalendarDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * The amendment that withholds an experiment's results, or null: the first of data/<slug>/amendment-01.json,
+ * amendment-02.json, … whose `results` is 'withheld', as { file, date }. Amendments are found the way the record page
+ * lists them (every amendment-NN.json, two digits), not by stopping at the first missing number, so an amendment the
+ * record page would show can never be skipped here: a gap in the numbering (an amendment-02 with no amendment-01, or an
+ * amendment-00) stops the build, as does an amendment that is not a JSON object or a withholding one without a real
+ * calendar date. EXP 015's amendment 01 (2026-12-13) is the first: its results are not published in any form, so its
+ * pages must not say they are coming.
+ */
+export function withheldBy(read, slug) {
+  const numbers = [];
+  for (let n = 0; n < 100; n++) if (present(read, `data/${slug}/${amendmentFile(n)}`)) numbers.push(n);
+  numbers.forEach((n, i) => {
+    if (n !== i + 1) throw new Error(`data/${slug}/${amendmentFile(n)} breaks the amendment numbering: ${n === 0 ? 'amendments are numbered from 01' : `${amendmentFile(i + 1)} is missing`}`);
+  });
+  const records = numbers.map(n => {
+    const file = amendmentFile(n);
+    const amendment = read(`data/${slug}/${file}`);
+    if (amendment === null || typeof amendment !== 'object' || Array.isArray(amendment)) throw new Error(`data/${slug}/${file} is not an amendment record (a JSON object)`);
+    if (amendment.results === 'withheld' && !isCalendarDate(amendment.date)) throw new Error(`data/${slug}/${file} withholds the results but has no date (a real calendar date, YYYY-MM-DD)`);
+    return { file, amendment };
+  });
+  const first = records.find(r => r.amendment.results === 'withheld');
+  return first ? { file: first.file, date: first.amendment.date } : null;
+}
+
+const amendmentFile = n => `amendment-${String(n).padStart(2, '0')}.json`;
+
 function unpublished(e, up = '../') {
+  // Withheld results are not "not yet" published: say so, link the amendment, and give no window that implies a result.
+  if (e.withheld) return `<a href="${up}data/${e.slug}/preregistration.json">Pre-registered</a>; its results are withheld by <a href="${up}data/${e.slug}/${escape(e.withheld.file)}">an amendment</a> dated ${time(e.withheld.date)}, so nothing it measured is published.`;
   const window = e.prereg.window?.from && e.prereg.window?.to ? ` Its measurement window: ${time(e.prereg.window.from)} to ${time(e.prereg.window.to)}.` : '';
   return `<a href="${up}data/${e.slug}/preregistration.json">Pre-registered</a>; no result is published yet.${window}`;
 }

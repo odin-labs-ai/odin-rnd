@@ -8,6 +8,9 @@
 export const KEYS = Object.freeze(['q', 'type', 'stage', 'outcome', 'topic', 'date']);
 const MULTI = new Set(['type', 'stage', 'outcome', 'topic']);
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+// Letters and digits end a reference; underscores and other punctuation do not, so `_EXP-005_` still reads as EXP 005.
+const NUMBERED_REFERENCE = /(^|[^\p{L}\p{N}])(exp|lab) *[-‐‑–]? *(\d+)(?![\p{L}\p{N}])/gu;
+const referenceKey = ([, , kind, number]) => `${kind} ${number.replace(/^0+(?=\d)/, '')}`;
 
 export const TYPE_LABELS = Object.freeze({ experiment: 'Experiment', lab: 'Lab', note: 'Field note', update: 'Update', tool: 'Tool', guide: 'Guide' });
 export const OUTCOME_LABELS = Object.freeze({ supported: 'Supported', refuted: 'Refuted', mixed: 'Mixed' });
@@ -33,6 +36,15 @@ export function numberLabel(item) {
   const update = /^update-exp-(\d{3})-(amendment|erratum)-(\d{2})$/.exec(item?.id ?? '');
   if (item?.type === 'update' && update) return `EXP ${update[1]} · ${update[2] === 'amendment' ? 'Amendment' : 'Erratum'} ${update[3]}`;
   return '';
+}
+
+// Experiment update keys carry either one experiment number or the bounds of a published range.
+function updateReferences(item) {
+  const match = item.type === 'update' && /^update-exp-(\d{3})(?:-(\d{3}))?-/.exec(item.id ?? '');
+  if (!match) return [];
+  const start = Number(match[1]);
+  const end = Number(match[2] ?? match[1]);
+  return Array.from({ length: end - start + 1 }, (_, offset) => `exp ${start + offset}`);
 }
 
 /** A fresh, empty parameter set. */
@@ -88,14 +100,27 @@ export function isEmpty(params) {
   return !clean.q && !clean.date && ['type', 'stage', 'outcome', 'topic'].every(key => !clean[key].length);
 }
 
+function titleKey(text) {
+  const title = normalize(text);
+  let end = title.length;
+  while (end > 0 && '.!?'.includes(title[end - 1])) end--;
+  return title.slice(0, end).trimEnd();
+}
+
 /**
  * The items that match: every set facet must match (AND), any selected value within a facet may match (OR).
- * The query is split into words; each word must appear in the title, summary, topics or number label, ignoring case and accents.
+ * Numbered references match a complete experiment or lab number in the title, summary, label, one topic or update key.
+ * Other search words may appear anywhere in those fields or topics. Search ignores case and accents.
  * Input order is kept.
  */
 export function filter(items, params = {}) {
   const clean = cleanParams(params);
-  const words = normalize(clean.q).split(' ').filter(Boolean);
+  const query = normalize(clean.q);
+  const exactTitle = titleKey(query);
+  const isFullTitle = exactTitle.includes(' ');
+  const references = Array.from(query.matchAll(NUMBERED_REFERENCE), referenceKey);
+  const words = query.replace(NUMBERED_REFERENCE, ' ').split(' ')
+    .filter(word => word && (!references.length || /[\p{L}\p{N}]/u.test(word)));
   const facet = (key, value) => !clean[key].length || clean[key].includes(value);
   return (Array.isArray(items) ? items : []).filter(item => {
     if (!item || typeof item !== 'object') return false;
@@ -103,10 +128,16 @@ export function filter(items, params = {}) {
     const topics = Array.isArray(item.topics) ? item.topics : [];
     if (clean.topic.length && !topics.some(topic => clean.topic.includes(topic))) return false;
     if (clean.date && !String(item.date ?? '').startsWith(clean.date)) return false;
-    if (!words.length) return true;
-    const label = numberLabel(item);
-    const unpadded = label ? `${label.split(' ')[0]} ${Number(label.split(' ')[1])}` : '';
-    const haystack = normalize([item.title, item.summary, label, unpadded, ...topics, ...topics.map(t => String(t).replace(/-/g, ' '))].join(' '));
+    if (!query || (isFullTitle && titleKey(item.title) === exactTitle)) return true;
+    const fields = [item.title, item.summary, numberLabel(item)];
+    if (references.length) {
+      const available = new Set(updateReferences(item));
+      for (const field of [...fields, ...topics]) {
+        for (const match of normalize(field).matchAll(NUMBERED_REFERENCE)) available.add(referenceKey(match));
+      }
+      if (!references.every(reference => available.has(reference))) return false;
+    }
+    const haystack = normalize([...fields, ...topics, ...topics.map(t => String(t).replace(/-/g, ' '))].join(' '));
     return words.every(word => haystack.includes(word));
   });
 }
@@ -168,11 +199,13 @@ export function resultPage(items, limit = RESULT_PAGE_SIZE) {
   return { visible, remaining: items.length - visible.length };
 }
 
+const primaryEntry = group => group.find(entry => entry.type !== 'update') ?? group[0];
+
 /**
- * Group matching entries by their exact destination, keeping distinct anchors and every dated entry. An entry whose
- * destination fails safeHref is left out: it is not a page of this site, so it never becomes a result of its own.
+ * Group matching entries by their exact on-site destination. For a multi-word query, show matching result titles
+ * first. Keep the existing order within each set of results and every dated entry within each group.
  */
-export function groupResults(matches) {
+export function groupResults(matches, query) {
   const byDestination = new Map();
   const groups = [];
   for (const item of matches) {
@@ -187,7 +220,15 @@ export function groupResults(matches) {
       byDestination.set(href, group);
     }
   }
-  return groups;
+  const wantedTitle = titleKey(query);
+  if (!wantedTitle.includes(' ')) return groups;
+  const exact = [];
+  const other = [];
+  for (const group of groups) {
+    if (titleKey(primaryEntry(group).title) === wantedTitle) exact.push(group);
+    else other.push(group);
+  }
+  return [...exact, ...other];
 }
 
 /** Show identical descriptions once per result and keep every entry’s metadata. */
@@ -310,7 +351,7 @@ function init(doc, win) {
     }
 
     function render(current) {
-      const groups = groupResults(filter(items, current));
+      const groups = groupResults(filter(items, current), current.q);
       const shown = groups.reduce((total, group) => total + group.length, 0);
       const { visible, remaining } = resultPage(groups);
       const rows = visible.map(row);
@@ -349,7 +390,7 @@ function init(doc, win) {
     }
 
     function row(group) {
-      const item = group.find(entry => entry.type !== 'update') ?? group[0];
+      const item = primaryEntry(group);
       const li = element(doc, 'li', { class: 'find-result' });
       const heading = element(doc, 'h3');
       const href = safeHref(item.href);

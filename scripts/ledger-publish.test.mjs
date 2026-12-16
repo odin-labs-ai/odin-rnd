@@ -5,7 +5,7 @@ import { checkCopies, checkCopy, checkLedgerEntry, copies, pinned, sha256 } from
 
 test('every committed site copy is the frozen record, and every pinned record still matches its .sha256', () => {
   const checked = checkCopies();
-  assert.deepEqual([...new Set(checked.map(c => c.id))], ['EXP 012', 'EXP 015', 'EXP 016', 'EXP 017', 'EXP 018', 'EXP 019', 'EXP 020', 'EXP 021']);
+  assert.deepEqual([...new Set(checked.map(c => c.id))], ['EXP 012', 'EXP 015', 'EXP 016', 'EXP 017', 'EXP 018', 'EXP 019', 'EXP 020', 'EXP 021', 'EXP 023']);
   for (const c of checked) {
     assert.equal(c.sha256, sha256(readFileSync(c.site)));
     if (c.pin) assert.equal(c.sha256, pinned(readFileSync(c.pin, 'utf8')));
@@ -27,7 +27,8 @@ test('a record that drifted from its pin, a stale site copy and a missing site c
 });
 
 test('the copy list publishes pre-registrations under data/<slug>/ with the names the ledger reads', () => {
-  for (const c of copies) assert.match(c.site, /^site\/data\/[a-z-]+\/(preregistration|amendment-\d{2}|results)\.json$/);
+  // EXP 023 (record-lander-backlog) is the first copy to publish an erratum through this list.
+  for (const c of copies) assert.match(c.site, /^site\/data\/[a-z-]+\/(preregistration|amendment-\d{2}|erratum-\d{2}|results)\.json$/);
 });
 
 test('a not-pre-registered ledger entry must say so and carry a number, a title, a date and a source', () => {
