@@ -12,7 +12,7 @@ Only `is_error: true` on a Claude `tool_result` supplies an explicit failure mar
 
 ## Data flow
 
-The host serves HTML, JavaScript, styles and fonts. The file input uses File.text(); the parser and renderer run in the same browser tab. Content-Security-Policy sets connect-src to none and prohibits inline scripts, form submission, objects and base URL changes. All imported data uses textContent, never HTML or executable commands. Site-wide measurement scripts are still present through the common build, but this page's connection policy prevents their outbound requests too. The viewer has no storage/export/model API. Clear resets viewer references and invalidates pending file reads; it does not guarantee memory erasure or change the source file.
+The host serves HTML, JavaScript, styles and fonts. The file input reads bytes with File.arrayBuffer() and decodes them with a fatal UTF-8 TextDecoder before parsing; invalid UTF-8 is refused explicitly. The parser and renderer run in the same browser tab. Content-Security-Policy sets connect-src to none and prohibits inline scripts, form submission, objects and base URL changes. All imported data uses textContent, never HTML or executable commands. The common build may inject measurement scripts; script-src self and connect-src none constrain their script loading and connections. Page assets and links still use the network. The viewer has no storage/export/model API. Clear resets viewer references and invalidates pending file reads; it does not guarantee memory erasure or change the source file.
 
 ## Validation
 

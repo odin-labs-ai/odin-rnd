@@ -161,13 +161,26 @@ test('clear, failed loads and cancelled reads remove old content from the DOM', 
     assert.equal(get('trace-position').textContent,'');
     assert.equal(get('trace-workbench').hidden,true);
     get('trace-example').emit('click');
-    await get('trace-file').emit('change',{target:{files:[{size:MAX_BYTES+1,name:'large',text:()=>{throw new Error('must not read');}}]}});
+    await get('trace-file').emit('change',{target:{files:[{size:MAX_BYTES+1,name:'large',arrayBuffer:()=>{throw new Error('must not read');}}]}});
     assert.equal(get('trace-detail').textContent,'');
     assert.match(get('trace-status').textContent,/2 MiB/);
+    const bytes=new TextEncoder().encode(jsonl([claude('user','valid')]));
+    bytes[bytes.indexOf('v'.charCodeAt(0))]=0xff;
+    const invalidFile=new File([bytes],'invalid.jsonl');
+    assert.match(await invalidFile.text(),/\ufffd/);
+    await get('trace-file').emit('change',{target:{files:[invalidFile]}});
+    assert.match(get('trace-status').textContent,/not valid UTF-8/);
+    assert.equal(get('trace-workbench').hidden,true);
+    assert.equal(get('trace-detail').textContent,'');
+    const valid=new TextEncoder().encode(EXAMPLE);
+    await get('trace-file').emit('change',{target:{files:[{size:valid.length,name:'valid.jsonl',arrayBuffer:async()=>valid.buffer}]}});
+    assert.match(get('trace-detail').textContent,/synthetic-example/);
     let finish;
-    const pending=get('trace-file').emit('change',{target:{files:[{size:10,name:'cancelled',text:()=>new Promise(resolve=>{finish=resolve;})}]}});
+    const pending=get('trace-file').emit('change',{target:{files:[{size:valid.length,name:'cancelled',
+      arrayBuffer:()=>new Promise(resolve=>{finish=()=>resolve(valid.buffer);}),
+      text:()=>new Promise(resolve=>{finish=()=>resolve(EXAMPLE);})}]}});
     get('trace-clear').emit('click');
-    finish(EXAMPLE);await pending;
+    finish();await pending;
     assert.equal(get('trace-workbench').hidden,true);
     assert.equal(get('trace-detail').textContent,'');
     assert.match(get('trace-status').textContent,/Cleared/);

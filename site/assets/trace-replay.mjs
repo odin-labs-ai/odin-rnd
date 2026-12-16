@@ -83,8 +83,11 @@ byId('trace-file').addEventListener('change', async event => {
   try {
     if (file.size > MAX_BYTES) throw new Error('File exceeds the 2 MiB limit.');
     announce('Reading file locally…');
-    const source = await file.text();
+    const bytes = await file.arrayBuffer();
     if (version !== loadVersion) return;
+    let source;
+    try { source = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    catch { throw new Error('File is not valid UTF-8. Choose a UTF-8 JSONL file.'); }
     load(source, file.name);
   } catch (error) {
     if (version === loadVersion) clear(error.message || 'Could not read this file.');
