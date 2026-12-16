@@ -153,7 +153,7 @@ test('clear, failed loads and cancelled reads remove old content from the DOM', 
   }};
   const get=id=>document.getElementById(id);
   try {
-    await import('../site/assets/trace-replay.mjs?dom-regression');
+    await import('../site/assets/trace-replay.mjs');
     get('trace-example').emit('click');
     assert.match(get('trace-detail').textContent,/synthetic-example/);
     get('trace-clear').emit('click');
