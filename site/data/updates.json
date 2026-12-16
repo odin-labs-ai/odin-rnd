@@ -4,6 +4,16 @@
   "about": "Every record this site publishes, newest first. A date is the record's own date, or the day it was first published in this repository.",
   "updates": [
     {
+      "key": "tool-agent-trace-replay",
+      "experiment": null,
+      "title": "Agent trace replay",
+      "kind": "Tool",
+      "text": "Read Claude Code and Codex session files in your browser. Inspect messages, tool calls and explicit failures without uploading the trace.",
+      "href": "projects/agent-trace-replay/",
+      "source": "projects/agent-trace-replay/",
+      "date": "2026-12-14"
+    },
+    {
       "key": "exp-015-amendment-01",
       "experiment": "EXP 015",
       "title": "Does Odin's cost estimate match what the brokers bill?",

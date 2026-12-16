@@ -69,7 +69,7 @@ test('the built homepage exposes the featured study, tool directory, factory and
   const projects = main.slice(main.indexOf('id="projects"'), main.indexOf('id="how-we-check"'));
   const rows = [...projects.matchAll(/<article\b[^>]*class="project-row[^"]*"[^>]*>[\s\S]*?<\/article>/g)];
   // An independent count first: a row dropped from both tool-guide.mjs and the page still fails here.
-  assert.equal(rows.length, 14, 'the Tools section renders fourteen tool rows');
+  assert.equal(rows.length, 15, 'the Tools section renders fifteen tool rows');
   assert.deepEqual(rows.map(([row]) => /data-tool="([^"]+)"/.exec(row)?.[1]), Object.keys(toolGuide));
   assert.match(projects, /href="#how-we-check"/, 'Tools links to the original factory');
   const factory = main.slice(main.indexOf('id="how-we-check"'), main.indexOf('id="findings"'));
@@ -183,7 +183,7 @@ test('the enhanced home a visitor sees without opening anything is short: under 
     checked.push(key);
   }
   // Every tool row was held to its own bound: none skipped, none missing.
-  assert.equal(checked.length, 14, `the per-tool bound checked fourteen rows (${checked.join(', ')})`);
+  assert.equal(checked.length, 15, `the per-tool bound checked fifteen rows (${checked.join(', ')})`);
   assert.deepEqual(checked, Object.keys(toolGuide));
   assert.ok(all > words * 4, `under a quarter of the home's words show unopened (${words} of ${all})`);
 });
@@ -404,7 +404,7 @@ test('both agent guides cite the dated measurements in the published data, in di
   const lines = markdown.split('\n').filter(line => line.startsWith('- '));
   // Only the named tools can appear as quickstarts while they lack a witness record.
   assert.deepEqual([...unrecordedTools].sort(),
-    ['agent-checks-mcp', 'pgvector-filter-recall', 'recommendation-tracker', 'search-settle-meter', 'verify-before-done-search']);
+    ['agent-checks-mcp', 'agent-trace-replay', 'pgvector-filter-recall', 'recommendation-tracker', 'search-settle-meter', 'verify-before-done-search']);
   for (const key of unrecordedTools) assert.equal(toolGuide[key]?.group, 'Odin tools', key);
   // A synthetic witness without a measure stops the build. With a measure, the tool moves from the quickstarts
   // to the dated results in both guides.
