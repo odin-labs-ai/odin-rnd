@@ -149,6 +149,31 @@ test('group matching entries by exact destination and keep every matching amendm
   assert.deepEqual(groupResults(filter(source, { q: 'absent' })), []);
 });
 
+test('a full multi-word title ranks ahead of mentions while groups keep their history', () => {
+  const mention = { ...items[2], title: 'What we learned', summary: 'We tested the agent space.' };
+  const hiddenTitle = { ...mention, id: 'update-mention', type: 'update', title: 'The agent space' };
+  const exact = { ...items[3], title: 'The Agént Space?!' };
+  const exactUpdate = { ...exact, id: 'update-space', type: 'update', title: 'An update from the agent space' };
+  const secondExact = { ...exact, id: 'lab-08', href: 'labs/08/' };
+  const secondMention = { ...mention, id: 'note-later', href: 'journal/other.html' };
+  const records = [hiddenTitle, mention, secondMention, exactUpdate, exact, secondExact];
+  const q = '  THE AGENT SPACE  ';
+  const groups = groupResults(filter(records, { q }), q);
+  assert.deepEqual(groups, [[exactUpdate, exact], [secondExact], [hiddenTitle, mention], [secondMention]]);
+  assert.deepEqual(resultPage(groups, 1).visible, [[exactUpdate, exact]]);
+
+  const titleWithoutPunctuation = { ...exact, title: 'The agent space' };
+  const punctuatedQuery = 'the agent space?';
+  assert.deepEqual(groupResults(filter([mention, titleWithoutPunctuation], { q: punctuatedQuery }), punctuatedQuery),
+    [[titleWithoutPunctuation]]);
+});
+
+test('a single-word topic search keeps the incoming order', () => {
+  const note = { ...items[2], summary: 'A report about failover.' };
+  const lab = { ...items[3], title: 'Failover' };
+  assert.deepEqual(groupResults(filter([note, lab], { q: 'failover' }), 'failover'), [[note], [lab]]);
+});
+
 test('details show exact text once and retain each matching entry', () => {
   const tool = Object.freeze({ ...items[4], date: '2026-12-09', summary: 'A tool description and its limit.' });
   const update = Object.freeze({ ...tool, id: 'update-tool', type: 'update', stage: 'tool' });
@@ -172,7 +197,7 @@ test('an entry whose destination fails safeHref is left out of the results and n
   assert.deepEqual(groupResults(offSite), []);
   assert.equal(resultPage(groupResults([...offSite, note])).remaining, 0);
   // The count line and the empty state are derived from the grouped entries, so excluded entries are not counted.
-  assert.match(source, /const groups = groupResults\(filter\(items, current\)\);\s*const shown = groups\.reduce\(\(total, group\) => total \+ group\.length, 0\);/, 'render counts only shown entries');
+  assert.match(source, /const groups = groupResults\(filter\(items, current\), current\.q\);\s*const shown = groups\.reduce\(\(total, group\) => total \+ group\.length, 0\);/, 'render counts only shown entries');
   assert.doesNotMatch(source.slice(source.indexOf('function render('), source.indexOf('function metadata(')), /found\.length/, 'render never counts unfiltered matches');
   // The row renders an unsafe destination as plain heading text, never as a link (site/assets/find.mjs row()).
   assert.match(source, /const href = safeHref\(item\.href\);\s*if \(href\) heading\.append\(element\(doc, 'a'[^\n]*\n\s*else heading\.textContent = String\(item\.title \?\? ''\);/, 'an unsafe destination renders unlinked');
