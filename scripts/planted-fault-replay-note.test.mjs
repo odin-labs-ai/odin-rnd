@@ -4,6 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
+import { KIND_ORDER, PREREG_KIND } from './updates.mjs';
+import { KINDS } from './rnd-weekly.mjs';
+import { STAGE_LABELS } from '../site/assets/find.mjs';
 
 const DIR = 'experiments/planted-fault-replay';
 const NOTE = 'site/journal/planted-fault-replay-results.html';
@@ -184,12 +187,9 @@ test('the amendments section says which rulings changed which calls count', () =
   }
 });
 
-test('nothing calls EXP 026 pre-registered: its plan has its own feed kind, page label and Find stage', async () => {
+test('nothing calls EXP 026 pre-registered: its plan has its own feed kind, page label and Find stage', () => {
   assert.doesNotMatch(note, /pre-registered treatments/);
   assert.ok(note.includes('the two treatments the private plan fixed'));
-  const { KIND_ORDER, PREREG_KIND } = await import('./updates.mjs');
-  const { KINDS } = await import('./rnd-weekly.mjs');
-  const { STAGE_LABELS } = await import('../site/assets/find.mjs');
   assert.equal(PREREG_KIND.get('EXP 026'), 'Registered privately');
   assert.ok(KIND_ORDER.includes('Registered privately') && KINDS.includes('Registered privately'));
   assert.equal(STAGE_LABELS['registered-privately'], 'Registered privately');
