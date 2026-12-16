@@ -1,5 +1,6 @@
 import { parseTrace, matchingEvents, MAX_BYTES, EXAMPLE } from './trace-parser.mjs';
 
+export function mountTraceViewer(document) {
 const byId = id => document.getElementById(id);
 let trace = null, visible = [], selected = 0, loadVersion = 0;
 const el = (tag, text, className) => {
@@ -103,3 +104,6 @@ byId('trace-failure').addEventListener('click', () => {
   byId('trace-position').focus();
   announce(`First explicit Claude failure: source line ${failed.line}. Other failures may lack an explicit flag.`);
 });
+}
+
+if (typeof document !== 'undefined') mountTraceViewer(document);

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseTrace, matchingEvents, MAX_BYTES, MAX_LINES, MAX_EVENT_CHARS, MAX_TOTAL_CHARS, EXAMPLE } from '../site/assets/trace-parser.mjs';
+import { mountTraceViewer } from '../site/assets/trace-replay.mjs';
 const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n');
 const claude = (type, content, extra = {}) => ({ type, message: { content }, ...extra });
 const codex = payload => ({ type: 'response_item', payload });
@@ -147,13 +148,11 @@ test('clear, failed loads and cancelled reads remove old content from the DOM', 
     emit(key,event={}){return this.listeners[key](event);}
   }
   const nodes=new Map();
-  const previous=globalThis.document;
-  globalThis.document={createElement:()=>new Element(),getElementById:id=>{
+  const document={createElement:()=>new Element(),getElementById:id=>{
     if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);
   }};
   const get=id=>document.getElementById(id);
-  try {
-    await import('../site/assets/trace-replay.mjs');
+    mountTraceViewer(document);
     get('trace-example').emit('click');
     assert.match(get('trace-detail').textContent,/synthetic-example/);
     get('trace-clear').emit('click');
@@ -172,7 +171,6 @@ test('clear, failed loads and cancelled reads remove old content from the DOM', 
     assert.equal(get('trace-workbench').hidden,true);
     assert.equal(get('trace-detail').textContent,'');
     assert.match(get('trace-status').textContent,/Cleared/);
-  } finally {globalThis.document=previous;}
 });
 
 
