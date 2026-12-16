@@ -63,7 +63,7 @@ export function experimentIds(label) {
 }
 
 const LEDGER_STAGE = [[/^Recorded/, 'recorded'], [/^Measured/, 'measured'], [/^Results published/, 'results'], [/^Pre-registered/, 'pre-registered']];
-const UPDATE_STAGE = { Results: 'results', Erratum: 'erratum', Amendment: 'amendment', 'Pre-registered': 'pre-registered', Measured: 'measured', Recorded: 'recorded', Tool: 'tool', 'Field note': 'note' };
+const UPDATE_STAGE = { Results: 'results', Erratum: 'erratum', Amendment: 'amendment', 'Pre-registered': 'pre-registered', 'Registered privately': 'registered-privately', Measured: 'measured', Recorded: 'recorded', Tool: 'tool', 'Field note': 'note' };
 const PUBLISHED = new Set(['results', 'recorded', 'measured']);
 const REFERENCE = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/i;
 

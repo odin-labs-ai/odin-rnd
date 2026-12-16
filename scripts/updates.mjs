@@ -29,7 +29,7 @@ const HOME_START = '<!-- updates: rendered by scripts/updates.mjs --write from s
 const HOME_END = '<!-- /updates -->';
 const PAGE_START = '<!-- updates-list: rendered by scripts/updates.mjs --write from site/data/updates.json; do not edit by hand -->';
 const PAGE_END = '<!-- /updates-list -->';
-export const KIND_ORDER = ['Results', 'Erratum', 'Amendment', 'Pre-registered', 'Measured', 'Recorded', 'Tool', 'Field note'];
+export const KIND_ORDER = ['Results', 'Erratum', 'Amendment', 'Pre-registered', 'Registered privately', 'Measured', 'Recorded', 'Tool', 'Field note'];
 
 const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const dayOf = stamp => (/^\d{4}-\d{2}-\d{2}/.exec(String(stamp ?? ''))?.[0]);
@@ -63,9 +63,14 @@ export function firstCommitDay(file, cwd = process.cwd()) {
 // capture reads pull requests that already existed. EXP 026's plan was frozen privately and published only after its
 // run. Such a record gets its own line here; the frozen record itself is not edited.
 // Only an entry's date is frozen (buildFeed), so this text can be corrected without moving any published date.
+// A plan that was never published before its run is not Pre-registered at all, as How we test defines the word: it
+// gets its own kind (PREREG_KIND), so the feed, the weekly summary and Find never file it as a pre-registration.
 export const PREREG_TEXT = new Map([
   ['EXP 023', 'The question and how it will be scored were committed before the counted capture was fetched, and published in a pull request opened about eleven minutes after it; the capture is a retrospective read of pull requests that already existed.'],
   ['EXP 026', 'The question and how it will be scored were frozen privately as hashed files before any counted call, and published here only with the results, after the run: not a public pre-registration. The public record is an edition of those files and lists their sha256 values as commitments.'],
+]);
+export const PREREG_KIND = new Map([
+  ['EXP 026', 'Registered privately'],
 ]);
 
 // An amendment's or erratum's line is its own title, except where a frozen title overstates what the record says.
@@ -106,7 +111,7 @@ export function candidates(root = '.') {
     // A frozen entry's date never moves (buildFeed's own `frozen` lookup), so this only ever dates a new entry: the
     // record's own authoredOn when it has one, never the day this particular copy landed in site/data/ (which can
     // be well after authoredOn and even after the record's own later amendments and errata, misordering the feed).
-    add({ key: `exp-${n}-preregistration`, experiment: id, title, kind: 'Pre-registered', text: PREREG_TEXT.get(id) ?? 'The question and how it will be scored were published before any counted run.', href, source: `data/${slug}/preregistration.json`, file: `site/data/${slug}/preregistration.json`, ownDate: dayOf(authoredOn) });
+    add({ key: `exp-${n}-preregistration`, experiment: id, title, kind: PREREG_KIND.get(id) ?? 'Pre-registered', text: PREREG_TEXT.get(id) ?? 'The question and how it will be scored were published before any counted run.', href, source: `data/${slug}/preregistration.json`, file: `site/data/${slug}/preregistration.json`, ownDate: dayOf(authoredOn) });
     for (const file of readdirSync(dir).filter(name => /^(amendment|erratum)-\d{2}\.json$/.test(name)).sort()) {
       const record = JSON.parse(readFileSync(join(dir, file), 'utf8'));
       const kind = file.startsWith('amendment') ? 'Amendment' : 'Erratum';

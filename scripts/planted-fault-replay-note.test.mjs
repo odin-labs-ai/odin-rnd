@@ -109,3 +109,101 @@ test('the note, its home row and the feed say the plan was registered privately 
   assert.ok(plan, 'the plan is in the feed');
   assert.match(plan.text, /frozen privately .* published here only with the results, after the run: not a public pre-registration/);
 });
+
+test('each amendment row states the time its record was written and whether it opened the gate', () => {
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  for (let n = 1; n <= 13; n++) {
+    const id = String(n).padStart(2, '0');
+    const a = json(`amendment-${id}`);
+    const [, month, day, hhmm] = /^\d{4}-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(a.writtenAt);
+    const row = `<tr><td><a href="../data/planted-fault-replay/amendment-${id}.json">${id}</a></td><td>${Number(day)} ${MONTHS[Number(month) - 1]} ${hhmm}</td><td>${a.go ? 'GO' : 'NO-GO'}</td>`;
+    assert.ok(note.includes(row), `amendment ${id}: ${row}`);
+  }
+});
+
+test('every USD and attempt figure in the note is the record\'s, and the record explains its rounding and its quota refusals', () => {
+  const s = results.spend;
+  const n = x => x.toLocaleString('en-US');
+  const usd = [...note.matchAll(/USD (\d+\.\d{2})/g)].map(m => m[1]);
+  assert.ok(usd.length >= 3, 'the note states the total spend in its text, its spend chart and its footer');
+  for (const v of usd) assert.equal(v, s.usd.toFixed(2));
+  assert.equal(Math.round(s.usdUnrounded * 100) / 100, s.usd, 'usd is the unrounded total rounded to the cent');
+  const passSum = s.passes.reduce((t, p) => t + p.usdThisPass, 0);
+  assert.ok(Math.abs(passSum - s.usdPassSum) < 1e-9, 'usdPassSum is the sum of the per-pass values');
+  assert.ok(Math.abs(passSum - s.usdUnrounded) <= 0.005 * s.passes.length, 'the per-pass values differ from the total only by rounding');
+  assert.ok(note.includes(`sum to ${s.usdPassSum.toFixed(2)}; the total is the unrounded run total, ${s.usdUnrounded}, rounded.`));
+  const refused = s.quotaRefusals.stage + s.quotaRefusals.rater;
+  assert.equal(s.attempts - refused, s.attemptsWithoutQuotaRefusals);
+  assert.equal(s.attemptsWithoutQuotaRefusals, results.window.stageCalls + results.window.raterBatches + 8, 'the rest are calls, batches and 8 label-less rater re-runs');
+  assert.ok(note.includes(`The attempt count includes ${refused} quota refusals (${s.quotaRefusals.stage} stage and ${s.quotaRefusals.rater} rater attempts) that rulings R-M and R-P say are not attempts; without them the run made ${n(s.attemptsWithoutQuotaRefusals)},`));
+  assert.ok(note.includes(`after ${n(results.window.stageCalls)} stage calls`) && note.includes(`and ${n(results.window.raterBatches)} rater batches`));
+  assert.ok(note.includes('<h3>First: which stage caught what, by original finder</h3>'));
+  assert.doesNotMatch(note, /in the order the plan fixed/, 'the page does not follow the plan\'s results order, so it does not claim to');
+});
+
+test('the prose numbers around the tables are the record\'s', () => {
+  const p = R.H3primary;
+  const frac = f => { const [a, b] = f.split('/').map(Number); return a / b; };
+  const [num, den] = p['as-real'].precisionRaw.split('/');
+  assert.ok(note.includes(`raw precision is already ${num} of ${den} and adjudication adds about ${frac(p['as-real'].G).toFixed(2)} (${p['as-real'].G})`));
+  assert.ok(note.includes(`adjudication adds about ${frac(p.excluded.G).toFixed(2)} (${p.excluded.G}), over the bar, but only four of six eligible components gain`));
+  assert.equal(p.excluded.POS, 4);
+  assert.equal(p.excluded.E, 6);
+  const s = R.H3allItemsSensitivity;
+  assert.ok(note.includes(`also disagrees with itself (${s['as-real'].verdict} counting them as real, ${s.excluded.verdict} leaving them out); there ${s['as-real'].resolvedRawItems} findings were resolved and ${s['as-real'].resolvedRawItems - Number(s['as-real'].precisionRaw.split('/')[1])} of them called too vague, so its raw precision is over ${s['as-real'].precisionRaw.split('/')[1]}.`));
+  assert.ok(note.includes(`${p['as-real'].resolvedRawItems} resolved raw findings. One of them both H3 raters called too vague to judge, which counts as neither real nor wrong, so raw precision is over ${den}.</caption>`));
+  assert.equal(p['as-real'].resolvedRawItems - Number(den), 1);
+  const d = R.H2.perCatchRule.harmonised.diagnostics;
+  assert.ok(note.includes(`of ${d.comparedEntries} compared faults the union of catches is ${count(d.U)}`));
+  const ft = R.finderTable;
+  const all = v => Object.values(ft).reduce((t, f) => t + f[v].applicable, 0);
+  const plan = json('preregistration');
+  const nonPool = Object.entries(plan.corpus.defectsByOriginalFinder).filter(([k]) => k !== 'pool').reduce((t, [, v]) => t + v, 0);
+  const nonPoolApplicable = Object.entries(ft).filter(([k]) => k !== 'pool').reduce((t, [, f]) => t + f.S1.applicable, 0);
+  assert.equal(nonPool, 8);
+  assert.equal(all('S1'), plan.corpus.entries.defects - 1, 'the table counts every fault but the one no stage can reach');
+  assert.ok(note.includes(`that is why the table counts ${all('S1')} faults, and ${nonPoolApplicable} that the pool did not find first.`));
+  assert.ok(note.includes(`S3, which sees only the description, caught ${Object.values(ft).reduce((t, f) => t + f.S3.caught, 0)} of ${all('S3')} applicable faults.`));
+  assert.ok(note.includes(`so the AI stages reviewed ${plan.corpus.entries.controls - 1} controls on ${plan.corpus.subjects.total - 1} subjects.`));
+  assert.match(results.window.subjects, new RegExp(`^the ${plan.corpus.subjects.total - 1} subjects left after D1`));
+  assert.doesNotMatch(note, /Three blind raters labelled every finding/);
+  assert.ok(note.includes('R1 and R2 rated all 562 batches of findings, and R3 rated 534 of them'));
+  assert.match(json('amendment-13').outage, /R1 562 and R2 562 completed, R3 105 completed and 429 refused/);
+  const budget = plan.budget.plannedCalls;
+  const rows = Object.entries(budget).filter(([k]) => !['total', 'canaries'].includes(k)).map(([, v]) => Number(/= (\d+)$/.exec(v)[1]));
+  assert.equal(rows.reduce((t, v) => t + v, 0), 3318);
+  assert.match(budget.canaries, /^about 10$/);
+  assert.match(budget.total, /^about 3328\b/);
+  assert.ok(note.includes('about 3,328 is its stage and rater rows (3,318) plus about 10 canary calls'));
+});
+
+test('the amendments section says which rulings changed which calls count', () => {
+  assert.ok(note.includes('never change a hypothesis, decision rule, threshold, prompt, corpus, drop order or cap. Rulings R-M to R-Q are the exception: after outputs existed, they changed which calls count under the frozen completion rule'));
+  for (const [file, ids] of [['amendment-12', ['R-M', 'R-N']], ['amendment-13', ['R-P', 'R-Q']]]) {
+    for (const id of ids) assert.ok(json(file).rulings[id], `${file} holds ${id}`);
+  }
+});
+
+test('nothing calls EXP 026 pre-registered: its plan has its own feed kind, page label and Find stage', async () => {
+  assert.doesNotMatch(note, /pre-registered treatments/);
+  assert.ok(note.includes('the two treatments the private plan fixed'));
+  const { KIND_ORDER, PREREG_KIND } = await import('./updates.mjs');
+  const { KINDS } = await import('./rnd-weekly.mjs');
+  const { STAGE_LABELS } = await import('../site/assets/find.mjs');
+  assert.equal(PREREG_KIND.get('EXP 026'), 'Registered privately');
+  assert.ok(KIND_ORDER.includes('Registered privately') && KINDS.includes('Registered privately'));
+  assert.equal(STAGE_LABELS['registered-privately'], 'Registered privately');
+  assert.match(readFileSync('scripts/site-index.mjs', 'utf8'), /'Registered privately': 'registered-privately'/);
+  const feed = JSON.parse(readFileSync('site/data/updates.json', 'utf8'));
+  const plan = feed.updates.find(u => u.key === 'exp-026-preregistration');
+  assert.equal(plan.kind, 'Registered privately');
+  for (const u of feed.updates.filter(e => e.experiment === 'EXP 026')) assert.notEqual(u.kind, 'Pre-registered', u.key);
+  for (const page of ['site/index.html', 'site/updates/index.html']) {
+    const html = readFileSync(page, 'utf8');
+    assert.doesNotMatch(html, /PRE-REGISTERED · EXP 026/, `${page} files EXP 026 as pre-registered`);
+  }
+  assert.match(readFileSync('site/updates/index.html', 'utf8'), /REGISTERED PRIVATELY · EXP 026/);
+  const why = JSON.parse(readFileSync('site/data/note-openings.json', 'utf8')).notes?.['journal/planted-fault-replay-results.html']?.why
+    ?? JSON.stringify(JSON.parse(readFileSync('site/data/note-openings.json', 'utf8')));
+  assert.doesNotMatch(why, /crashes or reads its own files; ours had to rule on each of these during the run/);
+});

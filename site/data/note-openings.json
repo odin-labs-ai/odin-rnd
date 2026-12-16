@@ -677,7 +677,7 @@
           "."
         ]
       ],
-      "why": "A frozen plan protects a result only as far as it already says what happens when an engine runs out of quota, crashes or reads its own files; ours had to rule on each of these during the run.",
+      "why": "A frozen plan protects a result only as far as it already says what happens when an engine runs out of quota or crashes; ours had to rule on those during the run, while what an engine may read of its own files was settled before the run began.",
       "limit": "We wrote the plan down and froze it privately before the run, but published it only with the results, so a reader cannot check that it came before the data; and every fault in the corpus had already been caught by someone."
     },
     "journal/publish-latency-results.html": {
