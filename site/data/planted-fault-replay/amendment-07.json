@@ -8,7 +8,7 @@
   "writtenAt": "2026-12-14T23:11:03Z",
   "amends": {
     "preregistration": "experiments/planted-fault-replay/preregistration.json",
-    "preregistrationSha256": "916f115374c22526feb7f8b854e228c035542266fa87235e609437331da2d93f",
+    "preregistrationSha256": "70b8944aa70a730dd12322ebe35b3182f41ab24bf72ba15702b6a9c3ccab5b92",
     "privatePlanVersion": "v9",
     "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
   },
@@ -19,10 +19,16 @@
   "changes": [
     "Rulings R-G and R-H recorded."
   ],
-  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Rulings are quoted from it; text in square brackets replaces a product name, a path or an internal name. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
   "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
   "rulings": {
-    "R-G": "Cost basis: an engine that reports its own cost is charged that cost; [engine C] is priced from its reported usage at the amendment-01 live price table; [engine D] is priced from its token total at [its model's] output rate as an upper bound; [engines A and B] run on flat subscriptions and are charged their marginal USD 0, with usage recorded for re-pricing, so the 4,000-call cap is what binds them.",
-    "R-H": "Build environment: S5 builds run on an org host in a CI-equivalent environment, reproducing the subject repository's own CI steps (including its witness/generator-input regeneration step, exactly as its workflow runs it) before scripts/build.mjs. This replicates CI; it never edits subject content, and every regenerated file is hashed and recorded per subject."
+    "R-G": {
+      "text": "Cost basis: an engine that reports its own cost is charged that cost; [engine C] is priced from its reported usage at the amendment-01 live price table; [engine D] is priced from its token total at [its model's] output rate as an upper bound; [engines A and B] run on flat subscriptions and are charged their marginal USD 0, with usage recorded for re-pricing, so the 4,000-call cap is what binds them.",
+      "quoting": "verbatim apart from the words in square brackets, each of which replaces a product name, a path or an internal name"
+    },
+    "R-H": {
+      "text": "Build environment: S5 builds run on an org host in a CI-equivalent environment, reproducing the subject repository's own CI steps (including its witness/generator-input regeneration step, exactly as its workflow runs it) before scripts/build.mjs. This replicates CI; it never edits subject content, and every regenerated file is hashed and recorded per subject.",
+      "quoting": "verbatim"
+    }
   }
 }

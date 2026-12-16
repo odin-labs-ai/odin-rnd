@@ -8,7 +8,7 @@
   "writtenAt": "2026-12-15T12:30:34Z",
   "amends": {
     "preregistration": "experiments/planted-fault-replay/preregistration.json",
-    "preregistrationSha256": "916f115374c22526feb7f8b854e228c035542266fa87235e609437331da2d93f",
+    "preregistrationSha256": "70b8944aa70a730dd12322ebe35b3182f41ab24bf72ba15702b6a9c3ccab5b92",
     "privatePlanVersion": "v9",
     "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
   },
@@ -19,11 +19,20 @@
   "changes": [
     "The run resumed at the orphaned call, attempt 1."
   ],
-  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Rulings are quoted from it; text in square brackets replaces a product name, a path or an internal name. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
   "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
   "rulings": {
-    "R-J": "A call dir whose attempt directory holds no [prompt file] never invoked an engine (the runner writes the prompt file before it spawns the engine). It is not an attempt: it is moved aside with a resume-log line and the call is made from attempt 1. Any attempt directory that holds the prompt file and has no ledger record stays fail-closed (refused, or reconciled as a failed attempt).",
-    "R-K": "An engine preflight that times out or errors before any engine invocation (for example [engine A's container version check]) is not an attempt and is not recorded as one. The runner catches it, retries the preflight up to 3 times with 30, 60 and 120 s waits, and if it still fails, stops the run cleanly before that call with an audited reason, leaving no orphan, so the next run resumes at that call. [The engine adapter] is unchanged.",
-    "R-L": "S3 is one call per subject (preregistration-v9). The runner builds S3 status from that single call for every subject, whatever its chunk count; the frozen repeat_status assertion is kept and must hold."
+    "R-J": {
+      "text": "A call dir whose attempt directory holds no [prompt file] never invoked an engine (the runner writes the prompt file before it spawns the engine). It is not an attempt: it is moved aside with a resume-log line and the call is made from attempt 1. Any attempt directory that holds the prompt file and has no ledger record stays fail-closed (refused, or reconciled as a failed attempt).",
+      "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+    },
+    "R-K": {
+      "text": "An engine preflight that times out or errors before any engine invocation (for example [engine A's container version check]) is not an attempt and is not recorded as one. The runner catches it, retries the preflight up to 3 times with 30, 60 and 120 s waits, and if it still fails, stops the run cleanly before that call with an audited reason, leaving no orphan, so the next run resumes at that call. [The engine adapter] is unchanged.",
+      "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+    },
+    "R-L": {
+      "text": "S3 is one call per subject (preregistration-v9). The runner builds S3 status from that single call for every subject, whatever its chunk count; the frozen repeat_status assertion is kept and must hold.",
+      "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+    }
   }
 }

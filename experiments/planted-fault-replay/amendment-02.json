@@ -8,7 +8,7 @@
   "writtenAt": "2026-12-14T13:58:09Z",
   "amends": {
     "preregistration": "experiments/planted-fault-replay/preregistration.json",
-    "preregistrationSha256": "916f115374c22526feb7f8b854e228c035542266fa87235e609437331da2d93f",
+    "preregistrationSha256": "70b8944aa70a730dd12322ebe35b3182f41ab24bf72ba15702b6a9c3ccab5b92",
     "privatePlanVersion": "v6",
     "privatePlanSha256": "ee1a3e276cc302fc0e199728ad8a7ed42732344a0fa2e7080ac6e60f075d193f"
   },
@@ -20,6 +20,6 @@
     "Engine A environment changed; canary 02 run.",
     "No hypothesis, rule, threshold, corpus, prompt, drop order or cap changed."
   ],
-  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Rulings are quoted from it; text in square brackets replaces a product name, a path or an internal name. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
   "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment."
 }

@@ -8,23 +8,32 @@
   "writtenAt": "2026-12-16T07:13:50Z",
   "amends": {
     "preregistration": "experiments/planted-fault-replay/preregistration.json",
-    "preregistrationSha256": "916f115374c22526feb7f8b854e228c035542266fa87235e609437331da2d93f",
+    "preregistrationSha256": "70b8944aa70a730dd12322ebe35b3182f41ab24bf72ba15702b6a9c3ccab5b92",
     "privatePlanVersion": "v9",
     "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
   },
   "privateAmendmentSha256": "ff0a8aa348ab625debeb314ba3920e87bb5a411fe9b7a00a4af9c81bba995421",
   "go": true,
-  "timing": "after the stage run, during the rater pass; before scoring",
-  "why": "Without R-P and R-Q, 429 R3 batches would have no R3 label, so every finding in them would be UNRESOLVED for H3. The rulings re-made them with the same model, prompt and parameters under a separate billing key (401 attempts in the first make-up pass and 28 in a second, USD 33.57 together). Like amendment 12, this was decided after outputs existed and before any score; it is reported for that reason.",
+  "timing": "after the stage run and after the main rater pass had exited (06:19Z), before the rater make-up pass (07:39Z)",
+  "why": "Without R-P and R-Q, 429 R3 batches would have no R3 label, so every finding in them would be UNRESOLVED for H3. The rulings re-made them with the same model, prompt and parameters under a separate billing key (401 attempts in the first make-up pass and 28 in a second, USD 33.57 together). Like amendment 12, this was decided after outputs existed; it is reported for that reason.",
   "changes": [
-    "429 R3 batches re-made; scoring ran once afterwards, at 2026-12-16T08:59Z."
+    "429 R3 batches re-made in two make-up passes."
   ],
-  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Rulings are quoted from it; text in square brackets replaces a product name, a path or an internal name. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
   "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
   "rulings": {
-    "R-P": "[For engine D], a rater or stage attempt whose stdout carries the provider quota marker [for a daily key limit] with a 4xx status, and whose session receipt shows zero tokens and zero cost, never reached a model: it is an R-M quota refusal (the ruling R-M already names equivalent markers for the other engines).",
-    "R-Q": "R-N applies to rater batches: every rater batch whose recorded attempts are all quota refusals is re-made in a rater make-up pass in frozen order, with a supersedes chain; scoring reads the latest final record per batch.",
-    "R-R": "The R3 make-up may run under a dedicated capped [key at the same routing provider] for the same model ([R3's pinned model], same provider), minted under the signed [key-minting policy] row (one key per model, provider-enforced lifetime cap, [an owner-only file], deleted after the run, revoke proven by a 401). The key changes only the billing identity, never the model, prompt or parameters; it is recorded by its provider hash prefix only."
+    "R-P": {
+      "text": "[For engine D], a rater or stage attempt whose stdout carries the provider quota marker [for a daily key limit] with a 4xx status, and whose session receipt shows zero tokens and zero cost, never reached a model: it is an R-M quota refusal (the ruling R-M already names equivalent markers for the other engines).",
+      "quoting": "verbatim apart from the words in square brackets, each of which replaces a product name, a path or an internal name"
+    },
+    "R-Q": {
+      "text": "R-N applies to rater batches: every rater batch whose recorded attempts are all quota refusals is re-made in a rater make-up pass in frozen order, with a supersedes chain; scoring reads the latest final record per batch.",
+      "quoting": "verbatim"
+    },
+    "R-R": {
+      "text": "The R3 make-up may run under a dedicated capped [key at the same routing provider] for the same model ([R3's pinned model], same provider), minted under the signed [key-minting policy] row (one key per model, provider-enforced lifetime cap, [an owner-only file], deleted after the run, revoke proven by a 401). The key changes only the billing identity, never the model, prompt or parameters; it is recorded by its provider hash prefix only.",
+      "quoting": "verbatim apart from the words in square brackets, each of which replaces a product name, a path or an internal name"
+    }
   },
   "outage": "The rater pass made 1,658 rater calls: R1 562 and R2 562 completed, R3 105 completed and 429 refused, each refused twice (858 attempts, USD 0), all with a daily key-limit marker, a zero-token receipt and no model inference."
 }

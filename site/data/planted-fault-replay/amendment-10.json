@@ -8,7 +8,7 @@
   "writtenAt": "2026-12-15T03:16:15Z",
   "amends": {
     "preregistration": "experiments/planted-fault-replay/preregistration.json",
-    "preregistrationSha256": "916f115374c22526feb7f8b854e228c035542266fa87235e609437331da2d93f",
+    "preregistrationSha256": "70b8944aa70a730dd12322ebe35b3182f41ab24bf72ba15702b6a9c3ccab5b92",
     "privatePlanVersion": "v9",
     "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
   },
@@ -19,9 +19,12 @@
   "changes": [
     "The real run is not resumable until the orphan-directory ruling (amendment 11)."
   ],
-  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Rulings are quoted from it; text in square brackets replaces a product name, a path or an internal name. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
   "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
   "rulings": {
-    "R-I": "No sharding and no in-flight concurrency: preregistration-v9 freezes the call order (repeats.completion.call, repeats.engineStages, preRunFreeze[6]), and the run continues sequentially. Resume exists only as crash insurance for an unplanned stop of the live run, and is used only through the single-instance lock."
+    "R-I": {
+      "text": "No sharding and no in-flight concurrency: preregistration-v9 freezes the call order (repeats.completion.call, repeats.engineStages, preRunFreeze[6]), and the run continues sequentially. Resume exists only as crash insurance for an unplanned stop of the live run, and is used only through the single-instance lock.",
+      "quoting": "verbatim"
+    }
   }
 }

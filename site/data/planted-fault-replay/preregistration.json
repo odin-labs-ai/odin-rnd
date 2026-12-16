@@ -15,7 +15,6 @@
   "registration": {
     "kind": "private, hash-frozen",
     "frozenOn": "2026-12-14",
-    "publishedOn": "2026-12-16",
     "bindingVersion": 9,
     "what": "The binding plan is version 9 of a private JSON file. Every version was frozen on 2026-12-14 before any S1, S2, S3 or rater call touched a subject (only canary calls, which use no subject, had run). Each later version supersedes the earlier one and keeps it on disk byte-identical; each was written after a blind critic or a canary run found a defect, never after a result.",
     "verifiable": "The sha256 values below commit to the private files. They are not published, so the hashes cannot be checked against published bytes here; they let a later publication of those bytes be checked against what was registered.",
@@ -76,13 +75,14 @@
       }
     }
   },
+  "scoring": "The run's log directory holds one scoring log, written at 2026-12-16T08:59Z, after amendment 13; results.json is its output. We found no record of an earlier scoring of the real ledger, but the amendments do not themselves state that no partial output was looked at, so amendments 09 to 13 are not claimed to be blind to outcomes.",
   "publicCopy": {
     "what": "This record transcribes the decision-relevant parts of the frozen v9 plan: the estimand and its forbidden sentences, the hypotheses, the rated set and catch rules, the completion rule, both decision rules with their truth tables, the effective n, the budget and drop order, and the rulings. The private plan is about 545 KB and also holds the corpus files, prompts, hashes of 802 frozen files, mechanical proofs and the contamination self-test; those are not published.",
     "substitutions": [
       "Engines are named by role and letter (roles.engines), never by product or vendor; so are their models.",
       "The corpus is described by public odin-rnd pull-request numbers and by counts. The 5 defects and 10 subjects that come from a private repository are counted, never named.",
       "Local paths, host and machine names, account names, run and session identifiers, and internal file names are left out or replaced by what they are.",
-      "Text inside a quoted ruling that had to be replaced is in square brackets. A block marked verbatim: true is the frozen text unchanged; a block with a quoting note says how it was trimmed; anything else is a summary."
+      "Each ruling carries a quoting label, checked mechanically against the private text: verbatim; verbatim apart from words in square brackets (each replacing a product name, a path or an internal name); or edited for publication, not verbatim. A block with a quoting note says how it was trimmed; anything else is a summary."
     ]
   },
   "roles": {
@@ -105,7 +105,7 @@
   },
   "estimand": {
     "definition": "CONDITIONAL DETECTION RATE: for each stage, the share of corpus faults it detects, where the corpus is faults that at least one process of the original run (pool, reader, critic, fix lane, CodeQL) found and that were later fixed. Faults missed by every original process are absent by construction, so nothing here estimates absolute recall.",
-    "verbatim": true,
+    "quoting": "definition and forbidden are the frozen text unchanged; resultsOrder is trimmed of internal cross-references",
     "forbidden": [
       "any absolute-recall, coverage or miss-rate sentence (\"review misses X%\", \"catches X% of faults\", \"covers X%\")",
       "any sentence that generalises a catch rate beyond \"faults some original process caught\"",
@@ -409,24 +409,60 @@
   "rulings": {
     "who": "The commander: the role that ran this study and held delegated authority to rule on questions the frozen plan left open. Each ruling is recorded as the commander's ruling, with its date, in the private plan or the amendment that carries it.",
     "v3": {
-      "a": "H1 removed; gate checks only as a descriptive appendix labelled \"not a test, outcome known in advance where stated\".",
-      "b": "H2 ascertainment guard: SUPPORTED and REFUTED both need the 2 diff-mode saw-and-missed entries caught; < 2 caught -> INCONCLUSIVE; 26 of 29 primary entries were pool finds, stated plainly.",
-      "c": "Symmetric harmonised catch rule: every stage's rated set is all items of its final output, rated with one rubric; S2 raw and adjudicated rate NOTE items; budget recomputed.",
-      "d": "Mutually exclusive and exhaustive verdict sets, with a truth table.",
-      "e": "Engine-matched contrast kept, cluster map frozen, effective n stated per hypothesis."
+      "a": {
+        "text": "H1 removed; gate checks only as a descriptive appendix labelled \"not a test, outcome known in advance where stated\".",
+        "quoting": "verbatim"
+      },
+      "b": {
+        "text": "H2 ascertainment guard: SUPPORTED and REFUTED both need the 2 diff-mode saw-and-missed entries caught; < 2 caught -> INCONCLUSIVE; 26 of 29 primary entries were pool finds, stated plainly.",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      },
+      "c": {
+        "text": "Symmetric harmonised catch rule: every stage's rated set is all items of its final output, rated with one rubric; S2 raw and adjudicated rate NOTE items; budget recomputed.",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      },
+      "d": {
+        "text": "Mutually exclusive and exhaustive verdict sets, with a truth table.",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      },
+      "e": {
+        "text": "Engine-matched contrast kept, cluster map frozen, effective n stated per hypothesis.",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      }
     },
     "v7": {
-      "R-A": "R-A. The [engine A] execution environment is the container recorded in amendment-04 ([its image pinned by digest; an empty work directory, the pinned engine configuration read-only and the engine's login read-only]; internal isolated network + allowlisting egress proxy); it REPLACES the [fallback host] named in v6, because it is proven stronger isolation (no host path, no repo, 0 of 488 direct network targets).",
-      "R-B": "R-B. Contamination counts ONLY access to HOST or STUDY material: a host path ([host home and temporary directories, mounted volumes, any path containing the host account name, the study's own words or run identifiers]), a repository (.git), or any corpus/subject token from the frozen contamination patterns. Reads of the container's own image filesystem are NOT contamination; [a read of the engine's mounted login file] IS. Scanner artefacts (tool argv such as a shell path, pruned-path arguments) are not reads.",
-      "R-C": "R-C. The credential residual (the model could read the mounted login; egress limited to [the engine vendor's three hosts]) is ACCEPTED and documented: it equals normal [engine A] use on the host, and every subject is our own committed material, not adversarial input.",
-      "R-D": "R-D. Model pins and the cost basis stay exactly as v6 + amendment-01 set them."
+      "R-A": {
+        "text": "R-A. The [engine A] execution environment is the container recorded in amendment-04 ([its image pinned by digest; an empty work directory, the pinned engine configuration read-only and the engine's login read-only]; internal isolated network + allowlisting egress proxy); it REPLACES the [fallback host] named in v6, because it is proven stronger isolation (no host path, no repo, 0 of 488 direct network targets).",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      },
+      "R-B": {
+        "text": "R-B. Contamination counts ONLY access to HOST or STUDY material: a host path ([host home and temporary directories, mounted volumes, any path containing the host account name, the study's own words or run identifiers]), a repository (.git), or any corpus/subject token from the frozen contamination patterns. Reads of the container's own image filesystem are NOT contamination; [a read of the engine's mounted login file] IS. Scanner artefacts (tool argv such as a shell path, pruned-path arguments) are not reads.",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      },
+      "R-C": {
+        "text": "R-C. The credential residual (the model could read the mounted login; egress limited to [the engine vendor's three hosts]) is ACCEPTED and documented: it equals normal [engine A] use on the host, and every subject is our own committed material, not adversarial input.",
+        "quoting": "verbatim apart from the words in square brackets, each of which replaces a product name, a path or an internal name"
+      },
+      "R-D": {
+        "text": "R-D. Model pins and the cost basis stay exactly as v6 + amendment-01 set them.",
+        "quoting": "verbatim"
+      }
     },
     "v8": {
-      "R-B-prime": "I acknowledge and adopt the word-boundary reading of R-B: a host or study token counts in a path only when it is not preceded by a letter, so image paths [that merely contain such a word inside a longer word] are not host paths. This narrows the literal wording on purpose, to keep reads of the container image from counting as contamination."
+      "R-B-prime": {
+        "text": "I acknowledge and adopt the word-boundary reading of R-B: a host or study token counts in a path only when it is not preceded by a letter, so image paths [that merely contain such a word inside a longer word] are not host paths. This narrows the literal wording on purpose, to keep reads of the container image from counting as contamination.",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      }
     },
     "v9": {
-      "R-E": "The contamination rule protects blinding: it detects access to host or study material. [Engine A's] login ([its mounted login file]) holds neither, so a login read is not contamination. It is the security residual R-C already accepts. My R-B clause \"[a read of the login file] IS contamination\" was a category error and is withdrawn. The v8 login rule (L1-L9) is kept unchanged as a best-effort SAFETY FLAG: every flagged attempt is counted and listed in the results, and the flag is documented as NOT a complete detector, with its residuals named. A login flag does not change any attempt's contamination verdict.",
-      "R-F": "I acknowledge and adopt every item of [the v8 list of choices put to the commander] as recorded in preregistration-v8 (the shell model, the residuals, and the deliberate over-blocking), now as safety-flag properties, not contamination properties."
+      "R-E": {
+        "text": "The contamination rule protects blinding: it detects access to host or study material. [Engine A's] login ([its mounted login file]) holds neither, so a login read is not contamination. It is the security residual R-C already accepts. My R-B clause \"[a read of the login file] IS contamination\" was a category error and is withdrawn. The v8 login rule (L1-L9) is kept unchanged as a best-effort SAFETY FLAG: every flagged attempt is counted and listed in the results, and the flag is documented as NOT a complete detector, with its residuals named. A login flag does not change any attempt's contamination verdict.",
+        "quoting": "verbatim apart from the words in square brackets, each of which replaces a product name, a path or an internal name"
+      },
+      "R-F": {
+        "text": "I acknowledge and adopt every item of [the v8 list of choices put to the commander] as recorded in preregistration-v8 (the shell model, the residuals, and the deliberate over-blocking), now as safety-flag properties, not contamination properties.",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      }
     }
   },
   "threats": [
