@@ -4,6 +4,166 @@
   "about": "Every record this site publishes, newest first. A date is the record's own date, or the day it was first published in this repository.",
   "updates": [
     {
+      "key": "exp-026-results",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Results",
+      "text": "A blind replay of our own AI review stages on 39 faults some original reviewer had caught. Both hypotheses came out INCONCLUSIVE under the frozen rules: no stage caught either of the two guard faults (H2), and the adjudicator's precision gain depends on how real but unplanted findings are counted (H3). Registered privately as hash-frozen files and published after the run, with all 13 amendments.",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/results.json",
+      "date": "2026-12-16"
+    },
+    {
+      "key": "exp-026-amendment-13",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Amendment",
+      "text": "Amendment 13: rulings R-P (rater R3's provider quota marker is an R-M quota refusal), R-Q (a rater make-up pass), R-R (R3's make-up under a dedicated capped key).",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/amendment-13.json",
+      "date": "2026-12-16"
+    },
+    {
+      "key": "note-planted-fault-replay-results",
+      "experiment": null,
+      "title": "EXP 026: Do review stages with different roles catch different faults?",
+      "kind": "Field note",
+      "text": "A blind replay of our own AI review stages on 39 faults some original reviewer had caught. Both hypotheses came out INCONCLUSIVE under the frozen rules: no stage caught either of the two guard faults (H2), and the adjudicator's precision gain depends on how real but unplanted findings are counted (H3). Registered privately as hash-frozen files and published after the run, with all 13 amendments.",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "journal/planted-fault-replay-results.html",
+      "date": "2026-12-16"
+    },
+    {
+      "key": "exp-026-amendment-09",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Amendment",
+      "text": "Amendment 09: execution only: a locked ledger append, study-wide caps across processes, resume; no sharding.",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/amendment-09.json",
+      "date": "2026-12-15"
+    },
+    {
+      "key": "exp-026-amendment-10",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Amendment",
+      "text": "Amendment 10: after the crash: a single-instance guard, a resume that fails closed, a corrected cap bound; sequential, no sharding (ruling R-I).",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/amendment-10.json",
+      "date": "2026-12-15"
+    },
+    {
+      "key": "exp-026-amendment-11",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Amendment",
+      "text": "Amendment 11: rulings R-J (a call directory with no engine started is not an attempt), R-K (a failed engine preflight is retried, then stops the run cleanly), R-L (S3 status from its one call).",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/amendment-11.json",
+      "date": "2026-12-15"
+    },
+    {
+      "key": "exp-026-amendment-12",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Amendment",
+      "text": "Amendment 12: rulings R-M (a quota refusal is not an attempt), R-N (a make-up pass re-makes the refused calls; scoring reads the latest final record), R-O (a quota refusal stops a pass cleanly).",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/amendment-12.json",
+      "date": "2026-12-15"
+    },
+    {
+      "key": "exp-026-amendment-01",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Amendment",
+      "text": "Amendment 01: the items v6 delegates to it, the drop level set at D3 on projected cost, and NO-GO because engine A fails its canary.",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/amendment-01.json",
+      "date": "2026-12-14"
+    },
+    {
+      "key": "exp-026-amendment-02",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Amendment",
+      "text": "Amendment 02: engine A's environment changed to remove the host-file leak; still NO-GO.",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/amendment-02.json",
+      "date": "2026-12-14"
+    },
+    {
+      "key": "exp-026-amendment-03",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Amendment",
+      "text": "Amendment 03: three more contamination sources in engine A's environment closed; still NO-GO.",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/amendment-03.json",
+      "date": "2026-12-14"
+    },
+    {
+      "key": "exp-026-amendment-04",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Amendment",
+      "text": "Amendment 04: engine A moved into an isolated container; its canary is clean of host material, but the v6 contamination sentence flags the container's own files.",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/amendment-04.json",
+      "date": "2026-12-14"
+    },
+    {
+      "key": "exp-026-amendment-05",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Amendment",
+      "text": "Amendment 05: every scheduled role has a settled PASS canary under v9; runner bound; run gate open at drop level D3.",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/amendment-05.json",
+      "date": "2026-12-14"
+    },
+    {
+      "key": "exp-026-amendment-06",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Amendment",
+      "text": "Amendment 06: the S4/S5 gate checks and their positive controls supplied, rater cost added to the study-wide caps; NO-GO pending rulings.",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/amendment-06.json",
+      "date": "2026-12-14"
+    },
+    {
+      "key": "exp-026-amendment-07",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Amendment",
+      "text": "Amendment 07: S5 on a real CI-equivalent build, S4-BIND adjudicated, cost basis closed; NO-GO pending dry-run rulings.",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/amendment-07.json",
+      "date": "2026-12-14"
+    },
+    {
+      "key": "exp-026-amendment-08",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Amendment",
+      "text": "Amendment 08: the dry-run rulings for S4-BIND and S5-C1b, one added descriptive column, run gate open.",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/amendment-08.json",
+      "date": "2026-12-14"
+    },
+    {
+      "key": "exp-026-preregistration",
+      "experiment": "EXP 026",
+      "title": "Do review stages with different roles catch different faults?",
+      "kind": "Pre-registered",
+      "text": "The question and how it will be scored were frozen privately as hashed files before any counted call, and published here only with the results, after the run: not a public pre-registration. The public record is an edition of those files and lists their sha256 values as commitments.",
+      "href": "journal/planted-fault-replay-results.html",
+      "source": "data/planted-fault-replay/preregistration.json",
+      "date": "2026-12-14"
+    },
+    {
       "key": "tool-agent-trace-replay",
       "experiment": null,
       "title": "Agent trace replay",
