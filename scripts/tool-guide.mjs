@@ -61,7 +61,7 @@ export const toolGuide = {
     startLabel: 'Open a trace locally',
     startHref: 'projects/agent-trace-replay/#first-step',
     sourceLabel: 'Viewer source',
-    sourceHref: researchRepo + '/blob/main/docs/agent-trace-replay.md',
+    sourceHref: researchRepo + '/blob/main/site/assets/trace-replay.mjs',
   },
   'agent-checks-mcp': {
     title: 'Agent Checks MCP server',

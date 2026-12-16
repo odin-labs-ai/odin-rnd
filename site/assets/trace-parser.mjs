@@ -2,12 +2,29 @@
 export const MAX_BYTES = 2 * 1024 * 1024;
 export const MAX_LINES = 10000;
 export const MAX_EVENTS = 20000;
+export const MAX_EVENT_CHARS = 128 * 1024;
+export const MAX_TOTAL_CHARS = 2 * 1024 * 1024;
+export const MAX_DEPTH = 64;
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const string = value => typeof value === 'string' ? value : '';
-const display = value => typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2);
+const display = value => {
+  if (typeof value === 'string') return value;
+  // Walk iteratively before serialization: compact JSON avoids indentation
+  // amplification, and the explicit depth bound avoids recursive stack failure.
+  const pending = [[value, 0]];
+  while (pending.length) {
+    const [item, depth] = pending.pop();
+    if (item !== null && typeof item === 'object') {
+      if (depth > MAX_DEPTH) throw new Error('Structured tool content exceeds the 64-level nesting limit.');
+      for (const child of Object.values(item)) pending.push([child, depth + 1]);
+    }
+  }
+  return JSON.stringify(value ?? null);
+};
 const text = blocks => typeof blocks === 'string' ? blocks : Array.isArray(blocks)
   ? blocks.filter(object).filter(b => ['text', 'input_text', 'output_text'].includes(b.type)).map(b => string(b.text)).join('\n') : '';
-const failure = p => p.is_error === true || p.status === 'failed';
+// Claude tool_result's documented is_error flag only; Codex outcomes remain unknown.
+const failure = p => p.is_error === true;
 
 /** Preserve file order and original line numbers, including missing/bad timestamps.
  * One Claude message may emit multiple events. Unsupported lines remain counted.
@@ -19,11 +36,15 @@ export function parseTrace(source) {
   const lines = source.replace(/^\uFEFF/, '').split(/\r?\n/);
   if (lines.length > MAX_LINES + 1 || (lines.length === MAX_LINES + 1 && lines.at(-1) !== '')) throw new Error('File exceeds the 10,000-line limit.');
   const events = [], diagnostics = [], formats = new Set();
-  let records = 0, unsupported = 0, malformed = 0;
+  let records = 0, unsupported = 0, malformed = 0, normalizedChars = 0;
   const add = (line, format, row, kind, body, extra = {}) => {
     if (events.length >= MAX_EVENTS) throw new Error('Trace exceeds the 20,000-event limit.');
-    formats.add(format);
     const rawTimestamp = string(row.timestamp);
+    const chars = body.length + string(extra.tool).length + string(extra.callId).length + rawTimestamp.length;
+    if (chars > MAX_EVENT_CHARS) throw new Error('Normalized event exceeds the 128 Ki-character limit.');
+    normalizedChars += chars;
+    if (normalizedChars > MAX_TOTAL_CHARS) throw new Error('Normalized trace exceeds the 2 Mi-character limit.');
+    formats.add(format);
     events.push({ id: events.length, line, format, kind, timestamp: rawTimestamp,
       validTimestamp: rawTimestamp !== '' && Number.isFinite(Date.parse(rawTimestamp)), text: body, ...extra });
   };
@@ -52,7 +73,7 @@ export function parseTrace(source) {
         }
       }
     } else if (row.type === 'result' && typeof row.result === 'string') {
-      add(line, 'Claude Code', row, 'result', row.result, { failed: failure(row) });
+      add(line, 'Claude Code', row, 'result', row.result);
     } else if (row.type === 'system' && typeof row.subtype === 'string') {
       add(line, 'Claude Code', row, 'system', row.subtype + (typeof row.content === 'string' ? '\n' + row.content : ''));
     } else if (object(row.payload)) {
@@ -65,7 +86,7 @@ export function parseTrace(source) {
         } else if (p.type === 'function_call' && typeof p.name === 'string') {
           add(line, 'Codex', row, 'tool call', display(p.arguments), { tool: p.name, callId: string(p.call_id) });
         } else if (p.type === 'function_call_output') {
-          add(line, 'Codex', row, 'tool result', display(p.output), { callId: string(p.call_id), failed: failure(p) });
+          add(line, 'Codex', row, 'tool result', display(p.output), { callId: string(p.call_id) });
         }
       } else if (row.type === 'event_msg' && ['user_message', 'agent_message'].includes(p.type) && typeof p.message === 'string') {
         add(line, 'Codex', row, p.type === 'user_message' ? 'user' : 'assistant', p.message);
@@ -82,7 +103,13 @@ export function parseTrace(source) {
   }
   for (const e of events) if (e.kind === 'tool result' && e.callId) {
     const call = calls.get(e.format + ':' + e.callId);
-    if (call) { e.tool = call.tool; e.callEventId = call.id; }
+    if (call) {
+      const chars = e.text.length + e.timestamp.length + e.callId.length + call.tool.length;
+      if (chars > MAX_EVENT_CHARS) throw new Error('Normalized event exceeds the 128 Ki-character limit.');
+      normalizedChars += call.tool.length;
+      if (normalizedChars > MAX_TOTAL_CHARS) throw new Error('Normalized trace exceeds the 2 Mi-character limit.');
+      e.tool = call.tool; e.callEventId = call.id;
+    }
   }
   return { events, diagnostics, records, malformed, unsupported, formats: [...formats] };
 }
@@ -97,8 +124,8 @@ export const EXAMPLE = [
   { timestamp: '2026-12-14T09:00:00Z', type: 'session_meta', payload: { id: 'synthetic-example', cwd: '/example' } },
   { timestamp: '2026-12-14T09:00:01Z', type: 'event_msg', payload: { type: 'user_message', message: 'Check the example tests and explain the result.' } },
   { timestamp: '2026-12-14T09:00:02Z', type: 'response_item', payload: { type: 'function_call', name: 'shell', call_id: 'demo-1', arguments: '{"command":"example-test"}' } },
-  { timestamp: '2026-12-14T09:00:03Z', type: 'response_item', payload: { type: 'function_call_output', call_id: 'demo-1', output: 'Example test: expected 3, received 2.', is_error: true } },
+  { timestamp: '2026-12-14T09:00:03Z', type: 'response_item', payload: { type: 'function_call_output', call_id: 'demo-1', output: 'Example test: expected 3, received 2.' } },
   { timestamp: '2026-12-14T09:00:04Z', type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'The example test failed. No fix or successful rerun is recorded.' }] } },
   { timestamp: '2026-12-14T09:01:00Z', type: 'assistant', message: { content: [{ type: 'tool_use', id: 'demo-2', name: 'Read', input: { file_path: '/example/test.txt' } }] } },
-  { timestamp: '2026-12-14T09:01:01Z', type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'demo-2', content: 'Synthetic example only. Tool contents are displayed, never run.' }] } },
+  { timestamp: '2026-12-14T09:01:01Z', type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'demo-2', content: 'Synthetic Claude tool error. Tool contents are displayed, never run.', is_error: true }] } },
 ].map(row => JSON.stringify(row)).join('\n');

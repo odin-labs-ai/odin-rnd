@@ -65,7 +65,7 @@ function load(source, label) {
   const parsed = parseTrace(source);
   trace = parsed;
   byId('trace-workbench').hidden = false;
-  byId('trace-summary').textContent = `${label}: ${parsed.records} nonblank records, ${parsed.events.length} displayed events, ${parsed.malformed} malformed, ${parsed.unsupported} unsupported. Formats: ${parsed.formats.join(', ') || 'none'}. Explicit failures: ${parsed.events.filter(e => e.failed).length}.`;
+  byId('trace-summary').textContent = `${label}: ${parsed.records} nonblank records, ${parsed.events.length} displayed events, ${parsed.malformed} malformed, ${parsed.unsupported} unsupported. Formats: ${parsed.formats.join(', ') || 'none'}. Explicit Claude tool failures: ${parsed.events.filter(e => e.failed).length}.`;
   const diagnostics = byId('trace-diagnostics');
   diagnostics.replaceChildren();
   for (const d of parsed.diagnostics.slice(0, 40)) diagnostics.append(el('li', `Line ${d.line}: ${d.reason}`));
@@ -97,9 +97,9 @@ byId('trace-previous').addEventListener('click', () => { if (selected > 0) { sel
 byId('trace-next').addEventListener('click', () => { if (selected + 1 < visible.length) { selected++; renderSelection(); } });
 byId('trace-failure').addEventListener('click', () => {
   const failed = trace?.events.find(e => e.failed);
-  if (!failed) { announce('No explicit failure flag found. This does not establish that the run succeeded.'); return; }
+  if (!failed) { announce('No explicit Claude tool failure found. Codex outcomes are not classified; no flag does not establish success.'); return; }
   byId('trace-search').value = ''; byId('trace-kind').value = ''; filter();
   selected = visible.findIndex(e => e.id === failed.id); renderSelection();
   byId('trace-position').focus();
-  announce(`First explicit failure: source line ${failed.line}. Other failures may lack an explicit flag.`);
+  announce(`First explicit Claude failure: source line ${failed.line}. Other failures may lack an explicit flag.`);
 });

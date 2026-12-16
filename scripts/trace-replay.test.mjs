@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseTrace, matchingEvents, MAX_BYTES, MAX_LINES, EXAMPLE } from '../site/assets/trace-parser.mjs';
+import { parseTrace, matchingEvents, MAX_BYTES, MAX_LINES, MAX_EVENT_CHARS, MAX_TOTAL_CHARS, EXAMPLE } from '../site/assets/trace-parser.mjs';
 const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n');
 const claude = (type, content, extra = {}) => ({ type, message: { content }, ...extra });
 const codex = payload => ({ type: 'response_item', payload });
@@ -13,7 +13,7 @@ test('synthetic example covers both formats and links each result to its own cal
   assert.equal(parsed.malformed + parsed.unsupported, 0);
   assert.deepEqual(parsed.formats, ['Codex', 'Claude Code']);
   const results = parsed.events.filter(e => e.kind === 'tool result');
-  assert.deepEqual(results.map(e => [e.tool, e.callEventId, e.failed]), [['shell', 2, true], ['Read', 5, false]]);
+  assert.deepEqual(results.map(e => [e.tool, e.callEventId, e.failed]), [['shell', 2, undefined], ['Read', 5, true]]);
 });
 
 test('Claude multi-block text, calls and results preserve source evidence', () => {
@@ -82,7 +82,7 @@ test('only explicit result failure flags mark failure; prose cannot prove an out
     codex({ type: 'function_call_output', output: 'stopped', status: 'failed' }),
     claude('user', [{ type: 'tool_result', content: 'false string', is_error: 'true' }]),
   ]));
-  assert.deepEqual(parsed.events.map(e => e.failed), [false,true,false]);
+  assert.deepEqual(parsed.events.map(e => e.failed), [undefined,undefined,false]);
 });
 
 test('search combines kind with case-insensitive content, tool and id matching', () => {
@@ -173,4 +173,42 @@ test('clear, failed loads and cancelled reads remove old content from the DOM', 
     assert.equal(get('trace-detail').textContent,'');
     assert.match(get('trace-status').textContent,/Cleared/);
   } finally {globalThis.document=previous;}
+});
+
+
+test('compact structured content and explicit depth bounds prevent indentation expansion', () => {
+  let input = Array(30000).fill(0);
+  for (let i=0;i<60;i++) input={nested:input};
+  const parsed=parseTrace(jsonl([claude('assistant',[{type:'tool_use',name:'Example',input}])]));
+  assert.ok(parsed.events[0].text.length < 70000);
+  assert.deepEqual(JSON.parse(parsed.events[0].text),input);
+  let formerlyAmplifying = Array(500000).fill(0);
+  for(let i=0;i<1000;i++) formerlyAmplifying={nested:formerlyAmplifying};
+  const boundedFile=jsonl([claude('assistant',[{type:'tool_use',name:'Example',input:formerlyAmplifying}])]);
+  assert.ok(new TextEncoder().encode(boundedFile).length < MAX_BYTES);
+  assert.throws(()=>parseTrace(boundedFile),/64-level nesting/);
+  for(let i=0;i<10;i++)input={nested:input};
+  assert.throws(()=>parseTrace(jsonl([claude('assistant',[{type:'tool_use',name:'Example',input}])])),/64-level nesting/);
+});
+
+test('normalized text and metadata bounds reject entire over-budget traces', () => {
+  assert.throws(()=>parseTrace(jsonl([claude('user','x'.repeat(MAX_EVENT_CHARS+1))])),/128 Ki-character/);
+  const row=claude('assistant',[{type:'tool_use',name:'n'.repeat(70000),id:'i'.repeat(70000),input:{}}]);
+  assert.throws(()=>parseTrace(jsonl([row])),/128 Ki-character/);
+  const repeated=claude('assistant',Array.from({length:18},()=>({type:'text',text:'a'})),{timestamp:'t'.repeat(120000)});
+  assert.throws(()=>parseTrace(jsonl([repeated])),/2 Mi-character/);
+  const linked=[claude('assistant',[{type:'tool_use',name:'n'.repeat(120000),id:'long'}]),
+    ...Array.from({length:18},()=>claude('user',[{type:'tool_result',tool_use_id:'long',content:'value'}]))];
+  assert.throws(()=>parseTrace(jsonl(linked)),/2 Mi-character/);
+  assert.equal(MAX_TOTAL_CHARS,2*1024*1024);
+});
+
+test('Codex invented flags never classify an outcome; documented Claude flag does',()=>{
+ const parsed=parseTrace(jsonl([
+  codex({type:'function_call_output',output:'failure text',is_error:true,status:'failed'}),
+  claude('user',[{type:'tool_result',content:'failed',status:'failed'}]),
+  claude('user',[{type:'tool_result',content:'failed',is_error:true}]),
+  {type:'result',result:'failed',is_error:true},
+ ]));
+ assert.deepEqual(parsed.events.map(e=>e.failed),[undefined,false,true,undefined]);
 });
