@@ -663,11 +663,11 @@
           "."
         ],
         [
-          "Whether the adjudicator makes findings more precise depends on how findings that are real but not the planted fault are counted: one way, ",
+          "Whether the adjudicator makes findings more precise depends on how findings that are real but not the planted fault are counted: counted as real, ",
           {
             "quote": "adjudication adds almost no precision (REFUTED)"
           },
-          "; the other way the gain is large but too uneven."
+          "; left out, the gain is large but too uneven."
         ],
         [
           "The run needed a string of dated amendments, and the lesson that cost the most is that ",
@@ -677,7 +677,7 @@
           "."
         ]
       ],
-      "why": "A frozen plan protects a result only as far as it already says what happens when an engine runs out of quota, crashes or reads its own files; ours had to rule on all three during the run.",
+      "why": "A frozen plan protects a result only as far as it already says what happens when an engine runs out of quota, crashes or reads its own files; ours had to rule on each of these during the run.",
       "limit": [
         {
           "quote": "Not publicly pre-registered"
