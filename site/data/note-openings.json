@@ -678,7 +678,7 @@
         ]
       ],
       "why": "A frozen plan protects a result only as far as it already says what happens when an engine runs out of quota, crashes or reads its own files; ours had to rule on each of these during the run.",
-      "limit": "We wrote the plan down and froze it privately before the run, but published it only with the results, so a reader cannot check that it came first; and every fault in the corpus had already been caught by someone."
+      "limit": "We wrote the plan down and froze it privately before the run, but published it only with the results, so a reader cannot check that it came before the data; and every fault in the corpus had already been caught by someone."
     },
     "journal/publish-latency-results.html": {
       "short": "How long after a pull request is merged to main does the public site serve it? About a quarter of an hour in the typical case, close to what the team had said, but a change whose own publish run did not finish waited for a later deployment.",
