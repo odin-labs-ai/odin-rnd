@@ -389,6 +389,7 @@
       "S2 engines": "3 engines x 3 repeats x 66 chunks = 594",
       "S2 adjudicator": "3 x 66 = 198",
       "S3": "3 repeats x 41 diff-mode subjects = 123",
+      "canaries": "about 10",
       "raters": "735 rated batches x 3 raters = 2205",
       "total": "about 3328, plus re-runs"
     },

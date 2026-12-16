@@ -7,7 +7,7 @@
     "title": "Do review stages with different roles catch different faults?"
   },
   "preregistration": "experiments/planted-fault-replay/preregistration.json",
-  "preregistrationSha256": "70b8944aa70a730dd12322ebe35b3182f41ab24bf72ba15702b6a9c3ccab5b92",
+  "preregistrationSha256": "651a5270be346e7ef7a6c8331ca611f521b1771e255292e0c089560c2b9059c2",
   "producedBy": {
     "command": "the replay runner's --score command at drop level D3, run once, under preregistration v9 and amendment 13",
     "writtenAt": "2026-12-16T08:59Z",
@@ -33,7 +33,7 @@
     "subjects": "the 50 subjects left after D1 (40 diff-mode, 10 tree-mode)"
   },
   "spend": {
-    "source": "the stdout summary of each run and rate pass (attemptsTotal, usdTotal); --score itself carries no spend",
+    "source": "the stdout summary of each run and rate pass (attemptsTotal, usdTotal); quotaRefusals and attemptsWithoutQuotaRefusals are counted from the run's stage and rater ledgers; --score itself carries no spend",
     "attempts": 3398,
     "attemptCap": 4000,
     "usd": 291.33,
@@ -71,6 +71,15 @@
         "usdThisPass": 1.74
       }
     ],
+    "quotaRefusals": {
+      "stage": 116,
+      "rater": 858
+    },
+    "attemptsWithoutQuotaRefusals": 2424,
+    "attemptsNote": "attempts counts every engine attempt the caps counted, including the quota refusals (each refused call or batch twice) that rulings R-M and R-P say are not attempts. attemptsWithoutQuotaRefusals is 758 stage calls, 1,658 rater batches and 8 re-runs of rater attempts that returned no label. Counting the refusals made the attempt cap stricter, not looser; the safety-flag scan covers every counted attempt.",
+    "usdUnrounded": 291.3300052,
+    "usdPassSum": 291.34,
+    "rounding": "usd is usdUnrounded, the run total, rounded to the cent. Each usdThisPass is rounded to the cent on its own, so they sum to usdPassSum.",
     "costBasis": "Ruling R-G: an engine that reports its own cost is charged that cost; engine C from its reported usage at the live price table of amendment 01; engine D from its token total at its output rate, as an upper bound. Engines A and B run on flat subscriptions and are charged their marginal USD 0, so the USD figure understates their real cost; the attempt cap is what binds them."
   },
   "notInScoreOutput": [
