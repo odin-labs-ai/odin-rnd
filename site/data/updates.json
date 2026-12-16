@@ -157,7 +157,7 @@
       "key": "exp-026-preregistration",
       "experiment": "EXP 026",
       "title": "Do review stages with different roles catch different faults?",
-      "kind": "Pre-registered",
+      "kind": "Registered privately",
       "text": "The question and how it will be scored were frozen privately as hashed files before any counted call, and published here only with the results, after the run: not a public pre-registration. The public record is an edition of those files and lists their sha256 values as commitments.",
       "href": "journal/planted-fault-replay-results.html",
       "source": "data/planted-fault-replay/preregistration.json",
