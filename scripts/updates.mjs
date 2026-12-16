@@ -60,10 +60,12 @@ export function firstCommitDay(file, cwd = process.cwd()) {
 
 // The Pre-registered line says the plan was published before any counted run. That is not true of every record:
 // EXP 023's plan was committed before its capture was fetched but published, in a pull request, only after it, and the
-// capture reads pull requests that already existed. Such a record gets its own line here; the frozen record itself is not edited.
+// capture reads pull requests that already existed. EXP 026's plan was frozen privately and published only after its
+// run. Such a record gets its own line here; the frozen record itself is not edited.
 // Only an entry's date is frozen (buildFeed), so this text can be corrected without moving any published date.
 export const PREREG_TEXT = new Map([
   ['EXP 023', 'The question and how it will be scored were committed before the counted capture was fetched, and published in a pull request opened about eleven minutes after it; the capture is a retrospective read of pull requests that already existed.'],
+  ['EXP 026', 'The question and how it will be scored were frozen privately as hashed files before any counted call, and published here only with the results, after the run: not a public pre-registration. The public record is an edition of those files and lists their sha256 values as commitments.'],
 ]);
 
 // An amendment's or erratum's line is its own title, except where a frozen title overstates what the record says.

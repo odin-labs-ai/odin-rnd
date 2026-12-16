@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 026",
+  "amendment": "07",
+  "title": "Amendment 07: S5 on a real CI-equivalent build, S4-BIND adjudicated, cost basis closed; NO-GO pending dry-run rulings",
+  "date": "2026-12-14",
+  "writtenAt": "2026-12-14T23:11:03Z",
+  "amends": {
+    "preregistration": "experiments/planted-fault-replay/preregistration.json",
+    "preregistrationSha256": "916f115374c22526feb7f8b854e228c035542266fa87235e609437331da2d93f",
+    "privatePlanVersion": "v9",
+    "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
+  },
+  "privateAmendmentSha256": "4085433b31017ccb6ae59b14253f9ac9b133c74445077707f5c04e2f7c084892",
+  "go": false,
+  "timing": "before any stage call",
+  "why": "S5 had never run on a real build. Under R-H it now does. S4-BIND FAILs on the frozen ref with four unbound Lab 05 anchors, which turned out to be a true positive, and S5-C1b is INCONCLUSIVE there because the page it checks does not exist at that ref; each needed a ruling.",
+  "changes": [
+    "Rulings R-G and R-H recorded."
+  ],
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Rulings are quoted from it; text in square brackets replaces a product name, a path or an internal name. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+  "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
+  "rulings": {
+    "R-G": "Cost basis: an engine that reports its own cost is charged that cost; [engine C] is priced from its reported usage at the amendment-01 live price table; [engine D] is priced from its token total at [its model's] output rate as an upper bound; [engines A and B] run on flat subscriptions and are charged their marginal USD 0, with usage recorded for re-pricing, so the 4,000-call cap is what binds them.",
+    "R-H": "Build environment: S5 builds run on an org host in a CI-equivalent environment, reproducing the subject repository's own CI steps (including its witness/generator-input regeneration step, exactly as its workflow runs it) before scripts/build.mjs. This replicates CI; it never edits subject content, and every regenerated file is hashed and recorded per subject."
+  }
+}

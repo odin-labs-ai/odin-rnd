@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 026",
+  "amendment": "03",
+  "title": "Amendment 03: three more contamination sources in engine A's environment closed; still NO-GO",
+  "date": "2026-12-14",
+  "writtenAt": "2026-12-14T14:46:56Z",
+  "amends": {
+    "preregistration": "experiments/planted-fault-replay/preregistration.json",
+    "preregistrationSha256": "916f115374c22526feb7f8b854e228c035542266fa87235e609437331da2d93f",
+    "privatePlanVersion": "v6",
+    "privatePlanSha256": "ee1a3e276cc302fc0e199728ad8a7ed42732344a0fa2e7080ac6e60f075d193f"
+  },
+  "privateAmendmentSha256": "114ae04f47aa97ef3247c6dba07c68048f3b41abe2598ab6bc0f88a8d4a54505",
+  "go": false,
+  "timing": "before any stage call",
+  "why": "A blind critic of amendment 02 named three remaining contamination sources in engine A's environment. This amendment closes them and records the third canary; engine A still failed, because its read-only sandbox could still read the host.",
+  "changes": [
+    "Engine A environment changed again; canary 03 run."
+  ],
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Rulings are quoted from it; text in square brackets replaces a product name, a path or an internal name. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+  "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment."
+}

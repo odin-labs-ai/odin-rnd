@@ -50,6 +50,22 @@ export const copies = [
   { id: 'EXP 023', record: 'experiments/record-lander-backlog/erratum-02.json', pin: 'experiments/record-lander-backlog/erratum-02.sha256', site: 'site/data/record-lander-backlog/erratum-02.json' },
   { id: 'EXP 023', record: 'experiments/record-lander-backlog/erratum-03.json', pin: 'experiments/record-lander-backlog/erratum-03.sha256', site: 'site/data/record-lander-backlog/erratum-03.json' },
   { id: 'EXP 023', record: 'experiments/record-lander-backlog/results.json', pin: null, site: 'site/data/record-lander-backlog/results.json' },
+  // EXP 026: registered privately as hash-frozen files and published after the run; these records are its public edition.
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/preregistration.json', pin: 'experiments/planted-fault-replay/preregistration.sha256', site: 'site/data/planted-fault-replay/preregistration.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-01.json', pin: 'experiments/planted-fault-replay/amendment-01.sha256', site: 'site/data/planted-fault-replay/amendment-01.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-02.json', pin: 'experiments/planted-fault-replay/amendment-02.sha256', site: 'site/data/planted-fault-replay/amendment-02.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-03.json', pin: 'experiments/planted-fault-replay/amendment-03.sha256', site: 'site/data/planted-fault-replay/amendment-03.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-04.json', pin: 'experiments/planted-fault-replay/amendment-04.sha256', site: 'site/data/planted-fault-replay/amendment-04.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-05.json', pin: 'experiments/planted-fault-replay/amendment-05.sha256', site: 'site/data/planted-fault-replay/amendment-05.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-06.json', pin: 'experiments/planted-fault-replay/amendment-06.sha256', site: 'site/data/planted-fault-replay/amendment-06.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-07.json', pin: 'experiments/planted-fault-replay/amendment-07.sha256', site: 'site/data/planted-fault-replay/amendment-07.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-08.json', pin: 'experiments/planted-fault-replay/amendment-08.sha256', site: 'site/data/planted-fault-replay/amendment-08.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-09.json', pin: 'experiments/planted-fault-replay/amendment-09.sha256', site: 'site/data/planted-fault-replay/amendment-09.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-10.json', pin: 'experiments/planted-fault-replay/amendment-10.sha256', site: 'site/data/planted-fault-replay/amendment-10.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-11.json', pin: 'experiments/planted-fault-replay/amendment-11.sha256', site: 'site/data/planted-fault-replay/amendment-11.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-12.json', pin: 'experiments/planted-fault-replay/amendment-12.sha256', site: 'site/data/planted-fault-replay/amendment-12.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-13.json', pin: 'experiments/planted-fault-replay/amendment-13.sha256', site: 'site/data/planted-fault-replay/amendment-13.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/results.json', pin: 'experiments/planted-fault-replay/results.sha256', site: 'site/data/planted-fault-replay/results.json' },
 ];
 
 /** The first token of a `sha256sum`-style pin file. */

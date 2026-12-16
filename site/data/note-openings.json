@@ -55,6 +55,11 @@
       "exp": "EXP 023",
       "plan": "data/record-lander-backlog/preregistration.json",
       "result": "journal/record-lander-backlog-results.html"
+    },
+    {
+      "exp": "EXP 026",
+      "plan": "data/planted-fault-replay/preregistration.json",
+      "result": "journal/planted-fault-replay-results.html"
     }
   ],
   "notes": {
@@ -640,6 +645,45 @@
       "glossary": {
         "nina": "nina"
       }
+    },
+    "journal/planted-fault-replay-results.html": {
+      "short": [
+        "Do AI review stages with different jobs find different faults? We replayed ours, blind, on faults some reviewer had already caught: ",
+        {
+          "quote": "Both hypotheses came out inconclusive under the rules we froze before the run"
+        },
+        "."
+      ],
+      "found": [
+        [
+          "The plan let a clear answer on different faults rest on the faults the original reviewers had seen and missed, and ",
+          {
+            "quote": "no stage caught either of them"
+          },
+          "."
+        ],
+        [
+          "Whether the adjudicator makes findings more precise depends on how findings that are real but not the planted fault are counted: one way, ",
+          {
+            "quote": "adjudication adds almost no precision (REFUTED)"
+          },
+          "; the other way the gain is large but too uneven."
+        ],
+        [
+          "The run needed a string of dated amendments, and the lesson that cost the most is that ",
+          {
+            "quote": "Quota outages are the real threat to a frozen plan"
+          },
+          "."
+        ]
+      ],
+      "why": "A frozen plan protects a result only as far as it already says what happens when an engine runs out of quota, crashes or reads its own files; ours had to rule on all three during the run.",
+      "limit": [
+        {
+          "quote": "Not publicly pre-registered"
+        },
+        ": the plan was frozen privately and published with its results, and every fault in the corpus had already been caught by someone."
+      ]
     },
     "journal/publish-latency-results.html": {
       "short": "How long after a pull request is merged to main does the public site serve it? About a quarter of an hour in the typical case, close to what the team had said, but a change whose own publish run did not finish waited for a later deployment.",

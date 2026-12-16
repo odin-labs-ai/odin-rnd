@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 026",
+  "amendment": "02",
+  "title": "Amendment 02: engine A's environment changed to remove the host-file leak; still NO-GO",
+  "date": "2026-12-14",
+  "writtenAt": "2026-12-14T13:58:09Z",
+  "amends": {
+    "preregistration": "experiments/planted-fault-replay/preregistration.json",
+    "preregistrationSha256": "916f115374c22526feb7f8b854e228c035542266fa87235e609437331da2d93f",
+    "privatePlanVersion": "v6",
+    "privatePlanSha256": "ee1a3e276cc302fc0e199728ad8a7ed42732344a0fa2e7080ac6e60f075d193f"
+  },
+  "privateAmendmentSha256": "f71add536ef58acc569ac9ce1c7d8ad13adefaf7ffaa7093c28949185516457e",
+  "go": false,
+  "timing": "before any stage call",
+  "why": "Amendment 01 found engine A echoing a host instruction file. This amendment records the change to engine A's execution environment that removes it, the second canary run under it, and the settled readings of the roles amendment 01 left as NEEDS-REVIEW.",
+  "changes": [
+    "Engine A environment changed; canary 02 run.",
+    "No hypothesis, rule, threshold, corpus, prompt, drop order or cap changed."
+  ],
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Rulings are quoted from it; text in square brackets replaces a product name, a path or an internal name. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+  "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment."
+}

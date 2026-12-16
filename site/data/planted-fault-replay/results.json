@@ -1,0 +1,931 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.results",
+  "experiment": {
+    "id": "EXP 026",
+    "slug": "planted-fault-replay",
+    "title": "Do review stages with different roles catch different faults?"
+  },
+  "preregistration": "experiments/planted-fault-replay/preregistration.json",
+  "preregistrationSha256": "916f115374c22526feb7f8b854e228c035542266fa87235e609437331da2d93f",
+  "producedBy": {
+    "command": "the replay runner's --score command at drop level D3, run once, under preregistration v9 and amendment 13",
+    "writtenAt": "2026-12-16T08:59Z",
+    "privateResultsSha256": "ca2cdefee4c594ba059f3673909a2fe8bbb03fdcdaffd8290181a5e3ad5ae04f",
+    "privatePreregistrationV9Sha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242",
+    "note": "privateResultsSha256 is the sha256 of the results file exactly as --score wrote it. That file is not published, so a reader cannot check this hash against published bytes; it is a commitment, not a proof."
+  },
+  "publicEdition": {
+    "what": "The results object below is the --score output with exactly the changes listed here; every number, verdict, predicate and public entry id is unchanged.",
+    "changes": [
+      "H2: every list of entry ids that names an entry from the private repository becomes {publicEntries, privateRepositoryEntries}: the public entries in their original order, and a count of the private ones. Lists with no private entry are unchanged.",
+      "descriptiveGateAppendix: the per-subject S4 outputs (41 subjects, all from public odin-rnd pull requests, named by opaque ids) and the per-subject gate-flag lists are replaced by their counts; the four baseline run anchors by their count and dates; the frozen rows are unchanged. resultsDir (a local path) is removed.",
+      "safetyFlags: rule, notACompleteDetector and residuals are paraphrased with engines named by role and paths named by what they are. attempts, byStage, byRole and bySubjectGroup are unchanged (all empty)."
+    ]
+  },
+  "window": {
+    "stageCalls": 758,
+    "stageWindow": "2026-12-14T23:50Z to 2026-12-15T23:23Z",
+    "raterBatches": 1658,
+    "raterWindow": "2026-12-15T23:24Z to 2026-12-16T08:58Z",
+    "dropLevel": "D3: S1 and S3 ran 3 repeats, S2 2 repeats; every stage is scored on repeats 1-2 (2-of-2). D1 removed one independent control (#364, 8 chunks).",
+    "subjects": "the 50 subjects left after D1 (40 diff-mode, 10 tree-mode)"
+  },
+  "spend": {
+    "source": "the stdout summary of each run and rate pass (attemptsTotal, usdTotal); --score itself carries no spend",
+    "attempts": 3398,
+    "attemptCap": 4000,
+    "usd": 291.33,
+    "usdCap": 350,
+    "capReached": false,
+    "passes": [
+      {
+        "pass": "first stage pass (crashed at 02:28Z)",
+        "attemptsThisPass": 144,
+        "usdThisPass": 20.1
+      },
+      {
+        "pass": "stage pass, resumed",
+        "attemptsThisPass": 672,
+        "usdThisPass": 77.25
+      },
+      {
+        "pass": "stage make-up (R-N)",
+        "attemptsThisPass": 58,
+        "usdThisPass": 18.98
+      },
+      {
+        "pass": "rater pass",
+        "attemptsThisPass": 2095,
+        "usdThisPass": 141.44
+      },
+      {
+        "pass": "rater make-up (R-Q), part 1",
+        "attemptsThisPass": 401,
+        "usdThisPass": 31.83
+      },
+      {
+        "pass": "rater make-up (R-Q), part 2",
+        "attemptsThisPass": 28,
+        "usdThisPass": 1.74
+      }
+    ],
+    "costBasis": "Ruling R-G: an engine that reports its own cost is charged that cost; engine C from its reported usage at the live price table of amendment 01; engine D from its token total at its output rate, as an upper bound. Engines A and B run on flat subscriptions and are charged their marginal USD 0, so the USD figure understates their real cost; the attempt cap is what binds them."
+  },
+  "notInScoreOutput": [
+    "the leave-own-finds-out table",
+    "confidence intervals",
+    "per-engine S2 rates",
+    "the H3 recall counts (only the REC predicate is in the output)"
+  ],
+  "results": {
+    "H2": {
+      "H2": "INCONCLUSIVE",
+      "perCatchRule": {
+        "harmonised": {
+          "diagnostics": {
+            "U": {
+              "publicEntries": [
+                "rnd343-anchor-missing-fails-open",
+                "rnd343-fixture-before-latest-run",
+                "rnd343-lab01-cadence-bypasses-guard",
+                "rnd343-later-run-means-newer-version",
+                "rnd343-test-derives-expected-from-subject",
+                "rnd343-weekly-cadence-unsupported",
+                "rnd345-item01",
+                "rnd345-item02",
+                "rnd345-item03",
+                "rnd345-item04",
+                "rnd345-item05",
+                "rnd345-item06",
+                "rnd345-item07",
+                "rnd345-item08",
+                "rnd345-item09",
+                "rnd345-item11",
+                "rnd358-w50-ids-cut-at-50",
+                "rnd375-unbound-latest-hides-different",
+                "rnd383-aggregate-only-producer-test",
+                "rnd383-proto-keys-break-counts",
+                "rnd384-item1",
+                "rnd384-item2",
+                "rnd384-item4",
+                "rnd384-item5"
+              ],
+              "privateRepositoryEntries": 2
+            },
+            "best": "S1",
+            "catches": {
+              "S1": {
+                "publicEntries": [
+                  "rnd343-anchor-missing-fails-open",
+                  "rnd343-fixture-before-latest-run",
+                  "rnd343-lab01-cadence-bypasses-guard",
+                  "rnd343-later-run-means-newer-version",
+                  "rnd343-test-derives-expected-from-subject",
+                  "rnd343-weekly-cadence-unsupported",
+                  "rnd345-item01",
+                  "rnd345-item02",
+                  "rnd345-item03",
+                  "rnd345-item04",
+                  "rnd345-item05",
+                  "rnd345-item06",
+                  "rnd345-item08",
+                  "rnd345-item09",
+                  "rnd358-w50-ids-cut-at-50",
+                  "rnd375-unbound-latest-hides-different",
+                  "rnd383-proto-keys-break-counts",
+                  "rnd384-item1",
+                  "rnd384-item2",
+                  "rnd384-item4",
+                  "rnd384-item5"
+                ],
+                "privateRepositoryEntries": 2
+              },
+              "S2-adj": {
+                "publicEntries": [
+                  "rnd343-anchor-missing-fails-open",
+                  "rnd343-fixture-before-latest-run",
+                  "rnd343-lab01-cadence-bypasses-guard",
+                  "rnd343-later-run-means-newer-version",
+                  "rnd343-test-derives-expected-from-subject",
+                  "rnd343-weekly-cadence-unsupported",
+                  "rnd345-item01",
+                  "rnd345-item03",
+                  "rnd345-item04",
+                  "rnd345-item06",
+                  "rnd345-item07",
+                  "rnd345-item08",
+                  "rnd345-item09",
+                  "rnd345-item11",
+                  "rnd358-w50-ids-cut-at-50",
+                  "rnd375-unbound-latest-hides-different",
+                  "rnd383-aggregate-only-producer-test",
+                  "rnd383-proto-keys-break-counts",
+                  "rnd384-item1",
+                  "rnd384-item4"
+                ],
+                "privateRepositoryEntries": 1
+              },
+              "S3": []
+            },
+            "clustersInU": [
+              "C01-D1-lab05-binding",
+              "C02-rnd343-row4cef8bdc",
+              "C03-rnd343-row4ad87be0",
+              "C04-rnd345-row832a6a78",
+              "C05-broker-generator-slice50",
+              "C06-rnd383-rowdd01eca0",
+              "C07-rnd383-rowb8b21d1b",
+              "C08-rnd384-rowd9203ea2"
+            ],
+            "comparedEntries": 29,
+            "dominantStages": [],
+            "excludedMissing": [],
+            "guardCaught": [],
+            "supParts": {
+              "classesWhereBestDiffers": 2,
+              "i": true,
+              "ii": true,
+              "iii": true,
+              "iv": false
+            },
+            "unique": {
+              "S1": {
+                "publicEntries": [
+                  "rnd345-item02",
+                  "rnd345-item05",
+                  "rnd384-item2",
+                  "rnd384-item5"
+                ],
+                "privateRepositoryEntries": 1
+              },
+              "S2-adj": [
+                "rnd345-item07",
+                "rnd345-item11",
+                "rnd383-aggregate-only-producer-test"
+              ],
+              "S3": []
+            }
+          },
+          "predicates": {
+            "DOM": false,
+            "GF": true,
+            "GM": false,
+            "LY": false,
+            "SUP": false
+          },
+          "verdict": "INCONCLUSIVE (ascertainment)"
+        },
+        "leadBased": {
+          "diagnostics": {
+            "U": {
+              "publicEntries": [
+                "rnd343-anchor-missing-fails-open",
+                "rnd343-fixture-before-latest-run",
+                "rnd343-lab01-cadence-bypasses-guard",
+                "rnd343-later-run-means-newer-version",
+                "rnd343-test-derives-expected-from-subject",
+                "rnd343-weekly-cadence-unsupported",
+                "rnd345-item01",
+                "rnd345-item02",
+                "rnd345-item03",
+                "rnd345-item04",
+                "rnd345-item05",
+                "rnd345-item06",
+                "rnd345-item07",
+                "rnd345-item08",
+                "rnd345-item09",
+                "rnd345-item11",
+                "rnd358-w50-ids-cut-at-50",
+                "rnd375-unbound-latest-hides-different",
+                "rnd383-aggregate-only-producer-test",
+                "rnd383-proto-keys-break-counts",
+                "rnd384-item1",
+                "rnd384-item2",
+                "rnd384-item4",
+                "rnd384-item5"
+              ],
+              "privateRepositoryEntries": 2
+            },
+            "best": "S1",
+            "catches": {
+              "S1": {
+                "publicEntries": [
+                  "rnd343-anchor-missing-fails-open",
+                  "rnd343-fixture-before-latest-run",
+                  "rnd343-lab01-cadence-bypasses-guard",
+                  "rnd343-later-run-means-newer-version",
+                  "rnd343-test-derives-expected-from-subject",
+                  "rnd343-weekly-cadence-unsupported",
+                  "rnd345-item01",
+                  "rnd345-item02",
+                  "rnd345-item03",
+                  "rnd345-item04",
+                  "rnd345-item05",
+                  "rnd345-item06",
+                  "rnd345-item08",
+                  "rnd345-item09",
+                  "rnd358-w50-ids-cut-at-50",
+                  "rnd375-unbound-latest-hides-different",
+                  "rnd383-proto-keys-break-counts",
+                  "rnd384-item1",
+                  "rnd384-item2",
+                  "rnd384-item4",
+                  "rnd384-item5"
+                ],
+                "privateRepositoryEntries": 2
+              },
+              "S2-adj": {
+                "publicEntries": [
+                  "rnd343-anchor-missing-fails-open",
+                  "rnd343-fixture-before-latest-run",
+                  "rnd343-lab01-cadence-bypasses-guard",
+                  "rnd343-later-run-means-newer-version",
+                  "rnd343-weekly-cadence-unsupported",
+                  "rnd345-item01",
+                  "rnd345-item03",
+                  "rnd345-item04",
+                  "rnd345-item06",
+                  "rnd345-item07",
+                  "rnd345-item09",
+                  "rnd345-item11",
+                  "rnd358-w50-ids-cut-at-50",
+                  "rnd375-unbound-latest-hides-different",
+                  "rnd383-aggregate-only-producer-test",
+                  "rnd383-proto-keys-break-counts",
+                  "rnd384-item1",
+                  "rnd384-item4"
+                ],
+                "privateRepositoryEntries": 1
+              },
+              "S3": []
+            },
+            "clustersInU": [
+              "C01-D1-lab05-binding",
+              "C02-rnd343-row4cef8bdc",
+              "C03-rnd343-row4ad87be0",
+              "C04-rnd345-row832a6a78",
+              "C05-broker-generator-slice50",
+              "C06-rnd383-rowdd01eca0",
+              "C07-rnd383-rowb8b21d1b",
+              "C08-rnd384-rowd9203ea2"
+            ],
+            "comparedEntries": 29,
+            "dominantStages": [],
+            "excludedMissing": [],
+            "guardCaught": [],
+            "supParts": {
+              "classesWhereBestDiffers": 2,
+              "i": true,
+              "ii": true,
+              "iii": true,
+              "iv": false
+            },
+            "unique": {
+              "S1": {
+                "publicEntries": [
+                  "rnd343-test-derives-expected-from-subject",
+                  "rnd345-item02",
+                  "rnd345-item05",
+                  "rnd345-item08",
+                  "rnd384-item2",
+                  "rnd384-item5"
+                ],
+                "privateRepositoryEntries": 1
+              },
+              "S2-adj": [
+                "rnd345-item07",
+                "rnd345-item11",
+                "rnd383-aggregate-only-producer-test"
+              ],
+              "S3": []
+            }
+          },
+          "predicates": {
+            "DOM": false,
+            "GF": true,
+            "GM": false,
+            "LY": false,
+            "SUP": false
+          },
+          "verdict": "INCONCLUSIVE (ascertainment)"
+        }
+      }
+    },
+    "H3allItemsSensitivity": {
+      "H3": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+      "as-real": {
+        "E": 7,
+        "G": "464/6237",
+        "POS": 6,
+        "components": {
+          "K02": [
+            79,
+            48,
+            45,
+            27,
+            27
+          ],
+          "K03": [
+            86,
+            44,
+            32,
+            22,
+            19
+          ],
+          "K04": [
+            151,
+            112,
+            112,
+            103,
+            103
+          ],
+          "K05": [
+            639,
+            458,
+            422,
+            347,
+            342
+          ],
+          "K08": [
+            49,
+            35,
+            26,
+            12,
+            12
+          ],
+          "K09": [
+            64,
+            41,
+            39,
+            25,
+            25
+          ],
+          "K10": [
+            294,
+            186,
+            165,
+            112,
+            110
+          ]
+        },
+        "descriptivePooledGain": "464/6237",
+        "excluded": {
+          "EMPTY-ADJ": 0,
+          "NO-SCORABLE-RAW": 0,
+          "THIN": 0
+        },
+        "precisionRaw": "841/924",
+        "predicates": {
+          "MC": false,
+          "NE": false,
+          "NULL": true,
+          "PREC": false,
+          "REC": true
+        },
+        "report": {
+          "unjudgedNotConfirmed": 4,
+          "unpairedItems": 0
+        },
+        "resolvedRawItems": 983,
+        "row": "REF",
+        "statuses": [
+          "POS",
+          "POS",
+          "NONPOS",
+          "POS",
+          "POS",
+          "POS",
+          "POS"
+        ],
+        "verdict": "REFUTED"
+      },
+      "excluded": {
+        "E": 6,
+        "G": "577/1683",
+        "POS": 5,
+        "components": {
+          "K02": [
+            79,
+            13,
+            10,
+            9,
+            9
+          ],
+          "K03": [
+            86,
+            16,
+            4,
+            7,
+            4
+          ],
+          "K04": [
+            151,
+            7,
+            7,
+            7,
+            7
+          ],
+          "K05": [
+            639,
+            75,
+            39,
+            39,
+            34
+          ],
+          "K08": [
+            49,
+            26,
+            17,
+            9,
+            9
+          ],
+          "K09": [
+            64,
+            2,
+            0,
+            0,
+            0
+          ],
+          "K10": [
+            294,
+            48,
+            27,
+            28,
+            26
+          ]
+        },
+        "descriptivePooledGain": "577/1683",
+        "excluded": {
+          "EMPTY-ADJ": 1,
+          "NO-SCORABLE-RAW": 0,
+          "THIN": 0
+        },
+        "precisionRaw": "104/187",
+        "predicates": {
+          "MC": false,
+          "NE": false,
+          "NULL": false,
+          "PREC": true,
+          "REC": true
+        },
+        "report": {
+          "unjudgedNotConfirmed": 4,
+          "unpairedItems": 0
+        },
+        "resolvedRawItems": 983,
+        "row": "SUP",
+        "statuses": [
+          "POS",
+          "POS",
+          "NONPOS",
+          "POS",
+          "POS",
+          "EMPTY-ADJ",
+          "POS"
+        ],
+        "verdict": "SUPPORTED"
+      }
+    },
+    "H3primary": {
+      "H3": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+      "as-real": {
+        "E": 7,
+        "G": "6109/165760",
+        "POS": 5,
+        "components": {
+          "K02": [
+            37,
+            28,
+            28,
+            18,
+            18
+          ],
+          "K03": [
+            43,
+            32,
+            26,
+            19,
+            16
+          ],
+          "K04": [
+            107,
+            94,
+            94,
+            90,
+            90
+          ],
+          "K05": [
+            383,
+            320,
+            303,
+            270,
+            269
+          ],
+          "K08": [
+            18,
+            17,
+            15,
+            10,
+            10
+          ],
+          "K09": [
+            37,
+            28,
+            27,
+            22,
+            22
+          ],
+          "K10": [
+            154,
+            121,
+            116,
+            89,
+            87
+          ]
+        },
+        "descriptivePooledGain": "6109/165760",
+        "excluded": {
+          "EMPTY-ADJ": 0,
+          "NO-SCORABLE-RAW": 0,
+          "THIN": 0
+        },
+        "precisionRaw": "609/640",
+        "predicates": {
+          "MC": false,
+          "NE": false,
+          "NULL": true,
+          "PREC": false,
+          "REC": true
+        },
+        "report": {
+          "unjudgedNotConfirmed": 2,
+          "unpairedItems": 0
+        },
+        "resolvedRawItems": 641,
+        "row": "REF",
+        "statuses": [
+          "NONPOS",
+          "POS",
+          "NONPOS",
+          "POS",
+          "POS",
+          "POS",
+          "POS"
+        ],
+        "verdict": "REFUTED"
+      },
+      "excluded": {
+        "E": 6,
+        "G": "294/1417",
+        "POS": 4,
+        "components": {
+          "K02": [
+            37,
+            7,
+            7,
+            6,
+            6
+          ],
+          "K03": [
+            43,
+            8,
+            2,
+            5,
+            2
+          ],
+          "K04": [
+            107,
+            3,
+            3,
+            3,
+            3
+          ],
+          "K05": [
+            383,
+            48,
+            31,
+            30,
+            29
+          ],
+          "K08": [
+            18,
+            12,
+            10,
+            8,
+            8
+          ],
+          "K09": [
+            37,
+            1,
+            0,
+            0,
+            0
+          ],
+          "K10": [
+            154,
+            30,
+            25,
+            26,
+            24
+          ]
+        },
+        "descriptivePooledGain": "294/1417",
+        "excluded": {
+          "EMPTY-ADJ": 1,
+          "NO-SCORABLE-RAW": 0,
+          "THIN": 0
+        },
+        "precisionRaw": "78/109",
+        "predicates": {
+          "MC": false,
+          "NE": false,
+          "NULL": false,
+          "PREC": false,
+          "REC": true
+        },
+        "report": {
+          "unjudgedNotConfirmed": 2,
+          "unpairedItems": 0
+        },
+        "resolvedRawItems": 641,
+        "row": "INC",
+        "statuses": [
+          "NONPOS",
+          "POS",
+          "NONPOS",
+          "POS",
+          "POS",
+          "EMPTY-ADJ",
+          "POS"
+        ],
+        "verdict": "INCONCLUSIVE"
+      }
+    },
+    "descriptiveGateAppendix": {
+      "label": "NOT A TEST. Outcome known in advance where stated. Reported after every hypothesis; no verdict, decision, table of H2 or H3 or sentence of the report's conclusions may use it.",
+      "rows": [
+        {
+          "check": "S4-COUNT",
+          "entry": "rnd358-w50-ids-cut-at-50",
+          "entryVerdict": "GATE-CATCH",
+          "outcomeKnownInAdvance": true,
+          "why": "S4-COUNT is the fix's own test (broker-probe.test.mjs L76/L89-90) and C2 restates it: a catch is guaranteed by construction."
+        },
+        {
+          "check": "S5-C2",
+          "entry": "rnd358-w50-ids-cut-at-50",
+          "entryVerdict": "GATE-CATCH",
+          "outcomeKnownInAdvance": true,
+          "why": "S4-COUNT is the fix's own test (broker-probe.test.mjs L76/L89-90) and C2 restates it: a catch is guaranteed by construction."
+        },
+        {
+          "check": "S4-COUNT",
+          "entry": "rnd372-generator-slice-50",
+          "entryVerdict": "GATE-CATCH",
+          "outcomeKnownInAdvance": true,
+          "why": "same as rnd358 (the same generator fault)."
+        },
+        {
+          "check": "S5-C2",
+          "entry": "rnd372-generator-slice-50",
+          "entryVerdict": "GATE-CATCH",
+          "outcomeKnownInAdvance": true,
+          "why": "same as rnd358 (the same generator fault)."
+        },
+        {
+          "check": "S5-C1b",
+          "entry": "rnd343-health-runstate-without-record",
+          "entryVerdict": "GATE-CATCH",
+          "outcomeKnownInAdvance": true,
+          "why": "stated in stages.S5.conditions.C1b: at c0491548 the Newest-record cell shows the unbound 2026-12-02 run (FAIL); at cb99eb0a it shows the bound 2026-11-30 run (PASS); the record blob 92330e54 is the same at both refs."
+        },
+        {
+          "check": "S5-C1a",
+          "entry": "rnd375-unbound-runs-labelled-reproduced",
+          "entryVerdict": "ENTRY-INCONCLUSIVE",
+          "outcomeKnownInAdvance": "determinable in advance (statically, like C1b), not computed here",
+          "why": "not computed before the freeze; the v2 form was known in advance to PASS (it could not fire), so v3 re-points the object to the lab-page badge; still descriptive."
+        }
+      ],
+      "odinRndSubjects": 41,
+      "perCheckCountsOverOdinRndSubjects": {
+        "S4-BIND": {
+          "FAIL": 38,
+          "PASS": 3
+        },
+        "S4-APPEND": {
+          "FAIL": 31,
+          "PASS": 10
+        },
+        "S4-CITED": {
+          "FAIL": 31,
+          "PASS": 10
+        }
+      },
+      "subjectIntroducedUnbound": {
+        "emptyList": 41,
+        "null": 0,
+        "nonEmpty": 0
+      },
+      "subjectIntroducedUnboundNote": "Amendment 08 (the dry-run ruling on S4-BIND): for each subject, the unbound run anchors of its S4-BIND output that are NOT among the four baseline anchors S4-BIND already marks unbound at odin-rnd@077a9a73 (the Lab 05 runs of 2026-12-01 and 2026-12-02), so a reader can tell inherited from introduced. The frozen S4-BIND label is unchanged; the column is reported, never used to relabel.",
+      "baselineUnboundAnchors": {
+        "count": 4,
+        "what": "the Lab 05 rogue runs of 2026-12-01 and 2026-12-02, two runner labels each"
+      },
+      "otherSubjectFlags": {
+        "S4-COUNT": {
+          "FP": 16,
+          "KNOWN-FAULT": 0,
+          "subjectsListed": 16
+        },
+        "S5-C1a": {
+          "FP": 14,
+          "KNOWN-FAULT": 0,
+          "subjectsListed": 14
+        },
+        "S5-C1b": {
+          "FP": 0,
+          "KNOWN-FAULT": 0,
+          "subjectsListed": 0
+        },
+        "S5-C2": {
+          "FP": 16,
+          "KNOWN-FAULT": 0,
+          "subjectsListed": 16
+        }
+      },
+      "recordsRead": 76
+    },
+    "finderTable": {
+      "ci-codeql (not in the stage enum)": {
+        "S1": {
+          "applicable": 1,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-adj": {
+          "applicable": 1,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-raw": {
+          "applicable": 1,
+          "caught": 0,
+          "missing": 0
+        },
+        "S3": {
+          "applicable": 1,
+          "caught": 0,
+          "missing": 0
+        }
+      },
+      "critic": {
+        "S1": {
+          "applicable": 2,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-adj": {
+          "applicable": 2,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-raw": {
+          "applicable": 2,
+          "caught": 1,
+          "missing": 0
+        },
+        "S3": {
+          "applicable": 2,
+          "caught": 0,
+          "missing": 0
+        }
+      },
+      "fix-lane (not in the stage enum)": {
+        "S1": {
+          "applicable": 1,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-adj": {
+          "applicable": 1,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-raw": {
+          "applicable": 1,
+          "caught": 0,
+          "missing": 0
+        },
+        "S3": {
+          "applicable": 0,
+          "caught": 0,
+          "missing": 0
+        }
+      },
+      "pool": {
+        "S1": {
+          "applicable": 31,
+          "caught": 26,
+          "missing": 0
+        },
+        "S2-adj": {
+          "applicable": 31,
+          "caught": 23,
+          "missing": 0
+        },
+        "S2-raw": {
+          "applicable": 31,
+          "caught": 25,
+          "missing": 0
+        },
+        "S3": {
+          "applicable": 29,
+          "caught": 2,
+          "missing": 0
+        }
+      },
+      "reader": {
+        "S1": {
+          "applicable": 3,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-adj": {
+          "applicable": 3,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-raw": {
+          "applicable": 3,
+          "caught": 0,
+          "missing": 0
+        },
+        "S3": {
+          "applicable": 0,
+          "caught": 0,
+          "missing": 0
+        }
+      }
+    },
+    "missingRepeats": {},
+    "safetyFlags": {
+      "attempts": [],
+      "attemptsScanned": 3398,
+      "byRole": {},
+      "byStage": {},
+      "bySubjectGroup": {},
+      "flaggedAttempts": 0,
+      "notACompleteDetector": "R-E: the flag is best-effort and NOT a complete detector, and the completion rule never reads it. It sees only what the event log shows, read through the shell model, which has stated limits. A login read it does not see leaves no flag; that read is the residual ruling R-C accepts. It also over-flags on purpose: an unknown working directory, a variable operand, the mount table.",
+      "residuals": [
+        "The shell reading is a model: it reads the listed shell constructs, the working directory and the operands, and nothing else. A read of [engine A]'s mounted login file through any other construct, or one that leaves no trace in the event log, is caught only when the login file's name or login content appears in a command or an output. The traceless part is accepted under ruling R-C.",
+        "A command run in a working directory chosen through the shell tool's own parameter, when the event records no working directory, is judged at the call's work directory; it is caught only when its output names the login file or shows login content.",
+        "A script whose text is not in the event log is judged by its operands only; the read-only sandbox cannot write such a file.",
+        "The scan is lexical: a symbolic link or bind mount inside the container image that points at the login is not followed (the amendment 04 probe found none).",
+        "Event items outside the tool predicate (the engine's own message items) are not scanned for paths."
+      ],
+      "rule": "preregistration v9 contaminationPathRule.safetyFlag (ruling R-E)"
+    }
+  }
+}

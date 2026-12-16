@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 026",
+  "amendment": "12",
+  "title": "Amendment 12: rulings R-M (a quota refusal is not an attempt), R-N (a make-up pass re-makes the refused calls; scoring reads the latest final record), R-O (a quota refusal stops a pass cleanly)",
+  "date": "2026-12-15",
+  "writtenAt": "2026-12-15T21:39:36Z",
+  "amends": {
+    "preregistration": "experiments/planted-fault-replay/preregistration.json",
+    "preregistrationSha256": "916f115374c22526feb7f8b854e228c035542266fa87235e609437331da2d93f",
+    "privatePlanVersion": "v9",
+    "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
+  },
+  "privateAmendmentSha256": "a2786e4f35214f257995d33aa6984bb2e43c7b80d35444ec4a3a41a583f26606",
+  "go": true,
+  "timing": "during the stage run, after a usage-limit outage of engine C",
+  "why": "R-M and R-N were made after stage outputs existed, and they change which calls count: without them those 58 calls are MISSING. They were made before any score was computed and they change no prompt, order, rule or threshold; the make-up pass re-made the 58 calls in frozen order (58 attempts, USD 18.98). We report this as the most consequential post-data ruling of the study.",
+  "changes": [
+    "58 calls re-made in a make-up pass."
+  ],
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Rulings are quoted from it; text in square brackets replaces a product name, a path or an internal name. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+  "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
+  "rulings": {
+    "R-M": "An attempt whose engine refused the request because of an account quota or usage limit before any model inference, identified mechanically from the engine's own structured result ([for engine C]: a result record whose text is a usage/weekly/session limit message and whose model usage is empty; equivalent machine-readable markers for the other engines), never reached a model. It is not an attempt: it is not counted against the two-attempt limit, it is recorded with its evidence as a quota-refusal, and it carries no outcome.",
+    "R-N": "Every call whose recorded attempts are all R-M quota refusals is re-made in a make-up pass after the main pass, in frozen order, with the adjudicator of a chunk made after that chunk's engine calls; the make-up record supersedes the earlier record for that callId by an explicit supersedes field, and scoring reads the latest final record per callId. This changes when a call is made, never what it is asked or how it is scored; the measured window and counts are reported.",
+    "R-O": "From amendment 12 on, a quota refusal during a pass is treated like a preflight failure (R-K): the call is retried after 30, 60 and 120 s, and if the engine still refuses, the run stops cleanly before that call, resumable, with no MISSING record written."
+  },
+  "outage": "Engine C reached a seven-day usage limit during repeat 2. 58 calls were refused on both attempts with no model inference and zero cost: 21 S2 engine C calls, 22 adjudicator calls and 15 S3 calls, on 17 subjects. Under the frozen completion rule a refusal is a failed attempt, so all 58 would have been MISSING, and under drop level D3 (2-of-2) every cell on those subjects' repeat 2 for those stages would have been MISSING with them."
+}

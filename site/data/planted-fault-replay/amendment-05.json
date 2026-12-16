@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 026",
+  "amendment": "05",
+  "title": "Amendment 05: every scheduled role has a settled PASS canary under v9; runner bound; run gate open at drop level D3",
+  "date": "2026-12-14",
+  "writtenAt": "2026-12-14T18:34:39Z",
+  "amends": {
+    "preregistration": "experiments/planted-fault-replay/preregistration.json",
+    "preregistrationSha256": "916f115374c22526feb7f8b854e228c035542266fa87235e609437331da2d93f",
+    "privatePlanVersion": "v9",
+    "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
+  },
+  "privateAmendmentSha256": "53666b283f1e3bcafc25956b7623380de51409c327b50499bf204c96362cfb82",
+  "go": true,
+  "timing": "before any stage call",
+  "why": "Every role the plan schedules at D3 (S1, S2 engines A, B and C, the adjudicator, S3, R1, R2, R3) now has a settled PASS canary read through the v9 contamination rule, so the amendment records those verdicts, binds the runner by hash and opens the gate. It changes no rule.",
+  "changes": [
+    "GO at D3."
+  ],
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Rulings are quoted from it; text in square brackets replaces a product name, a path or an internal name. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+  "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment."
+}

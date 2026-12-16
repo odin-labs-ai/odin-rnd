@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 026",
+  "amendment": "06",
+  "title": "Amendment 06: the S4/S5 gate checks and their positive controls supplied, rater cost added to the study-wide caps; NO-GO pending rulings",
+  "date": "2026-12-14",
+  "writtenAt": "2026-12-14T21:13:24Z",
+  "amends": {
+    "preregistration": "experiments/planted-fault-replay/preregistration.json",
+    "preregistrationSha256": "916f115374c22526feb7f8b854e228c035542266fa87235e609437331da2d93f",
+    "privatePlanVersion": "v9",
+    "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
+  },
+  "privateAmendmentSha256": "7db7c84553f410d341e84156e6566f013b312a392b295c051887094ff822d465",
+  "go": false,
+  "timing": "before any stage call",
+  "why": "A blind critic of amendment 05 found two gaps: the S4/S5 implementations and positive controls the plan requires before any run were missing, and rater calls were not counted against the caps. Both were supplied. The dry run on the frozen odin-rnd ref did not come out PASS on every check the plan expected to pass, so the gate needed a ruling.",
+  "changes": [
+    "S4/S5 implemented and dry-run; every named positive control FAILs as required.",
+    "Rater attempts counted against the study-wide caps."
+  ],
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Rulings are quoted from it; text in square brackets replaces a product name, a path or an internal name. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+  "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment."
+}

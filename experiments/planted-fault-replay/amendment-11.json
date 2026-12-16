@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 026",
+  "amendment": "11",
+  "title": "Amendment 11: rulings R-J (a call directory with no engine started is not an attempt), R-K (a failed engine preflight is retried, then stops the run cleanly), R-L (S3 status from its one call)",
+  "date": "2026-12-15",
+  "writtenAt": "2026-12-15T12:30:34Z",
+  "amends": {
+    "preregistration": "experiments/planted-fault-replay/preregistration.json",
+    "preregistrationSha256": "916f115374c22526feb7f8b854e228c035542266fa87235e609437331da2d93f",
+    "privatePlanVersion": "v9",
+    "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
+  },
+  "privateAmendmentSha256": "a6cb4119da29f5cc9a4ea2df39db9aa751480cb4be957dca2d85582b4d004c2a",
+  "go": true,
+  "timing": "before the run resumed at 2026-12-15T12:52Z",
+  "why": "R-J lets the run resume without spending one of the orphaned call's two attempts on an engine that never ran. R-K turns the crash class into a clean, resumable stop. R-L fixes a runner defect that would have crashed scoring on multi-chunk subjects. None changes what a call is asked or how it is scored.",
+  "changes": [
+    "The run resumed at the orphaned call, attempt 1."
+  ],
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Rulings are quoted from it; text in square brackets replaces a product name, a path or an internal name. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+  "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
+  "rulings": {
+    "R-J": "A call dir whose attempt directory holds no [prompt file] never invoked an engine (the runner writes the prompt file before it spawns the engine). It is not an attempt: it is moved aside with a resume-log line and the call is made from attempt 1. Any attempt directory that holds the prompt file and has no ledger record stays fail-closed (refused, or reconciled as a failed attempt).",
+    "R-K": "An engine preflight that times out or errors before any engine invocation (for example [engine A's container version check]) is not an attempt and is not recorded as one. The runner catches it, retries the preflight up to 3 times with 30, 60 and 120 s waits, and if it still fails, stops the run cleanly before that call with an audited reason, leaving no orphan, so the next run resumes at that call. [The engine adapter] is unchanged.",
+    "R-L": "S3 is one call per subject (preregistration-v9). The runner builds S3 status from that single call for every subject, whatever its chunk count; the frozen repeat_status assertion is kept and must hold."
+  }
+}
