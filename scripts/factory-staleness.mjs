@@ -19,7 +19,8 @@
 //   node scripts/factory-staleness.mjs [--out DIR] [--fixture DIR] [--now ISO] [--post]
 //
 // --now takes a UTC ISO 8601 timestamp only (YYYY-MM-DDTHH:MM:SS[.sss]Z); any other spelling, a
-// rolled-over date, a flag with no value, or an unknown argument is refused with exit 2.
+// rolled-over date, a flag with no value, a flag given twice, or an unknown argument is refused with
+// exit 2.
 // --fixture DIR replaces every network call with the raw API bodies captured under DIR
 // (commit-main.json, deployments.json, deployment-statuses.json, publish-runs.json, pulls.json,
 // lab-kits-runs.json) and --now fixes the clock, so a fixture run is fully deterministic.
@@ -363,8 +364,9 @@ async function postToMattermost(markdown) {
 
 const VALUE_FLAGS = { '--out': 'out', '--fixture': 'fixture', '--now': 'now' };
 
-/** argv -> options, or { error } for anything it cannot take as written. A value flag with no value
- * (last argument, an empty string, or followed by another flag) is refused rather than read as unset:
+/** argv -> options, or { error } for anything it cannot take as written. A value flag given twice is
+ * refused, and so is one with no value (last argument, an empty string, or followed by another flag)
+ * rather than read as unset:
  * a bare or empty --fixture would otherwise fall through to the live network, an empty --out to
  * stdout, and a bare --now to the wall clock. */
 function parseArgs(argv) {

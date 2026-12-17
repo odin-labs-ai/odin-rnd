@@ -662,7 +662,7 @@ test('main() fixture replay: a lab-kits fixture whose workflow_runs is not an ar
 test('identifiers carrying a control, format or line look-alike character (U+0085, which trim() keeps) are refused, never compared or filtered', () => {
   const now = '2026-01-01T04:00:00Z';
   // A U+0085 HEAD sha and the same deployed sha compare equal: without the check this reads GREEN.
-  for (const sha of ['\u0085', '​', 'a\u0085']) {
+  for (const sha of ['\u0085', '\u200b', 'a\u0085']) {
     assert.throws(() => deployDriftSignal(driftRaw({ commit: { sha, commit: { committer: { date: '2026-01-01T00:00:00Z' } } },
       deployments: [{ id: 1, sha }] }), now), /commits\/main: response has no sha/, JSON.stringify(sha));
     assert.throws(() => deployDriftSignal(driftRaw({ publishRuns: { workflow_runs: [{ id: 9, head_sha: sha }] } }), now), /publish runs: a run has no head_sha/);
