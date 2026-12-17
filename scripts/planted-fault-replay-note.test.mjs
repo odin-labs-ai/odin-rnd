@@ -129,8 +129,9 @@ test('every USD and attempt figure in the note is the record\'s, and the record 
   const n = x => x.toLocaleString('en-US');
   const usd = [...note.matchAll(/USD (\d+\.\d{2})/g)].map(m => m[1]);
   assert.ok(usd.length >= 3, 'the note states the total spend in its text, its spend chart and its footer');
-  const total = results.postReviewAdditions.capReconciliation.total.usd;
-  for (const v of usd) assert.ok([s.usd.toFixed(2), total.recorded.toFixed(2), total.upperBound.toFixed(2), '0.41'].includes(v), `USD ${v} is the runner total, the reconciled total, its upper bound or the per-call maximum`);
+  const recon = results.postReviewAdditions.capReconciliation;
+  const allowed = [s.usd.toFixed(2), recon.total.usd.recorded.toFixed(2), ...Object.values(recon.canaries.byEngine).map(b => b.usdRecorded.toFixed(2))];
+  for (const v of usd) assert.ok(allowed.includes(v), `USD ${v} is the runner total, the reconciled lower bound or a canary subtotal`);
   assert.ok(usd.filter(v => v === s.usd.toFixed(2)).length >= 3);
   assert.equal(Math.round(s.usdUnrounded * 100) / 100, s.usd, 'usd is the unrounded total rounded to the cent');
   const passSum = s.passes.reduce((t, p) => t + p.usdThisPass, 0);
@@ -317,16 +318,28 @@ test('raters, canaries, the R-O deviation and the omitted analyses are stated, a
   assert.equal(t.attempts.reached, t.attempts.count >= t.attempts.cap);
   assert.equal(t.attempts.reached, false);
   assert.equal(cr.canaries.byEngine.D.costNotRecorded, 4);
-  assert.ok(t.usd.upperBound > t.usd.recorded, 'the uncosted canary attempts make the recorded USD a lower bound');
-  assert.equal(t.usd.reachedAtUpperBound, t.usd.upperBound >= t.usd.cap);
-  assert.match(t.usd.recordedBasis, /lower bound/);
-  assert.match(t.usd.upperBoundBasis, /It assumes no uncosted canary attempt cost more than that/);
-  assert.equal(t.usd.verdict, t.usd.reachedAtUpperBound ? 'USD cap compliance not established.' : 'USD cap not reached, on the assumption stated in upperBoundBasis.');
+  assert.equal(t.attempts.basis.startsWith('Established:'), true, 'the attempt cap is established');
+  assert.equal(t.usd.status, 'not-established');
+  assert.equal(t.usd.recorded, 291.64);
+  assert.equal(t.usd.recordedIs, 'a lower bound');
+  assert.equal(t.usd.statement, `not established: USD ${t.usd.recorded.toFixed(2)} recorded (a lower bound); four engine D canary attempts recorded no cost, and nothing in the records bounds them`);
+  assert.deepEqual(Object.keys(t.usd).sort(), ['cap', 'recorded', 'recordedBasis', 'recordedIs', 'statement', 'status']);
+  const can = cr.canaries;
+  const sub = Object.values(can.byEngine).reduce((a, b) => a + b.usdRecordedUnrounded, 0);
+  assert.ok(Math.abs(sub - can.usdRecordedUnrounded) < 1e-6, 'the per-engine unrounded subtotals sum to the unrounded canary total');
+  assert.equal(Math.round(can.usdRecordedUnrounded * 100) / 100, can.usdRecorded);
+  for (const b of Object.values(can.byEngine)) assert.equal(Math.round(b.usdRecordedUnrounded * 100) / 100, b.usdRecorded);
+  assert.match(can.rounding, /rounded to the cent/);
+  assert.ok(note.includes(`unrounded ${can.byEngine.C.usdRecordedUnrounded} and ${can.byEngine.D.usdRecordedUnrounded}; their sum, ${can.usdRecordedUnrounded}, rounds to the ${can.usdRecorded.toFixed(2)} in the total`));
+  for (const p of ['experiments/planted-fault-replay/results.json', 'experiments/planted-fault-replay/charts.json', 'scripts/planted-fault-replay-charts.py', NOTE]) {
+    const text = readFileSync(p, 'utf8');
+    assert.doesNotMatch(text, /at most USD|upperBound|upper bound on|upper bound of USD|293\.28|reachedAtUpperBound|USD cap not reached|USD cap was not reached/i, `${p} states no assumed USD upper bound`);
+  }
   assert.match(results.spend.capReachedScope, /^runner-only:/);
   assert.ok(!('capReached' in t), 'no single cap verdict for the reconciled total');
   assert.doesNotMatch(note, /no cap was reached|still under both caps/);
-  assert.ok(note.includes(`they make ${t.attempts.count.toLocaleString('en-US')} of ${t.attempts.cap.toLocaleString('en-US')} attempts, so the attempt cap was not reached. For USD, four engine D canary calls recorded no cost, so the recorded USD ${t.usd.recorded.toFixed(2)} is a lower bound.`));
-  assert.ok(note.includes(`gives at most USD ${t.usd.upperBound.toFixed(2)}, so the USD cap was not reached on the assumption that no canary call cost more than that.`));
+  assert.ok(note.includes(`they make ${t.attempts.count.toLocaleString('en-US')} of ${t.attempts.cap.toLocaleString('en-US')} attempts, so the attempt cap was not reached.`));
+  assert.ok(note.includes(`For USD, compliance with the cap is not established: USD ${t.usd.recorded.toFixed(2)} is recorded, but that is a lower bound, because four engine D canary calls recorded no cost and nothing in the records bounds them.`));
   assert.ok(note.includes(`The ${cr.canaries.attempts} canary calls of five rounds before the run were outside it, and no ruling excluded them.`));
   assert.match(json('amendment-13').executionDeviation, /the runner recognised a quota refusal only by engine C's marker; the private amendment 12 records/);
   assert.ok(note.includes('Amendment 13 records this as an execution deviation.'));

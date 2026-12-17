@@ -382,12 +382,11 @@ def chart_spend(PUB):
     fig.text(0.02, 0.905, textwrap.fill('Bars: runner-only counts (the stage and rater ledgers its cap check read). MISSING repeats: %d. Engines A and B '
              'are charged their marginal USD 0 (flat subscriptions, ruling R-G), so the USD bar understates their cost.'
              % len(PUB['results']['missingRepeats']), 170), fontsize=8.5, color=MUTED, va='top')
-    fig.text(0.02, 0.83, textwrap.fill('With the canary calls and the refusals recorded apart: %d of %d attempts (%s); USD %.2f recorded, '
-             'at most %.2f if no uncosted canary attempt cost more than the largest engine D attempt (%s).'
+    if T['usd']['status'] != 'not-established':
+        raise SystemExit('spend chart: unknown USD cap status %r' % T['usd']['status'])
+    fig.text(0.02, 0.83, textwrap.fill('With the canary calls and the refusals recorded apart: %d of %d attempts (%s). USD cap: %s.'
              % (T['attempts']['count'], T['attempts']['cap'], 'cap reached' if T['attempts']['reached'] else 'cap not reached',
-                T['usd']['recorded'], T['usd']['upperBound'],
-                'USD cap compliance not established' if T['usd']['reachedAtUpperBound'] else 'USD cap not reached on that assumption'),
-             170), fontsize=8.5, color=MUTED, va='top')
+                T['usd']['statement']), 170), fontsize=8.5, color=MUTED, va='top')
     for i, (what, key, cap, fmt) in enumerate((('runner-counted engine attempts (stage + rater)', 'attemptsThisPass', S['attemptCap'], '%d'),
                                                ('runner-counted USD charged', 'usdThisPass', S['usdCap'], '%.2f'))):
         ax = fig.add_axes([0.06, 0.55 - i * 0.3, 0.62, 0.13])

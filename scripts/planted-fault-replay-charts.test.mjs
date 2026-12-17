@@ -102,8 +102,10 @@ test('every number the charts state is the record\'s', () => {
   has('spend.png', `runner-counted engine attempts (stage + rater): ${s.attempts} of ${s.attemptCap}`);
   has('spend.png', `runner-counted USD charged: ${s.usd.toFixed(2)} of ${s.usdCap.toFixed(2)}`);
   const t = results.postReviewAdditions.capReconciliation.total;
-  has('spend.png', `${t.attempts.count} of ${t.attempts.cap} attempts (cap not reached); USD ${t.usd.recorded.toFixed(2)} recorded, at most ${t.usd.upperBound.toFixed(2)}`);
-  has('spend.png', 'USD cap not reached on that assumption');
+  has('spend.png', `${t.attempts.count} of ${t.attempts.cap} attempts (cap not reached)`);
+  const flat = chart('spend.png').text.map(x => x.replace(/\s+/g, ' '));
+  assert.ok(flat.some(x => x.includes(`USD cap: ${t.usd.statement}.`)), 'spend.png states the USD cap status as the record does');
+  assert.ok(!chart('spend.png').text.some(x => /at most|293\.28|upper bound|cap not reached on/i.test(x)), 'spend.png states no assumed USD bound');
   assert.ok(!chart('spend.png').text.some(x => /No cap was reached/.test(x)));
   for (const p of s.passes) has('spend.png', p.pass);
   const A = R.descriptiveGateAppendix;

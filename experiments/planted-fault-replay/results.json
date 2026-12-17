@@ -463,26 +463,32 @@
           "A": {
             "attempts": 17,
             "usdRecorded": 0.0,
+            "usdRecordedUnrounded": 0.0,
             "costNotRecorded": 17
           },
           "B": {
             "attempts": 1,
             "usdRecorded": 0.0,
+            "usdRecordedUnrounded": 0.0,
             "costNotRecorded": 1
           },
           "C": {
             "attempts": 4,
             "usdRecorded": 0.22,
+            "usdRecordedUnrounded": 0.218879,
             "costNotRecorded": 0
           },
           "D": {
             "attempts": 6,
             "usdRecorded": 0.1,
+            "usdRecordedUnrounded": 0.09579,
             "costNotRecorded": 4
           }
         },
         "usdRecorded": 0.31,
-        "note": "Engines A and B are charged their marginal USD 0 under ruling R-G and record no cost. Four engine D canary attempts in the first round record no cost: a runner defect, fixed before amendment 05, read no cost from that engine (three of the four ended in an error; two of the four were for a reserve role the plan never scheduled)."
+        "usdRecordedUnrounded": 0.314669,
+        "note": "Engines A and B are charged their marginal USD 0 under ruling R-G and record no cost. Four engine D canary attempts in the first round record no cost: a runner defect, fixed before amendment 05, read no cost from that engine (three of the four ended in an error; two of the four were for a reserve role the plan never scheduled).",
+        "rounding": "usdRecorded is usdRecordedUnrounded (0.314669, the sum of the four engines' usdRecordedUnrounded) rounded to the cent; each engine's usdRecorded is its own unrounded subtotal rounded to the cent, so those sum to 0.32."
       },
       "total": {
         "attempts": {
@@ -492,13 +498,12 @@
           "basis": "Established: spend.attempts plus the quota refusals recorded apart plus the canary attempts; every attempt of the study is in one of the three."
         },
         "usd": {
+          "status": "not-established",
           "recorded": 291.64,
-          "upperBound": 293.28,
+          "recordedIs": "a lower bound",
           "cap": 350,
-          "reachedAtUpperBound": false,
-          "recordedBasis": "spend.usdUnrounded (runner-only spend) plus the recorded canary cost, rounded to the cent. It leaves out the 4 engine D canary attempts that recorded no cost, so it is a lower bound.",
-          "upperBoundBasis": "recorded plus 4 x USD 0.41, the largest cost the run recorded for any single engine D attempt (a rater batch, whose prompt carries findings and subject excerpts; the canary prompt is one short question). It assumes no uncosted canary attempt cost more than that. Every cost is on the basis of ruling R-G (engines A and B at their marginal USD 0; engine D at its output rate, itself an upper bound).",
-          "verdict": "USD cap not reached, on the assumption stated in upperBoundBasis."
+          "recordedBasis": "spend.usdUnrounded (runner-only spend) plus the recorded canary cost (canaries.usdRecordedUnrounded), rounded to the cent. It leaves out the 4 engine D canary attempts that recorded no cost.",
+          "statement": "not established: USD 291.64 recorded (a lower bound); four engine D canary attempts recorded no cost, and nothing in the records bounds them"
         }
       }
     },

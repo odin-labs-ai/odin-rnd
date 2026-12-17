@@ -5,13 +5,13 @@
  "what": "The six charts of the EXP 026 note, drawn by the renderer below from the two public records only. text is every string drawn on a chart, read back from the figure by the renderer after drawing. CI checks these pins and this text against the PNGs and the records; it does not redraw the PNGs or read their pixels. renderer.redraw redraws them and compares bytes.",
  "renderer": {
   "path": "scripts/planted-fault-replay-charts.py",
-  "sha256": "27503cfba1aa1064ca1b0c923529d67bdae277615cfb968c99e2a8f1fcb8aaa8",
+  "sha256": "57583b9ab6d98598cb8ad013ab7b9a14b68213171bd72fff0b7162c65e9b7661",
   "matplotlib": "3.10.3",
   "numpy": "2.5.5",
   "redraw": "python3 scripts/planted-fault-replay-charts.py --check"
  },
  "inputs": {
-  "site/data/planted-fault-replay/results.json": "bce8f39a9779302a7e97b70de7b4ffe264fab0322776031c4a025dd8458fb9b7",
+  "site/data/planted-fault-replay/results.json": "6d817d84222ab5174444b210973475de8fb17195f539e0b4e3d13cb82121bd03",
   "site/data/planted-fault-replay/preregistration.json": "a62bc61aed63768cdc99534b62d3de7b3248680c96fb60a8768f5ed63c06153e"
  },
  "charts": [
@@ -282,8 +282,8 @@
   },
   {
    "file": "site/assets/planted-fault-replay/spend.png",
-   "sha256": "ff5b925fcfd79936056a995d2bfc635434238ccee97d9407c110bf26e4a335f3",
-   "bytes": 95231,
+   "sha256": "309fd3e03439662d209a6779ef5befa93eeadc1e4843c508f40d720399672b87",
+   "bytes": 94462,
    "width": 1320,
    "height": 505,
    "text": [
@@ -311,7 +311,7 @@
     "runner-counted USD charged: 291.33 of 350.00",
     "Runner-counted spend and attempts against the study-wide caps",
     "Bars: runner-only counts (the stage and rater ledgers its cap check read). MISSING repeats: 0. Engines A and B are charged their marginal USD 0 (flat subscriptions,\nruling R-G), so the USD bar understates their cost.",
-    "With the canary calls and the refusals recorded apart: 3430 of 4000 attempts (cap not reached); USD 291.64 recorded, at most 293.28 if no uncosted canary attempt cost\nmore than the largest engine D attempt (USD cap not reached on that assumption).",
+    "With the canary calls and the refusals recorded apart: 3430 of 4000 attempts (cap not reached). USD cap: not established: USD 291.64 recorded (a lower bound); four engine\nD canary attempts recorded no cost, and nothing in the records bounds them.",
     "source: EXP 026 results.json (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13) | window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and\n1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role",
     "pass, in order",
     "first stage pass (crashed at 02:28Z)",
