@@ -648,7 +648,7 @@
     },
     "journal/planted-fault-replay-results.html": {
       "short": [
-        "Do AI review stages with different jobs find different faults? We replayed ours, blind, on faults some reviewer had already caught: ",
+        "Do AI review stages with different jobs find different faults? We replayed ours, blind, on faults some original process had already caught: ",
         {
           "quote": "Both hypotheses came out inconclusive"
         },
@@ -656,7 +656,7 @@
       ],
       "found": [
         [
-          "The plan let a clear answer on different faults rest on the faults the original reviewers had seen and missed, and ",
+          "The plan let a clear answer on different faults rest on the faults the original review pool had seen and missed, and ",
           {
             "quote": "no stage caught either of them"
           },
@@ -678,7 +678,7 @@
         ]
       ],
       "why": "A frozen plan protects a result only as far as its rules for quota outages and crashes hold up. Ours counted a quota refusal as a failed attempt and had no way to recover a call whose every attempt was refused, so we replaced that refusal rule after outputs existed, while what an engine may read of its own files was settled before the run began.",
-      "limit": "We wrote the plan down and froze it privately before the run, but published it only with the results, so a reader cannot check that it came before the data; and every fault in the corpus had already been caught by someone."
+      "limit": "We wrote the plan down and froze it privately before the run, but published it only with the results, so a reader cannot check that it came before the data; and every fault in the corpus had already been caught by some original process."
     },
     "journal/publish-latency-results.html": {
       "short": "How long after a pull request is merged to main does the public site serve it? About a quarter of an hour in the typical case, close to what the team had said, but a change whose own publish run did not finish waited for a later deployment.",
