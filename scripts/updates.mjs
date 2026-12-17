@@ -67,7 +67,7 @@ export function firstCommitDay(file, cwd = process.cwd()) {
 // gets its own kind (PREREG_KIND), so the feed, the weekly summary and Find never file it as a pre-registration.
 export const PREREG_TEXT = new Map([
   ['EXP 023', 'The question and how it will be scored were committed before the counted capture was fetched, and published in a pull request opened about eleven minutes after it; the capture is a retrospective read of pull requests that already existed.'],
-  ['EXP 026', 'The question and how it will be scored were frozen privately as hashed files before any counted call, and published here only with the results, after the run: not a public pre-registration. The public record is an edition of those files and lists their sha256 values as commitments.'],
+  ['EXP 026', 'The question and how it will be scored were frozen privately as hashed files before any subject-bearing stage or rater call, and published here only with the results, after the run: not a public pre-registration. The public record is an edition of those files and lists their sha256 values as commitments.'],
 ]);
 export const PREREG_KIND = new Map([
   ['EXP 026', 'Registered privately'],

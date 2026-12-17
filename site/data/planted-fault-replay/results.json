@@ -7,7 +7,7 @@
     "title": "Do review stages with different roles catch different faults?"
   },
   "preregistration": "experiments/planted-fault-replay/preregistration.json",
-  "preregistrationSha256": "a62bc61aed63768cdc99534b62d3de7b3248680c96fb60a8768f5ed63c06153e",
+  "preregistrationSha256": "a3c9c4262d3aa05acf033327f7ac8033ae0f6c9765a56e8fbdd4671fdc4da65c",
   "producedBy": {
     "command": "the replay runner's --score command at drop level D3, run once, under preregistration v9 and amendment 13",
     "writtenAt": "2026-12-16T08:59Z",
@@ -91,6 +91,23 @@
     "per-engine S2 rates",
     "the H3 recall counts (only the REC predicate is in the output)"
   ],
+  "corrections": {
+    "why": "A review of the first publication of this record found claims it did not support and numbers the plan requires that were missing. Each correction below states what the record said before. results, the scoring output, is unchanged.",
+    "entries": [
+      {
+        "date": "2026-12-17",
+        "field": "spend.capReachedScope",
+        "before": "(absent)",
+        "why": "spend.capReached read as a study-wide verdict; it covers only the stage and rater ledgers the runner counted."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "postReviewAdditions",
+        "before": "(absent)",
+        "why": "The H3 recall counts, the scoring without the quota rulings, the rater coverage, the canary spend, the leave-own-finds-out table, the resolved-label counts and the status of every planned analysis were missing."
+      }
+    ]
+  },
   "postReviewAdditions": {
     "added": "2026-12-17",
     "why": "A review of the first publication found decision-relevant numbers missing and claims the records did not support. This block adds what the private run data can give without new analysis code, and lists what it cannot. It is not part of the --score output: results above is unchanged.",
@@ -424,9 +441,9 @@
           }
         }
       },
-      "withoutRMRN": "Computed after publication (results.json postReviewAdditions.completionRuleSensitivity.withoutRMRN): with the make-up records removed, the 58 calls are MISSING, as the frozen completion rule says. Then 32 retained repeats are MISSING (S2 repeat 2 on 17 subjects, S3 repeat 2 on 15), and 33 cells (S2-raw, S2-adj and S3 on 11 reachable defect entries), 18 of them in the H2 primary set and 2 of the 6 guard cells. H2 stays INCONCLUSIVE (ascertainment) under both catch rules, now with GM and DOM also true. H3 stays INCONCLUSIVE (REAL-OTHER treatments disagree): REFUTED counting real-other findings as real, INCONCLUSIVE leaving them out (eligible components 7 and 6). Its recall denominator falls from 38 to 27 entries (12 caught raw, 11 adjudicated). Rulings R-J, R-K and R-L stay applied in this count.",
-      "withoutRPRQ": "Computed after publication (results.json postReviewAdditions.completionRuleSensitivity.withoutRPRQ): with the rater make-up records removed, the 429 refused R3 batches have no R3 label, as the frozen rule for a rater with no label says, so every S2 finding in them is UNRESOLVED for H3: 1119 of the 1362 paired S2 findings on defect and paired-control subjects then have no R2/R3 consensus, against 379 with the rulings. H2, whose label is the majority of R1 to R3, keeps its verdict and every predicate. H3 stays INCONCLUSIVE (REAL-OTHER treatments disagree), but for a different reason: REFUTED counting real-other findings as real, INCONCLUSIVE (not evaluable) leaving them out (eligible components 6 and 3); the DEFECT-led pool keeps 156 resolved raw findings instead of 641, and no reachable entry is caught by both retained repeats with a consensus label (0 of 38 raw, 0 adjudicated): all 133 of R3's batches for S2's repeat 2 were refused, so no entry can be caught on both retained repeats. The all-items sensitivity becomes REFUTED / INCONCLUSIVE (not evaluable) instead of REFUTED / SUPPORTED.",
-      "reading": "In every scenario the verdict strings are the published ones: H2 INCONCLUSIVE (ascertainment), H3 INCONCLUSIVE (REAL-OTHER treatments disagree). The reasons are not: without R-M and R-N the H2 guard also has MISSING cells (GM) and DOM holds; without R-P and R-Q the left-out H3 treatment is not evaluable and the all-items sensitivity loses its SUPPORTED. The verdicts are therefore not sensitive to these rulings, but the H3 detail the note reports exists only because of them."
+      "withoutRMRN": "Computed after publication (numbers: results.json postReviewAdditions.completionRuleSensitivity.scenarios.withoutRMRN): with the make-up records removed, the 58 calls are MISSING, as the frozen completion rule says. Then 32 retained repeats are MISSING (S2 repeat 2 on 17 subjects, S3 repeat 2 on 15), and 33 cells (S2-raw, S2-adj and S3 on 11 reachable defect entries), 18 of them in the H2 primary set and 2 of the 6 guard cells. H2 stays INCONCLUSIVE (ascertainment) under both catch rules, now with GM and DOM also true. H3 stays INCONCLUSIVE (REAL-OTHER treatments disagree): REFUTED counting real-other findings as real, INCONCLUSIVE leaving them out (eligible components 7 and 6). Its recall denominator falls from 38 to 27 entries (12 caught raw, 11 adjudicated). Rulings R-J, R-K and R-L stay applied in this count.",
+      "withoutRPRQ": "Computed after publication (numbers: results.json postReviewAdditions.completionRuleSensitivity.scenarios.withoutRPRQ): with the rater make-up records removed, the 429 refused R3 batches have no R3 label, as the frozen rule for a rater with no label says, so every S2 finding in them is UNRESOLVED for H3: 1119 of the 1362 paired S2 findings on defect and paired-control subjects then have no R2/R3 consensus, against 379 with the rulings. H2, whose label is the majority of R1 to R3, keeps its verdict and every predicate. H3 stays INCONCLUSIVE (REAL-OTHER treatments disagree), but for a different reason: REFUTED counting real-other findings as real, INCONCLUSIVE (not evaluable) leaving them out (eligible components 6 and 3); the DEFECT-led pool keeps 156 resolved raw findings instead of 641, and no reachable entry is caught by both retained repeats with a consensus label (0 of 38 raw, 0 adjudicated): all 133 of R3's batches for S2's repeat 2 were refused, so no entry can be caught on both retained repeats. The primary verdicts stay the same, but the all-items sensitivity, which decides nothing, changes from REFUTED / SUPPORTED to REFUTED / INCONCLUSIVE (not evaluable).",
+      "reading": "In every scenario the two primary verdicts are the published ones: H2 INCONCLUSIVE (ascertainment) and H3 INCONCLUSIVE (REAL-OTHER treatments disagree). The all-items sensitivity, which decides nothing, is not: without R-P and R-Q its left-out treatment changes from SUPPORTED to INCONCLUSIVE (not evaluable), so its combined verdict stays INCONCLUSIVE only because the two treatments still disagree. The reasons change too: without R-M and R-N the H2 guard also has MISSING cells (GM) and DOM holds; without R-P and R-Q the left-out primary H3 treatment is not evaluable. So the primary verdicts are not sensitive to these rulings, but the all-items SUPPORTED, the primary left-out treatment's INCONCLUSIVE and every H3 recall count exist only because of them."
     },
     "raterCoverage": {
       "batches": {
@@ -506,6 +523,26 @@
           "statement": "not established: USD 291.64 recorded (a lower bound); four engine D canary attempts recorded no cost, and nothing in the records bounds them"
         }
       }
+    },
+    "h3ResolvedLabels": {
+      "what": "The R2/R3 consensus labels of the resolved PAIRED raw items in each H3 pool (repeats 1-2, defect and paired-control subjects). A resolved item is one where R2 and R3 agree, whatever the label; a scorable one maps to real or wrong (preregistration decisionRules.H3.measure). VAGUE is resolved but never scorable; REAL-OTHER is scorable only when counted as real; MATCHES-ORACLE maps to real or, for a paired oracle on a paired control or a decoy, to wrong.",
+      "primary": {
+        "label:MATCHES-ORACLE": 81,
+        "label:REAL-OTHER": 531,
+        "label:VAGUE": 1,
+        "label:WRONG": 28,
+        "resolved": 641,
+        "unresolved": 138
+      },
+      "allItemsSensitivity": {
+        "label:MATCHES-ORACLE": 110,
+        "label:REAL-OTHER": 737,
+        "label:VAGUE": 59,
+        "label:WRONG": 77,
+        "resolved": 983,
+        "unresolved": 379
+      },
+      "reconciliation": "Primary: 641 resolved = 81 MATCHES-ORACLE + 531 REAL-OTHER + 28 WRONG + 1 VAGUE; scorable 640 counting real-other as real (all but the VAGUE one), 109 leaving real-other out (81 + 28). All items: 983 resolved = 110 + 737 + 77 + 59 VAGUE; scorable 924 counting real-other as real, 187 leaving it out. The minimum-count predicate MC reads the resolved count; precision reads the scorable count."
     },
     "leaveOwnFindsOut": {
       "definition": "estimand.leaveOwnFindsOut of the frozen plan: each stage scored only on entries its in-run analogue did not first find. S1 (analogue: the review pool) on the entries the pool did not first find; S3 (analogue: the in-run critic) on the entries the critic did not first find, as a table split only, with no inference from S3 to the in-run critic; S2 (no in-run first finder in this corpus) on all. The corpus records only the first finder, so a later re-find by the analogue is not removed.",

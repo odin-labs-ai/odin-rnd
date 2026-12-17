@@ -268,8 +268,8 @@ test('the scoring without the quota rulings is in the records and the note, and 
   const M = sc.withoutRMRN;
   assert.ok(note.includes(`S2 repeat 2 on ${M.missingRetainedRepeats['S2 r2']} subjects and S3 repeat 2 on ${M.missingRetainedRepeats['S3 r2']}, so ${M.h2PrimaryMissingCells} cells of the H2 primary set are MISSING, ${M.guardMissingCells} of them guard cells.`));
   assert.ok(note.includes(`only ${sc.withoutRPRQ.H3primary.eligibleComponents.excluded} eligible components and is not evaluable`));
-  assert.equal(json('amendment-12').withoutTheseRulings.includes('postReviewAdditions.completionRuleSensitivity.withoutRMRN'), true);
-  assert.equal(json('amendment-13').withoutTheseRulings.includes('postReviewAdditions.completionRuleSensitivity.withoutRPRQ'), true);
+  assert.equal(json('amendment-12').withoutTheseRulings.includes('postReviewAdditions.completionRuleSensitivity.scenarios.withoutRMRN'), true);
+  assert.equal(json('amendment-13').withoutTheseRulings.includes('postReviewAdditions.completionRuleSensitivity.scenarios.withoutRPRQ'), true);
 });
 
 test('H3 recall: the plan defines it, the results count it, and the note states the counts the REC predicate used', () => {
@@ -351,4 +351,42 @@ test('raters, canaries, the R-O deviation and the omitted analyses are stated, a
   assert.ok(note.includes('The human-labelled subsample is NOT-DONE'));
   assert.doesNotMatch(note, /H2 can only be decided with more faults/);
   assert.ok(note.includes('This run cannot decide H2.'));
+});
+
+test('review 3: invariance is claimed for the primary verdicts only, execution order, provenance, chronology, labels and corrections are stated', () => {
+  const add = results.postReviewAdditions;
+  const sc = add.completionRuleSensitivity;
+  assert.match(sc.reading, /^In every scenario the two primary verdicts are the published ones/);
+  assert.match(sc.reading, /without R-P and R-Q its left-out treatment changes from SUPPORTED to INCONCLUSIVE \(not evaluable\)/);
+  assert.equal(sc.scenarios.withoutRPRQ.H3allItems.excluded, 'INCONCLUSIVE (not evaluable)');
+  assert.equal(sc.scenarios.asPublished.H3allItems.excluded, 'SUPPORTED');
+  for (const key of ['withoutRMRN', 'withoutRPRQ']) assert.ok(sc[key].includes(`postReviewAdditions.completionRuleSensitivity.scenarios.${key}`), `${key} cites the scenario, not itself`);
+  assert.match(json('amendment-13').withoutTheseRulings, /The primary verdicts stay the same, but the all-items sensitivity, which decides nothing, changes from REFUTED \/ SUPPORTED to REFUTED \/ INCONCLUSIVE \(not evaluable\)\./);
+  assert.doesNotMatch(note, /Every combined verdict stays the same|the verdicts are the same and some of their reasons are not/);
+  assert.ok(note.includes('Both primary verdicts stay the same'));
+  assert.ok(note.includes('Scored without them, the two primary verdicts are the same; the all-items sensitivity and some of the reasons are not.'));
+  const a12 = json('amendment-12');
+  assert.doesNotMatch(a12.why, /no prompt, call order/);
+  assert.match(a12.why, /not the frozen call schedule\. They do change the order in which calls were executed/);
+  assert.doesNotMatch(note, /no prompt, call order/);
+  assert.match(results.corrections.entries.map(e => e.field).join(' '), /postReviewAdditions/);
+  for (const e of results.corrections.entries) assert.equal(e.date, '2026-12-17');
+  const L = add.h3ResolvedLabels;
+  for (const [key, block, raw] of [['primary', R.H3primary, 'resolvedRawItems'], ['allItemsSensitivity', R.H3allItemsSensitivity, 'resolvedRawItems']]) {
+    const l = L[key];
+    assert.equal(l.resolved, block['as-real'][raw]);
+    assert.equal(l.resolved, l['label:MATCHES-ORACLE'] + l['label:REAL-OTHER'] + l['label:WRONG'] + l['label:VAGUE']);
+    assert.equal(Number(block['as-real'].precisionRaw.split('/')[1]), l.resolved - l['label:VAGUE'], `${key}: as-real precision is over resolved minus VAGUE`);
+    assert.equal(Number(block.excluded.precisionRaw.split('/')[1]), l['label:MATCHES-ORACLE'] + l['label:WRONG'], `${key}: excluded precision is over MATCHES-ORACLE + WRONG`);
+  }
+  assert.match(json('preregistration').hypotheses.H3.scopeAnnotation, /does not follow from the scoring rule/);
+  assert.ok(note.startsWith('<!doctype html>'));
+  assert.ok(note.includes('<p>The finder table, the H2 and H3 tables, the safety flags and the gate appendix show exactly what the scoring command wrote'));
+  assert.doesNotMatch(note, /Every detection, H2, H3, safety-flag and gate number is exactly/);
+  for (const p of ['scripts/updates.mjs', 'site/methods/index.html', 'site/data/updates.json']) {
+    const t = readFileSync(p, 'utf8');
+    assert.doesNotMatch(t, /EXP 026[^]{0,300}before any counted call|frozen privately as hashed files before any counted call/, `${p}: no "before any counted call" for EXP 026`);
+  }
+  const why = JSON.parse(readFileSync('site/data/note-openings.json', 'utf8')).notes['journal/planted-fault-replay-results.html'].why;
+  assert.match(why, /counted a quota refusal as a failed attempt and had no procedure to recover the refused calls/);
 });

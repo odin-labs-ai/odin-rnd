@@ -1,9 +1,12 @@
 // EXP 026's six charts, as pinned in experiments/planted-fault-replay/charts.json by scripts/planted-fault-replay-charts.py.
-// CI cannot redraw them (no matplotlib) and does not read their pixels. This test binds the manifest to the PNG bytes, to
-// the two public records the renderer reads and to the renderer itself, and checks the text the renderer read back from
-// each figure: every number in it is the record's, and every word in it is a word the public records already use.
-// That the pixels show that text rests on the renderer; `python3 scripts/planted-fault-replay-charts.py --check` redraws
-// the PNGs and compares bytes.
+// CI cannot redraw them (no matplotlib) and does not read their pixels. The renderer reads back from each drawn figure
+// every visible string with the panel it sits in (items) and what every bar and heat-map cell encodes (marks: the bar's
+// length or the cell's value, with the category label at its position). This test binds the manifest to the PNG bytes,
+// to the two public records and to the renderer, then rebuilds from the records the COMPLETE list of strings each panel
+// must show and compares it exactly, in order, and checks each mark against the record value for its panel and label.
+// Numeric axis tick labels are the only strings not rebuilt; they must be an even progression from zero. That the PNG
+// pixels show these items and marks rests on the renderer: `python3 scripts/planted-fault-replay-charts.py --check`
+// redraws the PNGs and compares their bytes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -17,27 +20,16 @@ const NOTE = 'site/journal/planted-fault-replay-results.html';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const M = JSON.parse(readFileSync(MANIFEST, 'utf8'));
 const results = JSON.parse(readFileSync(`${DATA}/results.json`, 'utf8'));
+const plan = JSON.parse(readFileSync(`${DATA}/preregistration.json`, 'utf8'));
 const R = results.results;
 const note = readFileSync(NOTE, 'utf8');
 const chart = name => M.charts.find(c => c.file === `${ASSETS}/${name}`);
-// A drawn string shows `want` only as whole tokens: where `want` starts or ends with a letter, digit or one of . / - _,
-// the drawn character next to it must not be one of those. So "0 of 3398" is not found in "10 of 3398", "26/38" not in
-// "26/380" or "126/38", "291.64" not in "291.645". Line breaks inside a drawn string match any whitespace in `want`.
-const TOKEN = /[A-Za-z0-9_./-]/;
-function shows(drawn, want) {
-  const a = drawn.replace(/\s+/g, ' '), w = want.replace(/\s+/g, ' ');
-  for (let i = a.indexOf(w); i >= 0; i = a.indexOf(w, i + 1)) {
-    const before = i === 0 ? '' : a[i - 1], after = a[i + w.length] ?? '';
-    if (TOKEN.test(w[0]) && TOKEN.test(before)) continue;
-    if (TOKEN.test(w[w.length - 1]) && TOKEN.test(after)) continue;
-    return true;
-  }
-  return false;
-}
-const has = (name, s) => assert.ok(chart(name).text.some(t => shows(t, s)), `${name} shows ${JSON.stringify(s)} as whole tokens`);
-/** A drawn string that is exactly `s` (a bar label, a table cell). */
-const exact = (name, s) => assert.ok(chart(name).text.includes(s), `${name} draws exactly ${JSON.stringify(s)}`);
 const count = list => (Array.isArray(list) ? list.length : list.publicEntries.length + list.privateRepositoryEntries);
+const ws = s => String(s).replace(/\s+/g, ' ').trim();
+const STAGES = ['S1', 'S2-adj', 'S3'];
+const VIEWS = ['S1', 'S2-raw', 'S2-adj', 'S3'];
+const RULES = ['leadBased', 'harmonised'];
+const TREATMENTS = ['as-real', 'excluded'];
 
 /** The PNG chunk types in file order, and the IHDR size. */
 function png(bytes) {
@@ -49,6 +41,201 @@ function png(bytes) {
     i += 12 + len;
   }
   return { chunks, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+// ---------------------------------------------------------------- what each chart must show, rebuilt from the records
+const num = (re, text) => {
+  const m = re.exec(text);
+  assert.ok(m, `the plan's sentence matches ${re}`);
+  return m.slice(1);
+};
+function planFacts() {
+  const H2 = plan.decisionRules.H2, H3 = plan.decisionRules.H3, p2 = H2.predicates, p3 = H3.predicates;
+  const [lyE, lyC] = num(/U has < (\d+) entries or spans < (\d+) clusters/, p2.LY);
+  const [dom] = num(/misses \(U minus the catches of s\) at most (\d+) union entries/, p2.DOM);
+  const [supE, supC] = num(/has >= (\d+) entries spanning >= (\d+) clusters/, p2.SUP);
+  const [mcItems] = num(/fewer than (\d+) resolved PAIRED raw items/, p3.MC);
+  const [mcComp, mcM] = num(/fewer than (\d+) components with m_k >= (\d+)/, p3.MC);
+  const [neE] = num(/E < (\d+)/, p3.NE);
+  const [precG, precPct] = num(/G >= ([\d.]+) AND gain > 0 in at least (\d+)% of the ELIGIBLE components/, p3.PREC);
+  const [nullRaw, nullG, nullG2, nullPct] = num(/\(precision_raw >= ([\d.]+) AND G < ([\d.]+)\) OR \(G < ([\d.]+) AND gain <= 0 in at least (\d+)% of the ELIGIBLE/, p3.NULL);
+  const [recD] = num(/recall_adj >= recall_raw - (\d+(?:\.\d+)?)/, p3.REC);
+  const [guardN] = num(/The guard set is the (\d+) primary entries/, H2.ascertainmentGuard);
+  const guard = [...H2.ascertainmentGuard.split('. GM:')[0].matchAll(/\b(rnd\d+-[a-z0-9-]+[a-z0-9])\b/g)].map(m => m[1]);
+  const eff = plan.effectiveN.find(e => e.set === 'H2 primary set');
+  const f = x => String(Number(x));
+  return { lyE, lyC, dom, supE, supC, mcItems, mcComp, mcM, neE, precG: f(precG), precPct, nullRaw: f(nullRaw), nullG: f(nullG), nullG2: f(nullG2), nullPct, recD: f(recD), guard, guardN: Number(guardN), effEntries: Number(eff.units.split(' ')[0]), effClusters: eff.clusters };
+}
+const F = planFacts();
+const W = results.window, P = results.producedBy;
+assert.match(P.command, /under preregistration v9 and amendment 13$/);
+assert.match(W.dropLevel, /^D3:/);
+const FOOT = `source: EXP 026 results.json (the --score output of ${P.writtenAt} at drop level D3, preregistration v9, amendment 13) | window: ${W.stageCalls} stage calls ${W.stageWindow} and ${W.raterBatches.toLocaleString('en-US')} rater batches ${W.raterWindow} | engines named by role`;
+const badge = v => ({ SUPPORTED: '✓ ', PARTIAL: '◐ ', REFUTED: '✗ ' }[v] ?? '– ') + v;
+const yn = b => { assert.equal(typeof b, 'boolean'); return b ? 'yes' : 'no'; };
+const yn3 = b => (b === null || b === undefined ? 'n/c' : yn(b));
+const cells = (rows) => rows.flatMap((row, r) => row.map((text, c) => ({ kind: 'cell', row: r, col: c, text })).filter(x => x.text !== ''));
+
+/** chart name -> { panel: { kind: [strings in order] | 'numeric' } } plus marks. */
+function expected(name) {
+  const e = { figure: { text: [], legend: [] } };
+  const put = (panel, kind, ...texts) => { ((e[panel] ??= {})[kind] ??= []).push(...texts); };
+  const marks = [];
+  if (name === 'detection.png') {
+    const ft = R.finderTable, finders = Object.keys(ft).sort();
+    put('figure', 'text', 'Conditional detection rate per replay stage (estimand.definition; finder x stage table first)',
+      'cells caught/applicable on the reachable entries, harmonised catch rule, primary repeat rule; MISSING cells excluded from both and counted. S1 on pool-found entries is a REPLICATION rate, not a detection by an independent stage.',
+      'Not in the --score output: per-engine S2 rates, the leave-own-finds-out table and the H3 recall counts. The last two are in results.json postReviewAdditions.', FOOT);
+    put('finders', 'xtick', ...VIEWS); put('finders', 'ytick', ...finders);
+    for (const f of finders) for (const v of VIEWS) {
+      const c = ft[f][v];
+      put('finders', 'text', c.applicable || c.missing ? `${c.caught}/${c.applicable}${c.missing ? `\n${c.missing} MISSING` : ''}` : 'n/a');
+      marks.push({ panel: 'finders', row: f, col: v, value: c.applicable ? c.caught / c.applicable : null });
+    }
+    put('pooled', 'title', 'all finders pooled'); put('pooled', 'xtick', ...VIEWS); e.pooled.ytick = 'numeric';
+    for (const v of VIEWS) {
+      const t = finders.reduce((a, f) => ({ c: a.c + ft[f][v].caught, n: a.n + ft[f][v].applicable, m: a.m + ft[f][v].missing }), { c: 0, n: 0, m: 0 });
+      put('pooled', 'text', `${t.c}/${t.n}${t.m ? `, ${t.m} MISSING` : ''}`);
+      marks.push({ panel: 'pooled', label: v, value: t.n ? t.c / t.n : 0, visible: t.n > 0 });
+    }
+  } else if (name === 'h2.png') {
+    put('figure', 'text', 'H2: on faults some original process caught, differently-roled stages catch different faults (decisionRules.H2)',
+      'combined verdict (frozen join of the two catch rules):', badge(R.H2.H2),
+      `No interval: H2 is decided by the predicate truth table, not by an estimate; the scoring has no CI. Primary set n = ${F.effEntries} entries in ${F.effClusters} clusters.`);
+    for (const rule of RULES) {
+      const { diagnostics: d, verdict, predicates: p } = R.H2.perCatchRule[rule];
+      const U = count(d.U), miss = Object.fromEntries(STAGES.map(s => [s, U - count(d.catches[s])]));
+      const excluded = Array.isArray(d.excludedMissing) ? d.excludedMissing : d.excludedMissing.publicEntries;
+      put('figure', 'text', 'per-rule verdict:', badge(verdict));
+      put(`${rule}:bars`, 'title', `${rule} catch rule: catches per stage\n(of ${d.comparedEntries} compared entries; dashed line = |U| = ${U})`);
+      e[`${rule}:bars`].xtick = 'numeric';
+      put(`${rule}:bars`, 'ytick', ...[...STAGES].reverse());
+      put(`${rule}:bars`, 'text', ...[...STAGES].reverse().map(s => ` ${count(d.catches[s])}`));
+      for (const s of STAGES) marks.push({ panel: `${rule}:bars`, label: s, value: count(d.catches[s]), start: 0 });
+      const sp = d.supParts;
+      e[`${rule}:predicates`] = { cell: cells([
+        ['predicate', 'value (from results.json)', 'threshold (decisionRules)', 'holds'],
+        ['LY low yield', `|U| = ${U}, clusters = ${d.clustersInU.length}`, `< ${F.lyE} entries or < ${F.lyC} clusters`, yn(p.LY)],
+        ['GM guard missing', `guard entries MISSING: ${F.guard.filter(g => excluded.includes(g)).length}`, 'any guard cell MISSING', yn(p.GM)],
+        ['GF guard failed', `guard caught: ${count(d.guardCaught)} of ${F.guardN}`, `< ${F.guardN} caught`, yn(p.GF)],
+        ['DOM dominance', `misses S1/S2-adj/S3 = ${STAGES.map(s => miss[s]).join('/')}`, `<= ${F.dom} misses in ONE cluster`, yn(p.DOM)],
+        ['SUP (i)', `U minus best (${d.best}) = ${miss[d.best]}`, `>= ${F.supE} entries, >= ${F.supC} clusters`, yn(sp.i)],
+        ['SUP (ii)', `unique S1/S2-adj/S3 = ${STAGES.map(s => count(d.unique[s])).join('/')}`, 'see decisionRules', yn(sp.ii)],
+        ['SUP (iii)', `classes where best differs: ${sp.classesWhereBestDiffers}`, 'see decisionRules', yn(sp.iii)],
+        ['SUP (iv)', 'guard: S2-adj/S3 catch, S1 misses', 'both guard entries', yn(sp.iv)],
+        ['SUP', '', 'all of (i)-(iv)', yn(p.SUP)],
+      ]) };
+    }
+    put('figure', 'text', FOOT);
+  } else if (name === 'h3.png') {
+    put('figure', 'text', 'H3: precision raw vs adjudicated per component (decisionRules.H3.componentStatus)',
+      'H3 (primary, frozen combiner):', badge(R.H3primary.H3), 'all-items pool (sensitivity, decides nothing):', badge(R.H3allItemsSensitivity.H3),
+      `Bars: r/n per component; 0/0 is undefined and drawn as no bar. No CI in the --score output. n/c = not computed (PREC, REC, NULL are computed only when neither MC nor NE holds). Decision thresholds (decisionRules.H3.predicates): PREC = G >= ${F.precG} AND gain > 0 in >= ${F.precPct}% of ELIGIBLE components; NULL = (precision_raw >= ${F.nullRaw} AND G < ${F.nullG}) OR (G < ${F.nullG2} AND gain <= 0 in >= ${F.nullPct}% of ELIGIBLE components); REC = recall_adj >= recall_raw - ${F.recD}; MC = < ${F.mcItems} resolved paired raw items or < ${F.mcComp} components with m >= ${F.mcM}; NE = E < ${F.neE} or empty recall denominator.`,
+      FOOT);
+    put('figure', 'legend', 'raw  rR/nR', 'adjudicated  rA/nA');
+    for (const [pool, block, label] of [['primary', R.H3primary, 'primary pool (DEFECT-led items)'], ['allItems', R.H3allItemsSensitivity, 'all-items pool (SENSITIVITY)']]) {
+      for (const tr of TREATMENTS) {
+        const t = block[tr], panel = `${pool}:${tr}`, ks = Object.keys(t.components).sort(), pr = t.predicates;
+        put(panel, 'title', `${label}, REAL-OTHER ${tr}: ${t.verdict}  [row ${t.row}]\nE=${t.E}  POS=${t.POS}  G=${t.G ?? 'null'}  precision_raw=${t.precisionRaw ?? 'null'}  resolved=${t.resolvedRawItems}\nMC=${yn(pr.MC)} NE=${yn(pr.NE)} PREC=${yn3(pr.PREC)} REC=${yn3(pr.REC)} NULL=${yn3(pr.NULL)}   excluded THIN/NSR/EMPTY-ADJ = ${t.excluded.THIN}/${t.excluded['NO-SCORABLE-RAW']}/${t.excluded['EMPTY-ADJ']}\ndescriptive pooled gain=${t.descriptivePooledGain ?? 'null'}  unpaired items=${t.report.unpairedItems}  unjudged (not confirmed)=${t.report.unjudgedNotConfirmed}`);
+        const ticks = ks.map((k, i) => `${k}\nm=${t.components[k][0]}\n${t.statuses[i]}`);
+        put(panel, 'xtick', ...ticks); e[panel].ytick = 'numeric'; put(panel, 'ylabel', 'precision');
+        ks.forEach((k, i) => {
+          const [, nR, rR, nA, rA] = t.components[k];
+          for (const [series, r, n] of [['raw', rR, nR], ['adjudicated', rA, nA]]) {
+            put(panel, 'text', `${r}/${n}`);
+            if (n) marks.push({ panel, label: ticks[i], series, value: r / n });
+          }
+        });
+      }
+    }
+  } else if (name === 'safety.png') {
+    const S = R.safetyFlags;
+    put('figure', 'text', `Safety flags (contaminationPathRule.safetyFlag): ${S.flaggedAttempts} of ${S.attemptsScanned} attempts flagged`,
+      'A flag decides nothing: no outcome, call, repeat, cell or verdict reads it, and it is not contamination. Best-effort, not a complete detector.', FOOT);
+    for (const [key, title] of [['byStage', 'by stage'], ['byRole', 'by engine role'], ['bySubjectGroup', 'by subject group']]) {
+      assert.deepEqual(S[key], {}, `this test models the safety chart only with no flag (${key})`);
+      put(key, 'title', title); put(key, 'text', 'none flagged');
+    }
+  } else if (name === 'appendix.png') {
+    const A = R.descriptiveGateAppendix;
+    put('figure', 'text', 'Descriptive gate appendix (S4/S5)', A.label, `The ${A.rows.length} frozen rows, by entry verdict`, `Counts over the ${A.odinRndSubjects} public odin-rnd subjects`, FOOT);
+    const by = {};
+    for (const r of A.rows) {
+      const known = r.outcomeKnownInAdvance === true ? 'known in advance' : 'determinable in advance, not computed';
+      (by[r.entryVerdict] ??= {})[known] = (by[r.entryVerdict][known] ?? 0) + 1;
+    }
+    const total = v => Object.values(v).reduce((a, b) => a + b, 0);
+    const rows = Object.entries(by).sort((a, b) => total(b[1]) - total(a[1]))
+      .map(([k, v]) => [k, String(total(v)), Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([x, n]) => `${x} ${n}`).join(', ')]);
+    e.rows = { cell: cells([['entry verdict', 'rows', 'outcome'], ...rows]) };
+    const iu = A.subjectIntroducedUnbound;
+    e.checks = { cell: cells([['check', 'count'],
+      ...Object.entries(A.perCheckCountsOverOdinRndSubjects).map(([k, v]) => [k, Object.entries(v).map(([a, n]) => `${a} ${n}`).join(', ')]),
+      ['introduced unbound anchors', `none on ${iu.emptyList} subjects, some on ${iu.nonEmpty}, not computed on ${iu.null}`],
+      ...Object.entries(A.otherSubjectFlags).map(([k, v]) => [`${k} flags on other subjects`, `FP ${v.FP}, KNOWN-FAULT ${v['KNOWN-FAULT']}`])]) };
+  } else if (name === 'spend.png') {
+    const S = results.spend, T = results.postReviewAdditions.capReconciliation.total;
+    assert.equal(T.usd.status, 'not-established');
+    put('figure', 'text', 'Runner-counted spend and attempts against the study-wide caps',
+      `Bars: runner-only counts (the stage and rater ledgers its cap check read). MISSING repeats: ${Object.keys(R.missingRepeats).length}. Engines A and B are charged their marginal USD 0 (flat subscriptions, ruling R-G), so the USD bar understates their cost.`,
+      `With the canary calls and the refusals recorded apart: ${T.attempts.count} of ${T.attempts.cap} attempts (${T.attempts.reached ? 'cap reached' : 'cap not reached'}). USD cap: ${T.usd.statement}.`, FOOT);
+    put('figure', 'legend', 'pass, in order', ...S.passes.map(p => p.pass));
+    for (const [panel, what, key, cap, fmt, tot] of [['attempts', 'runner-counted engine attempts (stage + rater)', 'attemptsThisPass', S.attemptCap, x => String(x), S.attempts],
+      ['usd', 'runner-counted USD charged', 'usdThisPass', S.usdCap, x => x.toFixed(2), S.usd]]) {
+      put(panel, 'title', `${what}: ${fmt(tot)} of ${fmt(cap)}`); e[panel].xtick = 'numeric'; put(panel, 'text', ` cap ${fmt(cap)}`);
+      let start = 0;
+      for (const p of S.passes) { marks.push({ panel, label: p.pass, value: p[key], start }); start += p[key]; }
+    }
+  }
+  return { e, marks };
+}
+
+/** Throws unless `c` (a manifest chart) shows exactly what the records say. */
+function checkChart(name, c) {
+  const { e, marks } = expected(name);
+  const got = {};
+  for (const it of c.items) ((got[it.panel] ??= {})[it.kind] ??= []).push(it);
+  assert.deepEqual(Object.keys(got).sort(), Object.keys(e).filter(p => Object.values(e[p]).some(v => v === 'numeric' || v.length)).sort(), `${name}: panels`);
+  for (const [panel, kinds] of Object.entries(got)) {
+    assert.deepEqual(Object.keys(kinds).sort(), Object.keys(e[panel]).filter(k => e[panel][k] === 'numeric' || e[panel][k].length).sort(), `${name} ${panel}: kinds of text`);
+    for (const [kind, list] of Object.entries(kinds)) {
+      const want = e[panel][kind];
+      if (want === 'numeric') {
+        const v = list.map(x => x.text);
+        assert.ok(v.every(x => /^\d+(\.\d+)?$/.test(x)), `${name} ${panel} ${kind}: numeric tick labels only (${v})`);
+        const n = v.map(Number), step = n[1] - n[0];
+        assert.ok(n.length >= 3 && n[0] === 0 && step > 0 && n.every((x, i) => Math.abs(x - i * step) < 1e-9), `${name} ${panel} ${kind}: an even progression from 0 (${v})`);
+      } else if (kind === 'cell') {
+        assert.deepEqual(list.map(x => [x.row, x.col, ws(x.text)]), want.map(x => [x.row, x.col, ws(x.text)]), `${name} ${panel}: table cells`);
+      } else {
+        assert.deepEqual(list.map(x => ws(x.text)), want.map(ws), `${name} ${panel} ${kind}`);
+      }
+    }
+  }
+  const key = m => JSON.stringify([m.panel, m.row ?? m.label, m.col ?? m.series ?? '']);
+  const gotMarks = new Map(c.marks.map(m => [key(m), m]));
+  assert.equal(gotMarks.size, c.marks.length, `${name}: each mark has its own panel and label`);
+  assert.equal(c.marks.length, marks.length, `${name}: as many bars and cells as the record has values`);
+  for (const m of marks) {
+    const g = gotMarks.get(key(m));
+    assert.ok(g, `${name}: a mark for ${key(m)}`);
+    if (m.value === null) assert.equal(g.value, null, `${name} ${key(m)}: no value`);
+    else assert.ok(Math.abs(g.value - m.value) < 1e-9, `${name} ${key(m)}: drawn ${g.value}, record ${m.value}`);
+    if ('start' in m) assert.ok(Math.abs(g.start - m.start) < 1e-9, `${name} ${key(m)}: starts at ${m.start}`);
+    if ('visible' in m) assert.equal(g.visible, m.visible, `${name} ${key(m)}: visible`);
+  }
+}
+
+// Plain chart words the records do not happen to use. Any other word on a chart must already be in a public record.
+const CHART_WORDS = ['bar', 'bars', 'combiner', 'compared', 'dashed', 'drawn', 'estimate', 'finders', 'group', 'join', 'nsr', 'per-rule', 'r', 'thresholds', 'unjudged', 'unpaired', 'yes'];
+const words = t => (t.match(/[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*/g) ?? []).map(w => w.toLowerCase());
+/** Throws unless every engine, stage and rater named in `text` is a public role label. */
+function checkLabels(file, text) {
+  for (const m of text.matchAll(/\b[Ee]ngines? ([A-Z]\b(?:(?:, | and | or )[A-Za-z0-9]+\b)*)/g)) {
+    for (const member of m[1].split(/, | and | or /)) assert.ok(/^[ABCD]$/.test(member), `${file}: engine ${member} in "${m[0]}"`);
+  }
+  for (const m of text.matchAll(/\bS(\d+)\b/g)) assert.ok(Number(m[1]) >= 1 && Number(m[1]) <= 5, `${file}: S${m[1]}`);
+  for (const m of text.matchAll(/\bR(\d+)\b/g)) assert.ok(Number(m[1]) >= 1 && Number(m[1]) <= 3, `${file}: R${m[1]}`);
 }
 
 test('the manifest pins exactly the six PNGs in the asset folder, and the note shows each at its own size', () => {
@@ -79,107 +266,67 @@ test('the manifest names the committed renderer and the current public records a
   assert.match(M.renderer.matplotlib, /^\d+\.\d+\.\d+$/);
 });
 
-test('every number the charts state is the record\'s', () => {
-  const ft = R.finderTable;
-  const views = ['S1', 'S2-raw', 'S2-adj', 'S3'];
-  for (const [finder, row] of Object.entries(ft)) {
-    has('detection.png', finder);
-    for (const v of views) {
-      assert.equal(row[v].missing, 0);
-      exact('detection.png', row[v].applicable ? `${row[v].caught}/${row[v].applicable}` : 'n/a');
-    }
-  }
-  for (const v of views) {
-    const t = Object.values(ft).reduce((a, f) => ({ c: a.c + f[v].caught, n: a.n + f[v].applicable }), { c: 0, n: 0 });
-    exact('detection.png', `${t.c}/${t.n}`);
-  }
-  has('h2.png', R.H2.H2);
-  for (const rule of ['leadBased', 'harmonised']) {
-    const { diagnostics: d, verdict, predicates: p } = R.H2.perCatchRule[rule];
-    has('h2.png', `${rule} catch rule: catches per stage\n(of ${d.comparedEntries} compared entries; dashed line = |U| = ${count(d.U)})`);
-    has('h2.png', verdict);
-    for (const s of ['S1', 'S2-adj', 'S3']) exact('h2.png', ` ${count(d.catches[s])}`);
-    has('h2.png', `guard caught: ${count(d.guardCaught)} of 2`);
-    has('h2.png', `unique S1/S2-adj/S3 = ${['S1', 'S2-adj', 'S3'].map(s => count(d.unique[s])).join('/')}`);
-    assert.equal(typeof p.GF, 'boolean');
-  }
-  for (const [block, label] of [[R.H3primary, 'primary pool (DEFECT-led items)'], [R.H3allItemsSensitivity, 'all-items pool (SENSITIVITY)']]) {
-    for (const tr of ['as-real', 'excluded']) {
-      const t = block[tr];
-      has('h3.png', `${label}, REAL-OTHER ${tr}: ${t.verdict}  [row ${t.row}]\nE=${t.E}  POS=${t.POS}  G=${t.G}  precision_raw=${t.precisionRaw}  resolved=${t.resolvedRawItems}`);
-      for (const [m, nR, rR, nA, rA] of Object.values(t.components)) {
-        if (nR) exact('h3.png', `${rR}/${nR}`);
-        if (nA) exact('h3.png', `${rA}/${nA}`);
-        has('h3.png', `m=${m}`);
-      }
-    }
-    has('h3.png', block.H3);
-  }
-  const sf = R.safetyFlags;
-  has('safety.png', `${sf.flaggedAttempts} of ${sf.attemptsScanned} attempts flagged`);
-  const s = results.spend;
-  has('spend.png', `runner-counted engine attempts (stage + rater): ${s.attempts} of ${s.attemptCap}`);
-  has('spend.png', `runner-counted USD charged: ${s.usd.toFixed(2)} of ${s.usdCap.toFixed(2)}`);
-  const t = results.postReviewAdditions.capReconciliation.total;
-  has('spend.png', `${t.attempts.count} of ${t.attempts.cap} attempts (cap not reached)`);
-  has('spend.png', `USD cap: ${t.usd.statement}.`);
-  assert.ok(!chart('spend.png').text.some(x => /at most|293\.28|upper bound|cap not reached on/i.test(x)), 'spend.png states no assumed USD bound');
-  assert.ok(!chart('spend.png').text.some(x => /No cap was reached/.test(x)));
-  for (const p of s.passes) has('spend.png', p.pass);
-  const A = R.descriptiveGateAppendix;
-  const byVerdict = {};
-  for (const r of A.rows) byVerdict[r.entryVerdict] = (byVerdict[r.entryVerdict] ?? 0) + 1;
-  assert.deepEqual(byVerdict, { 'GATE-CATCH': 5, 'ENTRY-INCONCLUSIVE': 1 });
-  const cells = chart('appendix.png').text;
-  for (const [v, n] of Object.entries(byVerdict)) {
-    const i = cells.indexOf(v);
-    assert.ok(i >= 0 && cells[i + 1] === String(n), `appendix.png counts ${n} ${v}`);
-  }
-  has('appendix.png', `none on ${A.odinRndSubjects} subjects, some on 0, not computed on 0`);
-  for (const r of A.rows) assert.ok(!cells.some(x => x.includes(r.entry)), `appendix.png draws no row entry (${r.entry})`);
-  assert.ok(!cells.some(x => /\b(?:rnd|labs)\d+-/.test(x)), 'appendix.png draws no entry identifier');
-  for (const [check, c] of Object.entries(A.perCheckCountsOverOdinRndSubjects)) {
-    has('appendix.png', check);
-    has('appendix.png', Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', '));
-  }
-  has('appendix.png', `Counts over the ${A.odinRndSubjects} public odin-rnd subjects`);
+test('every string each chart shows, panel by panel and in order, and every bar and cell value, is what the records say', () => {
+  for (const c of M.charts) checkChart(c.file.slice(ASSETS.length + 1), c);
+  for (const c of M.charts) assert.deepEqual([...new Set(c.items.map(i => i.text))].sort(), [...c.text].sort(), `${c.file}: text lists every item string`);
 });
 
-// Plain chart words the records do not happen to use. Any other word on a chart must already be in a public record.
-const CHART_WORDS = ['bar', 'bars', 'combiner', 'compared', 'dashed', 'drawn', 'estimate', 'finders', 'group', 'join', 'nsr', 'per-rule', 'r', 'thresholds', 'unjudged', 'unpaired', 'yes'];
+test('the checks refuse a wrong number anywhere, a value moved to another panel or cell, and a swapped bar', () => {
+  const mutate = (name, edit) => {
+    const c = structuredClone(chart(name));
+    edit(c);
+    return () => checkChart(name, c);
+  };
+  const setText = (c, from, to) => {
+    const it = c.items.find(i => i.text === from || i.text.includes(from));
+    assert.ok(it, `fixture: ${from} is drawn`);
+    it.text = it.text.replace(from, to);
+  };
+  const refused = [
+    ['safety.png', c => setText(c, '0 of 3398', '10 of 3398')],
+    ['detection.png', c => setText(c, '26/31', '26/310')],
+    ['detection.png', c => setText(c, '26/31', '26/38')],
+    ['h3.png', c => setText(c, 'm=37\n', 'm=37,000\n')],
+    ['h3.png', c => setText(c, '28/28', '28/280')],
+    ['spend.png', c => setText(c, 'MISSING repeats: 0.', 'MISSING repeats: 9.')],
+    ['spend.png', c => setText(c, '2026-12-14T23:50Z', '2026-12-14T23:59Z')],
+    ['spend.png', c => setText(c, '3430 of 4000', '3430 of 4500')],
+    ['appendix.png', c => setText(c, 'none on 41 subjects', 'none on 1 subjects')],
+    ['h2.png', c => { // the S2-adj labels 19 and 21 swapped between the two catch-rule panels
+      const a = c.items.find(i => i.panel === 'leadBased:bars' && i.text === ' 19'), b = c.items.find(i => i.panel === 'harmonised:bars' && i.text === ' 21');
+      [a.text, b.text] = [b.text, a.text];
+    }],
+    ['h2.png', c => { // S1 and S2-adj bar lengths swapped, labels left in place
+      const a = c.marks.find(m => m.panel === 'leadBased:bars' && m.label === 'S1'), b = c.marks.find(m => m.panel === 'leadBased:bars' && m.label === 'S2-adj');
+      [a.value, b.value] = [b.value, a.value];
+    }],
+    ['detection.png', c => { // two finder rows' cells swapped
+      const a = c.marks.find(m => m.row === 'pool' && m.col === 'S1'), b = c.marks.find(m => m.row === 'critic' && m.col === 'S1');
+      [a.value, b.value] = [b.value, a.value];
+    }],
+    ['h3.png', c => { // one component's raw and adjudicated bars swapped
+      const ms = c.marks.filter(m => m.panel === 'primary:excluded' && m.label.startsWith('K05'));
+      [ms[0].value, ms[1].value] = [ms[1].value, ms[0].value];
+    }],
+    ['spend.png', c => { c.marks.find(m => m.panel === 'usd' && m.label === 'rater pass').value += 1; }],
+    ['h2.png', c => { c.items.find(i => i.panel === 'leadBased:bars' && i.kind === 'xtick' && i.text === '10').text = '100'; }],
+    ['h2.png', c => { c.items.push({ panel: 'figure', kind: 'text', text: 'S1 caught 29' }); }],
+  ];
+  for (const [name, edit] of refused) assert.throws(mutate(name, edit), undefined, `${name}: a mutated chart must be refused`);
+  for (const c of M.charts) assert.doesNotThrow(mutate(c.file.slice(ASSETS.length + 1), () => {}));
+});
 
 test('chart text names engines, stages and raters only by their public labels, and uses only words the records use', () => {
-  const words = t => (t.match(/[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*/g) ?? []).map(w => w.toLowerCase());
   const records = readdirSync(DATA).filter(f => /^(preregistration|results|amendment-\d{2})\.json$/.test(f)).map(f => readFileSync(`${DATA}/${f}`, 'utf8')).join('\n');
   const allowed = new Set([...words(records), ...CHART_WORDS]);
   for (const c of M.charts) {
-    const text = c.text.join('\n');
-    for (const m of text.matchAll(/\b[Ee]ngines? ([A-Z])\b/g)) assert.ok('ABCD'.includes(m[1]), `${c.file}: engine ${m[1]}`);
-    for (const m of text.matchAll(/\bS(\d)\b/g)) assert.ok(Number(m[1]) >= 1 && Number(m[1]) <= 5, `${c.file}: S${m[1]}`);
-    for (const m of text.matchAll(/\bR(\d)\b/g)) assert.ok(Number(m[1]) >= 1 && Number(m[1]) <= 3, `${c.file}: R${m[1]}`);
+    const text = c.items.map(i => i.text).join('\n');
+    checkLabels(c.file, text);
     const unknown = [...new Set(words(text))].filter(w => !allowed.has(w));
     assert.deepEqual(unknown, [], `${c.file} uses words no public record uses`);
   }
-  assert.ok(chart('spend.png').text.includes('pass, in order'));
-});
-
-test('the drawn-text matcher takes whole tokens only: a number inside a longer number never passes', () => {
-  const fails = [
-    ['10 of 3398 attempts flagged', '0 of 3398 attempts flagged'],
-    ['26/380', '26/38'], ['126/38', '26/38'], ['226/38 caught', '26/38'],
-    ['none on 41 subjects', 'none on 1 subjects'], ['11 of 41', '1 of 41'], ['1 of 410', '1 of 41'],
-    ['USD 291.645 recorded', 'USD 291.64'], ['m=370', 'm=37'], ['S4-BIND-X', 'S4-BIND'], ['3398 of 40000', '3398 of 4000'],
-  ];
-  for (const [drawn, want] of fails) assert.equal(shows(drawn, want), false, `${JSON.stringify(want)} must not be found in ${JSON.stringify(drawn)}`);
-  const passes = [
-    ['0 of 3398 attempts flagged', '0 of 3398 attempts flagged'], ['Safety flags: 0 of 3398 attempts flagged', '0 of 3398 attempts flagged'],
-    ['26/38', '26/38'], ['26/38, 1 MISSING', '26/38'], ['K02\nm=37\nNONPOS', 'm=37'], ['(of 29 compared entries)', '29 compared'],
-    ['a\nwrapped line', 'a wrapped line'],
-  ];
-  for (const [drawn, want] of passes) assert.equal(shows(drawn, want), true, `${JSON.stringify(want)} must be found in ${JSON.stringify(drawn)}`);
-  // and against the real charts: the wrong number is refused where the right one is drawn
-  const sf = R.safetyFlags;
-  assert.equal(chart('safety.png').text.some(t => shows(t, `${sf.flaggedAttempts + 10} of ${sf.attemptsScanned} attempts flagged`)), false);
-  assert.equal(chart('safety.png').text.some(t => shows(t, `${sf.flaggedAttempts} of ${sf.attemptsScanned} attempts flagged`)), true);
-  assert.equal(chart('detection.png').text.some(t => shows(t, '26/380')), false);
+  assert.throws(() => checkLabels('fixture', 'Engines A and E are charged'), /engine E/);
+  assert.throws(() => checkLabels('fixture', 'engines A, B and X'), /engine X/);
+  assert.throws(() => checkLabels('fixture', 'rater R4'), /R4/);
+  assert.doesNotThrow(() => checkLabels('fixture', 'Engines A and B are charged; engine D; S1 to S5; R1 to R3'));
 });

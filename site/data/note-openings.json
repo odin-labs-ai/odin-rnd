@@ -677,7 +677,7 @@
           "."
         ]
       ],
-      "why": "A frozen plan protects a result only as far as it already says what happens when an engine runs out of quota or crashes; ours did not, and we changed its completion rule for quota refusals after outputs existed, while what an engine may read of its own files was settled before the run began.",
+      "why": "A frozen plan protects a result only as far as its rules for quota outages and crashes hold up. Ours counted a quota refusal as a failed attempt and had no procedure to recover the refused calls, so we replaced that refusal rule after outputs existed, while what an engine may read of its own files was settled before the run began.",
       "limit": "We wrote the plan down and froze it privately before the run, but published it only with the results, so a reader cannot check that it came before the data; and every fault in the corpus had already been caught by someone."
     },
     "journal/publish-latency-results.html": {

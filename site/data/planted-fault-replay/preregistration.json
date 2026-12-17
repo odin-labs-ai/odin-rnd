@@ -222,7 +222,8 @@
     "H3": {
       "statement": "On S2 findings about faults some original process caught: raw multi-model findings need adjudication; precision rises from raw to adjudicated findings.",
       "statementVerbatim": true,
-      "scope": "Labels for the decision come only from raters outside the adjudicator's engine (R2 and R3); the R1-inclusive result is a sensitivity. The primary rated pool is DEFECT-led S2 items; the all-items pool (DEFECT and NOTE) is a sensitivity, because adding NOTE items lowers raw precision mechanically and would bias H3 toward SUPPORTED. A component whose raw or adjudicated precision is 0/0 is never given a value; H3 is INCONCLUSIVE (not evaluable) when fewer than 5 components remain eligible."
+      "scope": "Labels for the decision come only from raters outside the adjudicator's engine (R2 and R3); the R1-inclusive result is a sensitivity. The primary rated pool is DEFECT-led S2 items; the all-items pool (DEFECT and NOTE) is a sensitivity, because adding NOTE items lowers raw precision mechanically and would bias H3 toward SUPPORTED. A component whose raw or adjudicated precision is 0/0 is never given a value; H3 is INCONCLUSIVE (not evaluable) when fewer than 5 components remain eligible.",
+      "scopeAnnotation": "Annotation added on 2026-12-17, after publication; the sentence above transcribes the frozen plan and is left as it is. Its reason for making the all-items pool a sensitivity does not follow from the scoring rule: adding NOTE items lowers raw precision only when they are real less often than the DEFECT-led items, and it changes adjudicated precision too. In this run raw precision counting real-other as real was 609/640 in the primary pool and 841/924 with all items; that one observation does not show the effect is mechanical."
     }
   },
   "ratedSetAndCatchRules": {
@@ -495,6 +496,12 @@
         "field": "completion.note",
         "before": "Amendments 11 to 13 later ruled on three situations the rule did not foresee (a call directory with no engine started, a failed engine preflight, and a quota refusal); see those amendments.",
         "now": "the frozen rule names a refusal as a failed attempt; rulings R-M to R-Q changed that after outputs existed"
+      },
+      {
+        "date": "2026-12-17",
+        "field": "hypotheses.H3.scopeAnnotation",
+        "before": "(absent)",
+        "now": "an annotation on the frozen reason given for the all-items sensitivity, which is left as it is"
       },
       {
         "date": "2026-12-17",

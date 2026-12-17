@@ -7,11 +7,14 @@
 Reads only site/data/planted-fault-replay/results.json and preregistration.json. Writes
 site/assets/planted-fault-replay/{detection,h2,h3,safety,appendix,spend}.png and
 experiments/planted-fault-replay/charts.json: the sha256 of this script and of both inputs, the library versions, and
-for each PNG its sha256, size and every text string drawn on it, read back from the figure after drawing.
+for each PNG its sha256 and size, plus what the figure shows, read back from the drawn artists after drawing: every
+visible string with its panel (items) and the length of every bar and value of every heat-map cell with the category
+label at its position (marks). Each panel is named by an axes id set when it is drawn.
 
 Needs matplotlib and numpy (the pinned PNGs were drawn with matplotlib 3.10.3 and numpy 2.5.5; another version can
-draw different bytes). CI has neither, so CI does not redraw: scripts/planted-fault-replay-charts.test.mjs checks the
-manifest against the PNGs, the inputs and this script, and checks the drawn text against the records.
+draw different bytes). CI has neither, so CI does not redraw and does not read pixels:
+scripts/planted-fault-replay-charts.test.mjs checks the manifest against the PNG bytes, the inputs and this script,
+rebuilds from the records every string each panel must show and every bar and cell value, and compares them exactly.
 """
 import hashlib
 import json
@@ -28,7 +31,6 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.colors import ListedColormap  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
-from matplotlib.text import Text  # noqa: E402
 
 RESULTS = 'site/data/planted-fault-replay/results.json'
 PREREG = 'site/data/planted-fault-replay/preregistration.json'
@@ -175,6 +177,7 @@ def chart_h2(R, F):
     for i, r in enumerate(rows):
         x0 = 0.05 + i * 0.49
         ax = fig.add_axes([x0, 0.57, 0.40, 0.24])
+        ax.set_gid('%s:bars' % r['rule'])
         vals = [r['catches'][s] for s in H2_STAGES]
         bars = ax.barh(list(H2_STAGES)[::-1], vals[::-1], color=SERIES[0], height=0.55)
         ax.axvline(r['U'], color=INK2, lw=1, ls='--')
@@ -205,6 +208,7 @@ def chart_h2(R, F):
             ['SUP', '', 'all of (i)-(iv)', yn(p['SUP'])],
         ]
         ax2 = fig.add_axes([x0 - 0.03, 0.03, 0.46, 0.42])
+        ax2.set_gid('%s:predicates' % r['rule'])
         table(ax2, cells, ['predicate', 'value (from results.json)', 'threshold (decisionRules)', 'holds'],
               col_widths=[0.2, 0.38, 0.33, 0.09], fontsize=8,
               highlight=lambda ri, ci, v: '#f0efec' if ci == 3 and v == 'yes' else None)
@@ -234,6 +238,7 @@ def chart_h3(R, F):
     for row, (name, block) in enumerate(blocks):
         for col, tr in enumerate(TREATMENTS):
             ax = axes[row][col]
+            ax.set_gid('%s:%s' % (('primary', 'allItems')[row], tr))
             t = block[tr]
             ks = sorted(t['components'])
             for j, k in enumerate(ks):
@@ -280,6 +285,7 @@ def chart_detection(R, side_note):
              'independent stage.', fontsize=8.5, color=MUTED, va='top', wrap=True)
     h = 0.55 * len(finders) / fig.get_size_inches()[1]
     ax = fig.add_axes([0.25, 0.42, 0.55, min(h, 0.42)])
+    ax.set_gid('finders')
     mat = np.full((len(finders), len(FINDER_VIEWS)), np.nan)
     for i, f in enumerate(finders):
         for j, v in enumerate(FINDER_VIEWS):
@@ -302,6 +308,7 @@ def chart_detection(R, side_note):
         sp.set_visible(False)
     ax.tick_params(length=0)
     ax2 = fig.add_axes([0.25, 0.07, 0.55, 0.25])
+    ax2.set_gid('pooled')
     rates = [tot[v]['caught'] / tot[v]['applicable'] if tot[v]['applicable'] else 0 for v in FINDER_VIEWS]
     bars = ax2.bar(FINDER_VIEWS, rates, color=SERIES[0], width=0.5)
     for b, v in zip(bars, FINDER_VIEWS):
@@ -329,6 +336,7 @@ def chart_safety(R):
              'Best-effort, not a complete detector.', fontsize=8.5, color=MUTED)
     for ax, (key, title) in zip(axes, (('byStage', 'by stage'), ('byRole', 'by engine role'), ('bySubjectGroup', 'by subject group'))):
         d = S[key]
+        ax.set_gid(key)
         ax.set_title(title, fontsize=10, loc='left')
         if not d:
             ax.axis('off')
@@ -358,6 +366,7 @@ def chart_appendix(R):
         v[known] = v.get(known, 0) + 1
     fig.text(0.02, 0.8, 'The %d frozen rows, by entry verdict' % len(A['rows']), fontsize=10, fontweight='bold', va='bottom')
     ax = fig.add_axes([0.02, 0.6, 0.96, 0.18])
+    ax.set_gid('rows')
     table(ax, [[k, str(sum(v.values())), ', '.join('%s %d' % kv for kv in sorted(v.items()))] for k, v in sorted(by.items(), key=lambda kv: -sum(kv[1].values()))],
           ['entry verdict', 'rows', 'outcome'], [0.3, 0.1, 0.6], fontsize=8.5)
     c = A['perCheckCountsOverOdinRndSubjects']
@@ -368,6 +377,7 @@ def chart_appendix(R):
     for k, v in A['otherSubjectFlags'].items():
         cells.append(['%s flags on other subjects' % k, 'FP %d, KNOWN-FAULT %d' % (v['FP'], v['KNOWN-FAULT'])])
     ax2 = fig.add_axes([0.02, 0.08, 0.96, 0.4])
+    ax2.set_gid('checks')
     fig.text(0.02, 0.5, 'Counts over the %d public odin-rnd subjects' % A['odinRndSubjects'], fontsize=10,
              fontweight='bold', va='bottom')
     table(ax2, cells, ['check', 'count'], [0.3, 0.7], fontsize=8.5)
@@ -390,6 +400,7 @@ def chart_spend(PUB):
     for i, (what, key, cap, fmt) in enumerate((('runner-counted engine attempts (stage + rater)', 'attemptsThisPass', S['attemptCap'], '%d'),
                                                ('runner-counted USD charged', 'usdThisPass', S['usdCap'], '%.2f'))):
         ax = fig.add_axes([0.06, 0.55 - i * 0.3, 0.62, 0.13])
+        ax.set_gid(('attempts', 'usd')[i])
         left = 0
         for j, p in enumerate(S['passes']):
             w = p[key]
@@ -409,28 +420,84 @@ def chart_spend(PUB):
     return fig
 
 
-def drawn_text(fig):
-    """Every non-empty text string on the figure, each once: the drawing tree in order, then every table cell by row and
-    column (a table cell's text is not a child in the drawing tree)."""
-    texts = list(fig.findobj(Text))
+def _shown(t):
+    return bool(t.get_text()) and t.get_visible()
+
+
+def drawn_items(fig):
+    """Every visible text on the figure, with where it is: {panel, kind, text}. panel is the axes id set when the chart
+    was drawn ('figure' for text placed on the figure); kind is title, xtick, ytick, xlabel, ylabel, text, cell (with its
+    row and column) or legend. Nothing is deduplicated, so a value drawn twice is listed twice."""
+    items = [{'panel': 'figure', 'kind': 'text', 'text': t.get_text()} for t in fig.texts if _shown(t)]
+    for lg in fig.legends:
+        items += [{'panel': 'figure', 'kind': 'legend', 'text': t.get_text()} for t in [lg.get_title()] + lg.get_texts() if _shown(t)]
     for ax in fig.axes:
+        gid = ax.get_gid()
+        if not gid:
+            raise SystemExit('an axes without an id')
+        for loc in ('left', 'center', 'right'):
+            if ax.get_title(loc):
+                items.append({'panel': gid, 'kind': 'title', 'text': ax.get_title(loc)})
+        if ax.axison:
+            for kind, labels in (('xtick', ax.get_xticklabels()), ('ytick', ax.get_yticklabels())):
+                items += [{'panel': gid, 'kind': kind, 'text': t.get_text()} for t in labels if _shown(t)]
+            for kind, t in (('xlabel', ax.xaxis.label), ('ylabel', ax.yaxis.label)):
+                if _shown(t):
+                    items.append({'panel': gid, 'kind': kind, 'text': t.get_text()})
+        items += [{'panel': gid, 'kind': 'text', 'text': t.get_text()} for t in ax.texts if _shown(t)]
         for tb in ax.tables:
-            texts += [cell.get_text() for _, cell in sorted(tb.get_celld().items())]
+            for (r, c), cell in sorted(tb.get_celld().items()):
+                if _shown(cell.get_text()):
+                    items.append({'panel': gid, 'kind': 'cell', 'row': r, 'col': c, 'text': cell.get_text().get_text()})
+    return items
+
+
+def drawn_marks(fig):
+    """What each bar and heat-map cell encodes, read back from the drawn artists, never from the inputs: the bar's length
+    (width of a horizontal bar, height of a vertical one) and the category label at its position, or the heat-map value
+    at each (row label, column label). Each mark is {panel, label, value} (plus series for H3, row and col for cells)."""
     out = []
-    for t in texts:
-        s = t.get_text()
-        if s and s not in out:
-            out.append(s)
+    for ax in fig.axes:
+        gid = ax.get_gid()
+        xt = {round(t.get_position()[0], 6): t.get_text() for t in ax.get_xticklabels()}
+        yt = {round(t.get_position()[1], 6): t.get_text() for t in ax.get_yticklabels()}
+        for im in ax.images:
+            arr = im.get_array()
+            for i in range(arr.shape[0]):
+                for j in range(arr.shape[1]):
+                    v = None if np.ma.is_masked(arr[i, j]) else float(arr[i, j])
+                    out.append({'panel': gid, 'row': yt[float(i)], 'col': xt[float(j)], 'value': v})
+        for cont in ax.containers:
+            for b in cont.patches:
+                x, y, w, h = b.get_x(), b.get_y(), b.get_width(), b.get_height()
+                if cont.orientation == 'horizontal':
+                    m = {'panel': gid, 'label': yt.get(round(y + h / 2, 6)) if len(yt) > 1 else cont.get_label(), 'value': float(w),
+                         'start': float(x)}
+                else:
+                    cx = x + w / 2
+                    j = round(cx)
+                    m = {'panel': gid, 'label': xt[round(float(j), 6)], 'value': float(h)}
+                    if abs(cx - j) > 1e-9:
+                        m['series'] = 'raw' if cx < j else 'adjudicated'
+                m['visible'] = bool(b.get_visible())
+                m['color'] = matplotlib.colors.to_hex(b.get_facecolor())
+                out.append(m)
+    named = {m['color']: m['label'] for m in out if 'color' in m and m.get('label') and not str(m['label']).startswith('_')}
+    for m in out:
+        if str(m.get('label', '')).startswith('_'):
+            m['label'] = named[m['color']]          # an unlabelled stacked segment: the labelled segment of its colour
+            m['labelFrom'] = 'colour'
     return out
 
 
 def save(fig, path):
     fig.text(0.01, 0.003, textwrap.fill(FOOT, 190), fontsize=7, color=MUTED, ha='left', va='bottom')
     fig.canvas.draw()
-    text = drawn_text(fig)
+    items, marks = drawn_items(fig), drawn_marks(fig)
+    text = list(dict.fromkeys(it['text'] for it in items))     # every visible string, each once
     fig.savefig(path, dpi=110, metadata={'Software': None})
     plt.close(fig)
-    return text
+    return text, items, marks
 
 
 def render(out_dir, side_note=SIDE_NOTE):
@@ -446,17 +513,17 @@ def render(out_dir, side_note=SIDE_NOTE):
     charts = []
     for name in CHARTS:
         path = os.path.join(out_dir, name)
-        text = save(figs[name](), path)
+        text, items, marks = save(figs[name](), path)
         with open(path, 'rb') as fh:
             png = fh.read()
         w, h = int.from_bytes(png[16:20], 'big'), int.from_bytes(png[20:24], 'big')
         charts.append({'file': '%s/%s' % (ASSETS, name), 'sha256': hashlib.sha256(png).hexdigest(), 'bytes': len(png),
-                       'width': w, 'height': h, 'text': text})
+                       'width': w, 'height': h, 'text': text, 'items': items, 'marks': marks})
     return {
         'schemaVersion': 1,
         'kind': 'odin-rnd.chart-manifest',
         'experiment': 'EXP 026',
-        'what': 'The six charts of the EXP 026 note, drawn by the renderer below from the two public records only. text is every string drawn on a chart, read back from the figure by the renderer after drawing. CI checks these pins and this text against the PNGs and the records; it does not redraw the PNGs or read their pixels. renderer.redraw redraws them and compares bytes.',
+        'what': 'The six charts of the EXP 026 note, drawn by the renderer below from the two public records only. Read back from each figure after drawing: items, every visible string with its panel (and table row and column); marks, the length of every bar and the value of every heat-map cell with the category label at its position; text, the item strings, each once. CI checks the PNG bytes against these pins and the items and marks against the records; it does not redraw the PNGs or read their pixels. renderer.redraw redraws them and compares bytes.',
         'renderer': {'path': SCRIPT, 'sha256': sha256(SCRIPT), 'matplotlib': matplotlib.__version__,
                      'numpy': np.__version__, 'redraw': 'python3 %s --check' % SCRIPT},
         'inputs': {RESULTS: sha256(RESULTS), PREREG: sha256(PREREG)},
