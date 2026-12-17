@@ -23,8 +23,13 @@
 // erratum-03.json (17 Dec 2026) discloses one more: main() resolves --out and --runs-dir once, as the kernel opens
 // them, uses only those resolved paths for its checks, reads and write (a '..' after a symlinked directory used
 // to be checked lexically and opened through the link, so an unverified run could overwrite results.json), and
-// decides which file or directory is the committed one by device and inode, not by path string. It re-pins
-// analysis.sha256 again and changes no counted field of results.json.
+// decides which file or directory is the committed one by device and inode, not by path string; and (its #2) an
+// identity that cannot be read is a refusal, never an answer: a stat failing for any reason other than "nothing is
+// there" (an I/O error, a permission error, a symlink loop) refuses, a path already found to exist is stat'd strictly
+// (any failure, "not found" included, refuses), and the default runs/ needs provenance.json without any stat (an
+// unreadable identity used to make the committed runs/ count as another directory, skipping provenance, and to skip
+// the check made just before truncating --out). It re-pins analysis.sha256 again and changes no counted field of
+// results.json.
 import { createHash } from 'node:crypto';
 import { closeSync, constants as fsConstants, existsSync, fstatSync, ftruncateSync, openSync, readFileSync, readdirSync, realpathSync, statSync, writeSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -356,8 +361,26 @@ export function parseArgs(argv) {
  * follows the link before applying '..', so a lexical spelling can name a different file than the one opened. */
 const kernelRealPath = p => realpathSync.native(p);
 
-/** The stat of `p` (following links), or null when nothing is there. */
-const statOrNull = p => { try { return statSync(p); } catch { return null; } };
+/** The stat of `p` (following links), or null when nothing is there: ENOENT, or ENOTDIR (a component of the path is
+ * not a directory, so no file can be at it). Any other failure (EIO, EACCES, ELOOP, ...) is not evidence that
+ * nothing is there, and every caller decides a guard from this answer, so it throws instead: a null there would make
+ * the committed runs/ count as another directory (read without provenance.json) or let the pre-truncation check
+ * pass, which is failing open (erratum-03 #2). Only for a path that may legitimately be absent (--out, the committed
+ * results.json); a path already found to exist is read with statOf. */
+const statOrNull = p => {
+  try { return statSync(p); } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null;
+    throw new Error(`EXP 030: cannot identify ${p} (${e.code ?? e.message}); refusing rather than treating it as absent`);
+  }
+};
+
+/** The stat of `p` (following links), for a path that exists: the resolved --runs-dir, the committed runs/, this
+ * record's directory, --out's resolved directory. Every failure throws, "not found" included: such a path was just
+ * found or resolved, so a failed stat is a fault or a race, never evidence that it is some other directory, and a
+ * null here would make sameNode() answer "not the committed one" (erratum-03 #2). */
+const statOf = p => {
+  try { return statSync(p); } catch (e) { throw new Error(`EXP 030: cannot identify ${p} (${e.code ?? e.message}); refusing rather than guessing whether it is the committed one`); }
+};
 
 /** True when two stats are the same file or directory: same device and inode. Path strings cannot decide this: a
  * case-insensitive volume, a firmlink (macOS /System/Volumes/Data/...) or a hard link gives one file several real
@@ -380,24 +403,28 @@ export function realTarget(p) {
   return join(kernelRealPath(dirname(p)), name);
 }
 
-/** Whether `target` (from realTarget) is, or would become, this record's committed results.json, decided by
- * file identity (sameNode), never by comparing path strings. When the committed file is absent, a new file named
- * results.json in any case in this directory would become it. */
-function isCommittedResults(target) {
-  const committed = statOrNull(join(HERE, 'results.json'));
+/** Whether `target` (from realTarget) is, or would become, this record's committed results.json (`committed`: its
+ * stat, or null when it is absent), decided by file identity (sameNode), never by comparing path strings. When the
+ * committed file is absent, a new file named results.json in any case in this directory would become it; both
+ * directories exist, so they are stat'd strictly. */
+function isCommittedResults(target, committed) {
   const st = statOrNull(target);
   if (committed) return sameNode(st, committed);
-  return st === null && sameNode(statOrNull(dirname(target)), statOrNull(HERE)) && basename(target).toLowerCase() === 'results.json';
+  return st === null && sameNode(statOf(dirname(target)), statOf(HERE)) && basename(target).toLowerCase() === 'results.json';
 }
 
 /** Writes `text` to the already-resolved `target`: opened without following a symlink at its final component, then,
- * when `guardCommitted` is set, refused if the opened file is the committed results.json (so a link or rename made
- * after main()'s check cannot redirect the write), truncated only after that check, and written in full -- a short
- * write is looped, never reported as success. */
-function writeResolved(target, text, guardCommitted) {
+ * when `guardCommitted` is set, refused if the opened file is the committed results.json, as it is now or as main()
+ * identified it (`committedAtCheck`), so a link or rename made after main()'s check cannot redirect the write and a
+ * committed file moved away in between is still recognised; truncated only after that check, and written in full --
+ * a short write is looped, never reported as success. */
+function writeResolved(target, text, guardCommitted, committedAtCheck) {
   const fd = openSync(target, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_NOFOLLOW, 0o666);
   try {
-    if (guardCommitted && sameNode(fstatSync(fd), statOrNull(join(HERE, 'results.json')))) throw new Error('the opened file is the committed results.json');
+    if (guardCommitted) {
+      const opened = fstatSync(fd);
+      if (sameNode(opened, committedAtCheck) || sameNode(opened, statOrNull(join(HERE, 'results.json')))) throw new Error('the opened file is the committed results.json');
+    }
     ftruncateSync(fd, 0);
     const bytes = Buffer.from(text, 'utf8');
     for (let off = 0; off < bytes.length;) {
@@ -435,13 +462,22 @@ function main(argv) {
   // Both the classification and every later read and write use the kernel-resolved paths computed here, never the
   // argument strings again (a '..' after a symlinked directory resolves differently lexically than on disk), and
   // "is it the committed runs/ / results.json" is decided by device and inode, never by comparing path strings.
-  const runsDir = kernelRealPath(runsDirArg);
-  const readsCommittedRuns = sameNode(statOrNull(runsDir), statOrNull(committedRuns));
+  // Every identity is read successfully or the run is refused (erratum-03 #2). With --runs-dir omitted the directory
+  // is the committed runs/ by construction, so it needs provenance.json whatever a stat says; a named --runs-dir and
+  // the committed runs/ both exist here, so each is stat'd strictly, and statOrNull answers "absent" only for a path
+  // where nothing is.
+  let runsDir, readsCommittedRuns, outPath, committedResults, writesCommittedResults;
+  try {
+    runsDir = kernelRealPath(runsDirArg);
+    const runsStat = statOf(runsDir);
+    readsCommittedRuns = opts.runsDir === null || sameNode(runsStat, statOf(committedRuns));
+    outPath = realTarget(outArg);
+    committedResults = statOrNull(join(HERE, 'results.json'));
+    writesCommittedResults = !opts.check && !readsCommittedRuns && isCommittedResults(outPath, committedResults);
+  } catch (e) { console.error(e.message.startsWith('EXP 030:') ? e.message : `EXP 030: ${e.message}`); return 1; }
   const needsProvenance = opts.check || readsCommittedRuns;
-  let outPath;
-  try { outPath = realTarget(outArg); } catch (e) { console.error(e.message); return 1; }
   const guardCommitted = !opts.check && !readsCommittedRuns;
-  if (guardCommitted && isCommittedResults(outPath)) {
+  if (writesCommittedResults) {
     console.error(`EXP 030: refusing to write the committed results.json from ${runsDirArg}, which is not the committed runs/ (its records are not bound to the counted run); name another file with --out`);
     return 1;
   }
@@ -467,7 +503,7 @@ function main(argv) {
     console.log(summaryTable(result));
     return 0;
   }
-  try { writeResolved(outPath, text, guardCommitted); } catch (e) { console.error(`EXP 030: cannot write ${outPath} (${e.code ?? e.message})`); return 1; }
+  try { writeResolved(outPath, text, guardCommitted, committedResults); } catch (e) { console.error(`EXP 030: cannot write ${outPath} (${e.code ?? e.message})`); return 1; }
   console.log(`EXP 030: wrote ${outArg}`);
   console.log(summaryTable(result));
   return 0;

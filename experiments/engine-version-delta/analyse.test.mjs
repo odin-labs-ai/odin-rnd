@@ -346,9 +346,10 @@ test('CLI: a one-byte edit to analyse.mjs itself makes --check (and every other 
 // 'mutants M4/M5' test above keeps the frozen expectations for a missing recipe: it guards that erratum-02 #5 left
 // them unchanged and passes on both scripts.
 // erratum-03.json's tests are the cases added to the two 'erratum-02 #6' --runs-dir/--out tests below and the
-// 'erratum-03' test; each fails against the analyse.mjs committed with erratum-02 and passes after it. The two
-// erratum-03 pin tests (the erratum-02 -> erratum-03 chain, and recovering the preregistration erratum-02 pinned)
-// are guards of the erratum's own pins, not discriminating tests. ---
+// 'erratum-03' test; each fails against the analyse.mjs committed with erratum-02 and passes after it. Its correction
+// 2's tests are the two 'erratum-03 #2' tests; each fails against the analyse.mjs of correction 1 alone (head
+// 9711a4f) and passes after it. The two erratum-03 pin tests (the erratum-02 -> erratum-03 chain, and recovering
+// the preregistration erratum-02 pinned) are guards of the erratum's own pins, not discriminating tests. ---
 
 /** A real temporary directory holding a copy of this experiment (no symlink anywhere in its own path). */
 function experimentCopy(prefix, files) {
@@ -878,6 +879,129 @@ test('erratum-02 #6 (CLI wiring): analyse.mjs --check analyses the very bytes pr
   }
 });
 
+/** An --import preload for analyse.mjs's own main(), in the shape of SWAP_AFTER_READ above: every statSync of a path
+ * in FAULT_PATHS (newline-separated) after the first FAULT_SKIP of them throws FAULT_CODE, as a failing disk, a
+ * permission change, a symlink loop or a race would. It reports how many it threw, so a test can tell that the
+ * fault reached the module. */
+const STAT_FAULT = `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const original = fs.statSync;
+const targets = (process.env.FAULT_PATHS ?? '').split('\\n').filter(Boolean);
+let seen = 0, fired = 0;
+fs.statSync = function (path, ...rest) {
+  if (targets.includes(String(path)) && seen++ >= Number(process.env.FAULT_SKIP ?? 0)) {
+    fired++;
+    const e = new Error(process.env.FAULT_CODE + ': injected, stat ' + path);
+    e.code = process.env.FAULT_CODE;
+    throw e;
+  }
+  return original.call(this, path, ...rest);
+};
+syncBuiltinESMExports();
+process.on('exit', () => process.stderr.write('FAULT fired ' + fired + '\\n'));
+`;
+
+/** An --import preload that moves the committed results.json (MOVE_FROM) to the --out path (MOVE_TO) just before
+ * main() opens --out: the race a check made before the open cannot see. The committed file is then at --out, and its
+ * own path is genuinely absent. */
+const MOVE_COMMITTED_AT_OPEN = `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const original = fs.openSync;
+fs.openSync = function (path, ...rest) {
+  if (path === process.env.MOVE_TO) fs.renameSync(process.env.MOVE_FROM, path);
+  return original.call(this, path, ...rest);
+};
+syncBuiltinESMExports();
+`;
+
+test('erratum-03 #2: an identity of runs/ that cannot be read is a refusal -- an I/O error, a permission error, a symlink loop or "not found" at any stat of it never lets altered committed records be read without provenance.json', () => {
+  const dir = experimentCopy('exp030-stat-fault-runs-', COMMITTED_COPY);
+  const other = realpathSync(mkdtempSync(join(tmpdir(), 'exp030-stat-fault-runs-other-')));
+  try {
+    // One committed record altered, so a run that skipped provenance.json would analyse it and write.
+    const file = join(dir, 'runs', '0.6.4-rep1.json');
+    const replication = JSON.parse(readFileSync(file, 'utf8'));
+    replication.startedAt = '2026-12-13T00:00:00.000Z';
+    writeFileSync(file, JSON.stringify(replication, null, 2) + '\n');
+    writeFileSync(join(other, 'stat-fault.mjs'), STAT_FAULT);
+    symlinkSync(join(dir, 'runs'), join(other, 'alias'), 'dir');
+    const run = (spelling, code, skip, out) => spawnSync(process.execPath, [
+      '--import', pathToFileURL(join(other, 'stat-fault.mjs')).href, join(dir, 'analyse.mjs'), ...spelling, '--out', out,
+    ], { encoding: 'utf8', env: { ...process.env, FAULT_PATHS: join(dir, 'runs'), FAULT_CODE: code, FAULT_SKIP: String(skip) } });
+    // The default runs/ and a symlinked alias of it: each is the committed runs/, which needs provenance.json.
+    for (const spelling of [[], ['--runs-dir', join(other, 'alias')]]) {
+      for (const code of ['EIO', 'EACCES', 'ELOOP', 'ENOENT']) {
+        for (const skip of [0, 1]) {
+          const out = join(other, `out-${spelling.length}-${code}-${skip}.json`);
+          const res = run(spelling, code, skip, out);
+          const at = `${spelling.join(' ') || '(default runs/)'} ${code} after ${skip} stat(s)`;
+          assert.equal(res.status, 1, `${at}: refused\n${res.stderr}`);
+          assert.match(res.stderr, new RegExp(`cannot identify .*\\(${code}\\)|is not the counted run's artifact bytes`), at);
+          assert.doesNotMatch(res.stdout, /wrote/, at);
+          assert.equal(existsSync(out), false, `${at}: nothing is written`);
+          if (skip === 0) assert.match(res.stderr, /FAULT fired [1-9]/, `${at}: the fault reached analyse.mjs`);
+        }
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(other, { recursive: true, force: true });
+  }
+});
+
+test('erratum-03 #2: an identity of the committed results.json that cannot be read, or that moved, is a refusal -- at the check of --out, at the check just before truncating it, and when the committed file is moved onto --out before the open', () => {
+  const dir = experimentCopy('exp030-stat-fault-results-', COMMITTED_COPY);
+  const other = realpathSync(mkdtempSync(join(tmpdir(), 'exp030-stat-fault-results-other-')));
+  try {
+    const committedPath = join(dir, 'results.json');
+    const committed = readFileSync(committedPath, 'utf8');
+    // A replication whose analysis differs from the counted result, so any write over a file shows in its bytes.
+    cpSync(join(dir, 'runs'), join(other, 'runs'), { recursive: true });
+    for (const rep of [1, 2, 3]) {
+      const path = join(other, 'runs', `0.6.4-rep${rep}.json`);
+      const record = JSON.parse(readFileSync(path, 'utf8'));
+      const r = record.recipes[0];
+      r.processExitCode = 1;
+      Object.assign(r, vendoredParseDemo(r.transcript, r.id, 1));
+      writeFileSync(path, JSON.stringify(record, null, 2) + '\n');
+    }
+    writeFileSync(join(other, 'stat-fault.mjs'), STAT_FAULT);
+    writeFileSync(join(other, 'move-at-open.mjs'), MOVE_COMMITTED_AT_OPEN);
+    const run = (preload, env, out) => spawnSync(process.execPath, [
+      '--import', pathToFileURL(join(other, preload)).href, join(dir, 'analyse.mjs'), '--runs-dir', join(other, 'runs'), '--out', out,
+    ], { encoding: 'utf8', env: { ...process.env, ...env } });
+    linkSync(committedPath, join(other, 'hard.json'));
+    for (const code of ['EIO', 'EACCES', 'ELOOP']) {
+      // The check of --out: a hard link to the committed results.json, whose identity cannot be read.
+      let res = run('stat-fault.mjs', { FAULT_PATHS: committedPath, FAULT_CODE: code, FAULT_SKIP: '0' }, join(other, 'hard.json'));
+      assert.equal(res.status, 1, `${code} at the check: refused\n${res.stderr}`);
+      assert.match(res.stderr, new RegExp(`cannot identify .*results\\.json \\(${code}\\)`), code);
+      assert.match(res.stderr, /FAULT fired [1-9]/, `${code}: the fault reached analyse.mjs`);
+      assert.equal(readFileSync(committedPath, 'utf8'), committed, `${code}: the committed results.json is untouched`);
+      // The check just before truncating: an ordinary --out file passes the first check, then the committed file's
+      // identity cannot be read; the --out file is not truncated.
+      const keep = join(other, `keep-${code}.json`);
+      writeFileSync(keep, 'keep-me\n');
+      res = run('stat-fault.mjs', { FAULT_PATHS: committedPath, FAULT_CODE: code, FAULT_SKIP: '1' }, keep);
+      assert.equal(res.status, 1, `${code} before truncating: refused\n${res.stderr}`);
+      assert.match(res.stderr, new RegExp(`cannot write .*cannot identify .*results\\.json \\(${code}\\)`), code);
+      assert.match(res.stderr, /FAULT fired [1-9]/, `${code}: the fault reached the check before truncating`);
+      assert.equal(readFileSync(keep, 'utf8'), 'keep-me\n', `${code}: --out is not truncated`);
+    }
+    // The committed results.json moved onto --out after the check and before the open: its own path is then truly
+    // absent, so only the identity main() read at the check recognises the opened file.
+    const moved = join(other, 'moved.json');
+    const res = run('move-at-open.mjs', { MOVE_FROM: committedPath, MOVE_TO: moved }, moved);
+    assert.equal(res.status, 1, `moved at open: refused\n${res.stderr}`);
+    assert.match(res.stderr, /cannot write .*the opened file is the committed results\.json/);
+    assert.equal(existsSync(committedPath), false, 'the committed file was moved, as staged');
+    assert.equal(readFileSync(moved, 'utf8'), committed, 'the committed bytes are untouched at --out');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(other, { recursive: true, force: true });
+  }
+});
+
 test('erratum-02 #4: a record naming another experiment is refused, never analysed as one of this record\'s arms', () => {
   const jobs = sixJobs();
   jobs[3] = { ...jobs[3], experiment: 'EXP 023' };
@@ -926,7 +1050,7 @@ test('erratum-02 and erratum-03: each pinned by its own .sha256; erratum-02\'s n
   assert.equal(toOf(e3, 'preregistration\\.sha256 moves from')[2], preregPin, 'erratum-03 names the committed preregistration.sha256');
   assert.ok(e3.effectOnPublishedResults.statement.includes(JSON.parse(readFileSync(join(HERE, 'results.json'), 'utf8')).preregistrationSha256));
   assert.deepEqual(e2.corrections.map(c => c.finding), [1, 2, 3, 4, 5, 6, 7]);
-  assert.deepEqual(e3.corrections.map(c => c.finding), [1]);
+  assert.deepEqual(e3.corrections.map(c => c.finding), [1, 2]);
   assert.ok(e2.corrections.find(c => c.finding === 6).evidence.includes(sha256Hex(readFileSync(join(HERE, 'provenance.json')))), 'erratum-02 names the committed provenance.json');
 });
 
