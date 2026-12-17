@@ -8,7 +8,7 @@
   "writtenAt": "2026-12-16T07:13:50Z",
   "amends": {
     "preregistration": "experiments/planted-fault-replay/preregistration.json",
-    "preregistrationSha256": "651a5270be346e7ef7a6c8331ca611f521b1771e255292e0c089560c2b9059c2",
+    "preregistrationSha256": "a62bc61aed63768cdc99534b62d3de7b3248680c96fb60a8768f5ed63c06153e",
     "privatePlanVersion": "v9",
     "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
   },
@@ -17,9 +17,10 @@
   "timing": "after the stage run and after the main rater pass had exited (06:19Z), before the rater make-up pass (07:39Z)",
   "why": "Without R-P and R-Q, 429 R3 batches would have no R3 label, so every finding in them would be UNRESOLVED for H3. The rulings re-made them with the same model, prompt and parameters under a separate billing key (401 attempts in the first make-up pass and 28 in a second, USD 33.57 together). Like amendment 12, this was decided after outputs existed; it is reported for that reason.",
   "changes": [
+    "The completion rule changed after rater outputs existed: engine D's quota refusal is an R-M quota refusal (R-P), and the refused rater batches are re-made (R-Q).",
     "429 R3 batches re-made in two make-up passes."
   ],
-  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. No amendment changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap. Two change the frozen completion rule: rulings R-M, R-N and R-O (amendment 12) and R-P and R-Q (amendment 13), made after stage outputs existed, stopped counting a quota refusal as a failed attempt, re-made the refused calls and rater batches and stopped a pass on a lasting refusal, so they changed which calls count. results.json postReviewAdditions.completionRuleSensitivity reports the outcome without them.",
   "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
   "rulings": {
     "R-P": {
@@ -35,5 +36,36 @@
       "quoting": "verbatim apart from the words in square brackets, each of which replaces a product name, a path or an internal name"
     }
   },
-  "outage": "The rater pass made 1,658 rater calls: R1 562 and R2 562 completed, R3 105 completed and 429 refused, each refused twice (858 attempts, USD 0), all with a daily key-limit marker, a zero-token receipt and no model inference."
+  "outage": "The rater pass made 1,658 rater calls: R1 562 and R2 562 completed, R3 105 completed and 429 refused, each refused twice (858 attempts, USD 0), all with a daily key-limit marker, a zero-token receipt and no model inference.",
+  "executionDeviation": "Ruling R-O (amendment 12) says a quota refusal during a pass is retried after 30, 60 and 120 s and then stops the pass cleanly. It did not stop the main rater pass (15 Dec 23:24 to 16 Dec 06:19 UTC), which ran under amendment 12. Under amendment 12 the runner recognised a quota refusal only by engine C's marker; the private amendment 12 records that the other engines had no marker in its evidence and fail closed. Engine D's refusals (a provider daily key limit) therefore looked like ordinary failed attempts: each was re-run once, the batch was recorded with no R3 label, and the pass went on. 429 R3 batches were refused twice this way (858 attempts, USD 0, no model inference). Ruling R-P (amendment 13) named engine D's marker after that pass had exited, and from then on R-O covered engine D: in the first rater make-up part one batch was refused on four tries (16 Dec 08:50 to 08:53 UTC) and the pass stopped cleanly, as R-O says; the second part resumed it. We record this as an execution deviation: R-O's words cover any quota refusal, but the runner could recognise only engine C's.",
+  "withoutTheseRulings": "Computed after publication (results.json postReviewAdditions.completionRuleSensitivity.withoutRPRQ): with the rater make-up records removed, the 429 refused R3 batches have no R3 label, as the frozen rule for a rater with no label says, so every S2 finding in them is UNRESOLVED for H3: 1119 of the 1362 paired S2 findings on defect and paired-control subjects then have no R2/R3 consensus, against 379 with the rulings. H2, whose label is the majority of R1 to R3, keeps its verdict and every predicate. H3 stays INCONCLUSIVE (REAL-OTHER treatments disagree), but for a different reason: REFUTED counting real-other findings as real, INCONCLUSIVE (not evaluable) leaving them out (eligible components 6 and 3); the DEFECT-led pool keeps 156 resolved raw findings instead of 641, and no reachable entry is caught by both retained repeats with a consensus label (0 of 38 raw, 0 adjudicated): all 133 of R3's batches for S2's repeat 2 were refused, so no entry can be caught on both retained repeats. The all-items sensitivity becomes REFUTED / INCONCLUSIVE (not evaluable) instead of REFUTED / SUPPORTED.",
+  "corrections": {
+    "why": "A review of the first publication of these records found statements the private records do not support and a definition left out. Each correction below states what the record said before. Apart from these, only the sha256 pins moved: every amendment and the results name the plan record by its sha256, and the plan record changed.",
+    "entries": [
+      {
+        "date": "2026-12-17",
+        "field": "changes",
+        "before": "['429 R3 batches re-made in two make-up passes.']",
+        "why": "The list left out the rule change."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "executionDeviation",
+        "before": "(absent)",
+        "why": "The record did not say why ruling R-O did not stop the rater pass."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "withoutTheseRulings",
+        "before": "(absent)",
+        "why": "The outcome without R-P and R-Q was not reported."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "publicEdition",
+        "before": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+        "why": "Amendments 12 and 13 changed the frozen completion rule, so \"none changes\" was false for them."
+      }
+    ]
+  }
 }

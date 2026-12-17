@@ -7,7 +7,7 @@
     "title": "Do review stages with different roles catch different faults?"
   },
   "preregistration": "experiments/planted-fault-replay/preregistration.json",
-  "preregistrationSha256": "651a5270be346e7ef7a6c8331ca611f521b1771e255292e0c089560c2b9059c2",
+  "preregistrationSha256": "a62bc61aed63768cdc99534b62d3de7b3248680c96fb60a8768f5ed63c06153e",
   "producedBy": {
     "command": "the replay runner's --score command at drop level D3, run once, under preregistration v9 and amendment 13",
     "writtenAt": "2026-12-16T08:59Z",
@@ -90,6 +90,563 @@
     "per-engine S2 rates",
     "the H3 recall counts (only the REC predicate is in the output)"
   ],
+  "postReviewAdditions": {
+    "added": "2026-12-17",
+    "why": "A review of the first publication found decision-relevant numbers missing and claims the records did not support. This block adds what the private run data can give without new analysis code, and lists what it cannot. It is not part of the --score output: results above is unchanged.",
+    "method": "On 2026-12-17 the replay runner's own scoring functions (the code --score runs: labelled stage runs, cells, the H2 scorer and the H3 tuple builder, recall and verdict) were run on byte copies of the stage and rater ledgers, outside the run gate and without writing the run's results file. On the unmodified copies they reproduce every H2, H3, finder-table and missing-repeat value in results. Each sensitivity scenario then removes the named make-up records from the copies, so the superseded records (two failed attempts each) are final again, and scores once more. Nothing here decides H2 or H3.",
+    "h3Recall": {
+      "definition": "preregistration decisionRules.H3.recall",
+      "primary": {
+        "denominator": 38,
+        "rawCaught": 21,
+        "adjudicatedCaught": 20,
+        "pool": "DEFECT-led items",
+        "catchRule": "lead-based"
+      },
+      "allItemsSensitivity": {
+        "denominator": 38,
+        "rawCaught": 22,
+        "adjudicatedCaught": 21,
+        "pool": "all items",
+        "catchRule": "harmonised"
+      },
+      "REC": "holds in both: 10 x 20 >= 10 x 21 - 38, and 10 x 21 >= 10 x 22 - 38",
+      "note": "Counts of corpus entries among the reachable defect entries whose S2-raw and S2-adj cells are not MISSING (none was). They are conditional on the corpus, faults some original process caught, and are not absolute recall. One count per pool serves both REAL-OTHER treatments."
+    },
+    "completionRuleSensitivity": {
+      "what": "The published verdicts are under the completion rule as amended after outputs existed by rulings R-M to R-Q: R-M and R-N for 58 stage calls, R-P and R-Q for 429 R3 rater batches, and R-O, which acted only inside the rater make-up (one batch refused on four tries, then a clean stop). These scenarios score the same ledgers with the make-up records removed, which is the outcome under the completion rule as frozen; withoutRPRQ also removes R-O's effect. Rulings R-J, R-K and R-L stay applied (they reached one call directory, two preflight failures and the S3 status).",
+      "scenarios": {
+        "asPublished": {
+          "H2": "INCONCLUSIVE",
+          "H2perCatchRule": {
+            "harmonised": "INCONCLUSIVE (ascertainment)",
+            "leadBased": "INCONCLUSIVE (ascertainment)"
+          },
+          "H2predicates": {
+            "harmonised": {
+              "DOM": false,
+              "GF": true,
+              "GM": false,
+              "LY": false,
+              "SUP": false
+            },
+            "leadBased": {
+              "DOM": false,
+              "GF": true,
+              "GM": false,
+              "LY": false,
+              "SUP": false
+            }
+          },
+          "missingRetainedRepeats": {},
+          "subjectsWithAMissingRepeat": 0,
+          "missingCellsByView": {},
+          "entriesWithAMissingCell": 0,
+          "h2PrimaryMissingCells": 0,
+          "guardMissingCells": 0,
+          "H3primary": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "INCONCLUSIVE",
+            "rows": [
+              "REF",
+              "INC"
+            ],
+            "eligibleComponents": {
+              "asReal": 7,
+              "excluded": 6
+            },
+            "resolvedRawItems": 641
+          },
+          "H3allItems": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "SUPPORTED",
+            "rows": [
+              "REF",
+              "SUP"
+            ],
+            "eligibleComponents": {
+              "asReal": 7,
+              "excluded": 6
+            },
+            "resolvedRawItems": 983
+          },
+          "h3Recall": {
+            "primary": {
+              "denominator": 38,
+              "rawCaught": 21,
+              "adjudicatedCaught": 20
+            },
+            "allItems": {
+              "denominator": 38,
+              "rawCaught": 22,
+              "adjudicatedCaught": 21
+            }
+          },
+          "pairedS2ItemsWithoutR2R3Consensus": {
+            "of": 1362,
+            "withoutConsensus": 379
+          }
+        },
+        "withoutRMRN": {
+          "H2": "INCONCLUSIVE",
+          "H2perCatchRule": {
+            "harmonised": "INCONCLUSIVE (ascertainment)",
+            "leadBased": "INCONCLUSIVE (ascertainment)"
+          },
+          "H2predicates": {
+            "harmonised": {
+              "DOM": true,
+              "GF": true,
+              "GM": true,
+              "LY": false,
+              "SUP": false
+            },
+            "leadBased": {
+              "DOM": true,
+              "GF": true,
+              "GM": true,
+              "LY": false,
+              "SUP": false
+            }
+          },
+          "missingRetainedRepeats": {
+            "S2 r2": 17,
+            "S3 r2": 15
+          },
+          "subjectsWithAMissingRepeat": 17,
+          "missingCellsByView": {
+            "S2-adj": 11,
+            "S2-raw": 11,
+            "S3": 11
+          },
+          "entriesWithAMissingCell": 11,
+          "h2PrimaryMissingCells": 18,
+          "guardMissingCells": 2,
+          "H3primary": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "INCONCLUSIVE",
+            "rows": [
+              "REF",
+              "INC"
+            ],
+            "eligibleComponents": {
+              "asReal": 7,
+              "excluded": 6
+            },
+            "resolvedRawItems": 525
+          },
+          "H3allItems": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "SUPPORTED",
+            "rows": [
+              "REF",
+              "SUP"
+            ],
+            "eligibleComponents": {
+              "asReal": 7,
+              "excluded": 6
+            },
+            "resolvedRawItems": 802
+          },
+          "h3Recall": {
+            "primary": {
+              "denominator": 27,
+              "rawCaught": 12,
+              "adjudicatedCaught": 11
+            },
+            "allItems": {
+              "denominator": 27,
+              "rawCaught": 12,
+              "adjudicatedCaught": 11
+            }
+          },
+          "pairedS2ItemsWithoutR2R3Consensus": {
+            "of": 1099,
+            "withoutConsensus": 297
+          }
+        },
+        "withoutRPRQ": {
+          "H2": "INCONCLUSIVE",
+          "H2perCatchRule": {
+            "harmonised": "INCONCLUSIVE (ascertainment)",
+            "leadBased": "INCONCLUSIVE (ascertainment)"
+          },
+          "H2predicates": {
+            "harmonised": {
+              "DOM": false,
+              "GF": true,
+              "GM": false,
+              "LY": false,
+              "SUP": false
+            },
+            "leadBased": {
+              "DOM": false,
+              "GF": true,
+              "GM": false,
+              "LY": false,
+              "SUP": false
+            }
+          },
+          "missingRetainedRepeats": {},
+          "subjectsWithAMissingRepeat": 0,
+          "missingCellsByView": {},
+          "entriesWithAMissingCell": 0,
+          "h2PrimaryMissingCells": 0,
+          "guardMissingCells": 0,
+          "H3primary": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "INCONCLUSIVE (not evaluable)",
+            "rows": [
+              "REF",
+              "NE"
+            ],
+            "eligibleComponents": {
+              "asReal": 6,
+              "excluded": 3
+            },
+            "resolvedRawItems": 156
+          },
+          "H3allItems": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "INCONCLUSIVE (not evaluable)",
+            "rows": [
+              "REF",
+              "NE"
+            ],
+            "eligibleComponents": {
+              "asReal": 6,
+              "excluded": 3
+            },
+            "resolvedRawItems": 243
+          },
+          "h3Recall": {
+            "primary": {
+              "denominator": 38,
+              "rawCaught": 0,
+              "adjudicatedCaught": 0
+            },
+            "allItems": {
+              "denominator": 38,
+              "rawCaught": 0,
+              "adjudicatedCaught": 0
+            }
+          },
+          "pairedS2ItemsWithoutR2R3Consensus": {
+            "of": 1362,
+            "withoutConsensus": 1119
+          }
+        },
+        "withoutAny": {
+          "H2": "INCONCLUSIVE",
+          "H2perCatchRule": {
+            "harmonised": "INCONCLUSIVE (ascertainment)",
+            "leadBased": "INCONCLUSIVE (ascertainment)"
+          },
+          "H2predicates": {
+            "harmonised": {
+              "DOM": true,
+              "GF": true,
+              "GM": true,
+              "LY": false,
+              "SUP": false
+            },
+            "leadBased": {
+              "DOM": true,
+              "GF": true,
+              "GM": true,
+              "LY": false,
+              "SUP": false
+            }
+          },
+          "missingRetainedRepeats": {
+            "S2 r2": 17,
+            "S3 r2": 15
+          },
+          "subjectsWithAMissingRepeat": 17,
+          "missingCellsByView": {
+            "S2-adj": 11,
+            "S2-raw": 11,
+            "S3": 11
+          },
+          "entriesWithAMissingCell": 11,
+          "h2PrimaryMissingCells": 18,
+          "guardMissingCells": 2,
+          "H3primary": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "INCONCLUSIVE (not evaluable)",
+            "rows": [
+              "REF",
+              "NE"
+            ],
+            "eligibleComponents": {
+              "asReal": 6,
+              "excluded": 3
+            },
+            "resolvedRawItems": 156
+          },
+          "H3allItems": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "INCONCLUSIVE (not evaluable)",
+            "rows": [
+              "REF",
+              "NE"
+            ],
+            "eligibleComponents": {
+              "asReal": 6,
+              "excluded": 3
+            },
+            "resolvedRawItems": 243
+          },
+          "h3Recall": {
+            "primary": {
+              "denominator": 27,
+              "rawCaught": 0,
+              "adjudicatedCaught": 0
+            },
+            "allItems": {
+              "denominator": 27,
+              "rawCaught": 0,
+              "adjudicatedCaught": 0
+            }
+          },
+          "pairedS2ItemsWithoutR2R3Consensus": {
+            "of": 1099,
+            "withoutConsensus": 856
+          }
+        }
+      },
+      "withoutRMRN": "Computed after publication (results.json postReviewAdditions.completionRuleSensitivity.withoutRMRN): with the make-up records removed, the 58 calls are MISSING, as the frozen completion rule says. Then 32 retained repeats are MISSING (S2 repeat 2 on 17 subjects, S3 repeat 2 on 15), and 33 cells (S2-raw, S2-adj and S3 on 11 reachable defect entries), 18 of them in the H2 primary set and 2 of the 6 guard cells. H2 stays INCONCLUSIVE (ascertainment) under both catch rules, now with GM and DOM also true. H3 stays INCONCLUSIVE (REAL-OTHER treatments disagree): REFUTED counting real-other findings as real, INCONCLUSIVE leaving them out (eligible components 7 and 6). Its recall denominator falls from 38 to 27 entries (12 caught raw, 11 adjudicated). Rulings R-J, R-K and R-L stay applied in this count.",
+      "withoutRPRQ": "Computed after publication (results.json postReviewAdditions.completionRuleSensitivity.withoutRPRQ): with the rater make-up records removed, the 429 refused R3 batches have no R3 label, as the frozen rule for a rater with no label says, so every S2 finding in them is UNRESOLVED for H3: 1119 of the 1362 paired S2 findings on defect and paired-control subjects then have no R2/R3 consensus, against 379 with the rulings. H2, whose label is the majority of R1 to R3, keeps its verdict and every predicate. H3 stays INCONCLUSIVE (REAL-OTHER treatments disagree), but for a different reason: REFUTED counting real-other findings as real, INCONCLUSIVE (not evaluable) leaving them out (eligible components 6 and 3); the DEFECT-led pool keeps 156 resolved raw findings instead of 641, and no reachable entry is caught by both retained repeats with a consensus label (0 of 38 raw, 0 adjudicated): all 133 of R3's batches for S2's repeat 2 were refused, so no entry can be caught on both retained repeats. The all-items sensitivity becomes REFUTED / INCONCLUSIVE (not evaluable) instead of REFUTED / SUPPORTED.",
+      "reading": "In every scenario the verdict strings are the published ones: H2 INCONCLUSIVE (ascertainment), H3 INCONCLUSIVE (REAL-OTHER treatments disagree). The reasons are not: without R-M and R-N the H2 guard also has MISSING cells (GM) and DOM holds; without R-P and R-Q the left-out H3 treatment is not evaluable and the all-items sensitivity loses its SUPPORTED. The verdicts are therefore not sensitive to these rulings, but the H3 detail the note reports exists only because of them."
+    },
+    "raterCoverage": {
+      "batches": {
+        "R1": 562,
+        "R2": 562,
+        "R3": 534
+      },
+      "withoutR3": {
+        "S2-raw on fix-diff independent controls": 7,
+        "S2-raw on the other independent controls": 21
+      },
+      "why": "Planned drop D2 (part of D3): on the independent-control subjects, R3 rates S2 findings only where R1 and R2 disagree. The rater schedule put no R3 call on these 28 batches.",
+      "effect": "None on H3, which reads only defect and paired-control subjects. The H2 label is the majority of R1 to R3, and these batches hold no H2 entry."
+    },
+    "quotaStopDeviation": {
+      "ruling": "R-O (amendment 12)",
+      "deviation": "Ruling R-O (amendment 12) says a quota refusal during a pass is retried after 30, 60 and 120 s and then stops the pass cleanly. It did not stop the main rater pass (15 Dec 23:24 to 16 Dec 06:19 UTC), which ran under amendment 12. Under amendment 12 the runner recognised a quota refusal only by engine C's marker; the private amendment 12 records that the other engines had no marker in its evidence and fail closed. Engine D's refusals (a provider daily key limit) therefore looked like ordinary failed attempts: each was re-run once, the batch was recorded with no R3 label, and the pass went on. 429 R3 batches were refused twice this way (858 attempts, USD 0, no model inference). Ruling R-P (amendment 13) named engine D's marker after that pass had exited, and from then on R-O covered engine D: in the first rater make-up part one batch was refused on four tries (16 Dec 08:50 to 08:53 UTC) and the pass stopped cleanly, as R-O says; the second part resumed it. We record this as an execution deviation: R-O's words cover any quota refusal, but the runner could recognise only engine C's.",
+      "accounting": "The 858 refused attempts were counted against the caps as ordinary attempts at the time and are in spend.attempts; R-P later classed them as not attempts, so spend.attemptsWithoutQuotaRefusals leaves them out. The 4 refusals under R-O in the make-up were never counted, as R-O says. capReconciliation adds every one of them."
+    },
+    "capReconciliation": {
+      "scope": "The runner's cap check counted only the stage and rater ledgers. The canaries were recorded in their own per-round ledgers, outside it. No ruling excludes them from the study-wide caps, so they are added here.",
+      "counted": {
+        "attempts": "spend.attempts",
+        "usd": "spend.usd"
+      },
+      "quotaRefusalsRecordedApart": {
+        "attempts": 4,
+        "usd": 0
+      },
+      "canaries": {
+        "rounds": 5,
+        "attempts": 28,
+        "byEngine": {
+          "A": {
+            "attempts": 17,
+            "usdRecorded": 0.0,
+            "costNotRecorded": 17
+          },
+          "B": {
+            "attempts": 1,
+            "usdRecorded": 0.0,
+            "costNotRecorded": 1
+          },
+          "C": {
+            "attempts": 4,
+            "usdRecorded": 0.22,
+            "costNotRecorded": 0
+          },
+          "D": {
+            "attempts": 6,
+            "usdRecorded": 0.1,
+            "costNotRecorded": 4
+          }
+        },
+        "usdRecorded": 0.31,
+        "note": "Engines A and B are charged their marginal USD 0 under ruling R-G and record no cost. Four engine D canary attempts in the first round record no cost: a runner defect, fixed before amendment 05, read no cost from that engine (three of the four ended in an error; two of the four were for a reserve role the plan never scheduled)."
+      },
+      "total": {
+        "attempts": 3430,
+        "attemptCap": 4000,
+        "usdRecorded": 291.64,
+        "usdCap": 350,
+        "capReached": false,
+        "note": "spend.attempts plus the quota refusals recorded apart plus the canary attempts; spend.usdUnrounded plus the recorded canary cost, rounded to the cent. The cost of the four canary attempts with no recorded cost is not in it."
+      }
+    },
+    "leaveOwnFindsOut": {
+      "definition": "estimand.leaveOwnFindsOut of the frozen plan: each stage scored only on entries its in-run analogue did not first find. S1 (analogue: the review pool) on the entries the pool did not first find; S3 (analogue: the in-run critic) on the entries the critic did not first find, as a table split only, with no inference from S3 to the in-run critic; S2 (no in-run first finder in this corpus) on all. The corpus records only the first finder, so a later re-find by the analogue is not removed.",
+      "source": "Regrouped from results.finderTable (the --score output: the harmonised catch rule, both retained repeats required, the 38 reachable entries); no new scoring.",
+      "S1": {
+        "caught": 0,
+        "applicable": 7,
+        "missing": 0,
+        "on": "entries the pool did not first find"
+      },
+      "S2-raw": {
+        "caught": 26,
+        "applicable": 38,
+        "missing": 0,
+        "on": "all entries"
+      },
+      "S2-adj": {
+        "caught": 23,
+        "applicable": 38,
+        "missing": 0,
+        "on": "all entries"
+      },
+      "S3": {
+        "caught": 2,
+        "applicable": 30,
+        "missing": 0,
+        "on": "entries the critic did not first find (S3 is not applicable to tree-mode entries)"
+      }
+    },
+    "plannedAnalyses": [
+      {
+        "analysis": "the finder x replay-stage table (first in the results order)",
+        "status": "reported",
+        "where": "results.finderTable"
+      },
+      {
+        "analysis": "the S1 replication rate on pool-found entries, in its own column",
+        "status": "reported as the pool row's S1 cell, not as its own column",
+        "where": "results.finderTable.pool.S1"
+      },
+      {
+        "analysis": "the leave-own-finds-out table, before any verdict",
+        "status": "reported after publication, regrouped from the finder table",
+        "where": "postReviewAdditions.leaveOwnFindsOut"
+      },
+      {
+        "analysis": "the stage x entry catch matrix under both catch rules and both repeat rules, by class, original finder, mode, repository and reachability tag, every headline also without tree-mode entries",
+        "status": "omitted"
+      },
+      {
+        "analysis": "recall on REACHABLE-only entries (33) and the EXTERNAL-FACT ceiling note",
+        "status": "omitted"
+      },
+      {
+        "analysis": "the engine-matched contrast (S1 against S2 engine A raw) with an exploratory McNemar test",
+        "status": "omitted"
+      },
+      {
+        "analysis": "union curves and one-stage ablations",
+        "status": "omitted (unique catches per stage are in the H2 diagnostics)",
+        "where": "results.H2"
+      },
+      {
+        "analysis": "control flag rates and KNOWN-FAULT counts per stage, and candidate new defects",
+        "status": "omitted"
+      },
+      {
+        "analysis": "the H2 two-stage secondary comparison (S1 against S2-adj on all 38 reachable entries, 12 clusters)",
+        "status": "omitted"
+      },
+      {
+        "analysis": "the secondary repeat rules (any-of, and the per-repeat catch rate)",
+        "status": "omitted"
+      },
+      {
+        "analysis": "rater agreement (raw agreement, Gwet's AC1, Fleiss' and Cohen's kappa), the RATER-UNRELIABLE and RATER-DEPENDENT flags and the decoy-match rates",
+        "status": "omitted"
+      },
+      {
+        "analysis": "H3 per engine",
+        "status": "omitted"
+      },
+      {
+        "analysis": "H3 pooled precision under both treatments",
+        "status": "reported",
+        "where": "results.H3primary"
+      },
+      {
+        "analysis": "H3 pooled recall counts",
+        "status": "reported after publication",
+        "where": "postReviewAdditions.h3Recall"
+      },
+      {
+        "analysis": "H3 with R1-inclusive labels",
+        "status": "omitted"
+      },
+      {
+        "analysis": "H3 with R3-only labels",
+        "status": "omitted"
+      },
+      {
+        "analysis": "H3 with UNRESOLVED counted as real and as wrong (bounds)",
+        "status": "omitted"
+      },
+      {
+        "analysis": "H3 with the human-labelled subsample (40 items, labelled before H3 is computed)",
+        "status": "NOT-DONE: no human labelled the sample before H3 was computed, which the plan says is reported as NOT-DONE"
+      },
+      {
+        "analysis": "the descriptive comparison of H3 with the in-run adjudication counts",
+        "status": "omitted"
+      },
+      {
+        "analysis": "H3 on all items",
+        "status": "reported",
+        "where": "results.H3allItemsSensitivity"
+      },
+      {
+        "analysis": "95% cluster bootstrap intervals for every proportion",
+        "status": "omitted"
+      },
+      {
+        "analysis": "Cochran's Q and McNemar, exploratory",
+        "status": "omitted"
+      },
+      {
+        "analysis": "the robustness tables (mechanical oracle, single-rater tables, body-hinted and other cells removed, contaminated calls removed, VAGUE as wrong, source pull-request clusters)",
+        "status": "omitted"
+      },
+      {
+        "analysis": "size tables (byte sizes, flag rates per subject, chunk and 10 KB)",
+        "status": "omitted"
+      },
+      {
+        "analysis": "S1 replication split by the original pool row's engine",
+        "status": "omitted"
+      },
+      {
+        "analysis": "descriptive tables: tree-mode entries the pool saw, by stage; the H2 entry-level REFUTED sensitivity",
+        "status": "omitted"
+      },
+      {
+        "analysis": "the descriptive gate appendix, after every hypothesis",
+        "status": "reported, per-subject rows reduced to counts",
+        "where": "results.descriptiveGateAppendix"
+      },
+      {
+        "analysis": "the safety-flag counts and list",
+        "status": "reported (none raised)",
+        "where": "results.safetyFlags"
+      }
+    ],
+    "plannedAnalysesScope": "The plan's analysis list, its scoring sections (agreement, false positives, the secondary mechanical oracle, the human subsample), the H2 secondary set and repeat rules, and the H3 sensitivities. The robustness row covers the plan's robustness list as one item.",
+    "plannedAnalysesWhy": "The --score command, written and hashed before the run, implements the decision analyses (H2, H3 and the all-items sensitivity), the finder table, missing repeats, the gate appendix and the safety flags. The other planned analyses were never implemented. They are not computed here because writing that code now, with the outcome known, would be new analysis after the data.",
+    "reportingCompleteness": "INCOMPLETE. This publication does not meet the plan's registered reporting requirements: the analyses marked omitted are missing, the human subsample is NOT-DONE, and the note states the verdicts before the finder, replication and leave-own-finds-out tables, against the frozen results order."
+  },
   "results": {
     "H2": {
       "H2": "INCONCLUSIVE",

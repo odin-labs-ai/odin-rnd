@@ -129,7 +129,9 @@ test('every USD and attempt figure in the note is the record\'s, and the record 
   const n = x => x.toLocaleString('en-US');
   const usd = [...note.matchAll(/USD (\d+\.\d{2})/g)].map(m => m[1]);
   assert.ok(usd.length >= 3, 'the note states the total spend in its text, its spend chart and its footer');
-  for (const v of usd) assert.equal(v, s.usd.toFixed(2));
+  const total = results.postReviewAdditions.capReconciliation.total;
+  for (const v of usd) assert.ok([s.usd.toFixed(2), total.usdRecorded.toFixed(2)].includes(v), `USD ${v} is the run total or the reconciled total`);
+  assert.ok(usd.filter(v => v === s.usd.toFixed(2)).length >= 3);
   assert.equal(Math.round(s.usdUnrounded * 100) / 100, s.usd, 'usd is the unrounded total rounded to the cent');
   const passSum = s.passes.reduce((t, p) => t + p.usdThisPass, 0);
   assert.ok(Math.abs(passSum - s.usdPassSum) < 1e-9, 'usdPassSum is the sum of the per-pass values');
@@ -207,4 +209,119 @@ test('nothing calls EXP 026 pre-registered: its plan has its own feed kind, page
   const why = JSON.parse(readFileSync('site/data/note-openings.json', 'utf8')).notes?.['journal/planted-fault-replay-results.html']?.why
     ?? JSON.stringify(JSON.parse(readFileSync('site/data/note-openings.json', 'utf8')));
   assert.doesNotMatch(why, /crashes or reads its own files; ours had to rule on each of these during the run/);
+});
+
+test('the corrections: no record still says the amendments changed no rule, and each correction quotes what it replaced', () => {
+  const NONE = 'Every amendment implements or executes the frozen rules; none changes';
+  const plan = json('preregistration');
+  for (let n = 1; n <= 13; n++) {
+    const a = json(`amendment-${String(n).padStart(2, '0')}`);
+    assert.ok(!a.publicEdition.includes(NONE), `amendment ${n}: publicEdition`);
+    assert.match(a.publicEdition, /Two change the frozen completion rule: rulings R-M, R-N and R-O \(amendment 12\) and R-P and R-Q \(amendment 13\)/);
+    const fields = a.corrections.entries.map(e => e.field);
+    assert.ok(fields.includes('publicEdition'));
+    assert.ok(a.corrections.entries.find(e => e.field === 'publicEdition').before.includes(NONE), 'the correction quotes the old sentence');
+    for (const e of a.corrections.entries) assert.equal(e.date, '2026-12-17');
+  }
+  const a12 = json('amendment-12');
+  assert.doesNotMatch(a12.why, /change no prompt, order, rule or threshold/);
+  assert.match(a12.why, /change the frozen completion rule/);
+  assert.match(a12.corrections.entries.find(e => e.field === 'why').before, /They change no prompt, order, rule or threshold/);
+  assert.doesNotMatch(json('amendment-04').changes.join(' '), /no amendment can change a frozen rule/);
+  assert.doesNotMatch(plan.completion.note, /did not foresee \(a call directory with no engine started, a failed engine preflight, and a quota refusal\)/);
+  assert.match(plan.completion.note, /the frozen rule names a refusal as a failed attempt/);
+  assert.doesNotMatch(plan.experiment.summary, /three blind raters label every finding/);
+  assert.match(plan.roles.stages.ratersAnnotation, /R1 and R2 each rated 562 batches and R3 534/);
+  assert.ok(plan.corrections.entries.length >= 4);
+  assert.ok(!note.includes('under the rules we froze before the run.</strong>'));
+  assert.ok(note.includes('<h2>Corrections, 17 December 2026</h2>'));
+  const row = readFileSync('site/index.html', 'utf8');
+  assert.doesNotMatch(row, /INCONCLUSIVE under the frozen rules/);
+  assert.doesNotMatch(readFileSync('site/data/updates.json', 'utf8'), /INCONCLUSIVE under the frozen rules/);
+});
+
+test('the scoring without the quota rulings is in the records and the note, and the verdict strings do not move', () => {
+  const sc = results.postReviewAdditions.completionRuleSensitivity.scenarios;
+  assert.deepEqual(Object.keys(sc), ['asPublished', 'withoutRMRN', 'withoutRPRQ', 'withoutAny']);
+  const P = sc.asPublished;
+  assert.equal(P.H2, R.H2.H2);
+  assert.equal(P.H3primary.combined, R.H3primary.H3);
+  assert.equal(P.H3primary.asReal, R.H3primary['as-real'].verdict);
+  assert.equal(P.H3primary.excluded, R.H3primary.excluded.verdict);
+  assert.equal(P.H3allItems.excluded, R.H3allItemsSensitivity.excluded.verdict);
+  assert.equal(P.H3primary.resolvedRawItems, R.H3primary['as-real'].resolvedRawItems);
+  assert.deepEqual(P.missingRetainedRepeats, R.missingRepeats);
+  for (const rule of ['leadBased', 'harmonised']) assert.deepEqual(P.H2predicates[rule], R.H2.perCatchRule[rule].predicates);
+  const rows = [['As published', 'asPublished'], ['Without R-M and R-N', 'withoutRMRN'], ['Without R-P and R-Q (and R-O)', 'withoutRPRQ'], ['Without any of them', 'withoutAny']];
+  for (const [label, key] of rows) {
+    const x = sc[key];
+    const h2 = x.H2predicates.leadBased.GM ? `${x.H2perCatchRule.leadBased}; guard cells MISSING, DOM holds` : x.H2perCatchRule.leadBased;
+    assert.equal(x.H2perCatchRule.leadBased, x.H2perCatchRule.harmonised);
+    assert.equal(x.H2predicates.leadBased.DOM, x.H2predicates.leadBased.GM, 'the row text pairs GM with DOM');
+    const r = x.h3Recall.primary;
+    const html = `<tr><th scope="row">${label}</th><td>${h2}</td><td>${x.H3primary.asReal} / ${x.H3primary.excluded}</td><td>${x.H3allItems.asReal} / ${x.H3allItems.excluded}</td><td>${r.rawCaught} / ${r.adjudicatedCaught} of ${r.denominator}</td></tr>`;
+    assert.ok(note.includes(html), `${key}: ${html}`);
+    assert.equal(x.H3primary.combined, 'INCONCLUSIVE (REAL-OTHER treatments disagree)');
+    assert.equal(x.H2, 'INCONCLUSIVE');
+  }
+  const M = sc.withoutRMRN;
+  assert.ok(note.includes(`S2 repeat 2 on ${M.missingRetainedRepeats['S2 r2']} subjects and S3 repeat 2 on ${M.missingRetainedRepeats['S3 r2']}, so ${M.h2PrimaryMissingCells} cells of the H2 primary set are MISSING, ${M.guardMissingCells} of them guard cells.`));
+  assert.ok(note.includes(`only ${sc.withoutRPRQ.H3primary.eligibleComponents.excluded} eligible components and is not evaluable`));
+  assert.equal(json('amendment-12').withoutTheseRulings.includes('postReviewAdditions.completionRuleSensitivity.withoutRMRN'), true);
+  assert.equal(json('amendment-13').withoutTheseRulings.includes('postReviewAdditions.completionRuleSensitivity.withoutRPRQ'), true);
+});
+
+test('H3 recall: the plan defines it, the results count it, and the note states the counts the REC predicate used', () => {
+  const def = json('preregistration').decisionRules.H3.recall;
+  for (const k of ['definition', 'aggregation', 'catchRule', 'treatments', 'quoting']) assert.ok(def[k], k);
+  assert.match(def.definition, /An UNRESOLVED label \(R2 and R3 disagree, or either label is absent\) is no catch/);
+  assert.match(def.definition, /an entry with a MISSING cell leaves the denominator/);
+  const rec = results.postReviewAdditions.h3Recall;
+  for (const [k, block] of [['primary', R.H3primary], ['allItemsSensitivity', R.H3allItemsSensitivity]]) {
+    const r = rec[k];
+    const holds = 10 * r.adjudicatedCaught >= 10 * r.rawCaught - r.denominator;
+    assert.equal(holds, block['as-real'].predicates.REC);
+    assert.equal(holds, block.excluded.predicates.REC);
+  }
+  const p = rec.primary, a = rec.allItemsSensitivity;
+  assert.ok(note.includes(`raw findings caught ${p.rawCaught} of them and adjudicated findings ${p.adjudicatedCaught}, within the allowed 0.10 (10 x ${p.adjudicatedCaught} &gt;= 10 x ${p.rawCaught} - ${p.denominator})`));
+  assert.ok(note.includes(`in the all-items sensitivity the counts are ${a.rawCaught} and ${a.adjudicatedCaught}`));
+  assert.equal(p.denominator, 38);
+  assert.doesNotMatch(note, /\brecall of \d+%|\d+% recall/i, 'no absolute-recall sentence');
+});
+
+test('the leave-own-finds-out table is the finder table regrouped, and the note shows it', () => {
+  const ft = R.finderTable;
+  const lofo = results.postReviewAdditions.leaveOwnFindsOut;
+  const sum = (finders, v) => finders.reduce((t, f) => ({ caught: t.caught + ft[f][v].caught, applicable: t.applicable + ft[f][v].applicable }), { caught: 0, applicable: 0 });
+  const all = Object.keys(ft);
+  const want = { S1: sum(all.filter(f => f !== 'pool'), 'S1'), 'S2-raw': sum(all, 'S2-raw'), 'S2-adj': sum(all, 'S2-adj'), S3: sum(all.filter(f => f !== 'critic'), 'S3') };
+  for (const [stage, w] of Object.entries(want)) {
+    assert.equal(lofo[stage].caught, w.caught, stage);
+    assert.equal(lofo[stage].applicable, w.applicable, stage);
+    assert.ok(new RegExp(`<tr><th scope="row">${stage}</th><td>[^<]+</td><td>${w.caught}/${w.applicable}</td></tr>`).test(note), `note row ${stage}`);
+  }
+  assert.ok(note.indexOf("<h3>Leaving each stage's own finds out</h3>") < note.indexOf('<h3>H2: INCONCLUSIVE (ascertainment)</h3>'));
+});
+
+test('raters, canaries, the R-O deviation and the omitted analyses are stated, and the publication says it is incomplete', () => {
+  const add = results.postReviewAdditions;
+  assert.deepEqual(add.raterCoverage.batches, { R1: 562, R2: 562, R3: 534 });
+  assert.equal(Object.values(add.raterCoverage.withoutR3).reduce((t, v) => t + v, 0), 562 - 534);
+  const cr = add.capReconciliation;
+  assert.equal(cr.total.attempts, results.spend.attempts + cr.quotaRefusalsRecordedApart.attempts + cr.canaries.attempts);
+  assert.equal(cr.quotaRefusalsRecordedApart.attempts, results.spend.quotaRefusalsOutsideTheCount);
+  assert.equal(cr.total.usdRecorded, Math.round((results.spend.usdUnrounded + cr.canaries.usdRecorded) * 100) / 100);
+  assert.ok(cr.total.attempts < cr.total.attemptCap && cr.total.usdRecorded < cr.total.usdCap && cr.total.capReached === false);
+  assert.ok(note.includes(`The ${cr.canaries.attempts} canary calls of five rounds before the run were outside it, and no ruling excluded them: added to the counted attempts and the ${cr.quotaRefusalsRecordedApart.attempts} refusals recorded apart, they make ${cr.total.attempts.toLocaleString('en-US')} attempts and USD ${cr.total.usdRecorded.toFixed(2)} recorded, still under both caps`));
+  assert.match(json('amendment-13').executionDeviation, /the runner recognised a quota refusal only by engine C's marker; the private amendment 12 records/);
+  assert.ok(note.includes('Amendment 13 records this as an execution deviation.'));
+  assert.match(add.reportingCompleteness, /^INCOMPLETE\./);
+  const statuses = add.plannedAnalyses.map(a => a.status);
+  assert.ok(statuses.filter(s => s.startsWith('omitted')).length >= 10);
+  assert.ok(add.plannedAnalyses.some(a => /human-labelled subsample/.test(a.analysis) && a.status.startsWith('NOT-DONE')));
+  assert.ok(note.includes('<strong>Incomplete against the registered reporting requirements.</strong>'));
+  assert.ok(note.includes('The human-labelled subsample is NOT-DONE'));
+  assert.doesNotMatch(note, /H2 can only be decided with more faults/);
+  assert.ok(note.includes('This run cannot decide H2.'));
 });

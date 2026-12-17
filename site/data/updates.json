@@ -8,7 +8,7 @@
       "experiment": "EXP 026",
       "title": "Do review stages with different roles catch different faults?",
       "kind": "Results",
-      "text": "A blind replay of our own AI review stages on 39 faults some original reviewer had caught. Both hypotheses came out INCONCLUSIVE under the frozen rules: no stage caught either of the two guard faults (H2), and the adjudicator's precision gain depends on how real but unplanted findings are counted (H3). Registered privately as hash-frozen files and published after the run, with all 13 amendments.",
+      "text": "A blind replay of our own AI review stages on 39 faults some original reviewer had caught. Both hypotheses came out INCONCLUSIVE, with or without the completion-rule changes we made after outputs existed: no stage caught either of the two guard faults (H2), and the adjudicator's precision gain depends on how real but unplanted findings are counted (H3). Registered privately as hash-frozen files and published after the run, with all 13 amendments.",
       "href": "journal/planted-fault-replay-results.html",
       "source": "data/planted-fault-replay/results.json",
       "date": "2026-12-16"
@@ -28,7 +28,7 @@
       "experiment": null,
       "title": "EXP 026: Do review stages with different roles catch different faults?",
       "kind": "Field note",
-      "text": "A blind replay of our own AI review stages on 39 faults some original reviewer had caught. Both hypotheses came out INCONCLUSIVE under the frozen rules: no stage caught either of the two guard faults (H2), and the adjudicator's precision gain depends on how real but unplanted findings are counted (H3). Registered privately as hash-frozen files and published after the run, with all 13 amendments.",
+      "text": "A blind replay of our own AI review stages on 39 faults some original reviewer had caught. Both hypotheses came out INCONCLUSIVE, with or without the completion-rule changes we made after outputs existed: no stage caught either of the two guard faults (H2), and the adjudicator's precision gain depends on how real but unplanted findings are counted (H3). Registered privately as hash-frozen files and published after the run, with all 13 amendments.",
       "href": "journal/planted-fault-replay-results.html",
       "source": "journal/planted-fault-replay-results.html",
       "date": "2026-12-16"
