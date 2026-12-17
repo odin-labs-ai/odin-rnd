@@ -468,7 +468,7 @@ function main(argv) {
     return 0;
   }
   try { writeResolved(outPath, text, guardCommitted); } catch (e) { console.error(`EXP 030: cannot write ${outPath} (${e.code ?? e.message})`); return 1; }
-  console.log(`EXP 030: wrote ${outPath}`);
+  console.log(`EXP 030: wrote ${outArg}`);
   console.log(summaryTable(result));
   return 0;
 }
