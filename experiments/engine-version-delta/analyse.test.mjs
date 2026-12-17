@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -624,13 +624,29 @@ test('erratum-02 #6: no argument spelling skips provenance on the committed runs
     symlinkSync(join(dir, 'runs'), join(other, 'alias'), 'dir');
     assert.throws(() => cli('--runs-dir', join(other, 'alias'), '--out', out), refusedBy(notCounted));
     assert.equal(existsSync(out), false, 'nothing is written from unverified committed records');
-    // The CI analyse job's shape: its own run's records in another directory, no --check, written elsewhere.
-    cpSync(join(dir, 'runs'), join(other, 'runs'), { recursive: true });
     // A symlinked alias followed by '..': the kernel follows alias to the committed runs/ before applying '..', so
-    // this reads the committed runs/, while a lexical normalisation of the same string names the copy just made.
-    // The directory that is classified must be the directory that is read.
+    // this reads the committed runs/, while a lexical normalisation of the same string names <other>/runs. That
+    // lexical directory holds the pristine counted records, so a run that classified one directory and read the
+    // other would pass provenance and write: the directory that is classified must be the directory that is read.
+    cpSync(join(HERE, 'runs'), join(other, 'runs'), { recursive: true });
     assert.throws(() => cli('--runs-dir', `${other}/alias/../runs`, '--out', out), refusedBy(notCounted));
     assert.equal(existsSync(out), false, 'nothing is written from unverified committed records');
+    // The committed runs/ under another case, on a case-insensitive volume (the macOS default): the same directory,
+    // a different real-path string. Identity, not spelling, decides that it is the committed runs/.
+    if (existsSync(join(dir, 'RUNS'))) {
+      assert.throws(() => cli('--runs-dir', join(dir, 'RUNS'), '--out', out), refusedBy(notCounted));
+      assert.equal(existsSync(out), false, 'nothing is written from unverified committed records');
+    }
+    // The committed runs/ through a firmlinked path (macOS: /System/Volumes/Data/<path> is the same directory as
+    // <path>, under a different real-path string). Checked wherever that alias exists.
+    const firm = `/System/Volumes/Data${join(dir, 'runs')}`;
+    if (existsSync(firm) && realpathSync.native(firm) !== realpathSync.native(join(dir, 'runs'))) {
+      assert.throws(() => cli('--runs-dir', firm, '--out', out), refusedBy(notCounted));
+      assert.equal(existsSync(out), false, 'nothing is written from unverified committed records');
+    }
+    // The CI analyse job's shape: its own run's records in another directory, no --check, written elsewhere.
+    rmSync(join(other, 'runs'), { recursive: true, force: true });
+    cpSync(join(dir, 'runs'), join(other, 'runs'), { recursive: true });
     assert.match(cli('--runs-dir', join(other, 'runs'), '--out', out), /wrote/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -686,6 +702,13 @@ test('erratum-02 #6: records read without provenance (another --runs-dir, no --c
     // <other>/results.json. The path that is checked must be the path that is written.
     symlinkSync(join(dir, 'runs'), join(other, 'alias'), 'dir');
     assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', `${other}/alias/../results.json`), refused);
+    // A hard link, and (on a case-insensitive volume) another case of the name: the same file under a path string
+    // that no real-path comparison matches. Identity (device and inode) decides.
+    linkSync(join(dir, 'results.json'), join(other, 'hard.json'));
+    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', join(other, 'hard.json')), refused);
+    if (existsSync(join(dir, 'RESULTS.JSON'))) assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', join(dir, 'RESULTS.JSON')), refused);
+    const firm = `/System/Volumes/Data${join(dir, 'results.json')}`;
+    if (existsSync(firm) && realpathSync.native(firm) !== realpathSync.native(join(dir, 'results.json'))) assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', firm), refused);
     assert.equal(readFileSync(join(dir, 'results.json'), 'utf8'), committed, 'the committed results.json is untouched');
     // The same records written elsewhere: the CI shape, which computes their own verdict.
     assert.match(cli('--runs-dir', join(other, 'runs'), '--out', join(other, 'results.json')), /wrote/);
@@ -696,7 +719,7 @@ test('erratum-02 #6: records read without provenance (another --runs-dir, no --c
   }
 });
 
-test('erratum-03: an --out with no existing directory, or naming no file (".."), is refused before anything is analysed or written, never resolved lexically', () => {
+test('erratum-03: an --out with no existing directory, naming no file (".."), ending in a separator or naming a directory is refused before anything is analysed or written', () => {
   const dir = experimentCopy('exp030-out-dir-', COMMITTED_COPY);
   const other = realpathSync(mkdtempSync(join(tmpdir(), 'exp030-out-dir-other-')));
   try {
@@ -706,6 +729,15 @@ test('erratum-03: an --out with no existing directory, or naming no file (".."),
     assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', join(other, 'no-such-dir', 'results.json')), noDir);
     assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', `${other}/no-such-dir/..`), noDir);
     assert.equal(existsSync(join(other, 'no-such-dir')), false);
+    // A trailing separator: basename() would drop it and name <other>/scratch.json, which the kernel would refuse
+    // to open as 'scratch.json/'. It is refused, and the existing file is left untouched.
+    writeFileSync(join(other, 'scratch.json'), 'keep\n');
+    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', `${other}/scratch.json/`), e => e.status === 1 && /ends in a path separator/.test(e.stderr.toString()));
+    assert.equal(readFileSync(join(other, 'scratch.json'), 'utf8'), 'keep\n');
+    // An existing directory is refused before any record is analysed, never left to fail at the write.
+    const notFile = e => e.status === 1 && /is not a regular file/.test(e.stderr.toString()) && !/EISDIR/.test(e.stderr.toString());
+    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', other), notFile);
+    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', `${other}/runs/..`), notFile);
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(other, { recursive: true, force: true });
