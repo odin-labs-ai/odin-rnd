@@ -33,7 +33,7 @@
     "subjects": "the 50 subjects left after D1 (40 diff-mode, 10 tree-mode)"
   },
   "spend": {
-    "source": "the stdout summary of each run and rate pass (attemptsTotal, usdTotal); quotaRefusals and attemptsWithoutQuotaRefusals are counted from the run's stage and rater ledgers; --score itself carries no spend",
+    "source": "the stdout summary of each run and rate pass (attemptsTotal, usdTotal); quotaRefusals and attemptsWithoutQuotaRefusals are counted from the run's stage and rater ledgers, quotaRefusalsOutsideTheCount from its separate quota-refusal log; --score itself carries no spend",
     "attempts": 3398,
     "attemptCap": 4000,
     "usd": 291.33,
@@ -77,6 +77,8 @@
     },
     "attemptsWithoutQuotaRefusals": 2424,
     "attemptsNote": "attempts counts every engine attempt the caps counted, including the quota refusals (each refused call or batch twice) that rulings R-M and R-P say are not attempts. attemptsWithoutQuotaRefusals is 758 stage calls, 1,658 rater batches and 8 re-runs of rater attempts that returned no label. Counting the refusals made the attempt cap stricter, not looser; the safety-flag scan covers every counted attempt.",
+    "quotaRefusalsOutsideTheCount": 4,
+    "quotaRefusalsOutsideTheCountNote": "4 further quota refusals, on one R3 batch from 2026-12-16T08:50Z to 2026-12-16T08:53Z, are recorded apart and are in neither attempts nor the caps: under ruling R-O a refused call is retried after 30, 60 and 120 s, uncharged and not counted against the two-attempt limit, and the pass then stops cleanly; the second make-up part resumed it.",
     "usdUnrounded": 291.3300052,
     "usdPassSum": 291.34,
     "rounding": "usd is usdUnrounded, the run total, rounded to the cent. Each usdThisPass is rounded to the cent on its own, so they sum to usdPassSum.",

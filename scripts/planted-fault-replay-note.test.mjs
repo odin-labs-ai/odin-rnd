@@ -137,6 +137,7 @@ test('every USD and attempt figure in the note is the record\'s, and the record 
   assert.ok(note.includes(`sum to ${s.usdPassSum.toFixed(2)}; the total is the unrounded run total, ${s.usdUnrounded}, rounded.`));
   const refused = s.quotaRefusals.stage + s.quotaRefusals.rater;
   assert.equal(s.attempts - refused, s.attemptsWithoutQuotaRefusals);
+  assert.ok(note.includes(`A further ${s.quotaRefusalsOutsideTheCount} quota refusals, retries of one rater batch under ruling R-O, are recorded apart and are in neither count.`));
   assert.equal(s.attemptsWithoutQuotaRefusals, results.window.stageCalls + results.window.raterBatches + 8, 'the rest are calls, batches and 8 label-less rater re-runs');
   assert.ok(note.includes(`The attempt count includes ${refused} quota refusals (${s.quotaRefusals.stage} stage and ${s.quotaRefusals.rater} rater attempts) that rulings R-M and R-P say are not attempts; without them the run made ${n(s.attemptsWithoutQuotaRefusals)},`));
   assert.ok(note.includes(`after ${n(results.window.stageCalls)} stage calls`) && note.includes(`and ${n(results.window.raterBatches)} rater batches`));
@@ -182,7 +183,7 @@ test('the prose numbers around the tables are the record\'s', () => {
 
 test('the amendments section says which rulings changed which calls count', () => {
   assert.ok(note.includes('never change a hypothesis, decision rule, threshold, prompt, corpus, drop order or cap. Rulings R-M to R-Q are the exception: after outputs existed, they changed which calls count under the frozen completion rule'));
-  for (const [file, ids] of [['amendment-12', ['R-M', 'R-N']], ['amendment-13', ['R-P', 'R-Q']]]) {
+  for (const [file, ids] of [['amendment-12', ['R-M', 'R-N', 'R-O']], ['amendment-13', ['R-P', 'R-Q']]]) {
     for (const id of ids) assert.ok(json(file).rulings[id], `${file} holds ${id}`);
   }
 });
