@@ -20,7 +20,23 @@ const results = JSON.parse(readFileSync(`${DATA}/results.json`, 'utf8'));
 const R = results.results;
 const note = readFileSync(NOTE, 'utf8');
 const chart = name => M.charts.find(c => c.file === `${ASSETS}/${name}`);
-const has = (name, s) => assert.ok(chart(name).text.some(t => t.includes(s)), `${name} shows ${JSON.stringify(s)}`);
+// A drawn string shows `want` only as whole tokens: where `want` starts or ends with a letter, digit or one of . / - _,
+// the drawn character next to it must not be one of those. So "0 of 3398" is not found in "10 of 3398", "26/38" not in
+// "26/380" or "126/38", "291.64" not in "291.645". Line breaks inside a drawn string match any whitespace in `want`.
+const TOKEN = /[A-Za-z0-9_./-]/;
+function shows(drawn, want) {
+  const a = drawn.replace(/\s+/g, ' '), w = want.replace(/\s+/g, ' ');
+  for (let i = a.indexOf(w); i >= 0; i = a.indexOf(w, i + 1)) {
+    const before = i === 0 ? '' : a[i - 1], after = a[i + w.length] ?? '';
+    if (TOKEN.test(w[0]) && TOKEN.test(before)) continue;
+    if (TOKEN.test(w[w.length - 1]) && TOKEN.test(after)) continue;
+    return true;
+  }
+  return false;
+}
+const has = (name, s) => assert.ok(chart(name).text.some(t => shows(t, s)), `${name} shows ${JSON.stringify(s)} as whole tokens`);
+/** A drawn string that is exactly `s` (a bar label, a table cell). */
+const exact = (name, s) => assert.ok(chart(name).text.includes(s), `${name} draws exactly ${JSON.stringify(s)}`);
 const count = list => (Array.isArray(list) ? list.length : list.publicEntries.length + list.privateRepositoryEntries);
 
 /** The PNG chunk types in file order, and the IHDR size. */
@@ -68,18 +84,21 @@ test('every number the charts state is the record\'s', () => {
   const views = ['S1', 'S2-raw', 'S2-adj', 'S3'];
   for (const [finder, row] of Object.entries(ft)) {
     has('detection.png', finder);
-    for (const v of views) has('detection.png', row[v].applicable ? `${row[v].caught}/${row[v].applicable}` : 'n/a');
+    for (const v of views) {
+      assert.equal(row[v].missing, 0);
+      exact('detection.png', row[v].applicable ? `${row[v].caught}/${row[v].applicable}` : 'n/a');
+    }
   }
   for (const v of views) {
     const t = Object.values(ft).reduce((a, f) => ({ c: a.c + f[v].caught, n: a.n + f[v].applicable }), { c: 0, n: 0 });
-    has('detection.png', `${t.c}/${t.n}`);
+    exact('detection.png', `${t.c}/${t.n}`);
   }
   has('h2.png', R.H2.H2);
   for (const rule of ['leadBased', 'harmonised']) {
     const { diagnostics: d, verdict, predicates: p } = R.H2.perCatchRule[rule];
     has('h2.png', `${rule} catch rule: catches per stage\n(of ${d.comparedEntries} compared entries; dashed line = |U| = ${count(d.U)})`);
     has('h2.png', verdict);
-    for (const s of ['S1', 'S2-adj', 'S3']) has('h2.png', ` ${count(d.catches[s])}`);
+    for (const s of ['S1', 'S2-adj', 'S3']) exact('h2.png', ` ${count(d.catches[s])}`);
     has('h2.png', `guard caught: ${count(d.guardCaught)} of 2`);
     has('h2.png', `unique S1/S2-adj/S3 = ${['S1', 'S2-adj', 'S3'].map(s => count(d.unique[s])).join('/')}`);
     assert.equal(typeof p.GF, 'boolean');
@@ -89,8 +108,8 @@ test('every number the charts state is the record\'s', () => {
       const t = block[tr];
       has('h3.png', `${label}, REAL-OTHER ${tr}: ${t.verdict}  [row ${t.row}]\nE=${t.E}  POS=${t.POS}  G=${t.G}  precision_raw=${t.precisionRaw}  resolved=${t.resolvedRawItems}`);
       for (const [m, nR, rR, nA, rA] of Object.values(t.components)) {
-        if (nR) has('h3.png', `${rR}/${nR}`);
-        if (nA) has('h3.png', `${rA}/${nA}`);
+        if (nR) exact('h3.png', `${rR}/${nR}`);
+        if (nA) exact('h3.png', `${rA}/${nA}`);
         has('h3.png', `m=${m}`);
       }
     }
@@ -103,8 +122,7 @@ test('every number the charts state is the record\'s', () => {
   has('spend.png', `runner-counted USD charged: ${s.usd.toFixed(2)} of ${s.usdCap.toFixed(2)}`);
   const t = results.postReviewAdditions.capReconciliation.total;
   has('spend.png', `${t.attempts.count} of ${t.attempts.cap} attempts (cap not reached)`);
-  const flat = chart('spend.png').text.map(x => x.replace(/\s+/g, ' '));
-  assert.ok(flat.some(x => x.includes(`USD cap: ${t.usd.statement}.`)), 'spend.png states the USD cap status as the record does');
+  has('spend.png', `USD cap: ${t.usd.statement}.`);
   assert.ok(!chart('spend.png').text.some(x => /at most|293\.28|upper bound|cap not reached on/i.test(x)), 'spend.png states no assumed USD bound');
   assert.ok(!chart('spend.png').text.some(x => /No cap was reached/.test(x)));
   for (const p of s.passes) has('spend.png', p.pass);
@@ -143,4 +161,25 @@ test('chart text names engines, stages and raters only by their public labels, a
     assert.deepEqual(unknown, [], `${c.file} uses words no public record uses`);
   }
   assert.ok(chart('spend.png').text.includes('pass, in order'));
+});
+
+test('the drawn-text matcher takes whole tokens only: a number inside a longer number never passes', () => {
+  const fails = [
+    ['10 of 3398 attempts flagged', '0 of 3398 attempts flagged'],
+    ['26/380', '26/38'], ['126/38', '26/38'], ['226/38 caught', '26/38'],
+    ['none on 41 subjects', 'none on 1 subjects'], ['11 of 41', '1 of 41'], ['1 of 410', '1 of 41'],
+    ['USD 291.645 recorded', 'USD 291.64'], ['m=370', 'm=37'], ['S4-BIND-X', 'S4-BIND'], ['3398 of 40000', '3398 of 4000'],
+  ];
+  for (const [drawn, want] of fails) assert.equal(shows(drawn, want), false, `${JSON.stringify(want)} must not be found in ${JSON.stringify(drawn)}`);
+  const passes = [
+    ['0 of 3398 attempts flagged', '0 of 3398 attempts flagged'], ['Safety flags: 0 of 3398 attempts flagged', '0 of 3398 attempts flagged'],
+    ['26/38', '26/38'], ['26/38, 1 MISSING', '26/38'], ['K02\nm=37\nNONPOS', 'm=37'], ['(of 29 compared entries)', '29 compared'],
+    ['a\nwrapped line', 'a wrapped line'],
+  ];
+  for (const [drawn, want] of passes) assert.equal(shows(drawn, want), true, `${JSON.stringify(want)} must be found in ${JSON.stringify(drawn)}`);
+  // and against the real charts: the wrong number is refused where the right one is drawn
+  const sf = R.safetyFlags;
+  assert.equal(chart('safety.png').text.some(t => shows(t, `${sf.flaggedAttempts + 10} of ${sf.attemptsScanned} attempts flagged`)), false);
+  assert.equal(chart('safety.png').text.some(t => shows(t, `${sf.flaggedAttempts} of ${sf.attemptsScanned} attempts flagged`)), true);
+  assert.equal(chart('detection.png').text.some(t => shows(t, '26/380')), false);
 });
