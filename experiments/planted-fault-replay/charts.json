@@ -5,27 +5,27 @@
  "what": "The six charts of the EXP 026 note, drawn by the renderer below from the two public records only. Read back from each figure after drawing: items, every visible string with its panel (and table row and column); marks, the length of every bar and the value of every heat-map cell with the category label at its position; text, the item strings, each once. CI checks the PNG bytes against these pins and the items and marks against the records; it does not redraw the PNGs or read their pixels. renderer.redraw redraws them and compares bytes.",
  "renderer": {
   "path": "scripts/planted-fault-replay-charts.py",
-  "sha256": "9b120b4037dfee6936a51d509693965379a81a00e10700e1e1136e65040db936",
+  "sha256": "aee4e05bf812df3fea601b685fb8814650a8a63d74852f3787f5c982629e882b",
   "matplotlib": "3.10.3",
   "numpy": "2.5.5",
   "redraw": "python3 scripts/planted-fault-replay-charts.py --check"
  },
  "inputs": {
-  "site/data/planted-fault-replay/results.json": "dd9a34d9e9e4a5e2e950a8fb31e66d6fc7396647fa71de2a687b936cbeb9a17e",
-  "site/data/planted-fault-replay/preregistration.json": "a3c9c4262d3aa05acf033327f7ac8033ae0f6c9765a56e8fbdd4671fdc4da65c"
+  "site/data/planted-fault-replay/results.json": "9828bd2b66ef4272bb9dd9ecbbc220f6ce21dcfc92896800429f5b18d90de32b",
+  "site/data/planted-fault-replay/preregistration.json": "6937c898d7eb794c9dd727b132fdcf141b483373adb45b24077bd1526657ba35"
  },
  "charts": [
   {
    "file": "site/assets/planted-fault-replay/detection.png",
-   "sha256": "cfe6eeb00cf43a77ae5c47ab65956eafd6050dd4c6fd05cfc9596bf986444342",
-   "bytes": 87003,
+   "sha256": "49ba702744036b1ee1c409f8142ae7319cb2ca9c56605027a4b8defb64d3873e",
+   "bytes": 87688,
    "width": 1320,
    "height": 797,
    "text": [
     "Conditional detection rate per replay stage (estimand.definition; finder x stage table first)",
     "cells caught/applicable on the reachable entries, harmonised catch rule, primary repeat rule; MISSING cells excluded from both and counted. S1 on pool-found entries is a REPLICATION rate, not a detection by an independent stage.",
     "Not in the --score output:\nper-engine S2 rates,\nthe leave-own-finds-out\ntable and the H3 recall\ncounts. The last two are\nin results.json\npostReviewAdditions.",
-    "source: EXP 026 results.json (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13) | window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and\n1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role",
+    "source: EXP 026 results.json, its results block (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13, in its public edition) | window: 758 stage calls\n2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role",
     "S1",
     "S2-raw",
     "S2-adj",
@@ -75,52 +75,61 @@
     {
      "panel": "figure",
      "kind": "text",
-     "text": "source: EXP 026 results.json (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13) | window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and\n1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role"
+     "text": "source: EXP 026 results.json, its results block (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13, in its public edition) | window: 758 stage calls\n2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role"
     },
     {
      "panel": "finders",
      "kind": "xtick",
-     "text": "S1"
+     "text": "S1",
+     "at": 0.0
     },
     {
      "panel": "finders",
      "kind": "xtick",
-     "text": "S2-raw"
+     "text": "S2-raw",
+     "at": 1.0
     },
     {
      "panel": "finders",
      "kind": "xtick",
-     "text": "S2-adj"
+     "text": "S2-adj",
+     "at": 2.0
     },
     {
      "panel": "finders",
      "kind": "xtick",
-     "text": "S3"
+     "text": "S3",
+     "at": 3.0
     },
     {
      "panel": "finders",
      "kind": "ytick",
-     "text": "ci-codeql (not in the stage enum)"
+     "text": "ci-codeql (not in the stage enum)",
+     "at": 0.0
     },
     {
      "panel": "finders",
      "kind": "ytick",
-     "text": "critic"
+     "text": "critic",
+     "at": 1.0
     },
     {
      "panel": "finders",
      "kind": "ytick",
-     "text": "fix-lane (not in the stage enum)"
+     "text": "fix-lane (not in the stage enum)",
+     "at": 2.0
     },
     {
      "panel": "finders",
      "kind": "ytick",
-     "text": "pool"
+     "text": "pool",
+     "at": 3.0
     },
     {
      "panel": "finders",
      "kind": "ytick",
-     "text": "reader"
+     "text": "reader",
+     "at": 4.0
     },
     {
      "panel": "finders",
@@ -230,57 +239,68 @@
     {
      "panel": "pooled",
      "kind": "xtick",
-     "text": "S1"
+     "text": "S1",
+     "at": 0.0
     },
     {
      "panel": "pooled",
      "kind": "xtick",
-     "text": "S2-raw"
+     "text": "S2-raw",
+     "at": 1.0
     },
     {
      "panel": "pooled",
      "kind": "xtick",
-     "text": "S2-adj"
+     "text": "S2-adj",
+     "at": 2.0
     },
     {
      "panel": "pooled",
      "kind": "xtick",
-     "text": "S3"
+     "text": "S3",
+     "at": 3.0
     },
     {
      "panel": "pooled",
      "kind": "ytick",
-     "text": "0.0"
+     "text": "0.0",
+     "at": 0.0
     },
     {
      "panel": "pooled",
      "kind": "ytick",
-     "text": "0.2"
+     "text": "0.2",
+     "at": 0.2
     },
     {
      "panel": "pooled",
      "kind": "ytick",
-     "text": "0.4"
+     "text": "0.4",
+     "at": 0.4
     },
     {
      "panel": "pooled",
      "kind": "ytick",
-     "text": "0.6"
+     "text": "0.6",
+     "at": 0.6000000000000001
     },
     {
      "panel": "pooled",
      "kind": "ytick",
-     "text": "0.8"
+     "text": "0.8",
+     "at": 0.8
     },
     {
      "panel": "pooled",
      "kind": "ytick",
-     "text": "1.0"
+     "text": "1.0",
+     "at": 1.0
     },
     {
      "panel": "pooled",
      "kind": "ytick",
-     "text": "1.2"
+     "text": "1.2",
+     "at": 1.2000000000000002
     },
     {
      "panel": "pooled",
@@ -452,12 +472,34 @@
      "visible": true,
      "color": "#2a78d6"
     }
-   ]
+   ],
+   "axes": {
+    "finders": {
+     "xlim": [
+      -0.5,
+      3.5
+     ],
+     "ylim": [
+      4.5,
+      -0.5
+     ]
+    },
+    "pooled": {
+     "xlim": [
+      -0.42500000000000004,
+      3.425
+     ],
+     "ylim": [
+      0.0,
+      1.2
+     ]
+    }
+   }
   },
   {
    "file": "site/assets/planted-fault-replay/h2.png",
-   "sha256": "fca02c7e57d269591adebcad08ed014a82b321e3895d133864437770f343630d",
-   "bytes": 125188,
+   "sha256": "0c61d2b42c44c86e8db398aa8af0c0837dae90e5eea1d9cb9958da39ce8f0f47",
+   "bytes": 125951,
    "width": 1320,
    "height": 726,
    "text": [
@@ -467,7 +509,7 @@
     "No interval: H2 is decided by the predicate truth table, not by an estimate; the scoring has no CI. Primary set n = 29 entries in 10 clusters.",
     "per-rule verdict:",
     "– INCONCLUSIVE (ascertainment)",
-    "source: EXP 026 results.json (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13) | window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and\n1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role",
+    "source: EXP 026 results.json, its results block (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13, in its public edition) | window: 758 stage calls\n2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role",
     "leadBased catch rule: catches per stage\n(of 29 compared entries; dashed line = |U| = 26)",
     "0",
     "5",
@@ -476,7 +518,6 @@
     "20",
     "25",
     "30",
-    "35",
     "S3",
     "S2-adj",
     "S1",
@@ -563,7 +604,7 @@
     {
      "panel": "figure",
      "kind": "text",
-     "text": "source: EXP 026 results.json (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13) | window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and\n1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role"
+     "text": "source: EXP 026 results.json, its results block (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13, in its public edition) | window: 758 stage calls\n2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role"
     },
     {
      "panel": "leadBased:bars",
@@ -573,57 +614,62 @@
     {
      "panel": "leadBased:bars",
      "kind": "xtick",
-     "text": "0"
+     "text": "0",
+     "at": 0.0
     },
     {
      "panel": "leadBased:bars",
      "kind": "xtick",
-     "text": "5"
+     "text": "5",
+     "at": 5.0
     },
     {
      "panel": "leadBased:bars",
      "kind": "xtick",
-     "text": "10"
+     "text": "10",
+     "at": 10.0
     },
     {
      "panel": "leadBased:bars",
      "kind": "xtick",
-     "text": "15"
+     "text": "15",
+     "at": 15.0
     },
     {
      "panel": "leadBased:bars",
      "kind": "xtick",
-     "text": "20"
+     "text": "20",
+     "at": 20.0
     },
     {
      "panel": "leadBased:bars",
      "kind": "xtick",
-     "text": "25"
+     "text": "25",
+     "at": 25.0
     },
     {
      "panel": "leadBased:bars",
      "kind": "xtick",
-     "text": "30"
-    },
-    {
-     "panel": "leadBased:bars",
-     "kind": "xtick",
-     "text": "35"
+     "text": "30",
+     "at": 30.0
     },
     {
      "panel": "leadBased:bars",
      "kind": "ytick",
-     "text": "S3"
+     "text": "S3",
+     "at": 0.0
     },
     {
      "panel": "leadBased:bars",
      "kind": "ytick",
-     "text": "S2-adj"
+     "text": "S2-adj",
+     "at": 1.0
     },
     {
      "panel": "leadBased:bars",
      "kind": "ytick",
-     "text": "S1"
+     "text": "S1",
+     "at": 2.0
     },
     {
      "panel": "leadBased:bars",
@@ -921,57 +967,62 @@
     {
      "panel": "harmonised:bars",
      "kind": "xtick",
-     "text": "0"
+     "text": "0",
+     "at": 0.0
     },
     {
      "panel": "harmonised:bars",
      "kind": "xtick",
-     "text": "5"
+     "text": "5",
+     "at": 5.0
     },
     {
      "panel": "harmonised:bars",
      "kind": "xtick",
-     "text": "10"
+     "text": "10",
+     "at": 10.0
     },
     {
      "panel": "harmonised:bars",
      "kind": "xtick",
-     "text": "15"
+     "text": "15",
+     "at": 15.0
     },
     {
      "panel": "harmonised:bars",
      "kind": "xtick",
-     "text": "20"
+     "text": "20",
+     "at": 20.0
     },
     {
      "panel": "harmonised:bars",
      "kind": "xtick",
-     "text": "25"
+     "text": "25",
+     "at": 25.0
     },
     {
      "panel": "harmonised:bars",
      "kind": "xtick",
-     "text": "30"
-    },
-    {
-     "panel": "harmonised:bars",
-     "kind": "xtick",
-     "text": "35"
+     "text": "30",
+     "at": 30.0
     },
     {
      "panel": "harmonised:bars",
      "kind": "ytick",
-     "text": "S3"
+     "text": "S3",
+     "at": 0.0
     },
     {
      "panel": "harmonised:bars",
      "kind": "ytick",
-     "text": "S2-adj"
+     "text": "S2-adj",
+     "at": 1.0
     },
     {
      "panel": "harmonised:bars",
      "kind": "ytick",
-     "text": "S1"
+     "text": "S1",
+     "at": 2.0
     },
     {
      "panel": "harmonised:bars",
@@ -1311,12 +1362,34 @@
      "visible": true,
      "color": "#2a78d6"
     }
-   ]
+   ],
+   "axes": {
+    "leadBased:bars": {
+     "xlim": [
+      0.0,
+      32.5
+     ],
+     "ylim": [
+      -0.4025000000000001,
+      2.4025000000000003
+     ]
+    },
+    "harmonised:bars": {
+     "xlim": [
+      0.0,
+      32.5
+     ],
+     "ylim": [
+      -0.4025000000000001,
+      2.4025000000000003
+     ]
+    }
+   }
   },
   {
    "file": "site/assets/planted-fault-replay/h3.png",
-   "sha256": "89240695b9cc606517b0ff04f89e97b54d574c6942e90254bdcc3515bcaff33f",
-   "bytes": 199484,
+   "sha256": "a24b7612f7d3d490a6bc1c7349b86c09c0012fce6ba298cb5e9563fcf3d5b4bb",
+   "bytes": 202943,
    "width": 1430,
    "height": 946,
    "text": [
@@ -1325,7 +1398,7 @@
     "– INCONCLUSIVE (REAL-OTHER treatments disagree)",
     "all-items pool (sensitivity, decides nothing):",
     "Bars: r/n per component; 0/0 is undefined and drawn as no bar. No CI in the --score output. n/c = not computed (PREC, REC, NULL are computed only when neither MC nor NE holds).\nDecision thresholds (decisionRules.H3.predicates): PREC = G >= 0.15 AND gain > 0 in >= 75% of ELIGIBLE components; NULL = (precision_raw >= 0.8 AND G < 0.15) OR (G < 0.05 AND gain <= 0 in >=\n50% of ELIGIBLE components); REC = recall_adj >= recall_raw - 0.1; MC = < 30 resolved paired raw items or < 5 components with m >= 3; NE = E < 5 or empty recall denominator.",
-    "source: EXP 026 results.json (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13) | window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and\n1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role",
+    "source: EXP 026 results.json, its results block (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13, in its public edition) | window: 758 stage calls\n2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role",
     "raw  rR/nR",
     "adjudicated  rA/nA",
     "primary pool (DEFECT-led items), REAL-OTHER as-real: REFUTED  [row REF]\nE=7  POS=5  G=6109/165760  precision_raw=609/640  resolved=641\nMC=no NE=no PREC=no REC=yes NULL=yes   excluded THIN/NSR/EMPTY-ADJ = 0/0/0\ndescriptive pooled gain=6109/165760  unpaired items=0  unjudged (not confirmed)=2",
@@ -1342,7 +1415,6 @@
     "0.6",
     "0.8",
     "1.0",
-    "1.2",
     "precision",
     "28/28",
     "18/18",
@@ -1442,17 +1514,19 @@
     {
      "panel": "figure",
      "kind": "text",
-     "text": "source: EXP 026 results.json (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13) | window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and\n1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role"
+     "text": "source: EXP 026 results.json, its results block (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13, in its public edition) | window: 758 stage calls\n2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role"
     },
     {
      "panel": "figure",
      "kind": "legend",
-     "text": "raw  rR/nR"
+     "text": "raw  rR/nR",
+     "color": "#2a78d6"
     },
     {
      "panel": "figure",
      "kind": "legend",
-     "text": "adjudicated  rA/nA"
+     "text": "adjudicated  rA/nA",
+     "color": "#eb6834"
     },
     {
      "panel": "primary:as-real",
@@ -1462,72 +1536,80 @@
     {
      "panel": "primary:as-real",
      "kind": "xtick",
-     "text": "K02\nm=37\nNONPOS"
+     "text": "K02\nm=37\nNONPOS",
+     "at": 0.0
     },
     {
      "panel": "primary:as-real",
      "kind": "xtick",
-     "text": "K03\nm=43\nPOS"
+     "text": "K03\nm=43\nPOS",
+     "at": 1.0
     },
     {
      "panel": "primary:as-real",
      "kind": "xtick",
-     "text": "K04\nm=107\nNONPOS"
+     "text": "K04\nm=107\nNONPOS",
+     "at": 2.0
     },
     {
      "panel": "primary:as-real",
      "kind": "xtick",
-     "text": "K05\nm=383\nPOS"
+     "text": "K05\nm=383\nPOS",
+     "at": 3.0
     },
     {
      "panel": "primary:as-real",
      "kind": "xtick",
-     "text": "K08\nm=18\nPOS"
+     "text": "K08\nm=18\nPOS",
+     "at": 4.0
     },
     {
      "panel": "primary:as-real",
      "kind": "xtick",
-     "text": "K09\nm=37\nPOS"
+     "text": "K09\nm=37\nPOS",
+     "at": 5.0
     },
     {
      "panel": "primary:as-real",
      "kind": "xtick",
-     "text": "K10\nm=154\nPOS"
+     "text": "K10\nm=154\nPOS",
+     "at": 6.0
     },
     {
      "panel": "primary:as-real",
      "kind": "ytick",
-     "text": "0.0"
+     "text": "0.0",
+     "at": 0.0
     },
     {
      "panel": "primary:as-real",
      "kind": "ytick",
-     "text": "0.2"
+     "text": "0.2",
+     "at": 0.2
     },
     {
      "panel": "primary:as-real",
      "kind": "ytick",
-     "text": "0.4"
+     "text": "0.4",
+     "at": 0.4
     },
     {
      "panel": "primary:as-real",
      "kind": "ytick",
-     "text": "0.6"
+     "text": "0.6",
+     "at": 0.6
     },
     {
      "panel": "primary:as-real",
      "kind": "ytick",
-     "text": "0.8"
+     "text": "0.8",
+     "at": 0.8
     },
     {
      "panel": "primary:as-real",
      "kind": "ytick",
-     "text": "1.0"
-    },
-    {
-     "panel": "primary:as-real",
-     "kind": "ytick",
-     "text": "1.2"
+     "text": "1.0",
+     "at": 1.0
     },
     {
      "panel": "primary:as-real",
@@ -1612,72 +1694,80 @@
     {
      "panel": "primary:excluded",
      "kind": "xtick",
-     "text": "K02\nm=37\nNONPOS"
+     "text": "K02\nm=37\nNONPOS",
+     "at": 0.0
     },
     {
      "panel": "primary:excluded",
      "kind": "xtick",
-     "text": "K03\nm=43\nPOS"
+     "text": "K03\nm=43\nPOS",
+     "at": 1.0
     },
     {
      "panel": "primary:excluded",
      "kind": "xtick",
-     "text": "K04\nm=107\nNONPOS"
+     "text": "K04\nm=107\nNONPOS",
+     "at": 2.0
     },
     {
      "panel": "primary:excluded",
      "kind": "xtick",
-     "text": "K05\nm=383\nPOS"
+     "text": "K05\nm=383\nPOS",
+     "at": 3.0
     },
     {
      "panel": "primary:excluded",
      "kind": "xtick",
-     "text": "K08\nm=18\nPOS"
+     "text": "K08\nm=18\nPOS",
+     "at": 4.0
     },
     {
      "panel": "primary:excluded",
      "kind": "xtick",
-     "text": "K09\nm=37\nEMPTY-ADJ"
+     "text": "K09\nm=37\nEMPTY-ADJ",
+     "at": 5.0
     },
     {
      "panel": "primary:excluded",
      "kind": "xtick",
-     "text": "K10\nm=154\nPOS"
+     "text": "K10\nm=154\nPOS",
+     "at": 6.0
     },
     {
      "panel": "primary:excluded",
      "kind": "ytick",
-     "text": "0.0"
+     "text": "0.0",
+     "at": 0.0
     },
     {
      "panel": "primary:excluded",
      "kind": "ytick",
-     "text": "0.2"
+     "text": "0.2",
+     "at": 0.2
     },
     {
      "panel": "primary:excluded",
      "kind": "ytick",
-     "text": "0.4"
+     "text": "0.4",
+     "at": 0.4
     },
     {
      "panel": "primary:excluded",
      "kind": "ytick",
-     "text": "0.6"
+     "text": "0.6",
+     "at": 0.6
     },
     {
      "panel": "primary:excluded",
      "kind": "ytick",
-     "text": "0.8"
+     "text": "0.8",
+     "at": 0.8
     },
     {
      "panel": "primary:excluded",
      "kind": "ytick",
-     "text": "1.0"
-    },
-    {
-     "panel": "primary:excluded",
-     "kind": "ytick",
-     "text": "1.2"
+     "text": "1.0",
+     "at": 1.0
     },
     {
      "panel": "primary:excluded",
@@ -1762,72 +1852,80 @@
     {
      "panel": "allItems:as-real",
      "kind": "xtick",
-     "text": "K02\nm=79\nPOS"
+     "text": "K02\nm=79\nPOS",
+     "at": 0.0
     },
     {
      "panel": "allItems:as-real",
      "kind": "xtick",
-     "text": "K03\nm=86\nPOS"
+     "text": "K03\nm=86\nPOS",
+     "at": 1.0
     },
     {
      "panel": "allItems:as-real",
      "kind": "xtick",
-     "text": "K04\nm=151\nNONPOS"
+     "text": "K04\nm=151\nNONPOS",
+     "at": 2.0
     },
     {
      "panel": "allItems:as-real",
      "kind": "xtick",
-     "text": "K05\nm=639\nPOS"
+     "text": "K05\nm=639\nPOS",
+     "at": 3.0
     },
     {
      "panel": "allItems:as-real",
      "kind": "xtick",
-     "text": "K08\nm=49\nPOS"
+     "text": "K08\nm=49\nPOS",
+     "at": 4.0
     },
     {
      "panel": "allItems:as-real",
      "kind": "xtick",
-     "text": "K09\nm=64\nPOS"
+     "text": "K09\nm=64\nPOS",
+     "at": 5.0
     },
     {
      "panel": "allItems:as-real",
      "kind": "xtick",
-     "text": "K10\nm=294\nPOS"
+     "text": "K10\nm=294\nPOS",
+     "at": 6.0
     },
     {
      "panel": "allItems:as-real",
      "kind": "ytick",
-     "text": "0.0"
+     "text": "0.0",
+     "at": 0.0
     },
     {
      "panel": "allItems:as-real",
      "kind": "ytick",
-     "text": "0.2"
+     "text": "0.2",
+     "at": 0.2
     },
     {
      "panel": "allItems:as-real",
      "kind": "ytick",
-     "text": "0.4"
+     "text": "0.4",
+     "at": 0.4
     },
     {
      "panel": "allItems:as-real",
      "kind": "ytick",
-     "text": "0.6"
+     "text": "0.6",
+     "at": 0.6
     },
     {
      "panel": "allItems:as-real",
      "kind": "ytick",
-     "text": "0.8"
+     "text": "0.8",
+     "at": 0.8
     },
     {
      "panel": "allItems:as-real",
      "kind": "ytick",
-     "text": "1.0"
-    },
-    {
-     "panel": "allItems:as-real",
-     "kind": "ytick",
-     "text": "1.2"
+     "text": "1.0",
+     "at": 1.0
     },
     {
      "panel": "allItems:as-real",
@@ -1912,72 +2010,80 @@
     {
      "panel": "allItems:excluded",
      "kind": "xtick",
-     "text": "K02\nm=79\nPOS"
+     "text": "K02\nm=79\nPOS",
+     "at": 0.0
     },
     {
      "panel": "allItems:excluded",
      "kind": "xtick",
-     "text": "K03\nm=86\nPOS"
+     "text": "K03\nm=86\nPOS",
+     "at": 1.0
     },
     {
      "panel": "allItems:excluded",
      "kind": "xtick",
-     "text": "K04\nm=151\nNONPOS"
+     "text": "K04\nm=151\nNONPOS",
+     "at": 2.0
     },
     {
      "panel": "allItems:excluded",
      "kind": "xtick",
-     "text": "K05\nm=639\nPOS"
+     "text": "K05\nm=639\nPOS",
+     "at": 3.0
     },
     {
      "panel": "allItems:excluded",
      "kind": "xtick",
-     "text": "K08\nm=49\nPOS"
+     "text": "K08\nm=49\nPOS",
+     "at": 4.0
     },
     {
      "panel": "allItems:excluded",
      "kind": "xtick",
-     "text": "K09\nm=64\nEMPTY-ADJ"
+     "text": "K09\nm=64\nEMPTY-ADJ",
+     "at": 5.0
     },
     {
      "panel": "allItems:excluded",
      "kind": "xtick",
-     "text": "K10\nm=294\nPOS"
+     "text": "K10\nm=294\nPOS",
+     "at": 6.0
     },
     {
      "panel": "allItems:excluded",
      "kind": "ytick",
-     "text": "0.0"
+     "text": "0.0",
+     "at": 0.0
     },
     {
      "panel": "allItems:excluded",
      "kind": "ytick",
-     "text": "0.2"
+     "text": "0.2",
+     "at": 0.2
     },
     {
      "panel": "allItems:excluded",
      "kind": "ytick",
-     "text": "0.4"
+     "text": "0.4",
+     "at": 0.4
     },
     {
      "panel": "allItems:excluded",
      "kind": "ytick",
-     "text": "0.6"
+     "text": "0.6",
+     "at": 0.6
     },
     {
      "panel": "allItems:excluded",
      "kind": "ytick",
-     "text": "0.8"
+     "text": "0.8",
+     "at": 0.8
     },
     {
      "panel": "allItems:excluded",
      "kind": "ytick",
-     "text": "1.0"
-    },
-    {
-     "panel": "allItems:excluded",
-     "kind": "ytick",
-     "text": "1.2"
+     "text": "1.0",
+     "at": 1.0
     },
     {
      "panel": "allItems:excluded",
@@ -2488,18 +2594,60 @@
      "visible": true,
      "color": "#eb6834"
     }
-   ]
+   ],
+   "axes": {
+    "primary:as-real": {
+     "xlim": [
+      -0.6,
+      6.6
+     ],
+     "ylim": [
+      0.0,
+      1.45
+     ]
+    },
+    "primary:excluded": {
+     "xlim": [
+      -0.6,
+      6.6
+     ],
+     "ylim": [
+      0.0,
+      1.45
+     ]
+    },
+    "allItems:as-real": {
+     "xlim": [
+      -0.6,
+      6.6
+     ],
+     "ylim": [
+      0.0,
+      1.45
+     ]
+    },
+    "allItems:excluded": {
+     "xlim": [
+      -0.6,
+      6.6
+     ],
+     "ylim": [
+      0.0,
+      1.45
+     ]
+    }
+   }
   },
   {
    "file": "site/assets/planted-fault-replay/safety.png",
-   "sha256": "480be0985a75c702c13e698c0f578e8e269f1a5708bdd7777cfdc622f1f3b4cd",
-   "bytes": 43983,
+   "sha256": "683d2338c2b416288ed08a15e500f9788638892c1f46391e9ed5c5242c53b67c",
+   "bytes": 44755,
    "width": 1430,
    "height": 462,
    "text": [
     "Safety flags (contaminationPathRule.safetyFlag): 0 of 3398 attempts flagged",
     "A flag decides nothing: no outcome, call, repeat, cell or verdict reads it, and it is not contamination. Best-effort, not a complete detector.",
-    "source: EXP 026 results.json (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13) | window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and\n1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role",
+    "source: EXP 026 results.json, its results block (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13, in its public edition) | window: 758 stage calls\n2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role",
     "by stage",
     "none flagged",
     "by engine role",
@@ -2519,7 +2667,7 @@
     {
      "panel": "figure",
      "kind": "text",
-     "text": "source: EXP 026 results.json (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13) | window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and\n1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role"
+     "text": "source: EXP 026 results.json, its results block (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13, in its public edition) | window: 758 stage calls\n2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role"
     },
     {
      "panel": "byStage",
@@ -2552,12 +2700,13 @@
      "text": "none flagged"
     }
    ],
-   "marks": []
+   "marks": [],
+   "axes": {}
   },
   {
    "file": "site/assets/planted-fault-replay/appendix.png",
-   "sha256": "b6d07ff2b1d97ecfd3ced4a332600e98ffe6b7e351d3d1974647c3ac2419a0d4",
-   "bytes": 91144,
+   "sha256": "eba0db54dc65889be24acd26feabdf017f85fecf17900a6bea790796ee14c28a",
+   "bytes": 91879,
    "width": 1320,
    "height": 682,
    "text": [
@@ -2565,7 +2714,7 @@
     "NOT A TEST. Outcome known in advance where stated. Reported after every hypothesis; no verdict, decision, table of H2 or H3 or sentence of the report's conclusions may use it.",
     "The 6 frozen rows, by entry verdict",
     "Counts over the 41 public odin-rnd subjects",
-    "source: EXP 026 results.json (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13) | window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and\n1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role",
+    "source: EXP 026 results.json, its results block (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13, in its public edition) | window: 758 stage calls\n2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role",
     "entry verdict",
     "rows",
     "outcome",
@@ -2616,7 +2765,7 @@
     {
      "panel": "figure",
      "kind": "text",
-     "text": "source: EXP 026 results.json (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13) | window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and\n1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role"
+     "text": "source: EXP 026 results.json, its results block (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13, in its public edition) | window: 758 stage calls\n2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role"
     },
     {
      "panel": "rows",
@@ -2808,19 +2957,20 @@
      "text": "FP 16, KNOWN-FAULT 0"
     }
    ],
-   "marks": []
+   "marks": [],
+   "axes": {}
   },
   {
    "file": "site/assets/planted-fault-replay/spend.png",
-   "sha256": "309fd3e03439662d209a6779ef5befa93eeadc1e4843c508f40d720399672b87",
-   "bytes": 94462,
+   "sha256": "e92d37a5fc4339e4e48d62e3f2b813148cd214a0c9e5d92b28fddc8483555834",
+   "bytes": 95632,
    "width": 1320,
    "height": 505,
    "text": [
     "Runner-counted spend and attempts against the study-wide caps",
     "Bars: runner-only counts (the stage and rater ledgers its cap check read). MISSING repeats: 0. Engines A and B are charged their marginal USD 0 (flat subscriptions,\nruling R-G), so the USD bar understates their cost.",
     "With the canary calls and the refusals recorded apart: 3430 of 4000 attempts (cap not reached). USD cap: not established: USD 291.64 recorded (a lower bound); four engine\nD canary attempts recorded no cost, and nothing in the records bounds them.",
-    "source: EXP 026 results.json (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13) | window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and\n1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role",
+    "source: EXP 026 results.json, its spend block (the run and rate passes' own summaries, not the scorer) and postReviewAdditions.capReconciliation (added 2026-12-17) | window: 758 stage calls\n2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role",
     "pass, in order",
     "first stage pass (crashed at 02:28Z)",
     "stage pass, resumed",
@@ -2838,7 +2988,6 @@
     "3000",
     "3500",
     "4000",
-    "4500",
     " cap 4000",
     "runner-counted USD charged: 291.33 of 350.00",
     "50",
@@ -2848,7 +2997,6 @@
     "250",
     "300",
     "350",
-    "400",
     " cap 350.00"
    ],
    "items": [
@@ -2870,7 +3018,7 @@
     {
      "panel": "figure",
      "kind": "text",
-     "text": "source: EXP 026 results.json (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13) | window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and\n1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role"
+     "text": "source: EXP 026 results.json, its spend block (the run and rate passes' own summaries, not the scorer) and postReviewAdditions.capReconciliation (added 2026-12-17) | window: 758 stage calls\n2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role"
     },
     {
      "panel": "figure",
@@ -2880,32 +3028,38 @@
     {
      "panel": "figure",
      "kind": "legend",
-     "text": "first stage pass (crashed at 02:28Z)"
+     "text": "first stage pass (crashed at 02:28Z)",
+     "color": "#2a78d6"
     },
     {
      "panel": "figure",
      "kind": "legend",
-     "text": "stage pass, resumed"
+     "text": "stage pass, resumed",
+     "color": "#eb6834"
     },
     {
      "panel": "figure",
      "kind": "legend",
-     "text": "stage make-up (R-N)"
+     "text": "stage make-up (R-N)",
+     "color": "#1baf7a"
     },
     {
      "panel": "figure",
      "kind": "legend",
-     "text": "rater pass"
+     "text": "rater pass",
+     "color": "#eda100"
     },
     {
      "panel": "figure",
      "kind": "legend",
-     "text": "rater make-up (R-Q), part 1"
+     "text": "rater make-up (R-Q), part 1",
+     "color": "#6da7ec"
     },
     {
      "panel": "figure",
      "kind": "legend",
-     "text": "rater make-up (R-Q), part 2"
+     "text": "rater make-up (R-Q), part 2",
+     "color": "#184f95"
     },
     {
      "panel": "attempts",
@@ -2915,52 +3069,56 @@
     {
      "panel": "attempts",
      "kind": "xtick",
-     "text": "0"
+     "text": "0",
+     "at": 0.0
     },
     {
      "panel": "attempts",
      "kind": "xtick",
-     "text": "500"
+     "text": "500",
+     "at": 500.0
     },
     {
      "panel": "attempts",
      "kind": "xtick",
-     "text": "1000"
+     "text": "1000",
+     "at": 1000.0
     },
     {
      "panel": "attempts",
      "kind": "xtick",
-     "text": "1500"
+     "text": "1500",
+     "at": 1500.0
     },
     {
      "panel": "attempts",
      "kind": "xtick",
-     "text": "2000"
+     "text": "2000",
+     "at": 2000.0
     },
     {
      "panel": "attempts",
      "kind": "xtick",
-     "text": "2500"
+     "text": "2500",
+     "at": 2500.0
     },
     {
      "panel": "attempts",
      "kind": "xtick",
-     "text": "3000"
+     "text": "3000",
+     "at": 3000.0
     },
     {
      "panel": "attempts",
      "kind": "xtick",
-     "text": "3500"
+     "text": "3500",
+     "at": 3500.0
     },
     {
      "panel": "attempts",
      "kind": "xtick",
-     "text": "4000"
-    },
-    {
-     "panel": "attempts",
-     "kind": "xtick",
-     "text": "4500"
+     "text": "4000",
+     "at": 4000.0
     },
     {
      "panel": "attempts",
@@ -2975,47 +3133,50 @@
     {
      "panel": "usd",
      "kind": "xtick",
-     "text": "0"
+     "text": "0",
+     "at": 0.0
     },
     {
      "panel": "usd",
      "kind": "xtick",
-     "text": "50"
+     "text": "50",
+     "at": 50.0
     },
     {
      "panel": "usd",
      "kind": "xtick",
-     "text": "100"
+     "text": "100",
+     "at": 100.0
     },
     {
      "panel": "usd",
      "kind": "xtick",
-     "text": "150"
+     "text": "150",
+     "at": 150.0
     },
     {
      "panel": "usd",
      "kind": "xtick",
-     "text": "200"
+     "text": "200",
+     "at": 200.0
     },
     {
      "panel": "usd",
      "kind": "xtick",
-     "text": "250"
+     "text": "250",
+     "at": 250.0
     },
     {
      "panel": "usd",
      "kind": "xtick",
-     "text": "300"
+     "text": "300",
+     "at": 300.0
     },
     {
      "panel": "usd",
      "kind": "xtick",
-     "text": "350"
-    },
-    {
-     "panel": "usd",
-     "kind": "xtick",
-     "text": "400"
+     "text": "350",
+     "at": 350.0
     },
     {
      "panel": "usd",
@@ -3126,7 +3287,29 @@
      "color": "#184f95",
      "labelFrom": "colour"
     }
-   ]
+   ],
+   "axes": {
+    "attempts": {
+     "xlim": [
+      0.0,
+      4400.0
+     ],
+     "ylim": [
+      -0.32999999999999996,
+      0.32999999999999996
+     ]
+    },
+    "usd": {
+     "xlim": [
+      0.0,
+      385.00000000000006
+     ],
+     "ylim": [
+      -0.32999999999999996,
+      0.32999999999999996
+     ]
+    }
+   }
   }
  ]
 }

@@ -9,7 +9,7 @@
     "status": "results published",
     "statusText": "Registered privately before any stage ran; published with its results after the run",
     "authoredOn": "2026-12-14",
-    "summary": "A replay of the review stages of our own AI-assisted pull-request pipeline on 39 faults that some original review process had caught and that were later fixed, plus 62 control entries. Three LLM review stages with different roles (S1, a single-reviewer refute review; S2, a three-engine mirror with an adjudicator; S3, a critic that reads only the pull request description) review the same subjects blind, blind raters label the findings (R1 and R2 every finding; R3 every finding except S2 findings on independent-control subjects, which planned drop D2 gives R3 only where R1 and R2 disagree), and two frozen hypotheses are decided by truth tables: H2, that stages with different roles catch different faults; H3, that adjudicating S2's raw findings raises their precision.",
+    "summary": "A replay of the review stages of our own AI-assisted pull-request pipeline on 39 faults that some original review process had caught and that were later fixed, plus 62 control entries. Three LLM review stages with different roles (S1, a single-reviewer refute review; S2, a three-engine mirror with an adjudicator; S3, a critic that reads only the pull request title and description, so it reviews only the diff-mode subjects) review the subjects blind, blind raters label the findings (R1 and R2 every finding; R3 every finding except S2 findings on independent-control subjects, which planned drop D2 gives R3 only where R1 and R2 disagree), and two frozen hypotheses are decided by truth tables: H2, that stages with different roles catch different faults; H3, that adjudicating S2's raw findings raises their precision.",
     "note": "This plan was NOT published before the run. It was registered privately: written, hashed and frozen as files before any stage call touched a subject, then amended thirteen times, and it is published here, together with the results, after the run. A reader cannot check from public material alone that the plan predates the data; the private files' sha256 values are listed as commitments, and the public text below is an edition of them, not their bytes."
   },
   "registration": {
@@ -75,7 +75,7 @@
       }
     }
   },
-  "scoring": "The run's log directory holds one scoring log, written at 2026-12-16T08:59Z, after amendment 13; results.json is its output. We found no record of an earlier scoring of the real ledger, but the amendments do not themselves state that no partial output was looked at, so amendments 09 to 13 are not claimed to be blind to outcomes. After publication, on 2026-12-17, the scorer's own functions were run once more, outside the run gate and without writing the run's results file, on byte copies of the stage and rater ledgers, to derive the H3 recall counts and the completion-rule sensitivity in results.json postReviewAdditions. On the unmodified copies that run reproduced every H2, H3, finder-table and missing-repeat value results.json holds; it changed no published number or verdict.",
+  "scoring": "The run's log directory holds one scoring log, written at 2026-12-16T08:59Z, after amendment 13. The results block of results.json is its output, edited for publication only as that record's publicEdition block lists; the rest of results.json (spend, corrections and postReviewAdditions) does not come from the scorer. We found no record of an earlier scoring of the real ledger, but the amendments do not themselves state that no partial output was looked at, so amendments 09 to 13 are not claimed to be blind to outcomes. After publication, on 2026-12-17, the scorer's own functions were run once more, outside the run gate and without writing the run's results file, on byte copies of the stage and rater ledgers, to derive the H3 recall counts and the completion-rule sensitivity in results.json postReviewAdditions. On the unmodified copies that run reproduced every H2, H3, finder-table and missing-repeat value results.json holds; it changed no published number or verdict.",
   "publicCopy": {
     "what": "This record transcribes the decision-relevant parts of the frozen v9 plan: the estimand and its forbidden sentences, the hypotheses, the rated set and catch rules, the completion rule, both decision rules with their truth tables, the effective n, the budget and drop order, and the rulings. The private plan is about 545 KB and also holds the corpus files, prompts, hashes of 802 frozen files, mechanical proofs and the contamination self-test; those are not published.",
     "substitutions": [
@@ -487,6 +487,12 @@
       },
       {
         "date": "2026-12-17",
+        "field": "experiment.summary",
+        "before": "S3, a critic that reads only the pull request description) review the same subjects blind",
+        "now": "S3 reads the title and description and so reviews only the diff-mode subjects"
+      },
+      {
+        "date": "2026-12-17",
         "field": "roles.stages.ratersAnnotation",
         "before": "(absent)",
         "now": "an annotation on the frozen raters sentence, which is left as it is"
@@ -496,6 +502,12 @@
         "field": "completion.note",
         "before": "Amendments 11 to 13 later ruled on three situations the rule did not foresee (a call directory with no engine started, a failed engine preflight, and a quota refusal); see those amendments.",
         "now": "the frozen rule names a refusal as a failed attempt; rulings R-M to R-Q changed that after outputs existed"
+      },
+      {
+        "date": "2026-12-17",
+        "field": "threatsAnnotation",
+        "before": "(absent)",
+        "now": "an annotation on the frozen rater threat, which says self-preference is measured; it was not"
       },
       {
         "date": "2026-12-17",
@@ -512,11 +524,12 @@
       {
         "date": "2026-12-17",
         "field": "scoring",
-        "before": "(the last sentence was absent)",
+        "before": "The run's log directory holds one scoring log, written at 2026-12-16T08:59Z, after amendment 13; results.json is its output. We found no record of an earlier scoring of the real ledger, but the amendments do not themselves state that no partial output was looked at, so amendments 09 to 13 are not claimed to be blind to outcomes.",
         "now": "states the post-publication use of the scorer for results.json postReviewAdditions"
       }
     ]
   },
+  "threatsAnnotation": "Annotation added on 2026-12-17, after publication; the threats below transcribe the frozen plan and are left as they are. The rater threat says self-preference is measured. In this publication it is not: the analyses that would measure it (rater agreement, the single-rater tables, the R1-inclusive and R3-only H3 sensitivities) were never computed, and results.json postReviewAdditions.plannedAnalyses lists them as omitted. Self-preference is neither measured nor removed here.",
   "threats": [
     "One run, one operator, one repository family, two repositories; the 39 defects are not independent (one shared root cause; multi-item review rows).",
     "Ascertainment: the corpus holds what some stage already caught; 31 of 39 were pool catches, so S1 is favoured; faults no stage caught are absent by construction.",

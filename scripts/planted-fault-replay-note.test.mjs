@@ -14,6 +14,20 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const pinOf = name => readFileSync(`${DIR}/${name}.sha256`, 'utf8').trim().split(/\s+/)[0];
 const json = name => JSON.parse(readFileSync(`${DIR}/${name}.json`, 'utf8'));
 const note = readFileSync(NOTE, 'utf8');
+// noteHas(s): the note contains s, and where s starts or ends with a digit, letter or . / - _, the note's neighbouring
+// character is not one of those and not a digit group (",000"), so "is 26" never matches "is 260" and "of 41" never "of 410".
+const TOKEN = /[A-Za-z0-9_./-]/;
+function within(text, s) {
+  for (let i = text.indexOf(s); i >= 0; i = text.indexOf(s, i + 1)) {
+    const before = text.slice(Math.max(0, i - 2), i), after = text.slice(i + s.length, i + s.length + 2);
+    // a letter, digit or _ next to s continues it; so does . / - or a digit-group separator joined to one
+    if (TOKEN.test(s[0]) && (/[A-Za-z0-9_]$/.test(before) || /[A-Za-z0-9][./,'-]$/.test(before))) continue;
+    if (TOKEN.test(s[s.length - 1]) && (/^[A-Za-z0-9_]/.test(after) || /^[./,'-][A-Za-z0-9]/.test(after))) continue;
+    return true;
+  }
+  return false;
+}
+const noteHas = s => within(note, s);
 const results = json('results');
 const R = results.results;
 const count = list => (Array.isArray(list) ? list.length : list.publicEntries.length + list.privateRepositoryEntries);
@@ -54,10 +68,10 @@ test('the finder table in the note states the counts results.json holds', () => 
   const cell = c => (c.applicable ? `${c.caught}/${c.applicable}` : 'n/a');
   for (const [key, label] of rows) {
     const html = `<tr><th scope="row">${label}</th>${views.map(v => `<td>${cell(ft[key][v])}</td>`).join('')}</tr>`;
-    assert.ok(note.includes(html), `row ${label}: ${html}`);
+    assert.ok(noteHas(html), `row ${label}: ${html}`);
   }
   const total = v => Object.values(ft).reduce((t, f) => ({ caught: t.caught + f[v].caught, applicable: t.applicable + f[v].applicable }), { caught: 0, applicable: 0 });
-  assert.ok(note.includes(`<tr><th scope="row">All</th>${views.map(v => `<td>${cell(total(v))}</td>`).join('')}</tr>`));
+  assert.ok(noteHas(`<tr><th scope="row">All</th>${views.map(v => `<td>${cell(total(v))}</td>`).join('')}</tr>`));
   for (const v of views) assert.equal(Object.values(ft).reduce((n, f) => n + f[v].missing, 0), 0, `${v} has no MISSING cell`);
 });
 
@@ -68,10 +82,10 @@ test('the H2 table states each catch rule\'s union, catches, guard and verdict a
     const yn = b => (b ? 'yes' : 'no');
     const sup = d.supParts.i && d.supParts.ii && d.supParts.iii ? 'hold' : 'fail';
     const html = `<tr><th scope="row">${label}</th><td>${count(d.U)} in ${d.clustersInU.length} clusters</td><td>${['S1', 'S2-adj', 'S3'].map(s => count(d.catches[s])).join(' / ')}</td><td>${d.guardCaught.length} of 2</td><td>${yn(p.LY)}</td><td>${yn(p.DOM)}</td><td>${sup}</td><td>${yn(d.supParts.iv)}</td><td>${verdict}</td></tr>`;
-    assert.ok(note.includes(html), `H2 ${rule}: ${html}`);
+    assert.ok(noteHas(html), `H2 ${rule}: ${html}`);
     assert.equal(d.comparedEntries, 29);
   }
-  assert.ok(note.includes('<h3>H2: INCONCLUSIVE (ascertainment)</h3>'));
+  assert.ok(noteHas('<h3>H2: INCONCLUSIVE (ascertainment)</h3>'));
 });
 
 test('the H3 table states each treatment\'s counts and verdict as results.json holds them, and the combined verdict', () => {
@@ -79,26 +93,26 @@ test('the H3 table states each treatment\'s counts and verdict as results.json h
   for (const [t, label] of [['as-real', 'Counted as real'], ['excluded', 'Left out']]) {
     const b = R.H3primary[t];
     const html = `<tr><th scope="row">${label}</th><td>${b.E}</td><td>${b.POS}</td><td>${b.precisionRaw}</td><td>${b.G}</td><td>${b.row}</td><td>${b.verdict}</td></tr>`;
-    assert.ok(note.includes(html), `H3 ${t}: ${html}`);
+    assert.ok(noteHas(html), `H3 ${t}: ${html}`);
     assert.equal(b.resolvedRawItems, 641);
     assert.equal(b.predicates.REC, true, `${t}: recall kept`);
   }
-  assert.ok(note.includes('<h3>H3: INCONCLUSIVE (the two treatments disagree)</h3>'));
+  assert.ok(noteHas('<h3>H3: INCONCLUSIVE (the two treatments disagree)</h3>'));
   assert.equal(R.H3allItemsSensitivity['as-real'].verdict, 'REFUTED');
   assert.equal(R.H3allItemsSensitivity.excluded.verdict, 'SUPPORTED');
 });
 
 test('the note states the spend, the safety flags and the missing repeats as the record holds them', () => {
   const n = x => x.toLocaleString('en-US');
-  assert.ok(note.includes(`The runner's own cap check counted ${n(results.spend.attempts)} of ${n(results.spend.attemptCap)} attempts and USD ${results.spend.usd.toFixed(2)} of ${results.spend.usdCap} (runner-only spend);`));
+  assert.ok(noteHas(`The runner's own cap check counted ${n(results.spend.attempts)} of ${n(results.spend.attemptCap)} attempts and USD ${results.spend.usd.toFixed(2)} of ${results.spend.usdCap} (runner-only spend);`));
   assert.equal(results.spend.passes.reduce((t, p) => t + p.attemptsThisPass, 0), results.spend.attempts);
-  assert.ok(note.includes(`raised on ${R.safetyFlags.flaggedAttempts} of ${n(R.safetyFlags.attemptsScanned)} attempts`));
+  assert.ok(noteHas(`raised on ${R.safetyFlags.flaggedAttempts} of ${n(R.safetyFlags.attemptsScanned)} attempts`));
   assert.deepEqual(R.missingRepeats, {});
-  assert.ok(note.includes('No repeat ended MISSING.'));
+  assert.ok(noteHas('No repeat ended MISSING.'));
 });
 
 test('the note, its home row and the feed say the plan was registered privately and published after the run', () => {
-  assert.ok(note.includes('<strong>This plan was not published before the run.</strong>'));
+  assert.ok(noteHas('<strong>This plan was not published before the run.</strong>'));
   assert.match(note, /REGISTERED PRIVATELY, PUBLISHED AFTER THE RUN/);
   const meta = /<meta name="description" content="([^"]*)"/.exec(note)[1];
   assert.match(meta, /registered privately/);
@@ -120,31 +134,44 @@ test('each amendment row states the time its record was written and whether it o
     const a = json(`amendment-${id}`);
     const [, month, day, hhmm] = /^\d{4}-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(a.writtenAt);
     const row = `<tr><td><a href="../data/planted-fault-replay/amendment-${id}.json">${id}</a></td><td>${Number(day)} ${MONTHS[Number(month) - 1]} ${hhmm}</td><td>${a.go ? 'GO' : 'NO-GO'}</td>`;
-    assert.ok(note.includes(row), `amendment ${id}: ${row}`);
+    assert.ok(noteHas(row), `amendment ${id}: ${row}`);
   }
 });
 
 test('every USD and attempt figure in the note is the record\'s, and the record explains its rounding and its quota refusals', () => {
   const s = results.spend;
   const n = x => x.toLocaleString('en-US');
-  const usd = [...note.matchAll(/USD (\d+\.\d{2})/g)].map(m => m[1]);
-  assert.ok(usd.length >= 3, 'the note states the total spend in its text, its spend chart and its footer');
+  // every USD amount in the note, as a complete numeric token, in the order the note states it, bound to its record field
   const recon = results.postReviewAdditions.capReconciliation;
-  const allowed = [s.usd.toFixed(2), recon.total.usd.recorded.toFixed(2), ...Object.values(recon.canaries.byEngine).map(b => b.usdRecorded.toFixed(2))];
-  for (const v of usd) assert.ok(allowed.includes(v), `USD ${v} is the runner total, the reconciled lower bound or a canary subtotal`);
-  assert.ok(usd.filter(v => v === s.usd.toFixed(2)).length >= 3);
+  const can = recon.canaries;
+  const usdTokens = [...note.matchAll(/USD (\d[\d,]*(?:\.\d+)?)/g)].map(m => m[1]);
+  assert.deepEqual(usdTokens, [
+    String(s.usdCap),                                                        // the budget line: the USD cap
+    s.usd.toFixed(2),                                                        // the runner's own cap check
+    recon.total.usd.recorded.toFixed(2),                                     // the reconciled lower bound
+    can.byEngine.C.usdRecorded.toFixed(2), can.byEngine.D.usdRecorded.toFixed(2), // the recorded canary cost, C then D
+    '0',                                                                     // engines A and B at marginal USD 0 (R-G)
+    s.usd.toFixed(2), recon.total.usd.recorded.toFixed(2),                   // the spend chart's alt text
+    '0',                                                                     // Limits: engine A and B costs at USD 0
+    s.usd.toFixed(2), String(s.usdCap),                                      // the footer
+  ], 'every USD amount in the note, in order, and the record field it states');
+  assert.ok(noteHas(`The recorded canary cost is USD ${can.byEngine.C.usdRecorded.toFixed(2)} for engine C and USD ${can.byEngine.D.usdRecorded.toFixed(2)} for engine D`));
+  assert.ok(noteHas(`and USD ${s.usd.toFixed(2)} of ${s.usdCap}, in six passes; with the canary calls and the refusals recorded apart: ${recon.total.attempts.count.toLocaleString('en-US')} of ${recon.total.attempts.cap.toLocaleString('en-US')} attempts`) || noteHas(`and USD ${s.usd.toFixed(2)} of ${s.usdCap}, in six passes. With the canary calls and the refusals recorded apart: ${recon.total.attempts.count.toLocaleString('en-US')} of ${recon.total.attempts.cap.toLocaleString('en-US')} attempts`));
+  assert.ok(noteHas(`with USD ${recon.total.usd.recorded.toFixed(2)} recorded as a lower bound.`));
+  assert.ok(noteHas(`Runner-counted spend USD ${s.usd.toFixed(2)} of a USD ${s.usdCap} cap;`));
+  assert.ok(noteHas(`Caps of ${s.attemptCap.toLocaleString('en-US')} attempts and USD ${s.usdCap}.`));
   assert.equal(Math.round(s.usdUnrounded * 100) / 100, s.usd, 'usd is the unrounded total rounded to the cent');
   const passSum = s.passes.reduce((t, p) => t + p.usdThisPass, 0);
   assert.ok(Math.abs(passSum - s.usdPassSum) < 1e-9, 'usdPassSum is the sum of the per-pass values');
   assert.ok(Math.abs(passSum - s.usdUnrounded) <= 0.005 * s.passes.length, 'the per-pass values differ from the total only by rounding');
-  assert.ok(note.includes(`sum to ${s.usdPassSum.toFixed(2)}; the total is the unrounded run total, ${s.usdUnrounded}, rounded.`));
+  assert.ok(noteHas(`sum to ${s.usdPassSum.toFixed(2)}; the total is the unrounded run total, ${s.usdUnrounded}, rounded.`));
   const refused = s.quotaRefusals.stage + s.quotaRefusals.rater;
   assert.equal(s.attempts - refused, s.attemptsWithoutQuotaRefusals);
-  assert.ok(note.includes(`A further ${s.quotaRefusalsOutsideTheCount} quota refusals, retries of one rater batch under ruling R-O, are recorded apart and are in neither count.`));
+  assert.ok(noteHas(`A further ${s.quotaRefusalsOutsideTheCount} quota refusals, retries of one rater batch under ruling R-O, are recorded apart and are in neither count.`));
   assert.equal(s.attemptsWithoutQuotaRefusals, results.window.stageCalls + results.window.raterBatches + 8, 'the rest are calls, batches and 8 label-less rater re-runs');
-  assert.ok(note.includes(`The attempt count includes ${refused} quota refusals (${s.quotaRefusals.stage} stage and ${s.quotaRefusals.rater} rater attempts) that rulings R-M and R-P say are not attempts; without them the run made ${n(s.attemptsWithoutQuotaRefusals)},`));
-  assert.ok(note.includes(`after ${n(results.window.stageCalls)} stage calls`) && note.includes(`and ${n(results.window.raterBatches)} rater batches`));
-  assert.ok(note.includes('<h3>First: which stage caught what, by original finder</h3>'));
+  assert.ok(noteHas(`The attempt count includes ${refused} quota refusals (${s.quotaRefusals.stage} stage and ${s.quotaRefusals.rater} rater attempts) that rulings R-M and R-P say are not attempts; without them the run made ${n(s.attemptsWithoutQuotaRefusals)},`));
+  assert.ok(noteHas(`after ${n(results.window.stageCalls)} stage calls`) && noteHas(`and ${n(results.window.raterBatches)} rater batches`));
+  assert.ok(noteHas('<h3>First: which stage caught what, by original finder</h3>'));
   assert.doesNotMatch(note, /in the order the plan fixed/, 'the page does not follow the plan\'s results order, so it does not claim to');
 });
 
@@ -152,16 +179,16 @@ test('the prose numbers around the tables are the record\'s', () => {
   const p = R.H3primary;
   const frac = f => { const [a, b] = f.split('/').map(Number); return a / b; };
   const [num, den] = p['as-real'].precisionRaw.split('/');
-  assert.ok(note.includes(`raw precision is already ${num} of ${den} and adjudication adds about ${frac(p['as-real'].G).toFixed(2)} (${p['as-real'].G})`));
-  assert.ok(note.includes(`adjudication adds about ${frac(p.excluded.G).toFixed(2)} (${p.excluded.G}), over the bar, but only four of six eligible components gain`));
+  assert.ok(noteHas(`raw precision is already ${num} of ${den} and adjudication adds about ${frac(p['as-real'].G).toFixed(2)} (${p['as-real'].G})`));
+  assert.ok(noteHas(`adjudication adds about ${frac(p.excluded.G).toFixed(2)} (${p.excluded.G}), over the bar, but only four of six eligible components gain`));
   assert.equal(p.excluded.POS, 4);
   assert.equal(p.excluded.E, 6);
   const s = R.H3allItemsSensitivity;
-  assert.ok(note.includes(`also disagrees with itself (${s['as-real'].verdict} counting them as real, ${s.excluded.verdict} leaving them out); there ${s['as-real'].resolvedRawItems} findings were resolved and ${s['as-real'].resolvedRawItems - Number(s['as-real'].precisionRaw.split('/')[1])} of them called too vague, so its raw precision is over ${s['as-real'].precisionRaw.split('/')[1]}.`));
-  assert.ok(note.includes(`${p['as-real'].resolvedRawItems} resolved raw findings. One of them both H3 raters called too vague to judge, which counts as neither real nor wrong, so raw precision is over ${den}.</caption>`));
+  assert.ok(noteHas(`also disagrees with itself (${s['as-real'].verdict} counting them as real, ${s.excluded.verdict} leaving them out); there ${s['as-real'].resolvedRawItems} findings were resolved and ${s['as-real'].resolvedRawItems - Number(s['as-real'].precisionRaw.split('/')[1])} of them called too vague, so its raw precision is over ${s['as-real'].precisionRaw.split('/')[1]}.`));
+  assert.ok(noteHas(`${p['as-real'].resolvedRawItems} resolved raw findings. One of them both H3 raters called too vague to judge, which counts as neither real nor wrong, so raw precision is over ${den}.</caption>`));
   assert.equal(p['as-real'].resolvedRawItems - Number(den), 1);
   const d = R.H2.perCatchRule.harmonised.diagnostics;
-  assert.ok(note.includes(`of ${d.comparedEntries} compared faults the union of catches is ${count(d.U)}`));
+  assert.ok(noteHas(`of ${d.comparedEntries} compared faults the union of catches is ${count(d.U)}`));
   const ft = R.finderTable;
   const all = v => Object.values(ft).reduce((t, f) => t + f[v].applicable, 0);
   const plan = json('preregistration');
@@ -169,23 +196,23 @@ test('the prose numbers around the tables are the record\'s', () => {
   const nonPoolApplicable = Object.entries(ft).filter(([k]) => k !== 'pool').reduce((t, [, f]) => t + f.S1.applicable, 0);
   assert.equal(nonPool, 8);
   assert.equal(all('S1'), plan.corpus.entries.defects - 1, 'the table counts every fault but the one no stage can reach');
-  assert.ok(note.includes(`that is why the table counts ${all('S1')} faults, and ${nonPoolApplicable} that the pool did not find first.`));
-  assert.ok(note.includes(`S3, which sees only the description, caught ${Object.values(ft).reduce((t, f) => t + f.S3.caught, 0)} of ${all('S3')} applicable faults.`));
-  assert.ok(note.includes(`so the AI stages reviewed ${plan.corpus.entries.controls - 1} controls on ${plan.corpus.subjects.total - 1} subjects.`));
+  assert.ok(noteHas(`that is why the table counts ${all('S1')} faults, and ${nonPoolApplicable} that the pool did not find first.`));
+  assert.ok(noteHas(`S3, which sees only the title and description, caught ${Object.values(ft).reduce((t, f) => t + f.S3.caught, 0)} of ${all('S3')} applicable faults.`));
+  assert.ok(noteHas(`so the AI stages reviewed ${plan.corpus.entries.controls - 1} controls on ${plan.corpus.subjects.total - 1} subjects.`));
   assert.match(results.window.subjects, new RegExp(`^the ${plan.corpus.subjects.total - 1} subjects left after D1`));
   assert.doesNotMatch(note, /Three blind raters labelled every finding/);
-  assert.ok(note.includes('R1 and R2 rated all 562 batches of findings, and R3 rated 534 of them'));
+  assert.ok(noteHas('R1 and R2 rated all 562 batches of findings, and R3 rated 534 of them'));
   assert.match(json('amendment-13').outage, /R1 562 and R2 562 completed, R3 105 completed and 429 refused/);
   const budget = plan.budget.plannedCalls;
   const rows = Object.entries(budget).filter(([k]) => !['total', 'canaries'].includes(k)).map(([, v]) => Number(/= (\d+)$/.exec(v)[1]));
   assert.equal(rows.reduce((t, v) => t + v, 0), 3318);
   assert.match(budget.canaries, /^about 10$/);
   assert.match(budget.total, /^about 3328\b/);
-  assert.ok(note.includes('about 3,328 is its stage and rater rows (3,318) plus about 10 canary calls'));
+  assert.ok(noteHas('about 3,328 is its stage and rater rows (3,318) plus about 10 canary calls'));
 });
 
 test('the amendments section says which rulings changed which calls count', () => {
-  assert.ok(note.includes('never change a hypothesis, decision rule, threshold, prompt, corpus, drop order or cap. Rulings R-M to R-Q are the exception: after outputs existed, they changed which calls count under the frozen completion rule'));
+  assert.ok(noteHas('never change a hypothesis, decision rule, threshold, prompt, corpus, drop order or cap. Rulings R-M to R-Q are the exception: after outputs existed, they changed which calls count under the frozen completion rule'));
   for (const [file, ids] of [['amendment-12', ['R-M', 'R-N', 'R-O']], ['amendment-13', ['R-P', 'R-Q']]]) {
     for (const id of ids) assert.ok(json(file).rulings[id], `${file} holds ${id}`);
   }
@@ -193,7 +220,7 @@ test('the amendments section says which rulings changed which calls count', () =
 
 test('nothing calls EXP 026 pre-registered: its plan has its own feed kind, page label and Find stage', () => {
   assert.doesNotMatch(note, /pre-registered treatments/);
-  assert.ok(note.includes('the two treatments the private plan fixed'));
+  assert.ok(noteHas('the two treatments the private plan fixed'));
   assert.equal(PREREG_KIND.get('EXP 026'), 'Registered privately');
   assert.ok(KIND_ORDER.includes('Registered privately') && KINDS.includes('Registered privately'));
   assert.equal(STAGE_LABELS['registered-privately'], 'Registered privately');
@@ -234,8 +261,8 @@ test('the corrections: no record still says the amendments changed no rule, and 
   assert.doesNotMatch(plan.experiment.summary, /three blind raters label every finding/);
   assert.match(plan.roles.stages.ratersAnnotation, /R1 and R2 each rated 562 batches and R3 534/);
   assert.ok(plan.corrections.entries.length >= 4);
-  assert.ok(!note.includes('under the rules we froze before the run.</strong>'));
-  assert.ok(note.includes('<h2>Corrections, 17 December 2026</h2>'));
+  assert.ok(!noteHas('under the rules we froze before the run.</strong>'));
+  assert.ok(noteHas('<h2>Corrections, 17 December 2026</h2>'));
   const row = readFileSync('site/index.html', 'utf8');
   assert.doesNotMatch(row, /INCONCLUSIVE under the frozen rules/);
   assert.doesNotMatch(readFileSync('site/data/updates.json', 'utf8'), /INCONCLUSIVE under the frozen rules/);
@@ -261,13 +288,13 @@ test('the scoring without the quota rulings is in the records and the note, and 
     assert.equal(x.H2predicates.leadBased.DOM, x.H2predicates.leadBased.GM, 'the row text pairs GM with DOM');
     const r = x.h3Recall.primary;
     const html = `<tr><th scope="row">${label}</th><td>${h2}</td><td>${x.H3primary.asReal} / ${x.H3primary.excluded}</td><td>${x.H3allItems.asReal} / ${x.H3allItems.excluded}</td><td>${r.rawCaught} / ${r.adjudicatedCaught} of ${r.denominator}</td></tr>`;
-    assert.ok(note.includes(html), `${key}: ${html}`);
+    assert.ok(noteHas(html), `${key}: ${html}`);
     assert.equal(x.H3primary.combined, 'INCONCLUSIVE (REAL-OTHER treatments disagree)');
     assert.equal(x.H2, 'INCONCLUSIVE');
   }
   const M = sc.withoutRMRN;
-  assert.ok(note.includes(`S2 repeat 2 on ${M.missingRetainedRepeats['S2 r2']} subjects and S3 repeat 2 on ${M.missingRetainedRepeats['S3 r2']}, so ${M.h2PrimaryMissingCells} cells of the H2 primary set are MISSING, ${M.guardMissingCells} of them guard cells.`));
-  assert.ok(note.includes(`only ${sc.withoutRPRQ.H3primary.eligibleComponents.excluded} eligible components and is not evaluable`));
+  assert.ok(noteHas(`S2 repeat 2 on ${M.missingRetainedRepeats['S2 r2']} subjects and S3 repeat 2 on ${M.missingRetainedRepeats['S3 r2']}, so ${M.h2PrimaryMissingCells} cells of the H2 primary set are MISSING, ${M.guardMissingCells} of them guard cells.`));
+  assert.ok(noteHas(`only ${sc.withoutRPRQ.H3primary.eligibleComponents.excluded} eligible components and is not evaluable`));
   assert.equal(json('amendment-12').withoutTheseRulings.includes('postReviewAdditions.completionRuleSensitivity.scenarios.withoutRMRN'), true);
   assert.equal(json('amendment-13').withoutTheseRulings.includes('postReviewAdditions.completionRuleSensitivity.scenarios.withoutRPRQ'), true);
 });
@@ -285,8 +312,8 @@ test('H3 recall: the plan defines it, the results count it, and the note states 
     assert.equal(holds, block.excluded.predicates.REC);
   }
   const p = rec.primary, a = rec.allItemsSensitivity;
-  assert.ok(note.includes(`raw findings caught ${p.rawCaught} of them and adjudicated findings ${p.adjudicatedCaught}, within the allowed 0.10 (10 x ${p.adjudicatedCaught} &gt;= 10 x ${p.rawCaught} - ${p.denominator})`));
-  assert.ok(note.includes(`in the all-items sensitivity the counts are ${a.rawCaught} and ${a.adjudicatedCaught}`));
+  assert.ok(noteHas(`raw findings caught ${p.rawCaught} of them and adjudicated findings ${p.adjudicatedCaught}, within the allowed 0.10 (10 x ${p.adjudicatedCaught} &gt;= 10 x ${p.rawCaught} - ${p.denominator})`));
+  assert.ok(noteHas(`in the all-items sensitivity the counts are ${a.rawCaught} and ${a.adjudicatedCaught}`));
   assert.equal(p.denominator, 38);
   assert.doesNotMatch(note, /\brecall of \d+%|\d+% recall/i, 'no absolute-recall sentence');
 });
@@ -330,7 +357,7 @@ test('raters, canaries, the R-O deviation and the omitted analyses are stated, a
   assert.equal(Math.round(can.usdRecordedUnrounded * 100) / 100, can.usdRecorded);
   for (const b of Object.values(can.byEngine)) assert.equal(Math.round(b.usdRecordedUnrounded * 100) / 100, b.usdRecorded);
   assert.match(can.rounding, /rounded to the cent/);
-  assert.ok(note.includes(`unrounded ${can.byEngine.C.usdRecordedUnrounded} and ${can.byEngine.D.usdRecordedUnrounded}; their sum, ${can.usdRecordedUnrounded}, rounds to the ${can.usdRecorded.toFixed(2)} in the total`));
+  assert.ok(noteHas(`unrounded ${can.byEngine.C.usdRecordedUnrounded} and ${can.byEngine.D.usdRecordedUnrounded}; their sum, ${can.usdRecordedUnrounded}, rounds to the ${can.usdRecorded.toFixed(2)} in the total`));
   for (const p of ['experiments/planted-fault-replay/results.json', 'experiments/planted-fault-replay/charts.json', 'scripts/planted-fault-replay-charts.py', NOTE]) {
     const text = readFileSync(p, 'utf8');
     assert.doesNotMatch(text, /at most USD|upperBound|upper bound on|upper bound of USD|293\.28|reachedAtUpperBound|USD cap not reached|USD cap was not reached/i, `${p} states no assumed USD upper bound`);
@@ -338,19 +365,19 @@ test('raters, canaries, the R-O deviation and the omitted analyses are stated, a
   assert.match(results.spend.capReachedScope, /^runner-only:/);
   assert.ok(!('capReached' in t), 'no single cap verdict for the reconciled total');
   assert.doesNotMatch(note, /no cap was reached|still under both caps/);
-  assert.ok(note.includes(`they make ${t.attempts.count.toLocaleString('en-US')} of ${t.attempts.cap.toLocaleString('en-US')} attempts, so the attempt cap was not reached.`));
-  assert.ok(note.includes(`For USD, compliance with the cap is not established: USD ${t.usd.recorded.toFixed(2)} is recorded, but that is a lower bound, because four engine D canary calls recorded no cost and nothing in the records bounds them.`));
-  assert.ok(note.includes(`The ${cr.canaries.attempts} canary calls of five rounds before the run were outside it, and no ruling excluded them.`));
+  assert.ok(noteHas(`they make ${t.attempts.count.toLocaleString('en-US')} of ${t.attempts.cap.toLocaleString('en-US')} attempts, so the attempt cap was not reached.`));
+  assert.ok(noteHas(`For USD, compliance with the cap is not established: USD ${t.usd.recorded.toFixed(2)} is recorded, but that is a lower bound, because four engine D canary calls recorded no cost and nothing in the records bounds them; it is a bound on the total under ruling R-G's cost basis, not on real cost.`));
+  assert.ok(noteHas(`The ${cr.canaries.attempts} canary calls of five rounds before the run were outside it, and no ruling excluded them.`));
   assert.match(json('amendment-13').executionDeviation, /the runner recognised a quota refusal only by engine C's marker; the private amendment 12 records/);
-  assert.ok(note.includes('Amendment 13 records this as an execution deviation.'));
+  assert.ok(noteHas('Amendment 13 records this as an execution deviation.'));
   assert.match(add.reportingCompleteness, /^INCOMPLETE\./);
   const statuses = add.plannedAnalyses.map(a => a.status);
   assert.ok(statuses.filter(s => s.startsWith('omitted')).length >= 10);
   assert.ok(add.plannedAnalyses.some(a => /human-labelled subsample/.test(a.analysis) && a.status.startsWith('NOT-DONE')));
-  assert.ok(note.includes('<strong>Incomplete against the registered reporting requirements.</strong>'));
-  assert.ok(note.includes('The human-labelled subsample is NOT-DONE'));
+  assert.ok(noteHas('<strong>Incomplete against the registered reporting requirements.</strong>'));
+  assert.ok(noteHas('The human-labelled subsample is NOT-DONE'));
   assert.doesNotMatch(note, /H2 can only be decided with more faults/);
-  assert.ok(note.includes('This run cannot decide H2.'));
+  assert.ok(noteHas('This run cannot decide H2.'));
 });
 
 test('review 3: invariance is claimed for the primary verdicts only, execution order, provenance, chronology, labels and corrections are stated', () => {
@@ -363,8 +390,8 @@ test('review 3: invariance is claimed for the primary verdicts only, execution o
   for (const key of ['withoutRMRN', 'withoutRPRQ']) assert.ok(sc[key].includes(`postReviewAdditions.completionRuleSensitivity.scenarios.${key}`), `${key} cites the scenario, not itself`);
   assert.match(json('amendment-13').withoutTheseRulings, /The primary verdicts stay the same, but the all-items sensitivity, which decides nothing, changes from REFUTED \/ SUPPORTED to REFUTED \/ INCONCLUSIVE \(not evaluable\)\./);
   assert.doesNotMatch(note, /Every combined verdict stays the same|the verdicts are the same and some of their reasons are not/);
-  assert.ok(note.includes('Both primary verdicts stay the same'));
-  assert.ok(note.includes('Scored without them, the two primary verdicts are the same; the all-items sensitivity and some of the reasons are not.'));
+  assert.ok(noteHas('Both primary verdicts stay the same'));
+  assert.ok(noteHas('Scored without them, the two primary verdicts are the same; the all-items sensitivity and some of the reasons are not.'));
   const a12 = json('amendment-12');
   assert.doesNotMatch(a12.why, /no prompt, call order/);
   assert.match(a12.why, /not the frozen call schedule\. They do change the order in which calls were executed/);
@@ -381,7 +408,7 @@ test('review 3: invariance is claimed for the primary verdicts only, execution o
   }
   assert.match(json('preregistration').hypotheses.H3.scopeAnnotation, /does not follow from the scoring rule/);
   assert.ok(note.startsWith('<!doctype html>'));
-  assert.ok(note.includes('<p>The finder table, the H2 and H3 tables, the safety flags and the gate appendix show exactly what the scoring command wrote'));
+  assert.ok(noteHas('<p>The finder table, the H2 and H3 tables, the safety flags and the gate appendix show exactly what the scoring command wrote'));
   assert.doesNotMatch(note, /Every detection, H2, H3, safety-flag and gate number is exactly/);
   for (const p of ['scripts/updates.mjs', 'site/methods/index.html', 'site/data/updates.json']) {
     const t = readFileSync(p, 'utf8');
@@ -389,4 +416,69 @@ test('review 3: invariance is claimed for the primary verdicts only, execution o
   }
   const why = JSON.parse(readFileSync('site/data/note-openings.json', 'utf8')).notes['journal/planted-fault-replay-results.html'].why;
   assert.match(why, /counted a quota refusal as a failed attempt and had no procedure to recover the refused calls/);
+});
+
+test('pre-review: every quantitative sentence, sensitivity narrative, recall triple, canary sum and cross-record hash is bound to its record', () => {
+  const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  const H = R.H2.perCatchRule, lead = H.leadBased.diagnostics, harm = H.harmonised.diagnostics;
+  assert.equal(count(lead.catches.S3) + count(harm.catches.S3), 0, 'S3 caught nothing, so "unique" is S1 against S2-adj');
+  assert.ok(noteHas(`(S1 ${WORDS[count(lead.unique.S1)]} or ${WORDS[count(harm.unique.S1)]}, S2-adj ${WORDS[count(lead.unique['S2-adj'])]}, depending on the rule)`));
+  assert.equal(count(lead.unique['S2-adj']), count(harm.unique['S2-adj']));
+  const A = R.descriptiveGateAppendix;
+  assert.ok(noteHas(`On the ${A.odinRndSubjects} public subjects the binding check failed on ${A.perCheckCountsOverOdinRndSubjects['S4-BIND'].FAIL},`));
+  assert.equal(A.subjectIntroducedUnbound.nonEmpty, 0);
+  const start = W => /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})Z to /.exec(W)[2];
+  assert.ok(noteHas(`The run started at ${start(results.window.stageWindow)}.`));
+  assert.match(json('amendment-08').timing, new RegExp(`the run started at 2026-12-14T${start(results.window.stageWindow)}Z$`));
+  assert.ok(json('amendment-04').why.includes('(0 of 488 direct network targets reached)') && noteHas('(0 of 488 direct network targets reached)'));
+  const ft = R.finderTable, tot = v => Object.values(ft).reduce((a, f) => [a[0] + f[v].caught, a[1] + f[v].applicable], [0, 0]);
+  assert.ok(noteHas(`a bar chart pooled over finders: ${['S1', 'S2-raw', 'S2-adj', 'S3'].map(v => `${v} ${tot(v)[0]} of ${tot(v)[1]}`).join(', ')}."`));
+  assert.ok(noteHas(`of ${lead.comparedEntries} compared faults the union of catches is ${count(lead.U)}; S1 caught ${count(lead.catches.S1)}, S2-adj ${count(lead.catches['S2-adj'])} or ${count(harm.catches['S2-adj'])}, S3 none; guard caught ${count(lead.guardCaught)} of 2;`));
+  const L = results.postReviewAdditions.h3ResolvedLabels;
+  assert.ok(noteHas(`Leaving real-other findings out, ${L.primary['label:MATCHES-ORACLE'] + L.primary['label:WRONG']} primary and ${L.allItemsSensitivity['label:MATCHES-ORACLE'] + L.allItemsSensitivity['label:WRONG']} all-items findings are scorable`));
+  const G = results.postReviewAdditions.guardByView;
+  assert.equal(G.caughtByAnyView, false);
+  for (const e of Object.values(G.entries)) for (const v of ['S1', 'S2-raw', 'S2-adj', 'S3']) for (const r of ['leadBased', 'harmonised']) assert.equal(e[v][r], 'NOT CAUGHT');
+  // the sensitivity narratives and table, bound to their scenario numbers
+  const sc = results.postReviewAdditions.completionRuleSensitivity, P = sc.scenarios.asPublished, M = sc.scenarios.withoutRMRN, Q = sc.scenarios.withoutRPRQ;
+  for (const x of Object.values(sc.scenarios)) assert.deepEqual(x.H2predicates.leadBased, x.H2predicates.harmonised, 'both catch rules agree in every scenario');
+  const m = (text, s) => assert.ok(within(text, s), `"${s}" in the narrative`);
+  const mr = M.missingRetainedRepeats;
+  for (const text of [sc.withoutRMRN, json('amendment-12').withoutTheseRulings]) {
+    m(text, `Then ${mr['S2 r2'] + mr['S3 r2']} retained repeats are MISSING (S2 repeat 2 on ${mr['S2 r2']} subjects, S3 repeat 2 on ${mr['S3 r2']})`);
+    m(text, `and ${Object.values(M.missingCellsByView).reduce((a, b) => a + b, 0)} cells (S2-raw, S2-adj and S3 on ${M.entriesWithAMissingCell} reachable defect entries), ${M.h2PrimaryMissingCells} of them in the H2 primary set and ${M.guardMissingCells} of the 6 guard cells`);
+    m(text, `Its recall denominator falls from ${P.h3Recall.primary.denominator} to ${M.h3Recall.primary.denominator} entries (${M.h3Recall.primary.rawCaught} caught raw, ${M.h3Recall.primary.adjudicatedCaught} adjudicated)`);
+  }
+  for (const text of [sc.withoutRPRQ, json('amendment-13').withoutTheseRulings]) {
+    m(text, `${Q.pairedS2ItemsWithoutR2R3Consensus.withoutConsensus} of the ${Q.pairedS2ItemsWithoutR2R3Consensus.of} paired S2 findings`);
+    m(text, `against ${P.pairedS2ItemsWithoutR2R3Consensus.withoutConsensus} with the rulings`);
+    m(text, `keeps ${Q.H3primary.resolvedRawItems} resolved raw findings instead of ${P.H3primary.resolvedRawItems}`);
+    m(text, `(${Q.h3Recall.primary.rawCaught} of ${Q.h3Recall.primary.denominator} raw, ${Q.h3Recall.primary.adjudicatedCaught} adjudicated)`);
+  }
+  assert.ok(noteHas(`S2 repeat 2 on ${mr['S2 r2']} subjects and S3 repeat 2 on ${mr['S3 r2']}, so ${M.h2PrimaryMissingCells} cells of the H2 primary set are MISSING, ${M.guardMissingCells} of them guard cells.`));
+  // recall triples: the plan's denominator is the reachable faults, and the published counts are the as-published scenario's
+  const rec = results.postReviewAdditions.h3Recall, reach = tot('S2-raw')[1];
+  for (const [k, sk] of [['primary', 'primary'], ['allItemsSensitivity', 'allItems']]) {
+    assert.deepEqual([rec[k].denominator, rec[k].rawCaught, rec[k].adjudicatedCaught], [P.h3Recall[sk].denominator, P.h3Recall[sk].rawCaught, P.h3Recall[sk].adjudicatedCaught], `${k}: the scenario's triple`);
+    assert.equal(rec[k].denominator, reach, `${k}: every reachable fault, none MISSING`);
+  }
+  // canaries: one rounding of the unrounded sum; per-engine attempts add up
+  const can = results.postReviewAdditions.capReconciliation.canaries;
+  const unr = Object.values(can.byEngine).reduce((t, b) => t + b.usdRecordedUnrounded, 0);
+  assert.equal(Math.round(unr * 100) / 100, can.usdRecorded);
+  assert.equal(Object.values(can.byEngine).reduce((t, b) => t + b.attempts, 0), can.attempts);
+  assert.equal(Math.round((results.spend.usdUnrounded + can.usdRecordedUnrounded) * 100) / 100, results.postReviewAdditions.capReconciliation.total.usd.recorded);
+  // cross-record commitments
+  const plan = json('preregistration');
+  const chain = Object.fromEntries(plan.registration.chain.map(c => [c.version, c.sha256]));
+  for (let n = 1; n <= 13; n++) {
+    const id = String(n).padStart(2, '0'), a = json(`amendment-${id}`);
+    const v = a.amends.privatePlanVersion;
+    assert.equal(a.amends.privatePlanSha256, chain[Number(v.slice(1))], `amendment ${id} names private plan ${v} by its chain hash`);
+    assert.equal(v, n <= 4 ? 'v6' : 'v9');
+    if (n <= 4) assert.equal(a.privateAmendmentSha256, plan.registration.amendmentsUnderV6.sha256[id], `amendment ${id}: the plan lists the same private hash`);
+  }
+  assert.equal(results.producedBy.privatePreregistrationV9Sha256, chain[plan.registration.bindingVersion]);
+  assert.equal(plan.registration.bindingVersion, 9);
+  assert.equal(new Set(Object.values(chain)).size, 9, 'nine distinct private versions');
 });

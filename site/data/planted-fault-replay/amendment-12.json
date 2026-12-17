@@ -8,7 +8,7 @@
   "writtenAt": "2026-12-15T21:39:36Z",
   "amends": {
     "preregistration": "experiments/planted-fault-replay/preregistration.json",
-    "preregistrationSha256": "a3c9c4262d3aa05acf033327f7ac8033ae0f6c9765a56e8fbdd4671fdc4da65c",
+    "preregistrationSha256": "6937c898d7eb794c9dd727b132fdcf141b483373adb45b24077bd1526657ba35",
     "privatePlanVersion": "v9",
     "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
   },
@@ -36,7 +36,7 @@
       "quoting": "verbatim"
     }
   },
-  "outage": "Engine C reached a seven-day usage limit during repeat 2. 58 calls were refused on both attempts with no model inference and zero cost: 21 S2 engine C calls, 22 adjudicator calls and 15 S3 calls, on 17 subjects. Under the frozen completion rule a refusal is a failed attempt, so all 58 would have been MISSING, and under drop level D3 (2-of-2) every cell on those subjects' repeat 2 for those stages would have been MISSING with them.",
+  "outage": "Engine C reached a seven-day usage limit during repeat 2. 58 calls were refused on both attempts with no model inference and zero cost: 21 S2 engine C calls, 22 adjudicator calls and 15 S3 calls, on 17 subjects (the S2 calls on 17, the S3 calls on 15). Under the frozen completion rule a refusal is a failed attempt, so all 58 would have been MISSING, and under drop level D3 (2-of-2) so would S2's repeat 2 on those 17 subjects and S3's on those 15, and with them every S2 and S3 cell on those subjects.",
   "withoutTheseRulings": "Computed after publication (numbers: results.json postReviewAdditions.completionRuleSensitivity.scenarios.withoutRMRN): with the make-up records removed, the 58 calls are MISSING, as the frozen completion rule says. Then 32 retained repeats are MISSING (S2 repeat 2 on 17 subjects, S3 repeat 2 on 15), and 33 cells (S2-raw, S2-adj and S3 on 11 reachable defect entries), 18 of them in the H2 primary set and 2 of the 6 guard cells. H2 stays INCONCLUSIVE (ascertainment) under both catch rules, now with GM and DOM also true. H3 stays INCONCLUSIVE (REAL-OTHER treatments disagree): REFUTED counting real-other findings as real, INCONCLUSIVE leaving them out (eligible components 7 and 6). Its recall denominator falls from 38 to 27 entries (12 caught raw, 11 adjudicated). Rulings R-J, R-K and R-L stay applied in this count.",
   "corrections": {
     "why": "A review of the first publication of these records found statements the private records do not support and a definition left out. Each correction below states what the record said before. Apart from these, only the sha256 pins moved: every amendment and the results name the plan record by its sha256, and the plan record changed.",
@@ -52,6 +52,12 @@
         "field": "changes",
         "before": "['58 calls re-made in a make-up pass.']",
         "why": "The list left out the rule change."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "outage",
+        "before": "Engine C reached a seven-day usage limit during repeat 2. 58 calls were refused on both attempts with no model inference and zero cost: 21 S2 engine C calls, 22 adjudicator calls and 15 S3 calls, on 17 subjects. Under the frozen completion rule a refusal is a failed attempt, so all 58 would have been MISSING, and under drop level D3 (2-of-2) every cell on those subjects' repeat 2 for those stages would have been MISSING with them.",
+        "why": "The S3 calls were on 15 of the 17 subjects, not all of them."
       },
       {
         "date": "2026-12-17",

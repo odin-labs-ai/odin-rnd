@@ -48,9 +48,12 @@ SERIES = ('#2a78d6', '#eb6834', '#1baf7a', '#eda100')
 SEQ = ('#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf', '#184f95')
 STATUS = {'good': '#0ca30c', 'warning': '#fab219', 'serious': '#ec835a', 'critical': '#d03b3b'}
 VERDICT_STATUS = {'SUPPORTED': 'good', 'PARTIAL': 'warning', 'REFUTED': 'critical'}
-FOOT = ('source: EXP 026 results.json (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, '
-        'amendment 13) | window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches '
-        '2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role')
+WINDOW = ('window: 758 stage calls 2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches '
+          '2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role')
+FOOT = ('source: EXP 026 results.json, its results block (the --score output of 2026-12-16T08:59Z at drop level D3, '
+        'preregistration v9, amendment 13, in its public edition) | ' + WINDOW)
+FOOT_SPEND = ('source: EXP 026 results.json, its spend block (the run and rate passes\' own summaries, not the scorer) and '
+              'postReviewAdditions.capReconciliation (added 2026-12-17) | ' + WINDOW)
 SIDE_NOTE = ('Not in the --score output:\nper-engine S2 rates,\nthe leave-own-finds-out\ntable and the H3 recall\n'
              'counts. The last two are\nin results.json\npostReviewAdditions.')
 
@@ -246,13 +249,15 @@ def chart_h3(R, F):
                 for off, (r_, n_, colr) in ((-0.2, (rR, nR, SERIES[0])), (0.2, (rA, nA, SERIES[1]))):
                     if n_:
                         ax.bar(j + off, r_ / n_, width=0.36, color=colr)
-                        ax.text(j + off, r_ / n_ + 0.02, '%d/%d' % (r_, n_), ha='center', fontsize=7, color=INK2)
+                        ax.text(j + off, r_ / n_ + 0.02, '%d/%d' % (r_, n_), ha='center', va='bottom', fontsize=7,
+                                color=INK2, rotation=90)
                     else:
-                        ax.text(j + off, 0.03, '0/0', ha='center', fontsize=7, color=MUTED, rotation=90)
+                        ax.text(j + off, 0.03, '0/0', ha='center', va='bottom', fontsize=7, color=MUTED, rotation=90)
             ax.set_xticks(list(range(len(ks))))
             ax.set_xticklabels(['%s\nm=%d\n%s' % (k, t['components'][k][0], st) for k, st in zip(ks, t['statuses'])],
                                fontsize=7.5)
-            ax.set_ylim(0, 1.18)
+            ax.set_ylim(0, 1.45)
+            ax.set_yticks([0, 0.2, 0.4, 0.6, 0.8, 1.0])
             ax.set_xlim(-0.6, len(ks) - 0.4)
             ax.set_ylabel('precision', fontsize=8)
             ax.grid(axis='y', color=GRID, lw=0.6)
@@ -430,7 +435,12 @@ def drawn_items(fig):
     row and column) or legend. Nothing is deduplicated, so a value drawn twice is listed twice."""
     items = [{'panel': 'figure', 'kind': 'text', 'text': t.get_text()} for t in fig.texts if _shown(t)]
     for lg in fig.legends:
-        items += [{'panel': 'figure', 'kind': 'legend', 'text': t.get_text()} for t in [lg.get_title()] + lg.get_texts() if _shown(t)]
+        if _shown(lg.get_title()):
+            items.append({'panel': 'figure', 'kind': 'legend', 'text': lg.get_title().get_text()})
+        for t, h in zip(lg.get_texts(), lg.legend_handles):
+            if _shown(t):
+                items.append({'panel': 'figure', 'kind': 'legend', 'text': t.get_text(),
+                              'color': matplotlib.colors.to_hex(h.get_facecolor())})
     for ax in fig.axes:
         gid = ax.get_gid()
         if not gid:
@@ -439,8 +449,12 @@ def drawn_items(fig):
             if ax.get_title(loc):
                 items.append({'panel': gid, 'kind': 'title', 'text': ax.get_title(loc)})
         if ax.axison:
-            for kind, labels in (('xtick', ax.get_xticklabels()), ('ytick', ax.get_yticklabels())):
-                items += [{'panel': gid, 'kind': kind, 'text': t.get_text()} for t in labels if _shown(t)]
+            for kind, labels, lim, i in (('xtick', ax.get_xticklabels(), ax.get_xlim(), 0), ('ytick', ax.get_yticklabels(), ax.get_ylim(), 1)):
+                lo, hi = min(lim), max(lim)
+                for t in labels:                         # a tick outside the axis limits is not drawn
+                    at = float(t.get_position()[i])
+                    if _shown(t) and lo - 1e-9 <= at <= hi + 1e-9:
+                        items.append({'panel': gid, 'kind': kind, 'text': t.get_text(), 'at': at})
             for kind, t in (('xlabel', ax.xaxis.label), ('ylabel', ax.yaxis.label)):
                 if _shown(t):
                     items.append({'panel': gid, 'kind': kind, 'text': t.get_text()})
@@ -490,14 +504,16 @@ def drawn_marks(fig):
     return out
 
 
-def save(fig, path):
-    fig.text(0.01, 0.003, textwrap.fill(FOOT, 190), fontsize=7, color=MUTED, ha='left', va='bottom')
+def save(fig, path, foot=FOOT):
+    fig.text(0.01, 0.003, textwrap.fill(foot, 190), fontsize=7, color=MUTED, ha='left', va='bottom')
     fig.canvas.draw()
     items, marks = drawn_items(fig), drawn_marks(fig)
     text = list(dict.fromkeys(it['text'] for it in items))     # every visible string, each once
+    axes = {ax.get_gid(): {'xlim': [float(v) for v in ax.get_xlim()], 'ylim': [float(v) for v in ax.get_ylim()]}
+            for ax in fig.axes if ax.axison}
     fig.savefig(path, dpi=110, metadata={'Software': None})
     plt.close(fig)
-    return text, items, marks
+    return text, items, marks, axes
 
 
 def render(out_dir, side_note=SIDE_NOTE):
@@ -513,12 +529,12 @@ def render(out_dir, side_note=SIDE_NOTE):
     charts = []
     for name in CHARTS:
         path = os.path.join(out_dir, name)
-        text, items, marks = save(figs[name](), path)
+        text, items, marks, axes = save(figs[name](), path, FOOT_SPEND if name == 'spend.png' else FOOT)
         with open(path, 'rb') as fh:
             png = fh.read()
         w, h = int.from_bytes(png[16:20], 'big'), int.from_bytes(png[20:24], 'big')
         charts.append({'file': '%s/%s' % (ASSETS, name), 'sha256': hashlib.sha256(png).hexdigest(), 'bytes': len(png),
-                       'width': w, 'height': h, 'text': text, 'items': items, 'marks': marks})
+                       'width': w, 'height': h, 'text': text, 'items': items, 'marks': marks, 'axes': axes})
     return {
         'schemaVersion': 1,
         'kind': 'odin-rnd.chart-manifest',

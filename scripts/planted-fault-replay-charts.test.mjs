@@ -70,15 +70,18 @@ const F = planFacts();
 const W = results.window, P = results.producedBy;
 assert.match(P.command, /under preregistration v9 and amendment 13$/);
 assert.match(W.dropLevel, /^D3:/);
-const FOOT = `source: EXP 026 results.json (the --score output of ${P.writtenAt} at drop level D3, preregistration v9, amendment 13) | window: ${W.stageCalls} stage calls ${W.stageWindow} and ${W.raterBatches.toLocaleString('en-US')} rater batches ${W.raterWindow} | engines named by role`;
+const WINDOW = `window: ${W.stageCalls} stage calls ${W.stageWindow} and ${W.raterBatches.toLocaleString('en-US')} rater batches ${W.raterWindow} | engines named by role`;
+const FOOT = `source: EXP 026 results.json, its results block (the --score output of ${P.writtenAt} at drop level D3, preregistration v9, amendment 13, in its public edition) | ${WINDOW}`;
+const FOOT_SPEND = `source: EXP 026 results.json, its spend block (the run and rate passes' own summaries, not the scorer) and postReviewAdditions.capReconciliation (added ${results.corrections.entries[0].date}) | ${WINDOW}`;
 const badge = v => ({ SUPPORTED: '✓ ', PARTIAL: '◐ ', REFUTED: '✗ ' }[v] ?? '– ') + v;
 const yn = b => { assert.equal(typeof b, 'boolean'); return b ? 'yes' : 'no'; };
 const yn3 = b => (b === null || b === undefined ? 'n/c' : yn(b));
 const cells = (rows) => rows.flatMap((row, r) => row.map((text, c) => ({ kind: 'cell', row: r, col: c, text })).filter(x => x.text !== ''));
 
-/** chart name -> { panel: { kind: [strings in order] | 'numeric' } } plus marks. */
+/** chart name -> { panel: { kind: [strings in order] | 'numeric' } } plus marks, axis limits and colour groups. */
 function expected(name) {
   const e = { figure: { text: [], legend: [] } };
+  const limits = {}, same = [];
   const put = (panel, kind, ...texts) => { ((e[panel] ??= {})[kind] ??= []).push(...texts); };
   const marks = [];
   if (name === 'detection.png') {
@@ -92,7 +95,7 @@ function expected(name) {
       put('finders', 'text', c.applicable || c.missing ? `${c.caught}/${c.applicable}${c.missing ? `\n${c.missing} MISSING` : ''}` : 'n/a');
       marks.push({ panel: 'finders', row: f, col: v, value: c.applicable ? c.caught / c.applicable : null });
     }
-    put('pooled', 'title', 'all finders pooled'); put('pooled', 'xtick', ...VIEWS); e.pooled.ytick = 'numeric';
+    put('pooled', 'title', 'all finders pooled'); put('pooled', 'xtick', ...VIEWS); e.pooled.ytick = 'numeric'; limits.pooled = { ylim: [0, 1.2] };
     for (const v of VIEWS) {
       const t = finders.reduce((a, f) => ({ c: a.c + ft[f][v].caught, n: a.n + ft[f][v].applicable, m: a.m + ft[f][v].missing }), { c: 0, n: 0, m: 0 });
       put('pooled', 'text', `${t.c}/${t.n}${t.m ? `, ${t.m} MISSING` : ''}`);
@@ -109,6 +112,8 @@ function expected(name) {
       put('figure', 'text', 'per-rule verdict:', badge(verdict));
       put(`${rule}:bars`, 'title', `${rule} catch rule: catches per stage\n(of ${d.comparedEntries} compared entries; dashed line = |U| = ${U})`);
       e[`${rule}:bars`].xtick = 'numeric';
+      limits[`${rule}:bars`] = { xlim: [0, Math.max(U, 1, ...STAGES.map(s => count(d.catches[s]))) * 1.25] };
+      same.push({ panel: `${rule}:bars` });
       put(`${rule}:bars`, 'ytick', ...[...STAGES].reverse());
       put(`${rule}:bars`, 'text', ...[...STAGES].reverse().map(s => ` ${count(d.catches[s])}`));
       for (const s of STAGES) marks.push({ panel: `${rule}:bars`, label: s, value: count(d.catches[s]), start: 0 });
@@ -138,7 +143,8 @@ function expected(name) {
         const t = block[tr], panel = `${pool}:${tr}`, ks = Object.keys(t.components).sort(), pr = t.predicates;
         put(panel, 'title', `${label}, REAL-OTHER ${tr}: ${t.verdict}  [row ${t.row}]\nE=${t.E}  POS=${t.POS}  G=${t.G ?? 'null'}  precision_raw=${t.precisionRaw ?? 'null'}  resolved=${t.resolvedRawItems}\nMC=${yn(pr.MC)} NE=${yn(pr.NE)} PREC=${yn3(pr.PREC)} REC=${yn3(pr.REC)} NULL=${yn3(pr.NULL)}   excluded THIN/NSR/EMPTY-ADJ = ${t.excluded.THIN}/${t.excluded['NO-SCORABLE-RAW']}/${t.excluded['EMPTY-ADJ']}\ndescriptive pooled gain=${t.descriptivePooledGain ?? 'null'}  unpaired items=${t.report.unpairedItems}  unjudged (not confirmed)=${t.report.unjudgedNotConfirmed}`);
         const ticks = ks.map((k, i) => `${k}\nm=${t.components[k][0]}\n${t.statuses[i]}`);
-        put(panel, 'xtick', ...ticks); e[panel].ytick = 'numeric'; put(panel, 'ylabel', 'precision');
+        put(panel, 'xtick', ...ticks); put(panel, 'ytick', '0.0', '0.2', '0.4', '0.6', '0.8', '1.0'); put(panel, 'ylabel', 'precision'); limits[panel] = { ylim: [0, 1.45], xlim: [-0.6, ks.length - 0.4] };
+        same.push({ panel, series: 'raw', legend: 'raw  rR/nR' }, { panel, series: 'adjudicated', legend: 'adjudicated  rA/nA' });
         ks.forEach((k, i) => {
           const [, nR, rR, nA, rA] = t.components[k];
           for (const [series, r, n] of [['raw', rR, nR], ['adjudicated', rA, nA]]) {
@@ -178,21 +184,26 @@ function expected(name) {
     assert.equal(T.usd.status, 'not-established');
     put('figure', 'text', 'Runner-counted spend and attempts against the study-wide caps',
       `Bars: runner-only counts (the stage and rater ledgers its cap check read). MISSING repeats: ${Object.keys(R.missingRepeats).length}. Engines A and B are charged their marginal USD 0 (flat subscriptions, ruling R-G), so the USD bar understates their cost.`,
-      `With the canary calls and the refusals recorded apart: ${T.attempts.count} of ${T.attempts.cap} attempts (${T.attempts.reached ? 'cap reached' : 'cap not reached'}). USD cap: ${T.usd.statement}.`, FOOT);
+      `With the canary calls and the refusals recorded apart: ${T.attempts.count} of ${T.attempts.cap} attempts (${T.attempts.reached ? 'cap reached' : 'cap not reached'}). USD cap: ${T.usd.statement}.`, FOOT_SPEND);
     put('figure', 'legend', 'pass, in order', ...S.passes.map(p => p.pass));
     for (const [panel, what, key, cap, fmt, tot] of [['attempts', 'runner-counted engine attempts (stage + rater)', 'attemptsThisPass', S.attemptCap, x => String(x), S.attempts],
       ['usd', 'runner-counted USD charged', 'usdThisPass', S.usdCap, x => x.toFixed(2), S.usd]]) {
-      put(panel, 'title', `${what}: ${fmt(tot)} of ${fmt(cap)}`); e[panel].xtick = 'numeric'; put(panel, 'text', ` cap ${fmt(cap)}`);
+      put(panel, 'title', `${what}: ${fmt(tot)} of ${fmt(cap)}`); e[panel].xtick = 'numeric'; put(panel, 'text', ` cap ${fmt(cap)}`); limits[panel] = { xlim: [0, cap * 1.1] };
+      for (const p of S.passes) same.push({ panel, label: p.pass, legend: p.pass });
       let start = 0;
       for (const p of S.passes) { marks.push({ panel, label: p.pass, value: p[key], start }); start += p[key]; }
     }
   }
-  return { e, marks };
+  return { e, marks, limits, same };
 }
 
 /** Throws unless `c` (a manifest chart) shows exactly what the records say. */
 function checkChart(name, c) {
-  const { e, marks } = expected(name);
+  const { e, marks, limits, same } = expected(name);
+  for (const [panel, lim] of Object.entries(limits)) for (const [k, want] of Object.entries(lim)) {
+    const got = c.axes?.[panel]?.[k];
+    assert.ok(got && Math.abs(got[0] - want[0]) < 1e-9 && Math.abs(got[1] - want[1]) < 1e-9, `${name} ${panel}: ${k} is ${JSON.stringify(want)} (got ${JSON.stringify(got)})`);
+  }
   const got = {};
   for (const it of c.items) ((got[it.panel] ??= {})[it.kind] ??= []).push(it);
   assert.deepEqual(Object.keys(got).sort(), Object.keys(e).filter(p => Object.values(e[p]).some(v => v === 'numeric' || v.length)).sort(), `${name}: panels`);
@@ -205,10 +216,18 @@ function checkChart(name, c) {
         assert.ok(v.every(x => /^\d+(\.\d+)?$/.test(x)), `${name} ${panel} ${kind}: numeric tick labels only (${v})`);
         const n = v.map(Number), step = n[1] - n[0];
         assert.ok(n.length >= 3 && n[0] === 0 && step > 0 && n.every((x, i) => Math.abs(x - i * step) < 1e-9), `${name} ${panel} ${kind}: an even progression from 0 (${v})`);
+        const lim = c.axes[panel][kind === 'xtick' ? 'xlim' : 'ylim'];
+        for (const [i, x] of list.entries()) {
+          assert.equal(typeof x.at, 'number', `${name} ${panel} ${kind}: tick position recorded`);
+          assert.ok(Math.abs(x.at - n[i]) < 1e-9, `${name} ${panel} ${kind}: label ${v[i]} sits at ${x.at}`);
+          assert.ok(x.at >= Math.min(...lim) - 1e-9 && x.at <= Math.max(...lim) + 1e-9, `${name} ${panel} ${kind}: ${v[i]} inside the axis`);
+        }
+        assert.ok(Math.max(...lim) - n[n.length - 1] < step - 1e-9, `${name} ${panel} ${kind}: no tick missing at the top of the axis`);
       } else if (kind === 'cell') {
         assert.deepEqual(list.map(x => [x.row, x.col, ws(x.text)]), want.map(x => [x.row, x.col, ws(x.text)]), `${name} ${panel}: table cells`);
       } else {
         assert.deepEqual(list.map(x => ws(x.text)), want.map(ws), `${name} ${panel} ${kind}`);
+        if (kind.endsWith('tick')) for (const x of list) if (/^\d+(\.\d+)?$/.test(x.text)) assert.ok(typeof x.at === 'number' && Math.abs(x.at - Number(x.text)) < 1e-9, `${name} ${panel} ${kind}: label ${x.text} sits at ${x.at}`);
       }
     }
   }
@@ -220,14 +239,21 @@ function checkChart(name, c) {
     const g = gotMarks.get(key(m));
     assert.ok(g, `${name}: a mark for ${key(m)}`);
     if (m.value === null) assert.equal(g.value, null, `${name} ${key(m)}: no value`);
-    else assert.ok(Math.abs(g.value - m.value) < 1e-9, `${name} ${key(m)}: drawn ${g.value}, record ${m.value}`);
-    if ('start' in m) assert.ok(Math.abs(g.start - m.start) < 1e-9, `${name} ${key(m)}: starts at ${m.start}`);
-    if ('visible' in m) assert.equal(g.visible, m.visible, `${name} ${key(m)}: visible`);
+    else assert.ok(typeof g.value === 'number' && Number.isFinite(g.value) && Math.abs(g.value - m.value) < 1e-9, `${name} ${key(m)}: drawn ${g.value}, record ${m.value}`);
+    if ('start' in m) assert.ok(typeof g.start === 'number' && Math.abs(g.start - m.start) < 1e-9, `${name} ${key(m)}: starts at ${m.start}`);
+    if (!('row' in m)) assert.equal(g.visible, m.visible ?? true, `${name} ${key(m)}: visible`);
+  }
+  const legend = Object.fromEntries(c.items.filter(i => i.kind === 'legend' && i.color).map(i => [i.text, i.color]));
+  for (const grp of same) {
+    const ms = c.marks.filter(m => m.panel === grp.panel && (!grp.series || m.series === grp.series) && (!grp.label || m.label === grp.label));
+    assert.ok(ms.length, `${name} ${JSON.stringify(grp)}: bars`);
+    assert.equal(new Set(ms.map(m => m.color)).size, 1, `${name} ${JSON.stringify(grp)}: one colour`);
+    if (grp.legend) assert.equal(ms[0].color, legend[grp.legend], `${name} ${JSON.stringify(grp)}: the colour its legend entry shows`);
   }
 }
 
 // Plain chart words the records do not happen to use. Any other word on a chart must already be in a public record.
-const CHART_WORDS = ['bar', 'bars', 'combiner', 'compared', 'dashed', 'drawn', 'estimate', 'finders', 'group', 'join', 'nsr', 'per-rule', 'r', 'thresholds', 'unjudged', 'unpaired', 'yes'];
+const CHART_WORDS = ['bar', 'bars', 'combiner', 'compared', 'dashed', 'drawn', 'estimate', 'finders', 'group', 'join', 'last', 'nsr', 'per-rule', 'r', 'summaries', 'thresholds', 'unjudged', 'unpaired', 'yes'];
 const words = t => (t.match(/[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*/g) ?? []).map(w => w.toLowerCase());
 /** Throws unless every engine, stage and rater named in `text` is a public role label. */
 function checkLabels(file, text) {
@@ -311,6 +337,13 @@ test('the checks refuse a wrong number anywhere, a value moved to another panel 
     ['spend.png', c => { c.marks.find(m => m.panel === 'usd' && m.label === 'rater pass').value += 1; }],
     ['h2.png', c => { c.items.find(i => i.panel === 'leadBased:bars' && i.kind === 'xtick' && i.text === '10').text = '100'; }],
     ['h2.png', c => { c.items.push({ panel: 'figure', kind: 'text', text: 'S1 caught 29' }); }],
+    ['h2.png', c => { for (const i of c.items.filter(x => x.panel === 'harmonised:bars' && x.kind === 'xtick')) i.text = String(Number(i.text) * 10); }],
+    ['h2.png', c => { for (const i of c.items.filter(x => x.panel === 'harmonised:bars' && x.kind === 'xtick')) { i.text = String(Number(i.text) * 10); i.at *= 10; } c.axes['harmonised:bars'].xlim[1] *= 10; }],
+    ['h2.png', c => { c.marks.find(m => m.panel === 'harmonised:bars' && m.label === 'S3').value = null; }],
+    ['h2.png', c => { c.marks.find(m => m.panel === 'harmonised:bars' && m.label === 'S1').visible = false; }],
+    ['h3.png', c => { const m = c.marks.find(x => x.panel === 'primary:as-real' && x.series === 'raw'); m.color = c.marks.find(x => x.series === 'adjudicated').color; }],
+    ['spend.png', c => { const ms = c.marks.filter(m => m.panel === 'usd'); [ms[0].color, ms[1].color] = [ms[1].color, ms[0].color]; }],
+    ['h3.png', c => { c.items.find(i => i.panel === 'primary:as-real' && i.kind === 'ytick' && i.text === '1.0').at = 1.2; }],
   ];
   for (const [name, edit] of refused) assert.throws(mutate(name, edit), undefined, `${name}: a mutated chart must be refused`);
   for (const c of M.charts) assert.doesNotThrow(mutate(c.file.slice(ASSETS.length + 1), () => {}));
