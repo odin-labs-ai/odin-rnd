@@ -99,11 +99,25 @@ test('every number the charts state is the record\'s', () => {
   const sf = R.safetyFlags;
   has('safety.png', `${sf.flaggedAttempts} of ${sf.attemptsScanned} attempts flagged`);
   const s = results.spend;
-  has('spend.png', `engine attempts (stage + rater): ${s.attempts} of ${s.attemptCap}`);
-  has('spend.png', `USD charged: ${s.usd.toFixed(2)} of ${s.usdCap.toFixed(2)}`);
+  has('spend.png', `runner-counted engine attempts (stage + rater): ${s.attempts} of ${s.attemptCap}`);
+  has('spend.png', `runner-counted USD charged: ${s.usd.toFixed(2)} of ${s.usdCap.toFixed(2)}`);
+  const t = results.postReviewAdditions.capReconciliation.total;
+  has('spend.png', `${t.attempts.count} of ${t.attempts.cap} attempts (cap not reached); USD ${t.usd.recorded.toFixed(2)} recorded, at most ${t.usd.upperBound.toFixed(2)}`);
+  has('spend.png', 'USD cap not reached on that assumption');
+  assert.ok(!chart('spend.png').text.some(x => /No cap was reached/.test(x)));
   for (const p of s.passes) has('spend.png', p.pass);
   const A = R.descriptiveGateAppendix;
-  for (const r of A.rows) for (const x of [r.entry, r.check, r.entryVerdict]) has('appendix.png', x);
+  const byVerdict = {};
+  for (const r of A.rows) byVerdict[r.entryVerdict] = (byVerdict[r.entryVerdict] ?? 0) + 1;
+  assert.deepEqual(byVerdict, { 'GATE-CATCH': 5, 'ENTRY-INCONCLUSIVE': 1 });
+  const cells = chart('appendix.png').text;
+  for (const [v, n] of Object.entries(byVerdict)) {
+    const i = cells.indexOf(v);
+    assert.ok(i >= 0 && cells[i + 1] === String(n), `appendix.png counts ${n} ${v}`);
+  }
+  has('appendix.png', `none on ${A.odinRndSubjects} subjects, some on 0, not computed on 0`);
+  for (const r of A.rows) assert.ok(!cells.some(x => x.includes(r.entry)), `appendix.png draws no row entry (${r.entry})`);
+  assert.ok(!cells.some(x => /\b(?:rnd|labs)\d+-/.test(x)), 'appendix.png draws no entry identifier');
   for (const [check, c] of Object.entries(A.perCheckCountsOverOdinRndSubjects)) {
     has('appendix.png', check);
     has('appendix.png', Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', '));

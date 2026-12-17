@@ -350,9 +350,16 @@ def chart_appendix(R):
     fig = plt.figure(figsize=(12, 6.2))
     fig.text(0.02, 0.96, 'Descriptive gate appendix (S4/S5)', fontsize=13, fontweight='bold', va='top')
     fig.text(0.02, 0.91, A['label'], fontsize=9, color=STATUS['critical'], fontweight='bold', va='top', wrap=True)
-    ax = fig.add_axes([0.02, 0.56, 0.96, 0.27])
-    table(ax, [[r['entry'], r['check'], str(r['outcomeKnownInAdvance']), r['entryVerdict']] for r in A['rows']],
-          ['entry', 'check', 'outcome known in advance', 'entry verdict'], [0.3, 0.1, 0.42, 0.18], fontsize=8)
+    # Counts only: the frozen rows are reduced to their entry verdicts, so no entry, subject or check of a row is drawn.
+    by = {}
+    for r in A['rows']:
+        known = 'known in advance' if r['outcomeKnownInAdvance'] is True else 'determinable in advance, not computed'
+        v = by.setdefault(r['entryVerdict'], {})
+        v[known] = v.get(known, 0) + 1
+    fig.text(0.02, 0.8, 'The %d frozen rows, by entry verdict' % len(A['rows']), fontsize=10, fontweight='bold', va='bottom')
+    ax = fig.add_axes([0.02, 0.6, 0.96, 0.18])
+    table(ax, [[k, str(sum(v.values())), ', '.join('%s %d' % kv for kv in sorted(v.items()))] for k, v in sorted(by.items(), key=lambda kv: -sum(kv[1].values()))],
+          ['entry verdict', 'rows', 'outcome'], [0.3, 0.1, 0.6], fontsize=8.5)
     c = A['perCheckCountsOverOdinRndSubjects']
     cells = [[k, ', '.join('%s %d' % kv for kv in v.items())] for k, v in c.items()]
     iu = A['subjectIntroducedUnbound']
@@ -370,12 +377,19 @@ def chart_appendix(R):
 def chart_spend(PUB):
     S = PUB['spend']
     fig = plt.figure(figsize=(12, 4.6))
-    fig.text(0.02, 0.94, 'Spend and attempts against the study-wide caps', fontsize=13, fontweight='bold')
-    fig.text(0.02, 0.87, 'No cap was reached. MISSING repeats: %d. Engines A and B are charged their marginal USD 0 '
-             '(flat subscriptions, ruling R-G), so the USD bar understates their cost.'
-             % len(PUB['results']['missingRepeats']), fontsize=9, color=MUTED)
-    for i, (what, key, cap, fmt) in enumerate((('engine attempts (stage + rater)', 'attemptsThisPass', S['attemptCap'], '%d'),
-                                               ('USD charged', 'usdThisPass', S['usdCap'], '%.2f'))):
+    T = PUB['postReviewAdditions']['capReconciliation']['total']
+    fig.text(0.02, 0.94, 'Runner-counted spend and attempts against the study-wide caps', fontsize=13, fontweight='bold')
+    fig.text(0.02, 0.905, textwrap.fill('Bars: runner-only counts (the stage and rater ledgers its cap check read). MISSING repeats: %d. Engines A and B '
+             'are charged their marginal USD 0 (flat subscriptions, ruling R-G), so the USD bar understates their cost.'
+             % len(PUB['results']['missingRepeats']), 170), fontsize=8.5, color=MUTED, va='top')
+    fig.text(0.02, 0.83, textwrap.fill('With the canary calls and the refusals recorded apart: %d of %d attempts (%s); USD %.2f recorded, '
+             'at most %.2f if no uncosted canary attempt cost more than the largest engine D attempt (%s).'
+             % (T['attempts']['count'], T['attempts']['cap'], 'cap reached' if T['attempts']['reached'] else 'cap not reached',
+                T['usd']['recorded'], T['usd']['upperBound'],
+                'USD cap compliance not established' if T['usd']['reachedAtUpperBound'] else 'USD cap not reached on that assumption'),
+             170), fontsize=8.5, color=MUTED, va='top')
+    for i, (what, key, cap, fmt) in enumerate((('runner-counted engine attempts (stage + rater)', 'attemptsThisPass', S['attemptCap'], '%d'),
+                                               ('runner-counted USD charged', 'usdThisPass', S['usdCap'], '%.2f'))):
         ax = fig.add_axes([0.06, 0.55 - i * 0.3, 0.62, 0.13])
         left = 0
         for j, p in enumerate(S['passes']):
