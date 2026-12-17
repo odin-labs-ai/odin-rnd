@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
-  buildReport, deployDriftSignal, labRunAgeSignal, main, normalizeRecordPRs, recordPrAgeSignal, renderMarkdown,
+  buildReport, deployDriftSignal, isUtcIsoTimestamp, labRunAgeSignal, main, normalizeRecordPRs, recordPrAgeSignal, renderMarkdown,
 } from './factory-staleness.mjs';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
@@ -140,6 +140,64 @@ test('buildReport: a 200 statuses answer of [{}] on the newest deployment is RED
   assert.equal(drift.evidence.cause, 'unreadable');
 });
 
+test('deployDriftSignal: an empty or unrecognized status state on the newest deployment throws, never skipped to an older success at HEAD', () => {
+  // Same shape as the [{}] case above, with a state that is a string but not one GitHub documents.
+  for (const state of ['', 'succes', 'SUCCESS', ' success']) {
+    const raw = driftRaw({
+      deployments: [
+        { id: 2, sha: 'oldersha0000000000000000000000000000000', created_at: '2026-01-01T02:00:00Z' },
+        { id: 1, sha: 'headsha0000000000000000000000000000000', created_at: '2026-01-01T00:01:00Z' },
+      ],
+      statusesById: { 2: [{ state }], 1: [{ state: 'success' }] },
+    });
+    assert.throws(() => deployDriftSignal(raw, '2026-01-01T04:00:00Z'), /deployments\/2\/statuses: an entry has an unrecognized state/, JSON.stringify(state));
+  }
+  // Every documented state is still read: a failed/inactive/pending newest deployment moves on to the older success.
+  for (const state of ['error', 'failure', 'inactive', 'in_progress', 'queued', 'pending']) {
+    const raw = driftRaw({
+      deployments: [
+        { id: 2, sha: 'oldersha0000000000000000000000000000000', created_at: '2026-01-01T02:00:00Z' },
+        { id: 1, sha: 'headsha0000000000000000000000000000000', created_at: '2026-01-01T00:01:00Z' },
+      ],
+      statusesById: { 2: [{ state }], 1: [{ state: 'success' }] },
+    });
+    assert.equal(deployDriftSignal(raw, '2026-01-01T04:00:00Z').status, 'GREEN', state);
+  }
+});
+
+test('deployDriftSignal: a blank head sha, deployment sha, deployment id or publish-run head_sha throws, never compared blank-to-blank', () => {
+  const now = '2026-01-01T04:00:00Z';
+  // A blank HEAD sha and a blank deployed sha compare equal: without the check this reads GREEN.
+  for (const sha of ['', '   ']) {
+    const raw = driftRaw({ commit: { sha, commit: { committer: { date: '2026-01-01T00:00:00Z' } } },
+      deployments: [{ id: 1, sha, created_at: '2026-01-01T00:01:00Z' }] });
+    assert.throws(() => deployDriftSignal(raw, now), /commits\/main: response has no sha/, JSON.stringify(sha));
+    assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha, created_at: '2026-01-01T00:01:00Z' }] }), now),
+      /deployments: an entry has no id or sha/, JSON.stringify(sha));
+    assert.throws(() => deployDriftSignal(driftRaw({ publishRuns: { workflow_runs: [{ id: 9, head_sha: sha, conclusion: 'success' }] } }), now),
+      /publish runs: a run has no head_sha/, JSON.stringify(sha));
+  }
+  for (const id of ['', ' ', '1', 0, -1, 1.5]) {
+    assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id, sha: 'deployedsha000000000000000000000000000' }], statusesById: { [id]: [{ state: 'success' }] } }), now),
+      /deployments: an entry has no id or sha/, JSON.stringify(id));
+  }
+});
+
+test('buildReport: a deployment with a non-integer id is RED/unreadable before its id is put in a statuses URL', async t => {
+  const head = 'a'.repeat(40);
+  const calls = withFetch(t, url => {
+    if (url.includes('/statuses')) return new Response(JSON.stringify([{ state: 'success' }]), { status: 200 });
+    if (url.includes('/deployments?')) return new Response(JSON.stringify([{ id: '../../commits/main', sha: head }]), { status: 200 });
+    if (url.includes('/pulls')) return new Response(JSON.stringify([]), { status: 200 });
+    if (url.includes('/commits/main')) return new Response(JSON.stringify({ sha: head, commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 });
+    return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
+  });
+  const drift = (await buildReport({ token: 'tok', now: '2026-01-01T04:00:00Z' })).signals.find(s => s.id === 'deploy-drift');
+  assert.equal(drift.status, 'RED');
+  assert.equal(drift.evidence.cause, 'unreadable');
+  assert.equal(calls.filter(c => c.url.includes('/statuses')).length, 0);
+});
+
 // ---- normalizeRecordPRs: same-repo guard and prefix, never widened to any other prefix ----
 
 const sameRepoHead = ref => ({ ref, repo: { full_name: 'odin-labs-ai/odin-rnd' } });
@@ -161,6 +219,15 @@ test('normalizeRecordPRs: an entry with no readable head ref/repo throws (RED/un
   }
   // A deleted source repository (head.repo: null) is the API's real shape: a non-match, not an error.
   assert.deepEqual(normalizeRecordPRs([{ number: 4, head: { ref: 'records/y', repo: null }, created_at: '2026-11-01T00:00:00Z' }]), []);
+});
+
+test('normalizeRecordPRs: an empty or whitespace-only head ref or repo name throws, never filtered into a GREEN empty queue', () => {
+  // Each is a stale records/x PR whose identifiers were read blank: without the check it fails the
+  // same-repo/prefix filter and the queue reads "0 open", GREEN.
+  for (const bad of [{ ref: '', repo: { full_name: 'odin-labs-ai/odin-rnd' } }, { ref: '  ', repo: { full_name: 'odin-labs-ai/odin-rnd' } },
+    { ref: 'records/x', repo: { full_name: '' } }, { ref: 'records/x', repo: { full_name: ' \t' } }, { ref: '', repo: null }]) {
+    assert.throws(() => normalizeRecordPRs([{ number: 5, head: bad, created_at: '2020-01-01T00:00:00Z' }]), /#5 has no readable head ref\/repo/, JSON.stringify(bad));
+  }
 });
 
 test('buildReport: a 200 open-PR page of [{}] is RED/unreadable, not GREEN with 0 records/* PRs', async t => {
@@ -246,6 +313,26 @@ test('an impossible evidence date (2026-02-31) is RED/unreadable in every signal
   assert.equal(lab.evidence.cause, 'unreadable');
   // The API's own spelling of a real instant still reads as before.
   assert.equal(labRunAgeSignal({ id: 1, created_at: '2026-03-03T00:00:00Z' }, now).status, 'GREEN');
+});
+
+test('a timestamp of the wrong JSON type (a one-element array) is RED/unreadable in every signal, never coerced to its element', () => {
+  // String(["2026-01-01T00:00:00Z"]) and Date.parse of that array both yield the element, so a
+  // coercing check reads each of these as a fresh, GREEN age or gap.
+  const now = '2026-01-01T01:00:00Z';
+  const wrap = text => [text];
+  assert.equal(isUtcIsoTimestamp(wrap(now)), false);
+  assert.equal(isUtcIsoTimestamp({ toString: () => now }), false);
+  const drift = deployDriftSignal(driftRaw({ commit: { sha: 'headsha0000000000000000000000000000000', commit: { committer: { date: wrap('2026-01-01T00:55:00Z') } } } }), now);
+  assert.equal(drift.status, 'RED');
+  assert.equal(drift.evidence.cause, 'unreadable');
+  const prs = recordPrAgeSignal([{ number: 1, ref: 'records/x', createdAt: wrap('2026-01-01T00:30:00Z') }], now);
+  assert.equal(prs.status, 'RED');
+  assert.equal(prs.evidence.cause, 'unreadable');
+  const lab = labRunAgeSignal({ id: 1, created_at: wrap('2026-01-01T00:30:00Z') }, now);
+  assert.equal(lab.status, 'RED');
+  assert.equal(lab.evidence.cause, 'unreadable');
+  // The clock itself, if handed in as an array, is the same refusal.
+  assert.equal(labRunAgeSignal({ id: 1, created_at: '2026-01-01T00:30:00Z' }, wrap(now)).evidence.cause, 'unreadable');
 });
 
 // ---- buildReport: one signal's read failure never drops the other two ----

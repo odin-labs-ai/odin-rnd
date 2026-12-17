@@ -51,6 +51,17 @@ const MAX_PR_PAGES = 10;
 export const REQUEST_TIMEOUT_MS = 15000;
 export const RUN_BUDGET_MS = 150000;
 
+// An identifier the decision compares or filters on (a sha, a ref, a repo name, a deployment state)
+// must be a string with real content: an empty or whitespace-only one would otherwise compare equal
+// to another blank, or fail a filter and silently shrink what is counted, instead of failing closed.
+const isNonBlank = v => typeof v === 'string' && v.trim() !== '';
+// Every state GitHub documents for a deployment status. Any other value (empty, misspelled, or a
+// state added later) cannot be told apart from a success the scan should have stopped at, so it is
+// refused (RED/unreadable) rather than treated as "not a success" and skipped to an older deployment.
+const DEPLOYMENT_STATES = new Set(['error', 'failure', 'inactive', 'in_progress', 'queued', 'pending', 'success']);
+// A deployment id is the API's positive integer; it is also spliced into the statuses URL.
+const isDeploymentId = id => Number.isSafeInteger(id) && id > 0;
+
 async function get(path, ctx) {
   const signal = AbortSignal.any([AbortSignal.timeout(ctx.timeoutMs), ctx.deadline]);
   try {
@@ -80,6 +91,8 @@ async function fetchDeployDriftRaw(ctx) {
   if (!Array.isArray(deployments)) throw new Error('deployments: response is not an array');
   const statusesById = {};
   for (const d of deployments) {
+    // Checked before the id is spliced into a URL; deployDriftSignal repeats the full check.
+    if (!d || typeof d !== 'object' || !isDeploymentId(d.id)) throw new Error('deployments: an entry has no id or sha');
     const statuses = await get(`/repos/${OWNER}/${REPO}/deployments/${d.id}/statuses`, ctx);
     if (!Array.isArray(statuses)) throw new Error(`deployments/${d.id}/statuses: response is not an array`);
     statusesById[d.id] = statuses;
@@ -108,25 +121,27 @@ export function deployDriftSignal({ commit, deployments, statusesById, publishRu
   // instant is a non-finite gap). The display-only evidence fields (deployment created_at, the publish
   // run's id and conclusion) are passed through as read, not checked.
   const headSha = commit?.sha;
-  if (typeof headSha !== 'string' || !headSha) throw new Error('commits/main: response has no sha');
+  if (!isNonBlank(headSha)) throw new Error('commits/main: response has no sha');
   const headDate = commit.commit?.committer?.date; // a missing date is the non-finite gap below
   if (!Array.isArray(deployments)) throw new Error('deployments: response is not an array');
   if (!Array.isArray(publishRuns?.workflow_runs)) throw new Error('publish runs: response has no workflow_runs array');
   for (const r of publishRuns.workflow_runs) {
-    if (!r || typeof r !== 'object' || typeof r.head_sha !== 'string') throw new Error('publish runs: a run has no head_sha');
+    if (!r || typeof r !== 'object' || !isNonBlank(r.head_sha)) throw new Error('publish runs: a run has no head_sha');
   }
   // Newest-first: every deployment scanned before the first success must have a readable statuses
-  // list (an absent list, or an entry with no state, cannot be told apart from a success), and the
-  // scan stops at that first success -- the live read fetches nothing past it.
+  // list (an absent list, or an entry with no state or one outside DEPLOYMENT_STATES, cannot be told
+  // apart from a success), and the scan stops at that first success -- the live read fetches nothing
+  // past it.
   let deployed = null;
   for (const d of deployments) {
-    if (!d || typeof d !== 'object' || (typeof d.id !== 'number' && typeof d.id !== 'string') || typeof d.sha !== 'string' || !d.sha) {
+    if (!d || typeof d !== 'object' || !isDeploymentId(d.id) || !isNonBlank(d.sha)) {
       throw new Error('deployments: an entry has no id or sha');
     }
     const statuses = statusesById?.[d.id];
     if (!Array.isArray(statuses)) throw new Error(`deployments/${d.id}/statuses: not read, or not an array`);
     for (const st of statuses) {
       if (!st || typeof st !== 'object' || typeof st.state !== 'string') throw new Error(`deployments/${d.id}/statuses: an entry has no state`);
+      if (!DEPLOYMENT_STATES.has(st.state)) throw new Error(`deployments/${d.id}/statuses: an entry has an unrecognized state`);
     }
     if (statuses.some(st => st.state === 'success')) { deployed = d; break; }
   }
@@ -184,17 +199,18 @@ const fixtureRecordPRsRaw = dir => readFixture(dir, 'pulls.json');
  * records/* head whose own repo is this one is this factory's own automation. Never widened to
  * any other prefix: this probe tracks records/* only.
  *
- * Every entry is shape-checked first, whatever its prefix: an entry with no head object, no string
- * head.ref, or a head.repo that is neither null nor carries a string full_name throws (RED/unreadable)
- * instead of failing the filter and silently shrinking the queue toward a GREEN "0 open". A null
+ * Every entry is shape-checked first, whatever its prefix: an entry with no head object, no non-blank
+ * string head.ref, or a head.repo that is neither null nor carries a non-blank string full_name throws
+ * (RED/unreadable) instead of failing the filter and silently shrinking the queue toward a GREEN
+ * "0 open". A null
  * head.repo is the API's real shape for a PR whose source repository was deleted: a valid
  * non-match, not an error. */
 export function normalizeRecordPRs(raw) {
   if (!Array.isArray(raw)) throw new Error('pulls: response is not an array');
   for (const pr of raw) {
     const head = pr?.head;
-    if (!pr || typeof pr !== 'object' || !head || typeof head !== 'object' || typeof head.ref !== 'string'
-      || (head.repo !== null && (typeof head.repo !== 'object' || typeof head.repo.full_name !== 'string'))) {
+    if (!pr || typeof pr !== 'object' || !head || typeof head !== 'object' || !isNonBlank(head.ref)
+      || (head.repo !== null && (typeof head.repo !== 'object' || !isNonBlank(head.repo.full_name)))) {
       throw new Error(`pulls: entry${pr?.number !== undefined ? ` #${pr.number}` : ''} has no readable head ref/repo`);
     }
   }
@@ -348,9 +364,12 @@ function parseArgs(argv) {
 /** True only for a UTC ISO 8601 timestamp, YYYY-MM-DDTHH:MM:SS[.sss]Z, naming a real instant.
  * Date.parse alone also takes other spellings ("January 1, 2026 00:00:00 GMT") and rolls an
  * impossible date over (2026-02-31 -> 2026-03-03), so the text must match the pattern AND survive a
- * round trip through toISOString() unchanged. */
+ * round trip through toISOString() unchanged. Only a real string qualifies: RegExp.exec and Date.parse
+ * both coerce their argument, so a JSON value of the wrong type (a one-element array such as
+ * ["2026-01-01T00:00:00Z"], or an object with a matching toString) would otherwise pass as its text. */
 export function isUtcIsoTimestamp(text) {
-  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d{3})?Z$/.exec(String(text));
+  if (typeof text !== 'string') return false;
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d{3})?Z$/.exec(text);
   if (!m) return false;
   const ms = Date.parse(text);
   return Number.isFinite(ms) && new Date(ms).toISOString() === `${m[1]}${m[2] ?? '.000'}Z`;
