@@ -58,7 +58,7 @@
       "experiment": "EXP 026",
       "title": "Do review stages with different roles catch different faults?",
       "kind": "Amendment",
-      "text": "Amendment 11: rulings R-J (a call directory with no engine started is not an attempt), R-K (a failed engine preflight is retried, then stops the run cleanly), R-L (S3 status from its one call).",
+      "text": "Amendment 11: rulings R-J (a call directory with no engine started is not an attempt), R-K (a failed engine preflight is retried, then stops the run cleanly), R-L (S3 status per subject and repeat, from its one call in that repeat).",
       "href": "journal/planted-fault-replay-results.html",
       "source": "data/planted-fault-replay/amendment-11.json",
       "date": "2026-12-15"

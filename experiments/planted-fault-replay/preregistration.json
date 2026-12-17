@@ -530,16 +530,10 @@
         "now": "an annotation on the frozen rater threat, which says self-preference is measured; it was not"
       },
       {
-        "date": "2026-12-17",
-        "field": "hypotheses.H3.scopeAnnotation",
-        "before": "(absent)",
-        "now": "an annotation on the frozen reason given for the all-items sensitivity, which is left as it is"
-      },
-      {
         "date": "2026-12-18",
         "field": "hypotheses.H3.scopeAnnotation",
-        "before": "(the 2026-12-17 annotation without its MC sentence)",
-        "now": "the annotation also says the not-evaluable rule holds only when MC does not, since the truth table checks MC first"
+        "before": "(absent)",
+        "now": "an annotation on the frozen reason given for the all-items sensitivity, which is left as it is; written on 2026-12-17, and its sentence on MC precedence added on 2026-12-18"
       },
       {
         "date": "2026-12-17",
@@ -551,7 +545,7 @@
         "date": "2026-12-17",
         "field": "scoring",
         "before": "The run's log directory holds one scoring log, written at 2026-12-16T08:59Z, after amendment 13; results.json is its output. We found no record of an earlier scoring of the real ledger, but the amendments do not themselves state that no partial output was looked at, so amendments 09 to 13 are not claimed to be blind to outcomes.",
-        "now": "states the post-publication use of the scorer for results.json postReviewAdditions"
+        "now": "states the scorer's use during review, on 2026-12-17, before first publication, for results.json postReviewAdditions"
       }
     ]
   },

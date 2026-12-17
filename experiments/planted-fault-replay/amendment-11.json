@@ -3,19 +3,19 @@
   "kind": "odin-rnd.amendment",
   "experiment": "EXP 026",
   "amendment": "11",
-  "title": "Amendment 11: rulings R-J (a call directory with no engine started is not an attempt), R-K (a failed engine preflight is retried, then stops the run cleanly), R-L (S3 status from its one call)",
+  "title": "Amendment 11: rulings R-J (a call directory with no engine started is not an attempt), R-K (a failed engine preflight is retried, then stops the run cleanly), R-L (S3 status per subject and repeat, from its one call in that repeat)",
   "date": "2026-12-15",
   "writtenAt": "2026-12-15T12:30:34Z",
   "amends": {
     "preregistration": "experiments/planted-fault-replay/preregistration.json",
-    "preregistrationSha256": "0cce432cf65ad72b5370f42b0f3ca771aa519d14f36b4aa6041c02df1fb66227",
+    "preregistrationSha256": "687ecf45f041060194aa0ac1a0b6bed4d8e9ab2b75da02d1b606a99aa5105c31",
     "privatePlanVersion": "v9",
     "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
   },
   "privateAmendmentSha256": "a6cb4119da29f5cc9a4ea2df39db9aa751480cb4be957dca2d85582b4d004c2a",
   "go": true,
   "timing": "before the run resumed at 2026-12-15T12:52Z",
-  "why": "R-J lets the run resume without spending one of the orphaned call's two attempts on an engine that never ran. R-K turns the crash class into a clean, resumable stop. R-L fixes a runner defect that would have crashed scoring on multi-chunk subjects. None changes what a call is asked or how it is scored.",
+  "why": "R-J lets the run resume without spending one of the orphaned call's two attempts on an engine that, on the evidence in this record's annotations, never ran. R-K turns the crash class into a clean, resumable stop. R-L fixes a runner defect that would have crashed scoring on multi-chunk subjects. None changes what a call is asked or how it is scored.",
   "changes": [
     "The run resumed at the orphaned call, attempt 1."
   ],
@@ -35,15 +35,24 @@
       "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
     }
   },
-  "annotation": "Annotation added on 2026-12-18, during review and before first publication; ruling R-L is quoted as it was made. S3 runs only on the diff-mode subjects and once per subject in each repeat (three repeats, two retained at drop level D3), so its \"one call per subject\" means one call per subject and repeat, and S3's repeat 2 is its own repeat status (amendment 12 counts S3 repeat 2 MISSING on 15 subjects without the make-up).",
+  "annotations": {
+    "R-J": "Annotation added on 2026-12-18, during review and before first publication. R-J reads the absence of the prompt file as proof that no engine ran. That file is written before the engine is spawned, so its absence alone shows order, not that no engine ran. In this run R-J was applied once, to one call (stage call 145 of 758), and the private record of the crash gives more: the attempt directory held only an empty session directory; the call had no ledger record and no cost; and the process died on a timeout in the engine's version check, a preflight that runs before the engine is invoked. An attempt directory that holds a prompt file stays fail-closed under R-J (refused, or reconciled as a failed attempt).",
+    "R-L": "Annotation added on 2026-12-18, during review and before first publication. The R-L text above is an edited transcription (its quoting label says so) and keeps the ruling's own words \"one call per subject\". S3 runs only on the diff-mode subjects and once per subject in each repeat (three repeats, two retained at drop level D3), so \"one call per subject\" means one call per subject and repeat, and each repeat of each subject has its own S3 status (amendment 12 counts S3 repeat 2 MISSING on 15 subjects without the make-up)."
+  },
   "corrections": {
     "why": "A review of the edition first proposed for review in odin-rnd pull request #394 (head 4d654dcd) found statements the private records do not support and a definition left out. Each correction below states what that edition said; wording proposed and withdrawn during the review itself is not listed. Apart from these, only the sha256 pins moved: every amendment and the results name the plan record by its sha256, and the plan record changed.",
     "entries": [
       {
         "date": "2026-12-18",
-        "field": "annotation",
+        "field": "annotations",
         "before": "(absent)",
-        "why": "R-L's wording reads as one S3 call in all, not one per subject and repeat."
+        "why": "R-J's inference and R-L's wording needed the evidence and meaning stated."
+      },
+      {
+        "date": "2026-12-18",
+        "field": "title",
+        "before": "Amendment 11: rulings R-J (a call directory with no engine started is not an attempt), R-K (a failed engine preflight is retried, then stops the run cleanly), R-L (S3 status from its one call)",
+        "why": "S3 status is per subject and repeat."
       },
       {
         "date": "2026-12-17",

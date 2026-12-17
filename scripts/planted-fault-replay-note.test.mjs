@@ -20,11 +20,15 @@ const TOKEN = /[A-Za-z0-9_./-]/;
 // plain(x): the text a reader sees: HTML entities decoded, and no-break or thin spaces kept as one digit-group mark
 // (U+202F) so "38&#8239;000" or "38&nbsp;000" still reads as one number; other whitespace runs become one space.
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', thinsp: '\u2009' };
+// Inline tags are removed first ("38,<span>000</span>" reads "38,000"), other tags become a space, and an entity not in NAMED becomes a digit-group mark,
+// so an unknown spacing entity can never separate a number from its continuation.
 function plain(x) {
   return String(x)
+    .replace(/<\/?(?:a|abbr|b|code|em|i|mark|q|s|small|span|strong|sub|sup|u)\b[^>]*>/gi, '')
+    .replace(/<[^>]*>/g, ' ')
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-    .replace(/&([a-z]+);/gi, (m, n) => NAMED[n.toLowerCase()] ?? m)
+    .replace(/&([a-z]+);/gi, (m, n) => NAMED[n.toLowerCase()] ?? '\u202f')
     .replace(/[\u00a0\u2007\u2009\u202f]/g, '\u202f')
     .replace(/[ \t\r\n]+/g, ' ');
 }
@@ -140,17 +144,6 @@ test('the note, its home row and the feed say the plan was registered privately 
   const plan = feed.updates.find(u => u.key === 'exp-026-preregistration');
   assert.ok(plan, 'the plan is in the feed');
   assert.match(plan.text, /frozen privately .* published here only with the results, after the run: not a public pre-registration/);
-});
-
-test('each amendment row states the time its record was written and whether it opened the gate', () => {
-  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  for (let n = 1; n <= 13; n++) {
-    const id = String(n).padStart(2, '0');
-    const a = json(`amendment-${id}`);
-    const [, month, day, hhmm] = /^\d{4}-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(a.writtenAt);
-    const row = `<tr><td><a href="../data/planted-fault-replay/amendment-${id}.json">${id}</a></td><td>${Number(day)} ${MONTHS[Number(month) - 1]} ${hhmm}</td><td>${a.go ? 'GO' : 'NO-GO'}</td>`;
-    assert.ok(noteHas(row), `amendment ${id}: ${row}`);
-  }
 });
 
 test('every USD and attempt figure in the note is the record\'s, and the record explains its rounding and its quota refusals', () => {
@@ -412,6 +405,15 @@ test('review 3: invariance is claimed for the primary verdicts only, execution o
   assert.match(results.corrections.entries.map(e => e.field).join(' '), /postReviewAdditions/);
   for (const e of results.corrections.entries) assert.match(e.date, /^2026-12-1[78]$/);
   const L = add.h3ResolvedLabels;
+  // numerators from the label counts: real = REAL-OTHER (counted as real) + the MATCHES-ORACLE items that map to real
+  for (const [key, block] of [['primary', R.H3primary], ['allItemsSensitivity', R.H3allItemsSensitivity]]) {
+    const l = L[key], num = b => Number(b.precisionRaw.split('/')[0]), den = b => Number(b.precisionRaw.split('/')[1]);
+    assert.equal(l.matchesOracleReal + l.matchesOracleWrong, l['label:MATCHES-ORACLE'], `${key}: every MATCHES-ORACLE item maps to real or wrong`);
+    assert.equal(num(block['as-real']), l['label:REAL-OTHER'] + l.matchesOracleReal, `${key}: as-real numerator`);
+    assert.equal(num(block.excluded), l.matchesOracleReal, `${key}: left-out numerator`);
+    assert.equal(den(block.excluded), l.matchesOracleReal + l.matchesOracleWrong + l['label:WRONG'], `${key}: left-out denominator`);
+    assert.equal(den(block['as-real']), l['label:REAL-OTHER'] + l['label:MATCHES-ORACLE'] + l['label:WRONG'], `${key}: as-real denominator`);
+  }
   for (const [key, block, raw] of [['primary', R.H3primary, 'resolvedRawItems'], ['allItemsSensitivity', R.H3allItemsSensitivity, 'resolvedRawItems']]) {
     const l = L[key];
     assert.equal(l.resolved, block['as-real'][raw]);
@@ -444,7 +446,8 @@ test('pre-review: named quantitative sentences, the sensitivity narratives, reca
   const start = W => /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})Z to /.exec(W)[2];
   assert.ok(noteHas(`The run started at ${start(results.window.stageWindow)}.`));
   assert.match(json('amendment-08').timing, new RegExp(`the run started at 2026-12-14T${start(results.window.stageWindow)}Z$`));
-  assert.ok(json('amendment-04').why.includes('(0 of 488 direct network targets reached)') && noteHas('(0 of 488 direct network targets reached)'));
+  assert.ok(json('amendment-04').why.includes('(0 of 488 direct network targets reached)'));
+  assert.doesNotMatch(note, /\b488\b/, 'the note no longer states the probe count; the amendment record does');
   const ft = R.finderTable, tot = v => Object.values(ft).reduce((a, f) => [a[0] + f[v].caught, a[1] + f[v].applicable], [0, 0]);
   const L = results.postReviewAdditions.h3ResolvedLabels;
   assert.ok(noteHas(`Leaving real-other findings out, ${L.primary['label:MATCHES-ORACLE'] + L.primary['label:WRONG']} primary and ${L.allItemsSensitivity['label:MATCHES-ORACLE'] + L.allItemsSensitivity['label:WRONG']} all-items findings are scorable`));
@@ -575,17 +578,40 @@ test('pre-review 2: the matcher, guard evidence, caps, recall, resolved labels, 
 
 // ---------------------------------------------------------------- the results tables, cell by cell
 /** The table with this id as { caption, cols: [header...], rows: { rowKey: { colHeader: text } } }; refuses a duplicate row key. */
+// Before a table is parsed, its markup must be plain: <table> carries only its id; <caption>, <thead>, <tbody>, <tr> and
+// <td> carry nothing; <th> carries only scope="col" or scope="row"; no other tag appears, except the amendment number
+// link in t-amendments' row headers; and the only entities are &amp; &lt; &gt; &nbsp; &#8239;. A row or cell the parser
+// could skip, or text a browser would show differently, therefore fails here.
+const ENTITY_OK = new Set(['&amp;', '&lt;', '&gt;', '&nbsp;', '&#8239;']);
+function plainTable(id, body) {
+  for (const tag of body.matchAll(/<\/?([a-z0-9]+)([^>]*)>/gi)) {
+    const [whole, name, attrs] = tag, closing = whole.startsWith('</');
+    if (closing) { assert.ok(['caption', 'thead', 'tbody', 'tr', 'th', 'td', 'a'].includes(name), `${id}: </${name}>`); continue; }
+    if (['caption', 'thead', 'tbody', 'tr', 'td'].includes(name)) assert.equal(attrs, '', `${id}: <${name}> carries no attribute`);
+    else if (name === 'th') assert.match(attrs, /^ scope="(col|row)"$/, `${id}: <th> carries only its scope`);
+    else if (name === 'a') assert.ok(id === 't-amendments' && /^ href="\.\.\/data\/planted-fault-replay\/amendment-\d{2}\.json"$/.test(attrs), `${id}: <a${attrs}> is not the allowed amendment link`);
+    else assert.fail(`${id}: <${name}${attrs}> is not allowed in a results table`);
+  }
+  for (const ent of body.matchAll(/&[^;\s<]*;?/g)) assert.ok(ENTITY_OK.has(ent[0]), `${id}: entity ${ent[0]} is not allowed`);
+}
 function table(id) {
-  const m = new RegExp(`<table id="${id}">([\\s\\S]*?)</table>`).exec(note);
-  assert.ok(m, `the note has a table with id ${id}`);
+  const m = new RegExp(`<table( [^>]*)?>([\\s\\S]*?)</table>`, 'g');
+  const all = [...note.matchAll(m)].filter(x => x[1] === ` id="${id}"`);
+  assert.equal(all.length, 1, `the note has exactly one table with id ${id}`);
+  plainTable(id, all[0][2]);
+  m.lastIndex = 0;
+  const body = all[0][2];
   const cellText = h => plain(h.replace(/<[^>]+>/g, '')).trim();
-  const head = /<thead>([\s\S]*?)<\/thead>/.exec(m[1])[1];
+  const head = /<thead>([\s\S]*?)<\/thead>/.exec(body)[1];
   const cols = [...head.matchAll(/<th scope="col">([\s\S]*?)<\/th>/g)].map(x => cellText(x[1]));
   const rows = {};
-  for (const tr of [...m[1].matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(x => x[1]).filter(x => !/scope="col"/.test(x))) {
+  const trs = [...body.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(x => x[1]);
+  assert.equal((body.match(/<tr\b/g) ?? []).length, trs.length, `${id}: every row is parsed`);
+  for (const tr of trs.filter(x => !/scope="col"/.test(x))) {
     const key = /<th scope="row">([\s\S]*?)<\/th>/.exec(tr);
     assert.ok(key, `${id}: every body row has a row header`);
     const cells = [...tr.matchAll(/<td>([\s\S]*?)<\/td>/g)].map(x => cellText(x[1]));
+    assert.equal((tr.match(/<t[dh]\b/g) ?? []).length, cells.length + 1, `${id}: every cell of the row is parsed`);
     assert.equal(cells.length, cols.length - 1, `${id} ${cellText(key[1])}: one cell per column`);
     const k = cellText(key[1]);
     assert.ok(!(k in rows), `${id}: row ${k} once`);
@@ -664,7 +690,19 @@ test('every cell of every results table is the record\'s value for its row and c
     assert.deepEqual(t.cols, w.cols, `${id}: column headers`);
     assert.deepEqual(t.rows, w.rows, `${id}: every cell, by row and column`);
   }
-  // t-amendments is checked row by row against each amendment record in its own test above.
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const am = { cols: ['No.', 'Written', 'Gate', "What it did (the record's title)"], rows: {} };
+  for (let n = 1; n <= 13; n++) {
+    const id = String(n).padStart(2, '0'), a = json(`amendment-${id}`);
+    const [, month, day, hhmm] = /^\d{4}-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(a.writtenAt);
+    am.rows[id] = { Written: `${Number(day)} ${MONTHS[Number(month) - 1]} ${hhmm}`, Gate: a.go ? 'GO' : 'NO-GO', "What it did (the record's title)": a.title.replace(/^Amendment \d{2}: /, '') };
+    assert.match(a.title, new RegExp(`^Amendment ${id}: `));
+  }
+  const tam = table('t-amendments');
+  assert.deepEqual(tam.cols, am.cols, 't-amendments: column headers');
+  assert.deepEqual(tam.rows, am.rows, 't-amendments: every cell, by row and column');
+  assert.ok(new RegExp('<th scope="row"><a href="../data/planted-fault-replay/amendment-(\\d{2}).json">\\1</a></th>').test(note));
+  for (let n = 1; n <= 13; n++) { const id = String(n).padStart(2, '0'); assert.ok(note.includes(`<th scope="row"><a href="../data/planted-fault-replay/amendment-${id}.json">${id}</a></th>`), `amendment ${id} links its own record`); }
 });
 
 test('the matcher sees the text a reader sees: entities and narrow spaces cannot hide a longer number', () => {
@@ -672,4 +710,17 @@ test('the matcher sees the text a reader sees: entities and narrow spaces cannot
     assert.equal(within(text, want), false, `${JSON.stringify(want)} must not be found in ${JSON.stringify(text)}`);
   }
   for (const [text, want] of [['failed on 38, and', 'failed on 38,'], ['10 x 20 &gt;= 10', '10 x 20 >= 10'], ['of 41.', 'of 41']]) assert.equal(within(text, want), true);
+});
+
+test('the label reconciliation refuses a label moved between classes, and the matcher reads through tags and unknown entities', () => {
+  const L = structuredClone(results.postReviewAdditions.h3ResolvedLabels.primary);
+  L['label:WRONG'] -= 1; L['label:MATCHES-ORACLE'] += 1;           // one WRONG label moved to MATCHES-ORACLE
+  assert.notEqual(L.matchesOracleReal + L.matchesOracleWrong, L['label:MATCHES-ORACLE'], 'the mapping no longer adds up');
+  for (const [text, want] of [['failed on 38,<span>000</span> subjects', 'failed on 38,'], ['38&ThinSpace;000', '38'], ['38&hairsp;000', '38'], ['2<b>6</b>0', '26']]) {
+    assert.equal(within(text, want), false, `${JSON.stringify(want)} must not be found in ${JSON.stringify(text)}`);
+  }
+  assert.throws(() => plainTable('t-x', '<tbody><tr class="extra"><th scope="row">a</th><td>1</td></tr></tbody>'), /carries no attribute/);
+  assert.throws(() => plainTable('t-x', '<tbody><tr><th scope="row">a</th><td class="count">999</td></tr></tbody>'), /carries no attribute/);
+  assert.throws(() => plainTable('t-x', '<tbody><tr><th scope="row">a</th><td><span>1</span></td></tr></tbody>'), /not allowed/);
+  assert.throws(() => plainTable('t-x', '<tbody><tr><th scope="row">a</th><td>3&ThinSpace;398</td></tr></tbody>'), /entity/);
 });
