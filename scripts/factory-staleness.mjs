@@ -58,9 +58,27 @@ export const RUN_BUDGET_MS = 150000;
 // control or format character, or a line look-alike (the same class plain() neutralizes below; note
 // String.prototype.trim keeps U+0085), so any such character refuses it. A git ref may hold non-ASCII
 // characters, but git itself forbids ASCII control characters, space and DEL in one, so those (and an
-// empty ref) refuse it; a ref that is legal but odd is read as written and simply fails the prefix.
+// empty ref) refuse it. Git does allow a non-ASCII whitespace or format character (U+00A0, U+3000,
+// U+FEFF, U+200B), so a ref made only of those, or padded with one at either end, is legal to git yet
+// still a blank or padded value: on a head in this repository (the only heads the decision counts) it
+// is refused too, never read as "not records/*" and filtered into a GREEN empty queue. A non-ASCII
+// letter anywhere (records/é) is an ordinary ref, read as written.
 const isToken = v => typeof v === 'string' && v !== '' && !Array.from(v).some(ch => isLineLike(ch));
 const isGitRef = v => typeof v === 'string' && v !== '' && !/[\x00-\x20\x7f]/.test(v);
+const isUnpaddedRef = v => { const cps = Array.from(v); return cps.length > 0 && !isLineLike(cps[0]) && !isLineLike(cps.at(-1)); };
+/** Throws unless every entry of a github-pages deployments answer is an object with a positive-integer id
+ * and a well-formed sha, and no id repeats ANYWHERE in the answer. Run over the whole list before any
+ * statuses read or scan, because both stop at the first success: a check made inside that loop never
+ * sees an entry past it (the same id listed again with another sha would go unchecked). */
+function checkDeploymentList(deployments) {
+  if (!Array.isArray(deployments)) throw new Error('deployments: response is not an array');
+  const seen = new Set();
+  for (const d of deployments) {
+    if (!d || typeof d !== 'object' || !isDeploymentId(d.id) || !isToken(d.sha)) throw new Error('deployments: an entry has no id or sha');
+    if (seen.has(d.id)) throw new Error(`deployments: id ${d.id} is listed twice`);
+    seen.add(d.id);
+  }
+}
 // Every state GitHub documents for a deployment status. Any other value (empty, misspelled, or a
 // state added later) cannot be told apart from a success the scan should have stopped at, so it is
 // refused (RED/unreadable) rather than treated as "not a success" and skipped to an older deployment.
@@ -100,13 +118,12 @@ const readFixture = (dir, name) => JSON.parse(readFileSync(join(dir, name), 'utf
 async function fetchDeployDriftRaw(ctx) {
   const commit = await get(`/repos/${OWNER}/${REPO}/commits/main`, ctx);
   const deployments = await get(`/repos/${OWNER}/${REPO}/deployments?environment=github-pages&per_page=${DEPLOYMENT_LOOKBACK}`, ctx);
-  if (!Array.isArray(deployments)) throw new Error('deployments: response is not an array');
+  // The whole list is checked before any id is spliced into a URL (deployDriftSignal repeats the check).
+  // A repeated id would let a later statuses read overwrite an earlier, unreadable one, or stand for a
+  // second, different sha past the first success that the early stop below never looks at.
+  checkDeploymentList(deployments);
   const statusesById = {};
   for (const d of deployments) {
-    // Checked before the id is spliced into a URL; deployDriftSignal repeats the full check. A repeated
-    // id would let a later statuses read overwrite an earlier, unreadable one.
-    if (!d || typeof d !== 'object' || !isDeploymentId(d.id)) throw new Error('deployments: an entry has no id or sha');
-    if (Object.hasOwn(statusesById, d.id)) throw new Error(`deployments: id ${d.id} is listed twice`);
     const statuses = await get(`/repos/${OWNER}/${REPO}/deployments/${d.id}/statuses`, ctx);
     if (!Array.isArray(statuses)) throw new Error(`deployments/${d.id}/statuses: response is not an array`);
     statusesById[d.id] = statuses;
@@ -127,8 +144,8 @@ const fixtureDeployDriftRaw = dir => ({
  * deploy-drift signal. RED only when the newest successfully-deployed sha differs from HEAD AND HEAD is
  * already older than the threshold -- a sha mismatch alone is normal for the first few minutes after a push. */
 export function deployDriftSignal({ commit, deployments, statusesById, publishRuns }, now) {
-  // Shape checks on every field the status decision reads (head sha, the deployment list, each scanned
-  // deployment's id/sha and statuses, the publish-run list and each run's head_sha). A malformed answer
+  // Shape checks on every field the status decision reads (head sha, the deployment list, every listed
+  // deployment's id/sha, each scanned deployment's statuses, the publish-run list and each run's head_sha). A malformed answer
   // throws, so buildReport reports it as this signal's own RED/unreadable row -- never a default ([] or
   // "not a success") that could let an older deployment, or a missing publish-run list, stand in for
   // evidence that was not read. headDate is checked through the gap below (anything but a real UTC ISO
@@ -137,7 +154,7 @@ export function deployDriftSignal({ commit, deployments, statusesById, publishRu
   const headSha = commit?.sha;
   if (!isToken(headSha)) throw new Error('commits/main: response has no sha');
   const headDate = commit.commit?.committer?.date; // a missing date is the non-finite gap below
-  if (!Array.isArray(deployments)) throw new Error('deployments: response is not an array');
+  checkDeploymentList(deployments); // every entry, not only those the scan below reaches
   if (!Array.isArray(publishRuns?.workflow_runs)) throw new Error('publish runs: response has no workflow_runs array');
   for (const r of publishRuns.workflow_runs) {
     if (!r || typeof r !== 'object' || !isToken(r.head_sha)) throw new Error('publish runs: a run has no head_sha');
@@ -147,13 +164,7 @@ export function deployDriftSignal({ commit, deployments, statusesById, publishRu
   // apart from a success), and the scan stops at that first success -- the live read fetches nothing
   // past it.
   let deployed = null;
-  const seen = new Set();
   for (const d of deployments) {
-    if (!d || typeof d !== 'object' || !isDeploymentId(d.id) || !isToken(d.sha)) {
-      throw new Error('deployments: an entry has no id or sha');
-    }
-    if (seen.has(d.id)) throw new Error(`deployments: id ${d.id} is listed twice`);
-    seen.add(d.id);
     const statuses = statusesById?.[d.id];
     if (!Array.isArray(statuses)) throw new Error(`deployments/${d.id}/statuses: not read, or not an array`);
     for (const st of statuses) {
@@ -220,7 +231,8 @@ const fixtureRecordPRsRaw = dir => readFixture(dir, 'pulls.json');
  * Every entry is shape-checked first, whatever its prefix: an entry with no head object, no well-formed
  * head.ref (isGitRef), or a head.repo that is neither null nor carries a well-formed full_name throws
  * (RED/unreadable) instead of failing the filter and silently shrinking the queue toward a GREEN
- * "0 open". A null
+ * "0 open"; a head in this repository whose ref is blank or padded with a whitespace or format
+ * character git allows (U+00A0, U+3000, U+FEFF, U+200B) throws the same way. A null
  * head.repo is the API's real shape for a PR whose source repository was deleted: a valid
  * non-match, not an error. */
 export function normalizeRecordPRs(raw) {
@@ -230,6 +242,12 @@ export function normalizeRecordPRs(raw) {
     if (!pr || typeof pr !== 'object' || !head || typeof head !== 'object' || !isGitRef(head.ref)
       || (head.repo !== null && (typeof head.repo !== 'object' || !isToken(head.repo.full_name)))) {
       throw new Error(`pulls: entry${pr?.number !== undefined ? ` #${pr.number}` : ''} has no readable head ref/repo`);
+    }
+    // A head in this repository is one the filter below may count, so its ref must also not be blank or
+    // padded in a way git allows (isUnpaddedRef). A fork's or a deleted source's ref never counts
+    // whatever it reads, so an odd one there is left to the filter rather than turning the signal RED.
+    if (head.repo?.full_name.toLowerCase() === THIS_REPO && !isUnpaddedRef(head.ref)) {
+      throw new Error(`pulls: entry${pr.number !== undefined ? ` #${pr.number}` : ''} has a blank or padded head ref`);
     }
   }
   return raw

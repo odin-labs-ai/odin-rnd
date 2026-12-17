@@ -696,6 +696,57 @@ test('a deployment id listed twice is refused, in the pure signal and before a s
   assert.equal(drift.evidence.cause, 'unreadable');
 });
 
+test('a deployment id repeated PAST the first success, with a different sha, is refused -- in the pure signal and before any statuses read', async t => {
+  const head = 'a'.repeat(40);
+  const now = '2026-01-01T04:00:00Z';
+  // The first listing of id 1 is a success at HEAD, so a scan that stops there never sees the second
+  // listing of the same id at another sha: without a whole-list check this reads GREEN.
+  const deployments = [{ id: 1, sha: head }, { id: 1, sha: 'b'.repeat(40) }];
+  const raw = driftRaw({ commit: { sha: head, commit: { committer: { date: '2026-01-01T00:00:00Z' } } }, deployments, statusesById: { 1: [{ state: 'success' }] } });
+  assert.throws(() => deployDriftSignal(raw, now), /id 1 is listed twice/);
+  // Same for an unreadable entry past the first success: every listed entry is checked, not only scanned ones.
+  assert.throws(() => deployDriftSignal({ ...raw, deployments: [{ id: 1, sha: head }, { id: 2, sha: '' }] }, now), /an entry has no id or sha/);
+  // Live: refused before any statuses read, so the early stop never hides the repeat.
+  const calls = withFetch(t, url => {
+    if (url.includes('/statuses')) return new Response(JSON.stringify([{ state: 'success' }]), { status: 200 });
+    if (url.includes('/deployments?')) return new Response(JSON.stringify(deployments), { status: 200 });
+    if (url.includes('/pulls')) return new Response(JSON.stringify([]), { status: 200 });
+    if (url.includes('/commits/main')) return new Response(JSON.stringify({ sha: head, commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 });
+    return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
+  });
+  const drift = (await buildReport({ token: 'tok', now })).signals.find(s => s.id === 'deploy-drift');
+  assert.equal(drift.status, 'RED');
+  assert.equal(drift.evidence.cause, 'unreadable');
+  assert.match(drift.evidence.error, /id 1 is listed twice/);
+  assert.equal(calls.filter(c => c.url.includes('/statuses')).length, 0);
+});
+
+test('a same-repo head ref that is blank or padded only in non-ASCII whitespace or format characters (U+00A0 and siblings) is refused, never filtered into a GREEN empty queue', async t => {
+  // Each is legal to git (only ASCII control, space and DEL are forbidden), so the ASCII check alone passes it.
+  for (const ref of [' ', '　', '﻿', '​', ' ​　', ' records/x', 'records/x ', 'records/x​']) {
+    assert.throws(() => normalizeRecordPRs([{ number: 8, head: sameRepoHead(ref), created_at: '2020-01-01T00:00:00Z' }]),
+      /#8 has a blank or padded head ref/, JSON.stringify(ref));
+  }
+  // Through buildReport: a stale PR whose ref reads U+00A0 is RED/unreadable, not "0 open records/* PRs".
+  withFetch(t, url => (url.includes('/pulls')
+    ? new Response(JSON.stringify([{ number: 8, head: sameRepoHead(' '), created_at: '2020-01-01T00:00:00Z' }]), { status: 200 })
+    : new Response(JSON.stringify({ message: 'not under test' }), { status: 404 })));
+  const prs = (await buildReport({ token: 'tok', now: '2026-01-01T00:00:00Z' })).signals.find(s => s.id === 'record-pr-age');
+  assert.equal(prs.status, 'RED');
+  assert.equal(prs.evidence.cause, 'unreadable');
+  // A non-ASCII letter is an ordinary ref, read as written and counted.
+  assert.deepEqual(normalizeRecordPRs([
+    { number: 9, head: sameRepoHead('records/café'), created_at: '2020-01-01T00:00:00Z' },
+    { number: 10, head: sameRepoHead('records/日本'), created_at: '2020-01-01T00:00:00Z' },
+    { number: 11, head: sameRepoHead('records/a b'), created_at: '2020-01-01T00:00:00Z' },
+  ]).map(p => p.number), [9, 10, 11]);
+  // A fork's or a deleted source's head never counts whatever its ref reads, so an odd ref there is not a refusal.
+  assert.deepEqual(normalizeRecordPRs([
+    { number: 12, head: { ref: ' ', repo: { full_name: 'someone-else/odin-rnd' } }, created_at: '2020-01-01T00:00:00Z' },
+    { number: 13, head: { ref: ' ', repo: null }, created_at: '2020-01-01T00:00:00Z' },
+  ]), []);
+});
+
 test('evidence dated after the clock beyond the 5-minute skew allowance is RED/unreadable in every signal, never a negative GREEN age', async t => {
   const { out } = withConsole(t);
   const dir = mkdtempSync(join(tmpdir(), 'factory-staleness-out-'));
