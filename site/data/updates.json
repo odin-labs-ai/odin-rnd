@@ -8,7 +8,7 @@
       "experiment": "EXP 026",
       "title": "Do review stages with different roles catch different faults?",
       "kind": "Results",
-      "text": "A blind replay of our own AI review stages on 39 faults some original process had caught. Both hypotheses came out INCONCLUSIVE: no stage caught either of the two guard faults (H2), and the adjudicator's precision gain depends on how real but unplanted findings are counted (H3). Rescored without the completion-rule changes made after outputs existed, both primary verdicts stay INCONCLUSIVE. Registered privately as hash-frozen files and published after the run, with all 13 amendments.",
+      "text": "A blind replay of our own AI review stages on 39 faults some original process had caught. Both hypotheses came out INCONCLUSIVE: no stage caught either of the two guard faults (H2), and the adjudicator's precision gain depends on how real but unplanted findings are counted (H3). Rescored without the post-output completion rulings R-M to R-Q (R-J, R-K and R-L kept), both primary verdicts stay INCONCLUSIVE. Registered privately as hash-frozen files and published after the run, with all 13 amendments.",
       "href": "journal/planted-fault-replay-results.html",
       "source": "data/planted-fault-replay/results.json",
       "date": "2026-12-16"
@@ -28,7 +28,7 @@
       "experiment": null,
       "title": "EXP 026: Do review stages with different roles catch different faults?",
       "kind": "Field note",
-      "text": "A blind replay of our own AI review stages on 39 faults some original process had caught. Both hypotheses came out INCONCLUSIVE: no stage caught either of the two guard faults (H2), and the adjudicator's precision gain depends on how real but unplanted findings are counted (H3). Rescored without the completion-rule changes made after outputs existed, both primary verdicts stay INCONCLUSIVE. Registered privately as hash-frozen files and published after the run, with all 13 amendments.",
+      "text": "A blind replay of our own AI review stages on 39 faults some original process had caught. Both hypotheses came out INCONCLUSIVE: no stage caught either of the two guard faults (H2), and the adjudicator's precision gain depends on how real but unplanted findings are counted (H3). Rescored without the post-output completion rulings R-M to R-Q (R-J, R-K and R-L kept), both primary verdicts stay INCONCLUSIVE. Registered privately as hash-frozen files and published after the run, with all 13 amendments.",
       "href": "journal/planted-fault-replay-results.html",
       "source": "journal/planted-fault-replay-results.html",
       "date": "2026-12-16"
@@ -158,7 +158,7 @@
       "experiment": "EXP 026",
       "title": "Do review stages with different roles catch different faults?",
       "kind": "Registered privately",
-      "text": "The question and how it will be scored were frozen privately as hashed files before any subject-bearing stage or rater call, and published here only with the results, after the run: not a public pre-registration. The public record is an edition of those files and lists their sha256 values as commitments.",
+      "text": "The question and its decision rules were frozen privately as hashed files before any subject-bearing stage or rater call (the completion rule, which decides which calls count, was changed after outputs existed by rulings R-M to R-Q), and published here only with the results, after the run: not a public pre-registration. The public record is an edition of those files and lists their sha256 values as commitments.",
       "href": "journal/planted-fault-replay-results.html",
       "source": "data/planted-fault-replay/preregistration.json",
       "date": "2026-12-14"
