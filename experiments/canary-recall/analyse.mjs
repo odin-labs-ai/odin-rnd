@@ -97,7 +97,8 @@ const inside = (spans, [start, end]) => spans.some(([s, e]) => start >= s && end
  * read a different line than the one declared), its declared `value` occurs in that line, and nothing on the line
  * but the declared value can raise its own class: every match of its class's pattern on the line, overlapping ones
  * included, lies inside an occurrence of the value, and so does every hit of its class that the gate's own scanner
- * reports on the line, in any of the scanner's readings (decoded references included). Recall credits a hit of the
+ * reports on the line, in any of the scanner's readings (decoded references included); and a line on which the
+ * scanner reports its class must hold a match of the class's own pattern, inside the value. Recall credits a hit of the
  * class anywhere on the line, as the pre-registration's metric says, so a value missing from its line would be
  * counted as planted without being there, and an unrelated match elsewhere on the line would earn the credit the
  * declared value did not ("see dir/Users/example and /Users/other" with value /Users/example: the value sits where
@@ -114,7 +115,11 @@ export function plantingProblems(canariesDoc) {
       if (!spans.length) { problems.push(`${c.id}: value does not occur in its planted line`); continue; }
       if (!re) continue;
       const scanned = scanText(c.line, noSecret(), new Map(), { patterns: true }).filter(h => h.kind === cls);
-      if (matchSpans(re, c.line).some(m => !inside(spans, m)) || scanned.some(h => !inside(spans, [h.at, h.at + 1]))) problems.push(`${c.id}: line has a ${cls} match outside its declared value`);
+      const own = matchSpans(re, c.line);
+      if (own.some(m => !inside(spans, m)) || scanned.some(h => !inside(spans, [h.at, h.at + 1]))) problems.push(`${c.id}: line has a ${cls} match outside its declared value`);
+      // A decoded reading maps its hit back to an offset only approximately (an unknown reference's characters all map
+      // to its "&"), so a hit inside the value counts as the value's own only when the pattern itself matches there.
+      else if (scanned.length && !own.length) problems.push(`${c.id}: the scanner reports ${cls} on the line, but its pattern matches nowhere in the declared value`);
     }
   }
   return problems;

@@ -123,6 +123,13 @@ test('the planting check reads the line as the scanner does: an own-class hit on
   assert.throws(() => measureRecall(doc), /loopback-001: line has a loopback match outside its declared value/);
 });
 
+test('the planting check refuses a scanner hit the pattern itself does not match in the value, wherever its offset maps', () => {
+  // The scanner decodes "&localhost%3A1" to "localhost:1" and maps that hit to the "&", which is the declared value.
+  const doc = { classes: { loopback: [{ id: 'x', class: 'loopback', value: '&', line: '&localhost%3A1' }] } };
+  assert.deepEqual(A.plantingProblems(doc), ['x: the scanner reports loopback on the line, but its pattern matches nowhere in the declared value']);
+  assert.throws(() => measureRecall(doc), /x: the scanner reports loopback on the line/);
+});
+
 test('the planting check finds an own-class match that overlaps the declared value and runs past it', () => {
   // A global scan matches 127.0.0.127 and then resumes after it, so it never sees 127.0.0.1 starting inside the value.
   const doc = { classes: { loopback: [{ id: 'x', class: 'loopback', value: '127.0.0.127', line: '127.0.0.127.0.0.1' }] } };
