@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "kind": "erratum",
+  "id": "erratum-03",
+  "experiment": "EXP 030",
+  "title": "Erratum 03: erratum-02's write guard checked one spelling of --out and wrote another",
+  "date": "2026-12-17",
+  "statusText": "Erratum 17 Dec 2026",
+  "parent": {
+    "file": "preregistration.json",
+    "sha256": "c753d6a290dcfe31e244edbf9a6bdd777fb8d372afb3f40267e3ce392df1791a",
+    "published": "preregistration.json as pinned by erratum-02.json, before this erratum. The only byte range of it this erratum changes is analysis.sha256 (2d7370c512fd4144575b32ec7f9051e279576afcb0fb6058cc76269ac8238f1e, the analyse.mjs committed with erratum-02, to a5ec228b643b9ba8a156ee6e4af4f758bd0e9e144be523441b646f1f8f5fd43f, the analyse.mjs committed with this erratum), so preregistration.sha256 moves from c753d6a290dcfe31e244edbf9a6bdd777fb8d372afb3f40267e3ce392df1791a to 1d7053b8dcf3f34e5404a50fe450e16e0e75031b081497b6d7cd3a5139039b18. Writing the old analysis.sha256 value back in place of the new one reproduces preregistration.json byte for byte, sha256 c753d6a290dcfe31e244edbf9a6bdd777fb8d372afb3f40267e3ce392df1791a (analyse.test.mjs checks this). As in erratum-02, only the pin field is re-pinned; no frozen text is rewritten, and no question, baseline, arm, rep count, control, decision rule, stopping rule or limit text changes."
+  },
+  "scope": "One finding of a later review of pull request #350, at head 0e8075b, against erratum-02.json #6, plus the read-side sibling of the same defect found while fixing it. Both are defects in analyse.mjs main() and are fixed there, each with a test in analyse.test.mjs that fails against the analyse.mjs committed with erratum-02 and passes against this one. run.mjs is unchanged: it has no path check of this kind, it writes its record where --out names.",
+  "corrections": [
+    {
+      "finding": 1,
+      "where": "analyse.mjs main() and realTarget(); erratum-02.json #6 ('reaches it through .. or a symlink')",
+      "field": "an unverified run's records could overwrite the committed results.json through '..' after a symlinked directory",
+      "was": "main() checked --out with realTarget(), which first normalised the argument with path.resolve(): '..' was removed lexically before any link was followed. It then wrote the original argument string with writeFileSync(), which the kernel resolves component by component, following a symlinked directory before applying the '..' after it. With <alias> a symlink to the committed runs/, `--runs-dir <another directory> --out <alias>/../results.json` was checked as <alias's parent>/results.json and written to the committed results.json. The read side had the same shape: --runs-dir was classified with realpathSync(), which also normalises '..' lexically first, and then read under its original spelling, so `--runs-dir <alias>/../runs` read the committed runs/ while being classified as another directory, without provenance.json.",
+      "now": "main() resolves --out and --runs-dir once, with realpathSync.native (the kernel's own resolution, which follows each link before applying a '..' after it), and uses only those resolved paths afterwards: the committed-runs classification and the provenance read use the resolved runs directory, and the refusal check, --check's read and the write all use the resolved --out. The write opens the resolved path with O_NOFOLLOW, so a link created at its final name after the check cannot redirect it, and a failed open is an exit 1 with a message. An --out whose directory does not exist, or whose final name is not a file name ('.', '..'), is refused before anything is read. isEntryPoint() keeps its lexical resolution of argv[1]: Node itself resolves the entry path that way before loading it (checked: `node <a symlinked directory>/../x.mjs` loads the lexically named x.mjs), so it compares against the module Node actually loaded. A hard link to results.json is still not recognised, as erratum-02 #6 states; --check stays the backstop.",
+      "evidence": "analyse.test.mjs: 'erratum-02 #6: records read without provenance ...' now also passes `--out <alias>/../results.json` with <alias> a symlink to the committed runs/, and requires a refusal with the committed results.json untouched; 'erratum-02 #6: no argument spelling skips provenance ...' now also passes `--runs-dir <alias>/../runs`, with a modified copy of the records at the lexically named directory, and requires the provenance refusal with nothing written; 'erratum-03' refuses an --out in a missing directory and an --out ending in '..'. Against the analyse.mjs committed with erratum-02 all three tests fail: it overwrote the committed results.json, analysed the committed runs/ without provenance and wrote the result, and, for an --out in a missing directory, analysed the records and then crashed with an uncaught ENOENT instead of refusing before it started; against this one all pass."
+    }
+  ],
+  "effectOnPublishedResults": {
+    "statement": "No counted field of results.json changes: the verdict stays SAME and every perRecipe value is identical. The only line of results.json that differs is preregistrationSha256 (c753d6a290dcfe31e244edbf9a6bdd777fb8d372afb3f40267e3ce392df1791a to 1d7053b8dcf3f34e5404a50fe450e16e0e75031b081497b6d7cd3a5139039b18), because analysis.sha256 changed inside preregistration.json.",
+    "evidence": "results.json regenerated with this analyse.mjs from the unchanged runs/ and diffed against the file committed with erratum-02: one line differs, preregistrationSha256. node experiments/engine-version-delta/analyse.mjs --check passes against the new pins. provenance.json and runs/ are unchanged."
+  },
+  "statement": "erratum-02's guard against writing the committed results.json from records it had not verified checked a lexically normalised spelling of --out but wrote the spelling as given, so '..' after a symlinked directory reached the committed file; --runs-dir had the same split between its classification and its read. analyse.mjs now resolves both paths once, as the kernel does, and uses only the resolved paths. No counted field of results.json changes."
+}

@@ -20,8 +20,12 @@
 // status (0-255), and provenanceProblems()/verifiedRuns() bind the records --check reads to the counted run's own
 // artifacts via provenance.json. A recipe missing from a job is left to controls.validity /
 // controls.selfConsistency, exactly as frozen. analysis.sha256 in preregistration.json was re-pinned.
+// erratum-03.json (17 Dec 2026) discloses one more: main() resolves --out and --runs-dir once, as the kernel opens
+// them, and uses only those resolved paths for its checks, reads and write (a '..' after a symlinked directory used
+// to be checked lexically and opened through the link, so an unverified run could overwrite results.json). It
+// re-pins analysis.sha256 again and changes no counted field of results.json.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants as fsConstants, existsSync, openSync, readFileSync, readdirSync, realpathSync, statSync, writeSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseDemo } from './vendor/parse-demo.mjs';
@@ -38,7 +42,9 @@ export const sha256Hex = bytes => createHash('sha256').update(bytes).digest('hex
  * exit 0 having checked nothing. Both sides are resolved to real paths here. A path that cannot be resolved is an
  * error, never a quiet "not the entry point": answering false there would skip main() and exit 0 the same way.
  * The one exception is argv[1] === '-', which is not a path: it is the marker Node leaves when the entry script is
- * read from stdin (`node --input-type=module -`), and a stdin script is never this module, which merely imports it. */
+ * read from stdin (`node --input-type=module -`), and a stdin script is never this module, which merely imports it.
+ * argv[1] is resolved lexically here (path.resolve, then realpathSync) on purpose: Node itself resolves the entry
+ * path that way before loading it, so this mirrors the module Node actually loaded. */
 export function isEntryPoint(moduleUrl, argv1) {
   if (!argv1 || argv1 === '-') return false;
   const real = p => {
@@ -344,12 +350,27 @@ export function parseArgs(argv) {
   return opts;
 }
 
-/** The real path `p` would be written at: the file's own real path when it exists, else its real directory plus
- * its name (a directory that does not exist cannot hold the committed file, so `p` is returned resolved). */
-function realTarget(p) {
-  const abs = resolve(p);
-  if (existsSync(abs)) return realpathSync(abs);
-  return existsSync(dirname(abs)) ? join(realpathSync(dirname(abs)), basename(abs)) : abs;
+/** The real path of an existing `p`, resolved the way the kernel opens it: realpathSync.native, never
+ * realpathSync or path.resolve(), which normalise '..' lexically first. For `<a symlinked dir>/../x` the kernel
+ * follows the link before applying '..', so a lexical spelling can name a different file than the one opened. */
+const kernelRealPath = p => realpathSync.native(p);
+
+/** The real path `p` would be written at, resolved as the kernel resolves it: the file's own real path when it
+ * exists, else the real path of its existing directory plus its final name. Throws when that directory does not
+ * exist or the final name is not a file name ('', '.', '..'), so a destination is never checked under one spelling
+ * and written under another: main() writes exactly the path this returns. */
+export function realTarget(p) {
+  if (existsSync(p)) return kernelRealPath(p);
+  const name = basename(p);
+  if (name === '' || name === '.' || name === '..' || !existsSync(dirname(p))) throw new Error(`EXP 030: --out ${JSON.stringify(p)} has no existing directory to write it in; name a file in an existing directory`);
+  return join(kernelRealPath(dirname(p)), name);
+}
+
+/** Writes `text` to the already-resolved `target` without following a symlink at its final component, so a link
+ * created there after realTarget() resolved it cannot redirect the write. */
+function writeResolved(target, text) {
+  const fd = openSync(target, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW, 0o666);
+  try { writeSync(fd, text); } finally { closeSync(fd); }
 }
 
 function main(argv) {
@@ -373,11 +394,18 @@ function main(argv) {
   // Any other --runs-dir is the CI analyse job's shape, read without it: a new run's records, which no provenance
   // file could list in advance (a directory that merely nests a link to runs/ among its own files is such a
   // directory too). That mode refuses to write the committed results.json when --out is absent or resolves to it
-  // (directly, through '..' or through a symlink); a hard link is not recognised, and --check, which recomputes the
-  // committed results.json from the counted records, is the backstop for any write this check does not catch.
-  const readsCommittedRuns = existsSync(committedRuns) && realpathSync(runsDirArg) === realpathSync(committedRuns);
+  // (directly, through '..', through a symlink, or through '..' after a symlinked directory); a hard link is not
+  // recognised, and --check, which recomputes the committed results.json from the counted records, is the backstop
+  // for any write this check does not catch.
+  // Both the classification and every later read and write use the kernel-resolved paths computed here, never the
+  // argument strings again: a '..' after a symlinked directory resolves differently lexically than on disk, and a
+  // check made on one spelling while the I/O uses another is how an unverified write reached results.json.
+  const runsDir = kernelRealPath(runsDirArg);
+  const readsCommittedRuns = existsSync(committedRuns) && runsDir === kernelRealPath(committedRuns);
   const needsProvenance = opts.check || readsCommittedRuns;
-  if (!opts.check && !readsCommittedRuns && realTarget(outArg) === realTarget(join(HERE, 'results.json'))) {
+  let outPath;
+  try { outPath = realTarget(outArg); } catch (e) { console.error(e.message); return 1; }
+  if (!opts.check && !readsCommittedRuns && outPath === realTarget(join(HERE, 'results.json'))) {
     console.error(`EXP 030: refusing to write the committed results.json from ${runsDirArg}, which is not the committed runs/ (its records are not bound to the counted run); name another file with --out`);
     return 1;
   }
@@ -391,20 +419,20 @@ function main(argv) {
     if (actual !== PROVENANCE_SHA256) { console.error(`EXP 030: provenance.json (sha256 ${actual}) no longer matches its pin in analyse.mjs (${PROVENANCE_SHA256})`); return 1; }
     provenance = JSON.parse(provenanceBytes.toString('utf8'));
   }
-  const { problems: provProblems, runs } = verifiedRuns(runsDirArg, provenance);
+  const { problems: provProblems, runs } = verifiedRuns(runsDir, provenance);
   if (provProblems.length) { console.error(`EXP 030: ${provProblems.join('; ')}`); return 1; }
 
   const result = analyse(runs, prereg);
   const text = JSON.stringify(result, null, 2) + '\n';
 
   if (opts.check) {
-    if (!existsSync(outArg) || readFileSync(outArg, 'utf8') !== text) { console.error('EXP 030: results.json is not what the frozen analysis computes from the committed runs/'); return 1; }
+    if (!existsSync(outPath) || readFileSync(outPath, 'utf8') !== text) { console.error('EXP 030: results.json is not what the frozen analysis computes from the committed runs/'); return 1; }
     console.log('EXP 030: results.json recomputes exactly');
     console.log(summaryTable(result));
     return 0;
   }
-  writeFileSync(outArg, text);
-  console.log(`EXP 030: wrote ${outArg}`);
+  try { writeResolved(outPath, text); } catch (e) { console.error(`EXP 030: cannot write ${outPath} (${e.code ?? e.message})`); return 1; }
+  console.log(`EXP 030: wrote ${outPath}`);
   console.log(summaryTable(result));
   return 0;
 }

@@ -626,6 +626,11 @@ test('erratum-02 #6: no argument spelling skips provenance on the committed runs
     assert.equal(existsSync(out), false, 'nothing is written from unverified committed records');
     // The CI analyse job's shape: its own run's records in another directory, no --check, written elsewhere.
     cpSync(join(dir, 'runs'), join(other, 'runs'), { recursive: true });
+    // A symlinked alias followed by '..': the kernel follows alias to the committed runs/ before applying '..', so
+    // this reads the committed runs/, while a lexical normalisation of the same string names the copy just made.
+    // The directory that is classified must be the directory that is read.
+    assert.throws(() => cli('--runs-dir', `${other}/alias/../runs`, '--out', out), refusedBy(notCounted));
+    assert.equal(existsSync(out), false, 'nothing is written from unverified committed records');
     assert.match(cli('--runs-dir', join(other, 'runs'), '--out', out), /wrote/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -676,10 +681,31 @@ test('erratum-02 #6: records read without provenance (another --runs-dir, no --c
     assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', `${dir}/runs/../results.json`), refused);
     symlinkSync(join(dir, 'results.json'), join(other, 'link.json'));
     assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', join(other, 'link.json')), refused);
+    // A symlinked directory alias followed by '..': the kernel follows alias to the committed runs/ before applying
+    // '..' and so reaches the committed results.json, while a lexical normalisation of the same string names
+    // <other>/results.json. The path that is checked must be the path that is written.
+    symlinkSync(join(dir, 'runs'), join(other, 'alias'), 'dir');
+    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', `${other}/alias/../results.json`), refused);
     assert.equal(readFileSync(join(dir, 'results.json'), 'utf8'), committed, 'the committed results.json is untouched');
     // The same records written elsewhere: the CI shape, which computes their own verdict.
     assert.match(cli('--runs-dir', join(other, 'runs'), '--out', join(other, 'results.json')), /wrote/);
     assert.equal(JSON.parse(readFileSync(join(other, 'results.json'), 'utf8')).verdict, 'VERDICT-CHANGED');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(other, { recursive: true, force: true });
+  }
+});
+
+test('erratum-03: an --out with no existing directory, or naming no file (".."), is refused before anything is analysed or written, never resolved lexically', () => {
+  const dir = experimentCopy('exp030-out-dir-', COMMITTED_COPY);
+  const other = realpathSync(mkdtempSync(join(tmpdir(), 'exp030-out-dir-other-')));
+  try {
+    const cli = (...args) => execFileSync(process.execPath, [join(dir, 'analyse.mjs'), ...args], { encoding: 'utf8', stdio: 'pipe' });
+    cpSync(join(dir, 'runs'), join(other, 'runs'), { recursive: true });
+    const noDir = e => e.status === 1 && /--out .* has no existing directory/.test(e.stderr.toString());
+    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', join(other, 'no-such-dir', 'results.json')), noDir);
+    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', `${other}/no-such-dir/..`), noDir);
+    assert.equal(existsSync(join(other, 'no-such-dir')), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(other, { recursive: true, force: true });
@@ -844,18 +870,39 @@ test('erratum-02 #6: provenance.json names the counted run and lists exactly the
   assert.match(analyseModule.provenanceProblems(entries, {}).join('\n'), /provenance\.json lists no records/);
 });
 
-test('erratum-02: pinned by its own erratum-02.sha256, and the hashes it states are the pins actually committed beside it', () => {
-  const bytes = readFileSync(join(HERE, 'erratum-02.json'));
-  assert.equal(readFileSync(join(HERE, 'erratum-02.sha256'), 'utf8').trim().split(/\s+/)[0], sha256Hex(bytes));
-  const erratum = JSON.parse(bytes);
+test('erratum-02 and erratum-03: each pinned by its own .sha256; erratum-02\'s new pins are erratum-03\'s old ones, and erratum-03\'s new pins are the pins actually committed beside it', () => {
+  const pinned = name => {
+    const bytes = readFileSync(join(HERE, `${name}.json`));
+    assert.equal(readFileSync(join(HERE, `${name}.sha256`), 'utf8').trim().split(/\s+/)[0], sha256Hex(bytes), `${name}.json matches ${name}.sha256`);
+    return JSON.parse(bytes);
+  };
+  const e2 = pinned('erratum-02');
+  const e3 = pinned('erratum-03');
+  const toOf = (e, what) => new RegExp(`${what} \\(?([0-9a-f]{64})[^]*? to ([0-9a-f]{64})`).exec(e.parent.published);
+  const [, , e2Analysis] = toOf(e2, 'analysis\\.sha256');
+  const [, e3AnalysisFrom, e3Analysis] = toOf(e3, 'analysis\\.sha256');
+  assert.equal(e3AnalysisFrom, e2Analysis, 'erratum-03 re-pins from the analyse.mjs erratum-02 committed');
+  assert.equal(e3.parent.sha256, toOf(e2, 'preregistration\\.sha256 moves from')[2], 'erratum-03\'s parent is the preregistration erratum-02 pinned');
   const prereg = JSON.parse(readFileSync(join(HERE, 'preregistration.json'), 'utf8'));
   const preregPin = readFileSync(join(HERE, 'preregistration.sha256'), 'utf8').trim().split(/\s+/)[0];
-  assert.ok(erratum.parent.published.includes(`to ${prereg.analysis.sha256}`), 'the erratum names the committed analysis.sha256');
+  assert.equal(e3Analysis, prereg.analysis.sha256, 'erratum-03 names the committed analysis.sha256');
   assert.equal(prereg.analysis.sha256, sha256Hex(readFileSync(join(HERE, 'analyse.mjs'))));
-  assert.ok(erratum.parent.published.includes(`to ${preregPin}`), 'the erratum names the committed preregistration.sha256');
-  assert.ok(erratum.effectOnPublishedResults.statement.includes(JSON.parse(readFileSync(join(HERE, 'results.json'), 'utf8')).preregistrationSha256));
-  assert.deepEqual(erratum.corrections.map(c => c.finding), [1, 2, 3, 4, 5, 6, 7]);
-  assert.ok(erratum.corrections.find(c => c.finding === 6).evidence.includes(sha256Hex(readFileSync(join(HERE, 'provenance.json')))), 'the erratum names the committed provenance.json');
+  assert.equal(toOf(e3, 'preregistration\\.sha256 moves from')[2], preregPin, 'erratum-03 names the committed preregistration.sha256');
+  assert.ok(e3.effectOnPublishedResults.statement.includes(JSON.parse(readFileSync(join(HERE, 'results.json'), 'utf8')).preregistrationSha256));
+  assert.deepEqual(e2.corrections.map(c => c.finding), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(e3.corrections.map(c => c.finding), [1]);
+  assert.ok(e2.corrections.find(c => c.finding === 6).evidence.includes(sha256Hex(readFileSync(join(HERE, 'provenance.json')))), 'erratum-02 names the committed provenance.json');
+});
+
+test('erratum-03 (frozen material): writing back the analysis.sha256 it replaced reproduces the preregistration erratum-02 pinned, byte for byte', () => {
+  const erratum = JSON.parse(readFileSync(join(HERE, 'erratum-03.json'), 'utf8'));
+  const preregText = readFileSync(join(HERE, 'preregistration.json'), 'utf8');
+  const current = JSON.parse(preregText).analysis.sha256;
+  const old = /analysis\.sha256 \(([0-9a-f]{64}),/.exec(erratum.parent.published)?.[1];
+  assert.ok(old && old !== current, 'the erratum names the analysis.sha256 it replaced');
+  assert.equal(preregText.split(current).length, 2, 'the new pin occurs exactly once in preregistration.json');
+  assert.equal(sha256Hex(preregText.replace(current, old)), erratum.parent.sha256);
+  assert.ok(erratum.parent.published.includes(`reproduces preregistration.json byte for byte, sha256 ${erratum.parent.sha256}`));
 });
 
 test('erratum-02 (frozen material): the original preregistration bytes are recoverable from the committed file -- writing back the old analysis.sha256 the erratum names reproduces the parent sha256 it names, and the erratum says so', () => {
