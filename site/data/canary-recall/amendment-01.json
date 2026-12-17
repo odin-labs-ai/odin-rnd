@@ -30,7 +30,7 @@
     "script": "experiments/canary-recall/analyse.mjs",
     "rebind": {
       "from": "7f43c98c9822e356df6340bcdce410eee63ce36f9efd82e55c9d5bba8cfcff71",
-      "to": "3a388db50d70ceecced12a41ee49f72403d99e325a194dabfb41bfd808e215e9"
+      "to": "d66df680b57fe165ac423cbb65eeb687ead762e77dc58dfd9d91ebb1536100dd"
     },
     "changes": [
       {
@@ -39,7 +39,7 @@
       },
       {
         "what": "Every canary must occur in its own planted line",
-        "rule": "Self-validation now also requires each canary's declared value to occur in its planted line, and checks the planted line itself, not only the value, against every class's pattern: the line must match its own class's pattern and no other class's. Presence is not enough: on the line, every match of its own class's pattern must lie inside an occurrence of the declared value, and at least one must, so a value planted where its pattern cannot match is refused even when an unrelated match of the same class sits elsewhere on the line. The recall measurement refuses canaries whose value is missing from their line or whose line holds such an unrelated match, rather than counting them as planted, and credits a canary only by a hit of its own class that starts inside its declared value, not by any hit on its line. The committed canaries.json passes every check unchanged, and on it the recall measurement counts exactly what it counted before, so no canary and no canary pin changes."
+        "rule": "Self-validation now also requires each canary's declared value to occur in its planted line, and checks the planted line itself, not only the value, against every class's pattern: the line must match its own class's pattern and no other class's. Presence is not enough: nothing on the line but the declared value may raise its own class. Every match of its class's pattern on the line, overlapping matches included, and every hit of its class that the gate's own scanner reports on the line, in any of its readings, must lie inside an occurrence of the declared value; a line that holds a NUL character, which the scanner drops, is refused. So a value planted where its pattern cannot match is refused even when an unrelated match of the same class sits elsewhere on the line. The recall measurement refuses canaries whose value is missing from their line or whose line fails this check, rather than counting them as planted. Recall still credits a hit of the class anywhere on the canary's line, as the pre-registration's metric says; this check makes the declared value the only place on the line such a hit can come from. The committed canaries.json passes every check unchanged, so no canary and no canary pin changes."
       },
       {
         "what": "Placements and distinct values",

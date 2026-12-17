@@ -106,24 +106,38 @@ test('plantingProblems refuses a line whose own-class match lies outside the dec
   assert.deepEqual(A.plantingProblems(offSpan()), ['x: line has a home-path match outside its declared value']);
 });
 
-test('selfValidate refuses a declared value its own pattern does not match where it is planted, though the line matches elsewhere', () => {
+test('selfValidate refuses a declared value planted where its pattern cannot match, though the line matches elsewhere', () => {
   const problems = selfValidate(offSpan());
   assert.ok(problems.includes('x: line has a home-path match outside its declared value'), problems.join('\n'));
-  assert.ok(problems.includes('x: its own class\'s pattern does not match the declared value where it is planted'), problems.join('\n'));
 });
 
 test('measureRecall refuses a canary whose line holds an unrelated own-class match, rather than crediting it', () => {
   assert.throws(() => measureRecall(offSpan()), /x: line has a home-path match outside its declared value/);
 });
 
-test('measureRecall credits a canary only by a hit inside its declared value, never by a hit elsewhere on its line', () => {
-  // A loopback hit on a canary's line but outside its declared value: the scanner reads "&#49;27.0.0.1" as
-  // "127.0.0.1", while the raw pattern (which plantingProblems reads) does not, so the planting check lets it through.
-  // (selfValidate would refuse this canary; measureRecall's own credit must not depend on that.)
+test('the planting check reads the line as the scanner does: an own-class hit only a decoded reading sees, outside the value, is refused', () => {
+  // The scanner reads "&#49;27.0.0.1" as "127.0.0.1"; the raw pattern does not. Without this, the hit would earn the
+  // canary recall credit although its declared value raises nothing.
   const doc = { classes: { loopback: [{ id: 'loopback-001', class: 'loopback', value: 'fictional', line: 'fictional, also &#49;27.0.0.1' }] } };
-  assert.deepEqual(A.plantingProblems(doc), []);
-  const result = measureRecall(doc);
-  assert.equal(result.loopback.caught, 0, 'the only loopback hit sits outside the declared value');
+  assert.deepEqual(A.plantingProblems(doc), ['loopback-001: line has a loopback match outside its declared value']);
+  assert.throws(() => measureRecall(doc), /loopback-001: line has a loopback match outside its declared value/);
+});
+
+test('the planting check finds an own-class match that overlaps the declared value and runs past it', () => {
+  // A global scan matches 127.0.0.127 and then resumes after it, so it never sees 127.0.0.1 starting inside the value.
+  const doc = { classes: { loopback: [{ id: 'x', class: 'loopback', value: '127.0.0.127', line: '127.0.0.127.0.0.1' }] } };
+  assert.ok(A.plantingProblems(doc).includes('x: line has a loopback match outside its declared value'));
+});
+
+test('the planting check refuses a NUL in the line: the scanner drops it, so it would read a different line', () => {
+  const doc = { classes: { loopback: [{ id: 'x', class: 'loopback', value: '127.0.0.1', line: 'x\u0000127.0.0.1' }] } };
+  assert.ok(A.plantingProblems(doc).includes('x: line holds a NUL character, which the scanner drops'));
+});
+
+test('an empty value occurs nowhere and is refused promptly by selfValidate', () => {
+  assert.deepEqual(A.valueSpans('x', ''), []);
+  const doc = { classes: { loopback: [{ id: 'x', class: 'loopback', value: '', line: 'x' }] } };
+  assert.ok(selfValidate(doc).includes('x: value and line must both be non-empty text'));
 });
 
 test('valueSpans finds every occurrence, and a value whose second occurrence is the valid placement passes', () => {
