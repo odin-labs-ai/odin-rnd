@@ -344,7 +344,11 @@ test('CLI: a one-byte edit to analyse.mjs itself makes --check (and every other 
 // erratum's own pins and the recoverability of the original preregistration bytes. Finding 7 corrects prose only
 // (results-note.md, and how to read preregistration.json#/analysis/check), so no test asserts it. The
 // 'mutants M4/M5' test above keeps the frozen expectations for a missing recipe: it guards that erratum-02 #5 left
-// them unchanged and passes on both scripts. ---
+// them unchanged and passes on both scripts.
+// erratum-03.json's tests are the cases added to the two 'erratum-02 #6' --runs-dir/--out tests below and the
+// 'erratum-03' test; each fails against the analyse.mjs committed with erratum-02 and passes after it. The two
+// erratum-03 pin tests (the erratum-02 -> erratum-03 chain, and recovering the preregistration erratum-02 pinned)
+// are guards of the erratum's own pins, not discriminating tests. ---
 
 /** A real temporary directory holding a copy of this experiment (no symlink anywhere in its own path). */
 function experimentCopy(prefix, files) {
