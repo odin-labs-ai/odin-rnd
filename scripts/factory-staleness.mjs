@@ -65,9 +65,14 @@ export const RUN_BUDGET_MS = 150000;
 // letter anywhere (records/é) is an ordinary ref, read as written.
 const isToken = v => typeof v === 'string' && v !== '' && !Array.from(v).some(ch => isLineLike(ch));
 const isGitRef = v => typeof v === 'string' && v !== '' && !/[\x00-\x20\x7f]/.test(v);
-const isUnpaddedRef = v => { const cps = Array.from(v); return cps.length > 0 && !isLineLike(cps[0]) && !isLineLike(cps.at(-1)); };
+// Blank means whitespace, control or format only: a visible symbol such as U+2424 (which plain() also
+// neutralizes for markdown) is an ordinary ref character here, never a refusal.
+const isBlankChar = ch => /\s|\p{Cc}|\p{Cf}/u.test(ch);
+const isUnpaddedRef = v => { const cps = Array.from(v); return cps.length > 0 && !isBlankChar(cps[0]) && !isBlankChar(cps.at(-1)); };
 /** Throws unless every entry of a github-pages deployments answer is an object with a positive-integer id
- * and a well-formed sha, and no id repeats ANYWHERE in the answer. Run over the whole list before any
+ * and a well-formed sha, names no environment other than github-pages (the query asks for that one
+ * only, so another contradicts it and is refused, as a non-success lab-kits conclusion is), and no id
+ * repeats ANYWHERE in the answer. Run over the whole list before any
  * statuses read or scan, because both stop at the first success: a check made inside that loop never
  * sees an entry past it (the same id listed again with another sha would go unchecked). */
 function checkDeploymentList(deployments) {
@@ -75,6 +80,7 @@ function checkDeploymentList(deployments) {
   const seen = new Set();
   for (const d of deployments) {
     if (!d || typeof d !== 'object' || !isDeploymentId(d.id) || !isToken(d.sha)) throw new Error('deployments: an entry has no id or sha');
+    if (d.environment !== undefined && d.environment !== 'github-pages') throw new Error(`deployments: id ${d.id} is not a github-pages deployment`);
     if (seen.has(d.id)) throw new Error(`deployments: id ${d.id} is listed twice`);
     seen.add(d.id);
   }
@@ -285,10 +291,13 @@ export function recordPrAgeSignal(prs, now) {
 const newestLabRun = json => {
   if (!Array.isArray(json?.workflow_runs)) throw new Error('lab-kits runs: response has no workflow_runs array');
   const run = json.workflow_runs[0] ?? null;
-  // The live query asks for successes only; an answer that names any other conclusion contradicts it
-  // and is refused, never aged as if it were the last success.
+  // The live query asks for scheduled successes only; an answer that names any other conclusion or
+  // event contradicts it and is refused, never aged as if it were the last scheduled success.
   if (run && typeof run === 'object' && run.conclusion !== undefined && run.conclusion !== 'success') {
     throw new Error('lab-kits runs: the newest run is not a success');
+  }
+  if (run && typeof run === 'object' && run.event !== undefined && run.event !== 'schedule') {
+    throw new Error('lab-kits runs: the newest run is not a scheduled run');
   }
   return run;
 };

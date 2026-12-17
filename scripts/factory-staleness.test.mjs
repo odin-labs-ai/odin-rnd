@@ -747,6 +747,39 @@ test('a same-repo head ref that is blank or padded only in non-ASCII whitespace 
   ]), []);
 });
 
+test('a visible symbol at the end of a same-repo ref (U+2424, which only the markdown renderer neutralizes) is an ordinary ref, not a refusal', () => {
+  assert.deepEqual(normalizeRecordPRs([
+    { number: 14, head: sameRepoHead('feature/show-␤'), created_at: '2020-01-01T00:00:00Z' },
+    { number: 15, head: sameRepoHead('records/x-␤'), created_at: '2020-01-01T00:00:00Z' },
+  ]).map(p => p.number), [15]);
+});
+
+test('an answer that contradicts its own query filter is refused: a non-github-pages deployment, a non-scheduled lab-kits run', async t => {
+  const now = '2026-01-01T04:00:00Z';
+  // A staging success at HEAD would otherwise stand in for a github-pages deployment and read GREEN.
+  const raw = driftRaw({ deployments: [{ id: 1, sha: 'headsha0000000000000000000000000000000', environment: 'staging' }] });
+  assert.throws(() => deployDriftSignal(raw, now), /id 1 is not a github-pages deployment/);
+  assert.equal(deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha: 'headsha0000000000000000000000000000000', environment: 'github-pages' }] }), now).status, 'GREEN');
+  // A fresh manual run would otherwise be aged as the last scheduled success and read GREEN.
+  const { out } = withConsole(t);
+  const copy = mkdtempSync(join(tmpdir(), 'factory-staleness-fixture-'));
+  const dir = mkdtempSync(join(tmpdir(), 'factory-staleness-out-'));
+  t.after(() => { rmSync(copy, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }); });
+  for (const f of ['commit-main.json', 'deployments.json', 'deployment-statuses.json', 'publish-runs.json', 'pulls.json']) {
+    writeFileSync(join(copy, f), readFileSync(join(FIXTURES, 'synthetic-green', f)));
+  }
+  const run = JSON.parse(readFileSync(join(FIXTURES, 'synthetic-green', 'lab-kits-runs.json'), 'utf8')).workflow_runs[0];
+  writeFileSync(join(copy, 'lab-kits-runs.json'), JSON.stringify({ workflow_runs: [{ ...run, event: 'workflow_dispatch' }] }));
+  assert.equal(await main(['--fixture', copy, '--now', '2026-01-02T00:00:00Z', '--out', dir]), 1);
+  const lab = JSON.parse(readFileSync(join(dir, 'staleness.json'), 'utf8')).signals.find(s => s.id === 'lab-run-age');
+  assert.equal(lab.status, 'RED');
+  assert.match(lab.evidence.error, /the newest run is not a scheduled run/);
+  // The same run with event "schedule" still computes.
+  writeFileSync(join(copy, 'lab-kits-runs.json'), JSON.stringify({ workflow_runs: [{ ...run, event: 'schedule' }] }));
+  assert.equal(await main(['--fixture', copy, '--now', '2026-01-02T00:00:00Z', '--out', dir]), 0);
+  assert.deepEqual(out, []);
+});
+
 test('evidence dated after the clock beyond the 5-minute skew allowance is RED/unreadable in every signal, never a negative GREEN age', async t => {
   const { out } = withConsole(t);
   const dir = mkdtempSync(join(tmpdir(), 'factory-staleness-out-'));
