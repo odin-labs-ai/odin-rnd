@@ -19,7 +19,7 @@
     "what": "The results object below is the --score output with exactly the changes listed here; every number, verdict, predicate and public entry id is unchanged.",
     "changes": [
       "H2: every list of entry ids that names an entry from the private repository becomes {publicEntries, privateRepositoryEntries}: the public entries in their original order, and a count of the private ones. Lists with no private entry are unchanged.",
-      "H2: every cluster id keeps only its number (C01 to C12); the suffix named internal review rows. The cluster contents are in the preregistration record.",
+      "H2: every cluster id keeps only its number (C01 to C12); the suffix named internal review rows. The preregistration record gives each cluster's size and a description, not its list of entries.",
       "descriptiveGateAppendix: the per-subject S4 outputs (41 subjects, all from public odin-rnd pull requests, named by opaque ids) and the per-subject gate-flag lists are replaced by their counts; the four baseline run anchors by their count and dates; the frozen rows are unchanged. resultsDir (a local path) is removed.",
       "safetyFlags: rule, notACompleteDetector and residuals are paraphrased with engines named by role and paths named by what they are. attempts, byStage, byRole and bySubjectGroup are unchanged (all empty)."
     ]
@@ -94,6 +94,12 @@
   "corrections": {
     "why": "A review of the edition first proposed for review in odin-rnd pull request #394 (head 4d654dcd) found claims this record did not support and numbers the plan requires that were missing. Each correction below states what that edition said; wording proposed and withdrawn during the review itself is not listed. results, the scoring output, is unchanged.",
     "entries": [
+      {
+        "date": "2026-12-17",
+        "field": "publicEdition.changes[1]",
+        "before": "H2: every cluster id keeps only its number (C01 to C12); the suffix named internal review rows. The cluster contents are in the preregistration record.",
+        "why": "The preregistration record gives cluster sizes and descriptions, not their entry lists."
+      },
       {
         "date": "2026-12-17",
         "field": "spend.capReachedScope",
@@ -616,6 +622,11 @@
     },
     "plannedAnalyses": [
       {
+        "analysis": "the H2 decision on the primary set under both catch rules, and their combination",
+        "status": "reported",
+        "where": "results.H2"
+      },
+      {
         "analysis": "the finder x replay-stage table (first in the results order)",
         "status": "reported",
         "where": "results.finderTable"
@@ -742,7 +753,7 @@
       }
     ],
     "plannedAnalysesScope": "The plan's analysis list, its scoring sections (agreement, false positives, the secondary mechanical oracle, the human subsample), the H2 secondary set and repeat rules, and the H3 sensitivities. The robustness row covers the plan's robustness list as one item.",
-    "plannedAnalysesWhy": "The --score command, written and hashed before the run, implements the decision analyses (H2, H3 and the all-items sensitivity), the finder table, missing repeats, the gate appendix and the safety flags. The other planned analyses were never implemented. They are not computed here because writing that code now, with the outcome known, would be new analysis after the data.",
+    "plannedAnalysesWhy": "The --score command, first hashed before the run and revised during it by amendments 11 and 13 (S3 status built from its one call; the latest final record read per call and rater batch), neither of which changed a scoring rule, implements the decision analyses (H2, H3 and the all-items sensitivity), the finder table, missing repeats, the gate appendix and the safety flags. The other planned analyses were never implemented. They are not computed here because writing that code now, with the outcome known, would be new analysis after the data.",
     "reportingCompleteness": "INCOMPLETE. This publication does not meet the plan's registered reporting requirements: the analyses marked omitted are missing, the human subsample is NOT-DONE, and the note states the verdicts before the finder, replication and leave-own-finds-out tables, against the frozen results order."
   },
   "results": {

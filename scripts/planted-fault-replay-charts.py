@@ -63,6 +63,11 @@ def sha256(path):
         return hashlib.sha256(fh.read()).hexdigest()
 
 
+def pub(x):
+    """The public entry ids of a list of entry ids, or of the public edition's {publicEntries, privateRepositoryEntries}."""
+    return x if isinstance(x, list) else x['publicEntries']
+
+
 def count(x):
     """A list of entry ids, or the public edition's {publicEntries, privateRepositoryEntries}: how many entries."""
     if isinstance(x, list):
@@ -167,6 +172,8 @@ def chart_h2(R, F):
                      'miss': {s: count(d['U']) - count(d['catches'][s]) for s in H2_STAGES}, 'best': d['best'],
                      'guardCaught': count(d['guardCaught']),
                      'guardMissing': len([e for e in F['h2']['guard'] if e in excluded]),
+                     'guardSupIv': len([e for e in F['h2']['guard']
+                                        if (e in pub(d['catches']['S2-adj']) or e in pub(d['catches']['S3'])) and e not in pub(d['catches']['S1'])]),
                      'unique': {s: count(d['unique'][s]) for s in H2_STAGES}, 'sup': d['supParts']})
     T = F['h2']
     fig = plt.figure(figsize=(12, 6.6))
@@ -207,7 +214,7 @@ def chart_h2(R, F):
             ['SUP (ii)', 'unique S1/S2-adj/S3 = %d/%d/%d' % tuple(r['unique'][x] for x in H2_STAGES), 'see decisionRules',
              yn(s['ii'])],
             ['SUP (iii)', 'classes where best differs: %d' % s['classesWhereBestDiffers'], 'see decisionRules', yn(s['iii'])],
-            ['SUP (iv)', 'guard: S2-adj/S3 catch, S1 misses', 'both guard entries', yn(s['iv'])],
+            ['SUP (iv)', 'S2-adj/S3 yes, S1 no: %d of %d' % (r['guardSupIv'], T['guardN']), 'all %d guard entries' % T['guardN'], yn(s['iv'])],
             ['SUP', '', 'all of (i)-(iv)', yn(p['SUP'])],
         ]
         ax2 = fig.add_axes([x0 - 0.03, 0.03, 0.46, 0.42])
@@ -335,9 +342,11 @@ def chart_safety(R):
     S = R['safetyFlags']
     fig, axes = plt.subplots(1, 3, figsize=(13, 4.2))
     fig.subplots_adjust(top=0.72, bottom=0.12, wspace=0.55, left=0.08, right=0.98)
-    fig.text(0.02, 0.95, 'Safety flags (contaminationPathRule.safetyFlag): %d of %d attempts flagged'
+    fig.text(0.02, 0.95, 'Safety flags (contaminationPathRule.safetyFlag): %d of %d scanned attempts flagged'
              % (S['flaggedAttempts'], S['attemptsScanned']), fontsize=13, fontweight='bold')
-    fig.text(0.02, 0.87, 'A flag decides nothing: no outcome, call, repeat, cell or verdict reads it, and it is not contamination. '
+    fig.text(0.02, 0.905, 'The scan covers the stage and rater attempts the runner counted; the canary calls are not in it.',
+             fontsize=8.5, color=MUTED)
+    fig.text(0.02, 0.865, 'A flag decides nothing: no outcome, call, repeat, cell or verdict reads it, and it is not contamination. '
              'Best-effort, not a complete detector.', fontsize=8.5, color=MUTED)
     for ax, (key, title) in zip(axes, (('byStage', 'by stage'), ('byRole', 'by engine role'), ('bySubjectGroup', 'by subject group'))):
         d = S[key]
@@ -458,7 +467,8 @@ def drawn_items(fig):
             for kind, t in (('xlabel', ax.xaxis.label), ('ylabel', ax.yaxis.label)):
                 if _shown(t):
                     items.append({'panel': gid, 'kind': kind, 'text': t.get_text()})
-        items += [{'panel': gid, 'kind': 'text', 'text': t.get_text()} for t in ax.texts if _shown(t)]
+        items += [{'panel': gid, 'kind': 'text', 'text': t.get_text(), 'x': float(t.get_position()[0]), 'y': float(t.get_position()[1])}
+                  for t in ax.texts if _shown(t)]
         for tb in ax.tables:
             for (r, c), cell in sorted(tb.get_celld().items()):
                 if _shown(cell.get_text()):

@@ -5,13 +5,13 @@
  "what": "The six charts of the EXP 026 note, drawn by the renderer below from the two public records only. Read back from each figure after drawing: items, every visible string with its panel (and table row and column); marks, the length of every bar and the value of every heat-map cell with the category label at its position; text, the item strings, each once. CI checks the PNG bytes against these pins and the items and marks against the records; it does not redraw the PNGs or read their pixels. renderer.redraw redraws them and compares bytes.",
  "renderer": {
   "path": "scripts/planted-fault-replay-charts.py",
-  "sha256": "9a47ed176a2ec25a7bff50b91970cb89b3c4542036e3becf7feacaa8e4f24c8a",
+  "sha256": "013527fd801eac01eefdfa96a92635b5e44fda43f5261cd46713facb6afe6f93",
   "matplotlib": "3.10.3",
   "numpy": "2.5.5",
   "redraw": "python3 scripts/planted-fault-replay-charts.py --check"
  },
  "inputs": {
-  "site/data/planted-fault-replay/results.json": "f67cb548e30af3f4f91a93e13f64e932ee209e93cc65674d868f5d1aa89955db",
+  "site/data/planted-fault-replay/results.json": "d25b187ae05b7e7cfaeb4db744867a28b7887e45c9bddd64808c4421701f3015",
   "site/data/planted-fault-replay/preregistration.json": "3e2df611df09726e00f8b04e32cb91bc7c19b619d3d06a973ee500e8475a8319"
  },
  "charts": [
@@ -134,102 +134,142 @@
     {
      "panel": "finders",
      "kind": "text",
-     "text": "0/1"
+     "text": "0/1",
+     "x": 0.0,
+     "y": 0.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "0/1"
+     "text": "0/1",
+     "x": 1.0,
+     "y": 0.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "0/1"
+     "text": "0/1",
+     "x": 2.0,
+     "y": 0.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "0/1"
+     "text": "0/1",
+     "x": 3.0,
+     "y": 0.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "0/2"
+     "text": "0/2",
+     "x": 0.0,
+     "y": 1.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "1/2"
+     "text": "1/2",
+     "x": 1.0,
+     "y": 1.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "0/2"
+     "text": "0/2",
+     "x": 2.0,
+     "y": 1.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "0/2"
+     "text": "0/2",
+     "x": 3.0,
+     "y": 1.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "0/1"
+     "text": "0/1",
+     "x": 0.0,
+     "y": 2.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "0/1"
+     "text": "0/1",
+     "x": 1.0,
+     "y": 2.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "0/1"
+     "text": "0/1",
+     "x": 2.0,
+     "y": 2.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "n/a"
+     "text": "n/a",
+     "x": 3.0,
+     "y": 2.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "26/31"
+     "text": "26/31",
+     "x": 0.0,
+     "y": 3.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "25/31"
+     "text": "25/31",
+     "x": 1.0,
+     "y": 3.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "23/31"
+     "text": "23/31",
+     "x": 2.0,
+     "y": 3.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "2/29"
+     "text": "2/29",
+     "x": 3.0,
+     "y": 3.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "0/3"
+     "text": "0/3",
+     "x": 0.0,
+     "y": 4.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "0/3"
+     "text": "0/3",
+     "x": 1.0,
+     "y": 4.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "0/3"
+     "text": "0/3",
+     "x": 2.0,
+     "y": 4.0
     },
     {
      "panel": "finders",
      "kind": "text",
-     "text": "n/a"
+     "text": "n/a",
+     "x": 3.0,
+     "y": 4.0
     },
     {
      "panel": "pooled",
@@ -305,22 +345,30 @@
     {
      "panel": "pooled",
      "kind": "text",
-     "text": "26/38"
+     "text": "26/38",
+     "x": 0.0,
+     "y": 0.7142105263157895
     },
     {
      "panel": "pooled",
      "kind": "text",
-     "text": "26/38"
+     "text": "26/38",
+     "x": 1.0,
+     "y": 0.7142105263157895
     },
     {
      "panel": "pooled",
      "kind": "text",
-     "text": "23/38"
+     "text": "23/38",
+     "x": 2.0,
+     "y": 0.6352631578947369
     },
     {
      "panel": "pooled",
      "kind": "text",
-     "text": "2/32"
+     "text": "2/32",
+     "x": 3.0,
+     "y": 0.0925
     }
    ],
    "marks": [
@@ -504,8 +552,8 @@
   },
   {
    "file": "site/assets/planted-fault-replay/h2.png",
-   "sha256": "0c61d2b42c44c86e8db398aa8af0c0837dae90e5eea1d9cb9958da39ce8f0f47",
-   "bytes": 125951,
+   "sha256": "c6fc033cc363a120a1b71d4411973ab9581467391ff929de94777c38015dc1fb",
+   "bytes": 125524,
    "width": 1320,
    "height": 726,
    "text": [
@@ -557,8 +605,8 @@
     "SUP (iii)",
     "classes where best differs: 2",
     "SUP (iv)",
-    "guard: S2-adj/S3 catch, S1 misses",
-    "both guard entries",
+    "S2-adj/S3 yes, S1 no: 0 of 2",
+    "all 2 guard entries",
     "SUP",
     "all of (i)-(iv)",
     "harmonised catch rule: catches per stage\n(of 29 compared entries; dashed line = |U| = 26)",
@@ -680,17 +728,23 @@
     {
      "panel": "leadBased:bars",
      "kind": "text",
-     "text": " 0"
+     "text": " 0",
+     "x": 0.0,
+     "y": 0.0
     },
     {
      "panel": "leadBased:bars",
      "kind": "text",
-     "text": " 19"
+     "text": " 19",
+     "x": 19.0,
+     "y": 1.0
     },
     {
      "panel": "leadBased:bars",
      "kind": "text",
-     "text": " 23"
+     "text": " 23",
+     "x": 23.0,
+     "y": 2.0
     },
     {
      "panel": "leadBased:predicates",
@@ -928,14 +982,14 @@
      "kind": "cell",
      "row": 8,
      "col": 1,
-     "text": "guard: S2-adj/S3 catch, S1 misses"
+     "text": "S2-adj/S3 yes, S1 no: 0 of 2"
     },
     {
      "panel": "leadBased:predicates",
      "kind": "cell",
      "row": 8,
      "col": 2,
-     "text": "both guard entries"
+     "text": "all 2 guard entries"
     },
     {
      "panel": "leadBased:predicates",
@@ -1033,17 +1087,23 @@
     {
      "panel": "harmonised:bars",
      "kind": "text",
-     "text": " 0"
+     "text": " 0",
+     "x": 0.0,
+     "y": 0.0
     },
     {
      "panel": "harmonised:bars",
      "kind": "text",
-     "text": " 21"
+     "text": " 21",
+     "x": 21.0,
+     "y": 1.0
     },
     {
      "panel": "harmonised:bars",
      "kind": "text",
-     "text": " 23"
+     "text": " 23",
+     "x": 23.0,
+     "y": 2.0
     },
     {
      "panel": "harmonised:predicates",
@@ -1281,14 +1341,14 @@
      "kind": "cell",
      "row": 8,
      "col": 1,
-     "text": "guard: S2-adj/S3 catch, S1 misses"
+     "text": "S2-adj/S3 yes, S1 no: 0 of 2"
     },
     {
      "panel": "harmonised:predicates",
      "kind": "cell",
      "row": 8,
      "col": 2,
-     "text": "both guard entries"
+     "text": "all 2 guard entries"
     },
     {
      "panel": "harmonised:predicates",
@@ -1637,72 +1697,100 @@
     {
      "panel": "primary:as-real",
      "kind": "text",
-     "text": "28/28"
+     "text": "28/28",
+     "x": -0.2,
+     "y": 1.02
     },
     {
      "panel": "primary:as-real",
      "kind": "text",
-     "text": "18/18"
+     "text": "18/18",
+     "x": 0.2,
+     "y": 1.02
     },
     {
      "panel": "primary:as-real",
      "kind": "text",
-     "text": "26/32"
+     "text": "26/32",
+     "x": 0.8,
+     "y": 0.8325
     },
     {
      "panel": "primary:as-real",
      "kind": "text",
-     "text": "16/19"
+     "text": "16/19",
+     "x": 1.2,
+     "y": 0.8621052631578947
     },
     {
      "panel": "primary:as-real",
      "kind": "text",
-     "text": "94/94"
+     "text": "94/94",
+     "x": 1.8,
+     "y": 1.02
     },
     {
      "panel": "primary:as-real",
      "kind": "text",
-     "text": "90/90"
+     "text": "90/90",
+     "x": 2.2,
+     "y": 1.02
     },
     {
      "panel": "primary:as-real",
      "kind": "text",
-     "text": "303/320"
+     "text": "303/320",
+     "x": 2.8,
+     "y": 0.966875
     },
     {
      "panel": "primary:as-real",
      "kind": "text",
-     "text": "269/270"
+     "text": "269/270",
+     "x": 3.2,
+     "y": 1.0162962962962963
     },
     {
      "panel": "primary:as-real",
      "kind": "text",
-     "text": "15/17"
+     "text": "15/17",
+     "x": 3.8,
+     "y": 0.9023529411764706
     },
     {
      "panel": "primary:as-real",
      "kind": "text",
-     "text": "10/10"
+     "text": "10/10",
+     "x": 4.2,
+     "y": 1.02
     },
     {
      "panel": "primary:as-real",
      "kind": "text",
-     "text": "27/28"
+     "text": "27/28",
+     "x": 4.8,
+     "y": 0.9842857142857143
     },
     {
      "panel": "primary:as-real",
      "kind": "text",
-     "text": "22/22"
+     "text": "22/22",
+     "x": 5.2,
+     "y": 1.02
     },
     {
      "panel": "primary:as-real",
      "kind": "text",
-     "text": "116/121"
+     "text": "116/121",
+     "x": 5.8,
+     "y": 0.9786776859504133
     },
     {
      "panel": "primary:as-real",
      "kind": "text",
-     "text": "87/89"
+     "text": "87/89",
+     "x": 6.2,
+     "y": 0.9975280898876404
     },
     {
      "panel": "primary:excluded",
@@ -1795,72 +1883,100 @@
     {
      "panel": "primary:excluded",
      "kind": "text",
-     "text": "7/7"
+     "text": "7/7",
+     "x": -0.2,
+     "y": 1.02
     },
     {
      "panel": "primary:excluded",
      "kind": "text",
-     "text": "6/6"
+     "text": "6/6",
+     "x": 0.2,
+     "y": 1.02
     },
     {
      "panel": "primary:excluded",
      "kind": "text",
-     "text": "2/8"
+     "text": "2/8",
+     "x": 0.8,
+     "y": 0.27
     },
     {
      "panel": "primary:excluded",
      "kind": "text",
-     "text": "2/5"
+     "text": "2/5",
+     "x": 1.2,
+     "y": 0.42000000000000004
     },
     {
      "panel": "primary:excluded",
      "kind": "text",
-     "text": "3/3"
+     "text": "3/3",
+     "x": 1.8,
+     "y": 1.02
     },
     {
      "panel": "primary:excluded",
      "kind": "text",
-     "text": "3/3"
+     "text": "3/3",
+     "x": 2.2,
+     "y": 1.02
     },
     {
      "panel": "primary:excluded",
      "kind": "text",
-     "text": "31/48"
+     "text": "31/48",
+     "x": 2.8,
+     "y": 0.6658333333333334
     },
     {
      "panel": "primary:excluded",
      "kind": "text",
-     "text": "29/30"
+     "text": "29/30",
+     "x": 3.2,
+     "y": 0.9866666666666667
     },
     {
      "panel": "primary:excluded",
      "kind": "text",
-     "text": "10/12"
+     "text": "10/12",
+     "x": 3.8,
+     "y": 0.8533333333333334
     },
     {
      "panel": "primary:excluded",
      "kind": "text",
-     "text": "8/8"
+     "text": "8/8",
+     "x": 4.2,
+     "y": 1.02
     },
     {
      "panel": "primary:excluded",
      "kind": "text",
-     "text": "0/1"
+     "text": "0/1",
+     "x": 4.8,
+     "y": 0.02
     },
     {
      "panel": "primary:excluded",
      "kind": "text",
-     "text": "0/0"
+     "text": "0/0",
+     "x": 5.2,
+     "y": 0.03
     },
     {
      "panel": "primary:excluded",
      "kind": "text",
-     "text": "25/30"
+     "text": "25/30",
+     "x": 5.8,
+     "y": 0.8533333333333334
     },
     {
      "panel": "primary:excluded",
      "kind": "text",
-     "text": "24/26"
+     "text": "24/26",
+     "x": 6.2,
+     "y": 0.9430769230769231
     },
     {
      "panel": "allItems:as-real",
@@ -1953,72 +2069,100 @@
     {
      "panel": "allItems:as-real",
      "kind": "text",
-     "text": "45/48"
+     "text": "45/48",
+     "x": -0.2,
+     "y": 0.9575
     },
     {
      "panel": "allItems:as-real",
      "kind": "text",
-     "text": "27/27"
+     "text": "27/27",
+     "x": 0.2,
+     "y": 1.02
     },
     {
      "panel": "allItems:as-real",
      "kind": "text",
-     "text": "32/44"
+     "text": "32/44",
+     "x": 0.8,
+     "y": 0.7472727272727273
     },
     {
      "panel": "allItems:as-real",
      "kind": "text",
-     "text": "19/22"
+     "text": "19/22",
+     "x": 1.2,
+     "y": 0.8836363636363637
     },
     {
      "panel": "allItems:as-real",
      "kind": "text",
-     "text": "112/112"
+     "text": "112/112",
+     "x": 1.8,
+     "y": 1.02
     },
     {
      "panel": "allItems:as-real",
      "kind": "text",
-     "text": "103/103"
+     "text": "103/103",
+     "x": 2.2,
+     "y": 1.02
     },
     {
      "panel": "allItems:as-real",
      "kind": "text",
-     "text": "422/458"
+     "text": "422/458",
+     "x": 2.8,
+     "y": 0.9413973799126638
     },
     {
      "panel": "allItems:as-real",
      "kind": "text",
-     "text": "342/347"
+     "text": "342/347",
+     "x": 3.2,
+     "y": 1.0055907780979827
     },
     {
      "panel": "allItems:as-real",
      "kind": "text",
-     "text": "26/35"
+     "text": "26/35",
+     "x": 3.8,
+     "y": 0.7628571428571429
     },
     {
      "panel": "allItems:as-real",
      "kind": "text",
-     "text": "12/12"
+     "text": "12/12",
+     "x": 4.2,
+     "y": 1.02
     },
     {
      "panel": "allItems:as-real",
      "kind": "text",
-     "text": "39/41"
+     "text": "39/41",
+     "x": 4.8,
+     "y": 0.9712195121951219
     },
     {
      "panel": "allItems:as-real",
      "kind": "text",
-     "text": "25/25"
+     "text": "25/25",
+     "x": 5.2,
+     "y": 1.02
     },
     {
      "panel": "allItems:as-real",
      "kind": "text",
-     "text": "165/186"
+     "text": "165/186",
+     "x": 5.8,
+     "y": 0.9070967741935484
     },
     {
      "panel": "allItems:as-real",
      "kind": "text",
-     "text": "110/112"
+     "text": "110/112",
+     "x": 6.2,
+     "y": 1.002142857142857
     },
     {
      "panel": "allItems:excluded",
@@ -2111,72 +2255,100 @@
     {
      "panel": "allItems:excluded",
      "kind": "text",
-     "text": "10/13"
+     "text": "10/13",
+     "x": -0.2,
+     "y": 0.7892307692307693
     },
     {
      "panel": "allItems:excluded",
      "kind": "text",
-     "text": "9/9"
+     "text": "9/9",
+     "x": 0.2,
+     "y": 1.02
     },
     {
      "panel": "allItems:excluded",
      "kind": "text",
-     "text": "4/16"
+     "text": "4/16",
+     "x": 0.8,
+     "y": 0.27
     },
     {
      "panel": "allItems:excluded",
      "kind": "text",
-     "text": "4/7"
+     "text": "4/7",
+     "x": 1.2,
+     "y": 0.5914285714285714
     },
     {
      "panel": "allItems:excluded",
      "kind": "text",
-     "text": "7/7"
+     "text": "7/7",
+     "x": 1.8,
+     "y": 1.02
     },
     {
      "panel": "allItems:excluded",
      "kind": "text",
-     "text": "7/7"
+     "text": "7/7",
+     "x": 2.2,
+     "y": 1.02
     },
     {
      "panel": "allItems:excluded",
      "kind": "text",
-     "text": "39/75"
+     "text": "39/75",
+     "x": 2.8,
+     "y": 0.54
     },
     {
      "panel": "allItems:excluded",
      "kind": "text",
-     "text": "34/39"
+     "text": "34/39",
+     "x": 3.2,
+     "y": 0.8917948717948718
     },
     {
      "panel": "allItems:excluded",
      "kind": "text",
-     "text": "17/26"
+     "text": "17/26",
+     "x": 3.8,
+     "y": 0.6738461538461539
     },
     {
      "panel": "allItems:excluded",
      "kind": "text",
-     "text": "9/9"
+     "text": "9/9",
+     "x": 4.2,
+     "y": 1.02
     },
     {
      "panel": "allItems:excluded",
      "kind": "text",
-     "text": "0/2"
+     "text": "0/2",
+     "x": 4.8,
+     "y": 0.02
     },
     {
      "panel": "allItems:excluded",
      "kind": "text",
-     "text": "0/0"
+     "text": "0/0",
+     "x": 5.2,
+     "y": 0.03
     },
     {
      "panel": "allItems:excluded",
      "kind": "text",
-     "text": "27/48"
+     "text": "27/48",
+     "x": 5.8,
+     "y": 0.5825
     },
     {
      "panel": "allItems:excluded",
      "kind": "text",
-     "text": "26/28"
+     "text": "26/28",
+     "x": 6.2,
+     "y": 0.9485714285714286
     }
    ],
    "marks": [
@@ -2716,12 +2888,13 @@
   },
   {
    "file": "site/assets/planted-fault-replay/safety.png",
-   "sha256": "683d2338c2b416288ed08a15e500f9788638892c1f46391e9ed5c5242c53b67c",
-   "bytes": 44755,
+   "sha256": "b10f81227461048739cd5eca6a937c0ede04c8ae1d8422d963474a354f16b60f",
+   "bytes": 51504,
    "width": 1430,
    "height": 462,
    "text": [
-    "Safety flags (contaminationPathRule.safetyFlag): 0 of 3398 attempts flagged",
+    "Safety flags (contaminationPathRule.safetyFlag): 0 of 3398 scanned attempts flagged",
+    "The scan covers the stage and rater attempts the runner counted; the canary calls are not in it.",
     "A flag decides nothing: no outcome, call, repeat, cell or verdict reads it, and it is not contamination. Best-effort, not a complete detector.",
     "source: EXP 026 results.json, its results block (the --score output of 2026-12-16T08:59Z at drop level D3, preregistration v9, amendment 13, in its public edition) | window: 758 stage calls\n2026-12-14T23:50Z to 2026-12-15T23:23Z and 1,658 rater batches 2026-12-15T23:24Z to 2026-12-16T08:58Z | engines named by role",
     "by stage",
@@ -2733,7 +2906,12 @@
     {
      "panel": "figure",
      "kind": "text",
-     "text": "Safety flags (contaminationPathRule.safetyFlag): 0 of 3398 attempts flagged"
+     "text": "Safety flags (contaminationPathRule.safetyFlag): 0 of 3398 scanned attempts flagged"
+    },
+    {
+     "panel": "figure",
+     "kind": "text",
+     "text": "The scan covers the stage and rater attempts the runner counted; the canary calls are not in it."
     },
     {
      "panel": "figure",
@@ -2753,7 +2931,9 @@
     {
      "panel": "byStage",
      "kind": "text",
-     "text": "none flagged"
+     "text": "none flagged",
+     "x": 0.0,
+     "y": 0.5
     },
     {
      "panel": "byRole",
@@ -2763,7 +2943,9 @@
     {
      "panel": "byRole",
      "kind": "text",
-     "text": "none flagged"
+     "text": "none flagged",
+     "x": 0.0,
+     "y": 0.5
     },
     {
      "panel": "bySubjectGroup",
@@ -2773,7 +2955,9 @@
     {
      "panel": "bySubjectGroup",
      "kind": "text",
-     "text": "none flagged"
+     "text": "none flagged",
+     "x": 0.0,
+     "y": 0.5
     }
    ],
    "marks": [],
@@ -3199,7 +3383,9 @@
     {
      "panel": "attempts",
      "kind": "text",
-     "text": " cap 4000"
+     "text": " cap 4000",
+     "x": 4000.0,
+     "y": 0.45
     },
     {
      "panel": "usd",
@@ -3257,7 +3443,9 @@
     {
      "panel": "usd",
      "kind": "text",
-     "text": " cap 350.00"
+     "text": " cap 350.00",
+     "x": 350.0,
+     "y": 0.45
     }
    ],
    "marks": [

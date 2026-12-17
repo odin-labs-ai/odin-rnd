@@ -109,7 +109,7 @@ test('the note states the spend, the safety flags and the missing repeats as the
   const n = x => x.toLocaleString('en-US');
   assert.ok(noteHas(`The runner's own cap check counted ${n(results.spend.attempts)} of ${n(results.spend.attemptCap)} attempts and USD ${results.spend.usd.toFixed(2)} of ${results.spend.usdCap} (runner-only spend);`));
   assert.equal(results.spend.passes.reduce((t, p) => t + p.attemptsThisPass, 0), results.spend.attempts);
-  assert.ok(noteHas(`raised on ${R.safetyFlags.flaggedAttempts} of ${n(R.safetyFlags.attemptsScanned)} attempts`));
+  assert.ok(noteHas(`raised on ${R.safetyFlags.flaggedAttempts} of the ${n(R.safetyFlags.attemptsScanned)} stage and rater attempts it scanned`));
   assert.deepEqual(R.missingRepeats, {});
   assert.ok(noteHas('No repeat ended MISSING.'));
 });
@@ -422,7 +422,7 @@ test('review 3: invariance is claimed for the primary verdicts only, execution o
   assert.match(why, /counted a quota refusal as a failed attempt and had no way to recover a call whose every attempt was refused/);
 });
 
-test('pre-review: every quantitative sentence, sensitivity narrative, recall triple, canary sum and cross-record hash is bound to its record', () => {
+test('pre-review: named quantitative sentences, the sensitivity narratives, recall triples, canary sums and cross-record hashes are checked against the records', () => {
   const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
   const H = R.H2.perCatchRule, lead = H.leadBased.diagnostics, harm = H.harmonised.diagnostics;
   assert.equal(count(lead.catches.S3) + count(harm.catches.S3), 0, 'S3 caught nothing, so "unique" is S1 against S2-adj');
@@ -471,6 +471,7 @@ test('pre-review: every quantitative sentence, sensitivity narrative, recall tri
   const unr = Object.values(can.byEngine).reduce((t, b) => t + b.usdRecordedUnrounded, 0);
   assert.equal(Math.round(unr * 100) / 100, can.usdRecorded);
   assert.equal(Object.values(can.byEngine).reduce((t, b) => t + b.attempts, 0), can.attempts);
+  assert.equal(results.postReviewAdditions.capReconciliation.quotaRefusalsRecordedApart.usd, 0, 'the refusals recorded apart cost nothing');
   assert.equal(Math.round((results.spend.usdUnrounded + can.usdRecordedUnrounded) * 100) / 100, results.postReviewAdditions.capReconciliation.total.usd.recorded);
   // cross-record commitments
   const plan = json('preregistration');
@@ -487,7 +488,7 @@ test('pre-review: every quantitative sentence, sensitivity narrative, recall tri
   assert.equal(new Set(Object.values(chain)).size, 9, 'nine distinct private versions');
 });
 
-test('pre-review 2: matcher, guard, caps, recall, labels, inventory and chronology are bound exactly', () => {
+test('pre-review 2: the matcher, guard evidence, caps, recall, resolved labels, analysis inventory and chronology are checked against the records', () => {
   for (const [text, want] of [['failed on 38,000 subjects', 'failed on 38,'], ['the run made 2,424,000', 'the run made 2,424,'], ['is 260;', 'is 26'], ['of 410', 'of 41'], ['m=37,000', 'm=37'], ['0.150', '0.15']]) {
     assert.equal(within(text, want), false, `${JSON.stringify(want)} must not be found in ${JSON.stringify(text)}`);
   }
@@ -514,7 +515,9 @@ test('pre-review 2: matcher, guard, caps, recall, labels, inventory and chronolo
     for (const pool of ['primary', 'allItems']) {
       const r = x.h3Recall[pool];
       assert.ok(r.adjudicatedCaught <= r.rawCaught && r.rawCaught <= r.denominator && r.denominator <= reach, `${name} ${pool}: ${JSON.stringify(r)}`);
-      assert.equal(r.denominator, reach - x.entriesWithAMissingCell, `${name} ${pool}: the denominator loses exactly the faults with a MISSING cell`);
+      for (const v of [r.denominator, r.rawCaught, r.adjudicatedCaught]) assert.ok(Number.isInteger(v) && v >= 0, `${name} ${pool}: whole counts`);
+      assert.equal(x.missingCellsByView['S2-raw'] ?? 0, x.missingCellsByView['S2-adj'] ?? 0, `${name}: S2-raw and S2-adj are MISSING together`);
+      assert.equal(r.denominator, reach - (x.missingCellsByView['S2-raw'] ?? 0), `${name} ${pool}: the denominator loses exactly the faults whose S2 cells are MISSING`);
       if (/RPRQ|Any/.test(name)) assert.deepEqual([r.rawCaught, r.adjudicatedCaught], [0, 0], `${name} ${pool}: no catch without the rater make-up`);
     }
   }
@@ -532,7 +535,9 @@ test('pre-review 2: matcher, guard, caps, recall, labels, inventory and chronolo
   }
   // the planned-analysis inventory, exactly
   const inv = add.plannedAnalyses;
-  assert.equal(inv.length, 29);
+  assert.equal(inv.length, 30);
+  const status = name => inv.find(a => a.analysis.startsWith(name))?.status;
+  for (const [name, st] of [['the H2 decision', 'reported'], ['H3 per engine', 'omitted'], ['H3 pooled recall counts', 'reported after publication'], ['the leave-own-finds-out table', 'reported after publication, regrouped from the finder table'], ['95% cluster bootstrap', 'omitted']]) assert.equal(status(name), st, name);
   assert.equal(new Set(inv.map(a => a.analysis)).size, inv.length);
   assert.ok(inv.some(a => /rater self-preference/.test(a.analysis) && a.status === 'omitted'));
   for (const a of inv) {
@@ -555,5 +560,7 @@ test('pre-review 2: matcher, guard, caps, recall, labels, inventory and chronolo
   assert.ok(noteHas(`${plan.corpus.defectsByRepository.privateRepository} from a private repository)`));
   // the 58 calls and 429 batches, against the attempt ledgers' counts
   assert.equal(results.spend.quotaRefusals.stage, 2 * 58); assert.equal(results.spend.quotaRefusals.rater, 2 * 429);
-  for (const [text, n] of [[json('amendment-12').why, 58], [json('amendment-13').why, 429]]) assert.ok(within(text, `${n}`), `${n} in the amendment`);
+  assert.ok(within(json('amendment-12').why, 'without them those 58 calls are MISSING') && within(json('amendment-12').why, 'the 58 refused calls were re-made'));
+  assert.ok(within(json('amendment-13').why, 'Without R-P and R-Q, 429 R3 batches would have no R3 label'));
+  assert.ok(within(json('amendment-13').outage, 'R3 105 completed and 429 refused, each refused twice (858 attempts, USD 0)'));
 });

@@ -652,7 +652,7 @@
         {
           "quote": "Both hypotheses came out inconclusive"
         },
-        ", whether or not the completion-rule changes we made after outputs existed are counted."
+        ", and rescoring without the completion-rule changes made after outputs existed leaves the primary verdicts inconclusive."
       ],
       "found": [
         [

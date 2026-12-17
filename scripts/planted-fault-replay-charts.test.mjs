@@ -25,6 +25,7 @@ const R = results.results;
 const note = readFileSync(NOTE, 'utf8');
 const chart = name => M.charts.find(c => c.file === `${ASSETS}/${name}`);
 const count = list => (Array.isArray(list) ? list.length : list.publicEntries.length + list.privateRepositoryEntries);
+const pubs = list => (Array.isArray(list) ? list : list.publicEntries);
 const ws = s => String(s).replace(/\s+/g, ' ').trim();
 const STAGES = ['S1', 'S2-adj', 'S3'];
 const VIEWS = ['S1', 'S2-raw', 'S2-adj', 'S3'];
@@ -92,13 +93,13 @@ function expected(name) {
     put('finders', 'xtick', ...VIEWS); put('finders', 'ytick', ...finders);
     for (const f of finders) for (const v of VIEWS) {
       const c = ft[f][v];
-      put('finders', 'text', c.applicable || c.missing ? `${c.caught}/${c.applicable}${c.missing ? `\n${c.missing} MISSING` : ''}` : 'n/a');
+      put('finders', 'text', { text: c.applicable || c.missing ? `${c.caught}/${c.applicable}${c.missing ? `\n${c.missing} MISSING` : ''}` : 'n/a', x: VIEWS.indexOf(v), y: finders.indexOf(f) });
       marks.push({ panel: 'finders', row: f, col: v, value: c.applicable ? c.caught / c.applicable : null });
     }
     put('pooled', 'title', 'all finders pooled'); put('pooled', 'xtick', ...VIEWS); e.pooled.ytick = 'numeric'; limits.pooled = { ylim: [0, 1.2] };
     for (const v of VIEWS) {
       const t = finders.reduce((a, f) => ({ c: a.c + ft[f][v].caught, n: a.n + ft[f][v].applicable, m: a.m + ft[f][v].missing }), { c: 0, n: 0, m: 0 });
-      put('pooled', 'text', `${t.c}/${t.n}${t.m ? `, ${t.m} MISSING` : ''}`);
+      put('pooled', 'text', { text: `${t.c}/${t.n}${t.m ? `, ${t.m} MISSING` : ''}`, x: VIEWS.indexOf(v), y: (t.n ? t.c / t.n : 0) + 0.03 });
       marks.push({ panel: 'pooled', label: v, value: t.n ? t.c / t.n : 0, visible: t.n > 0 });
     }
   } else if (name === 'h2.png') {
@@ -115,7 +116,7 @@ function expected(name) {
       limits[`${rule}:bars`] = { xlim: [0, Math.max(U, 1, ...STAGES.map(s => count(d.catches[s]))) * 1.25], lines: [{ vertical: true, at: U }] };
       same.push({ panel: `${rule}:bars` });
       put(`${rule}:bars`, 'ytick', ...[...STAGES].reverse());
-      put(`${rule}:bars`, 'text', ...[...STAGES].reverse().map(s => ` ${count(d.catches[s])}`));
+      put(`${rule}:bars`, 'text', ...[...STAGES].reverse().map((s, i) => ({ text: ` ${count(d.catches[s])}`, x: count(d.catches[s]), y: i })));
       for (const s of STAGES) marks.push({ panel: `${rule}:bars`, label: s, value: count(d.catches[s]), start: 0 });
       const sp = d.supParts;
       e[`${rule}:predicates`] = { cell: cells([
@@ -127,7 +128,7 @@ function expected(name) {
         ['SUP (i)', `U minus best (${d.best}) = ${miss[d.best]}`, `>= ${F.supE} entries, >= ${F.supC} clusters`, yn(sp.i)],
         ['SUP (ii)', `unique S1/S2-adj/S3 = ${STAGES.map(s => count(d.unique[s])).join('/')}`, 'see decisionRules', yn(sp.ii)],
         ['SUP (iii)', `classes where best differs: ${sp.classesWhereBestDiffers}`, 'see decisionRules', yn(sp.iii)],
-        ['SUP (iv)', 'guard: S2-adj/S3 catch, S1 misses', 'both guard entries', yn(sp.iv)],
+        ['SUP (iv)', `S2-adj/S3 yes, S1 no: ${F.guard.filter(g => (pubs(d.catches['S2-adj']).includes(g) || pubs(d.catches.S3).includes(g)) && !pubs(d.catches.S1).includes(g)).length} of ${F.guardN}`, `all ${F.guardN} guard entries`, yn(sp.iv)],
         ['SUP', '', 'all of (i)-(iv)', yn(p.SUP)],
       ]) };
     }
@@ -148,7 +149,7 @@ function expected(name) {
         ks.forEach((k, i) => {
           const [, nR, rR, nA, rA] = t.components[k];
           for (const [series, r, n] of [['raw', rR, nR], ['adjudicated', rA, nA]]) {
-            put(panel, 'text', `${r}/${n}`);
+            put(panel, 'text', { text: `${r}/${n}`, x: i + (series === 'raw' ? -0.2 : 0.2), y: n ? r / n + 0.02 : 0.03 });
             if (n) marks.push({ panel, label: ticks[i], series, value: r / n });
           }
         });
@@ -156,11 +157,13 @@ function expected(name) {
     }
   } else if (name === 'safety.png') {
     const S = R.safetyFlags;
-    put('figure', 'text', `Safety flags (contaminationPathRule.safetyFlag): ${S.flaggedAttempts} of ${S.attemptsScanned} attempts flagged`,
+    assert.equal(S.attemptsScanned, results.spend.attempts, 'the scan covers the runner-counted attempts');
+    put('figure', 'text', `Safety flags (contaminationPathRule.safetyFlag): ${S.flaggedAttempts} of ${S.attemptsScanned} scanned attempts flagged`,
+      'The scan covers the stage and rater attempts the runner counted; the canary calls are not in it.',
       'A flag decides nothing: no outcome, call, repeat, cell or verdict reads it, and it is not contamination. Best-effort, not a complete detector.', FOOT);
     for (const [key, title] of [['byStage', 'by stage'], ['byRole', 'by engine role'], ['bySubjectGroup', 'by subject group']]) {
       assert.deepEqual(S[key], {}, `this test models the safety chart only with no flag (${key})`);
-      put(key, 'title', title); put(key, 'text', 'none flagged');
+      put(key, 'title', title); put(key, 'text', { text: 'none flagged', x: 0, y: 0.5 });
     }
   } else if (name === 'appendix.png') {
     const A = R.descriptiveGateAppendix;
@@ -188,7 +191,7 @@ function expected(name) {
     put('figure', 'legend', 'pass, in order', ...S.passes.map(p => p.pass));
     for (const [panel, what, key, cap, fmt, tot] of [['attempts', 'runner-counted engine attempts (stage + rater)', 'attemptsThisPass', S.attemptCap, x => String(x), S.attempts],
       ['usd', 'runner-counted USD charged', 'usdThisPass', S.usdCap, x => x.toFixed(2), S.usd]]) {
-      put(panel, 'title', `${what}: ${fmt(tot)} of ${fmt(cap)}`); e[panel].xtick = 'numeric'; put(panel, 'text', ` cap ${fmt(cap)}`); limits[panel] = { xlim: [0, cap * 1.1], lines: [{ vertical: true, at: cap }] };
+      put(panel, 'title', `${what}: ${fmt(tot)} of ${fmt(cap)}`); e[panel].xtick = 'numeric'; put(panel, 'text', { text: ` cap ${fmt(cap)}`, x: cap, y: 0.45 }); limits[panel] = { xlim: [0, cap * 1.1], lines: [{ vertical: true, at: cap }] };
       for (const p of S.passes) same.push({ panel, label: p.pass, legend: p.pass });
       let start = 0;
       for (const p of S.passes) { marks.push({ panel, label: p.pass, value: p[key], start }); start += p[key]; }
@@ -228,7 +231,11 @@ function checkChart(name, c) {
       } else if (kind === 'cell') {
         assert.deepEqual(list.map(x => [x.row, x.col, ws(x.text)]), want.map(x => [x.row, x.col, ws(x.text)]), `${name} ${panel}: table cells`);
       } else {
-        assert.deepEqual(list.map(x => ws(x.text)), want.map(ws), `${name} ${panel} ${kind}`);
+        assert.deepEqual(list.map(x => ws(x.text)), want.map(w => ws(typeof w === 'string' ? w : w.text)), `${name} ${panel} ${kind}`);
+        want.forEach((w, i) => {
+          if (typeof w === 'string') return;
+          assert.ok(Math.abs(list[i].x - w.x) < 1e-9 && Math.abs(list[i].y - w.y) < 1e-9, `${name} ${panel}: ${JSON.stringify(w.text)} drawn at (${w.x}, ${w.y}), got (${list[i].x}, ${list[i].y})`);
+        });
         if (kind.endsWith('tick')) {
           const numeric = list.every(x => /^\d+(\.\d+)?$/.test(x.text));
           const lim = c.axes[panel][kind === 'xtick' ? 'xlim' : 'ylim'];
@@ -363,6 +370,11 @@ test('the checks refuse a wrong number anywhere, a value moved to another panel 
     ['spend.png', c => { const ms = c.marks.filter(m => m.panel === 'usd'); [ms[0].color, ms[1].color] = [ms[1].color, ms[0].color]; }],
     ['h3.png', c => { c.items.find(i => i.panel === 'primary:as-real' && i.kind === 'ytick' && i.text === '1.0').at = 1.2; }],
     ['h2.png', c => { c.axes['leadBased:bars'].lines[0].at = 20; }],
+    ['h3.png', c => { // the raw and adjudicated labels of one component swapped in place
+      const t = c.items.filter(i => i.panel === 'primary:as-real' && i.kind === 'text');
+      [t[2].x, t[3].x] = [t[3].x, t[2].x];
+    }],
+    ['detection.png', c => { const t = c.items.filter(i => i.panel === 'finders' && i.kind === 'text'); [t[0].y, t[5].y] = [t[5].y, t[0].y]; }],
     ['h2.png', c => { c.axes['leadBased:bars'].ylim = [0.5, 2.4]; }],
     ['detection.png', c => { c.axes.finders.xlim = [1.5, 3.5]; }],
     ['h3.png', c => { c.items.find(i => i.panel === 'primary:as-real' && i.kind === 'xtick').at = 77; }],
