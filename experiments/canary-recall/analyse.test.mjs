@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -130,6 +131,14 @@ test('the planting check refuses a scanner hit the pattern itself does not match
   assert.throws(() => measureRecall(doc), /x: the scanner reports loopback on the line/);
 });
 
+test('the planting check refuses a decoded hit that starts inside the value but reads text past it', () => {
+  // The raw 127.0.0.1 is the value's own; the scanner also decodes "&localhost%3A1" to "localhost:1" and names that
+  // hit by the "&", which is the value's last character, so its start alone looks inside the value.
+  const doc = { classes: { loopback: [{ id: 'x', class: 'loopback', value: '127.0.0.1 &', line: '127.0.0.1 &localhost%3A1' }] } };
+  assert.deepEqual(A.plantingProblems(doc), ['x: the scanner reports loopback on the line where the declared value, scanned on its own, raises none: the hit reads text outside the value']);
+  assert.throws(() => measureRecall(doc), /x: the scanner reports loopback on the line where the declared value/);
+});
+
 test('the planting check finds an own-class match that overlaps the declared value and runs past it', () => {
   // A global scan matches 127.0.0.127 and then resumes after it, so it never sees 127.0.0.1 starting inside the value.
   const doc = { classes: { loopback: [{ id: 'x', class: 'loopback', value: '127.0.0.127', line: '127.0.0.127.0.0.1' }] } };
@@ -252,3 +261,21 @@ test('the committed pins hold (preregistration, canaries, amendment 01 and the s
 // 7-minute budget for EVERY experiment's test file combined. That real, full run is exercised instead by its own
 // dedicated workflow (.github/workflows/exp-027-canary-recall.yml), which runs as its own PR check with its own
 // timeout, not nested inside this fast unit-test file. This file deliberately stops at the pure-function level.
+
+test('run through a symbolically linked directory, the script still runs its checks: a broken pin fails', () => {
+  // A throwaway copy of this record and the scanner it imports, with one pin broken, reached through a linked directory.
+  const root = mkdtempSync(join(tmpdir(), 'exp-027-copy-'));
+  try {
+    const repo = join(root, 'repo');
+    cpSync(HERE, join(repo, 'experiments', 'canary-recall'), { recursive: true, filter: src => !src.endsWith('results.json') });
+    mkdirSync(join(repo, 'scripts'), { recursive: true });
+    for (const f of ['leak-gate.mjs', 'html-named-references.json']) cpSync(join(HERE, '..', '..', 'scripts', f), join(repo, 'scripts', f));
+    writeFileSync(join(repo, 'experiments', 'canary-recall', 'canaries.sha256'), `${'0'.repeat(64)}  canaries.json\n`);
+    symlinkSync(repo, join(root, 'linked'), 'dir');
+    const r = spawnSync('node', [join(root, 'linked', 'experiments', 'canary-recall', 'analyse.mjs'), '--check'], { encoding: 'utf8' });
+    assert.equal(r.status, 1, `through a link the script must still check its pins: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /EXP 027: .*canaries\.json .*no longer matches its own pin/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -8,7 +8,7 @@
       "experiment": "EXP 028",
       "title": "Over the next 30 days, does every lab that has been reproducing stay reproducing, with no silent gap, and does a planted one-byte tamper keep flipping the check to DIFFERENT?",
       "kind": "Erratum",
-      "text": "Four published statements qualified: Lab 05's 24-of-30 ceiling, what the 0.9 threshold asks, which code changed, and when the plan was published.",
+      "text": "Three published statements qualified: what the 0.9 threshold asks, which code changed, and when the plan was published.",
       "href": "data/forward-reproducibility-bound/erratum-02.json",
       "source": "data/forward-reproducibility-bound/erratum-02.json",
       "date": "2026-12-14"

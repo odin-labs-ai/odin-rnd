@@ -16,7 +16,7 @@
 // never zero runs, and a run's ranAt must be written in UTC ('Z'), so the frozen day rule (its first 10 characters)
 // and the window's 30 UTC days name the same day.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -222,4 +222,13 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) process.exit(main(process.argv.slice(2)));
+/** Whether `argv1` names this script: both paths compared after resolving symbolic links, as Node itself resolves the
+ * entry script, so a run through a linked directory still runs main() instead of exiting 0 having checked nothing.
+ * A path that cannot be resolved is compared as written. */
+export function isEntry(argv1, self = fileURLToPath(import.meta.url)) {
+  if (!argv1) return false;
+  const real = p => { try { return realpathSync(p); } catch { return p; } };
+  return real(self) === real(resolve(argv1));
+}
+
+if (isEntry(process.argv[1])) process.exit(main(process.argv.slice(2)));

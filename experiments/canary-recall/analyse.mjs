@@ -19,7 +19,7 @@
 // authorizes none.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -97,8 +97,10 @@ const inside = (spans, [start, end]) => spans.some(([s, e]) => start >= s && end
  * read a different line than the one declared), its declared `value` occurs in that line, and nothing on the line
  * but the declared value can raise its own class: every match of its class's pattern on the line, overlapping ones
  * included, lies inside an occurrence of the value, and so does every hit of its class that the gate's own scanner
- * reports on the line, in any of the scanner's readings (decoded references included); and a line on which the
- * scanner reports its class must hold a match of the class's own pattern, inside the value. Recall credits a hit of the
+ * reports on the line, in any of the scanner's readings (decoded references included); a line on which the
+ * scanner reports its class must hold a match of the class's own pattern, inside the value; and every such hit must be
+ * one the declared value raises when scanned on its own, at the same place, so no hit reads text outside the value
+ * (the scanner reports where a hit starts, not where it ends). Recall credits a hit of the
  * class anywhere on the line, as the pre-registration's metric says, so a value missing from its line would be
  * counted as planted without being there, and an unrelated match elsewhere on the line would earn the credit the
  * declared value did not ("see dir/Users/example and /Users/other" with value /Users/example: the value sits where
@@ -116,10 +118,17 @@ export function plantingProblems(canariesDoc) {
       if (!re) continue;
       const scanned = scanText(c.line, noSecret(), new Map(), { patterns: true }).filter(h => h.kind === cls);
       const own = matchSpans(re, c.line);
+      const valueHits = scanText(c.value, noSecret(), new Map(), { patterns: true }).filter(h => h.kind === cls).map(h => h.at);
+      const alone = new Set(spans.flatMap(([s]) => valueHits.map(at => s + at)));
       if (own.some(m => !inside(spans, m)) || scanned.some(h => !inside(spans, [h.at, h.at + 1]))) problems.push(`${c.id}: line has a ${cls} match outside its declared value`);
       // A decoded reading maps its hit back to an offset only approximately (an unknown reference's characters all map
       // to its "&"), so a hit inside the value counts as the value's own only when the pattern itself matches there.
       else if (scanned.length && !own.length) problems.push(`${c.id}: the scanner reports ${cls} on the line, but its pattern matches nowhere in the declared value`);
+      // The scanner names a hit by its first character only, so a decoded match that starts inside the value can still
+      // read text past it ("127.0.0.1 &localhost%3A1" with value "127.0.0.1 &": the hit at "&" is "localhost:1").
+      // So every hit of the class on the line must be one the declared value raises on its own, scanned by itself, at
+      // the same place: a hit whose source runs outside the value is then refused, whichever offset it maps to.
+      else if (scanned.some(h => !alone.has(h.at))) problems.push(`${c.id}: the scanner reports ${cls} on the line where the declared value, scanned on its own, raises none: the hit reads text outside the value`);
     }
   }
   return problems;
@@ -305,4 +314,13 @@ function main(argv) {
   return printed.code;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) process.exit(main(process.argv.slice(2)));
+/** Whether `argv1` names this script: both paths compared after resolving symbolic links, as Node itself resolves the
+ * entry script, so a run through a linked directory still runs main() instead of exiting 0 having checked nothing.
+ * A path that cannot be resolved is compared as written. */
+export function isEntry(argv1, self = fileURLToPath(import.meta.url)) {
+  if (!argv1) return false;
+  const real = p => { try { return realpathSync(p); } catch { return p; } };
+  return real(self) === real(resolve(argv1));
+}
+
+if (isEntry(process.argv[1])) process.exit(main(process.argv.slice(2)));

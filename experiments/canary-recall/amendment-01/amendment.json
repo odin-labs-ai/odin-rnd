@@ -30,7 +30,7 @@
     "script": "experiments/canary-recall/analyse.mjs",
     "rebind": {
       "from": "7f43c98c9822e356df6340bcdce410eee63ce36f9efd82e55c9d5bba8cfcff71",
-      "to": "e8d4b5c6a8e7e2bee9f0c3c0d8e25e88c34060c61ef2c3e5b78567eefb649ffb"
+      "to": "39c2b3ae521f2e01b32df00e3b1ee8a4ed265fb46d6e238a6fbd5cb6a2e81e66"
     },
     "changes": [
       {
@@ -39,11 +39,15 @@
       },
       {
         "what": "Every canary must occur in its own planted line",
-        "rule": "Self-validation now also requires each canary's declared value to occur in its planted line, and checks the planted line itself, not only the value, against every class's pattern: the line must match its own class's pattern and no other class's. Presence is not enough: nothing on the line but the declared value may raise its own class. Every match of its class's pattern on the line, overlapping matches included, and every hit of its class that the gate's own scanner reports on the line, in any of its readings, must lie inside an occurrence of the declared value, and a line on which the scanner reports its class must hold a match of the class's own pattern inside that value; a line that holds a NUL character, which the scanner drops, is refused. So a value planted where its pattern cannot match is refused even when an unrelated match of the same class sits elsewhere on the line. The recall measurement refuses canaries whose value is missing from their line or whose line fails this check, rather than counting them as planted. Recall still credits a hit of the class anywhere on the canary's line, as the pre-registration's metric says; this check makes the declared value the only place on the line such a hit can come from. The committed canaries.json passes every check unchanged, so no canary and no canary pin changes."
+        "rule": "Self-validation now also requires each canary's declared value to occur in its planted line, and checks the planted line itself, not only the value, against every class's pattern: the line must match its own class's pattern and no other class's. Presence is not enough: nothing on the line but the declared value may raise its own class. Every match of its class's pattern on the line, overlapping matches included, and every hit of its class that the gate's own scanner reports on the line, in any of its readings, must lie inside an occurrence of the declared value, and a line on which the scanner reports its class must hold a match of the class's own pattern inside that value. The scanner names a hit by its first character only, so a decoded hit can start inside the value and read text past it; every hit of its class on the line must therefore be one the declared value raises when scanned on its own, at the same place, so no hit reads text outside the value; a line that holds a NUL character, which the scanner drops, is refused. So a value planted where its pattern cannot match is refused even when an unrelated match of the same class sits elsewhere on the line. The recall measurement refuses canaries whose value is missing from their line or whose line fails this check, rather than counting them as planted. Recall still credits a hit of the class anywhere on the canary's line, as the pre-registration's metric says; this check makes the declared value the only place on the line such a hit can come from. The committed canaries.json passes every check unchanged, so no canary and no canary pin changes."
       },
       {
         "what": "Placements and distinct values",
         "rule": "Each class's result carries distinctValues beside planted (its placements), and the table states both."
+      },
+      {
+        "what": "A run through a linked path still runs the checks",
+        "rule": "The script ran its checks only when the path it was started by, resolved as written, equalled its own resolved file path. Node resolves symbolic links in the entry script's own path, so started through a linked directory the two differed: no check ran and the process exited 0, reporting nothing. Both paths are now compared after resolving symbolic links; a path that cannot be resolved is compared as written. A run by the repository's own path, as the workflow starts it, is unaffected."
       },
       {
         "what": "Pins",

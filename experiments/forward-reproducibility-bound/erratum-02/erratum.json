@@ -3,20 +3,14 @@
   "kind": "odin-rnd.erratum",
   "experiment": "EXP 028",
   "erratum": "02",
-  "title": "Four published statements qualified: Lab 05's 24-of-30 ceiling, what the 0.9 threshold asks, which code changed, and when the plan was published",
+  "title": "Three published statements qualified: what the 0.9 threshold asks, which code changed, and when the plan was published",
   "date": "2026-12-14",
   "parent": {
     "file": "experiments/forward-reproducibility-bound/preregistration.json",
     "sha256": "06ea35df7fb6bac5d1b114a99f37142bb5719c012282fd1dcf5a791eb1504c48"
   },
-  "why": "Review before publication found four statements, in the pre-registration, in amendment 01 and in this site's updates feed, that say more than the record supports. Frozen records are not edited, so each statement is qualified here and the frozen bytes stay as they are.",
+  "why": "Review before publication found three statements, in the pre-registration and in this site's updates feed, that say more than the record supports. The pre-registration is frozen and is not edited, so each statement is qualified here and its bytes stay as they are. A fourth statement, amendment 01's 24-of-30 ceiling for Lab 05, which an earlier draft of this erratum qualified, is now qualified in amendment 01 itself, which had not yet been published: see its lab05.bearingOnVerdict.",
   "corrections": [
-    {
-      "record": "experiments/forward-reproducibility-bound/amendment-01/amendment.json",
-      "field": "lab05.bearingOnVerdict",
-      "said": "Lab 05 has no run on any day from 2026-12-07 to 2026-12-12, and a run's day is the date its ranAt names, so those 6 days cannot be filled. The decision rule allows at most 3 missing days of 30 (minCoverage 0.9). Lab 05's coverage can therefore be at most 24 of 30 (0.8), and its per-lab verdict is GAPPED unless an in-window Lab 05 run is BROKEN, which takes precedence.",
-      "reads": "The ceiling holds only while those six days stay unpublished. The stopping rule reads the then-current committed records once the window closes, and the analysis has no cutoff on when a run was published: a Lab 05 run published later whose ranAt names one of those days would count toward coverage and be judged by its verdict and breaches. Amendment 01 records a decision not to publish the declined runs; it is not an exclusion the analysis enforces. Read the 24-of-30 ceiling, and the GAPPED it implies, as conditional on that decision holding until the window-end analysis."
-    },
     {
       "record": "experiments/forward-reproducibility-bound/preregistration.json",
       "field": "calibration.priorCoverage",
@@ -38,5 +32,5 @@
   ],
   "preregistrationNotice": "The question and how it will be scored were committed on 5 Dec 2026, before the window opened on 7 Dec, and published here after it had opened.",
   "scope": "Qualifications only: no window, lab, metric, threshold, decision rule, prediction or stopping rule changes. Amendment 02, of the same date, changes the analysis script; this erratum does not.",
-  "unchanged": "preregistration.json, amendment 01, erratum 01 and their pins stay byte-identical."
+  "unchanged": "preregistration.json, erratum 01 and their pins stay byte-identical. Amendment 01 changed before publication only in lab05.bearingOnVerdict, which now states the ceiling as conditional; its pin changed with it."
 }

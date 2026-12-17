@@ -11,7 +11,7 @@
     "preregistrationSha256": "06ea35df7fb6bac5d1b114a99f37142bb5719c012282fd1dcf5a791eb1504c48",
     "preregistrationSha256AtFrozenCommit": "4d0887fc2760b6d1cf5d4543423933065e521232b1ba5b80455061b089102020",
     "priorRecords": [
-      { "file": "experiments/forward-reproducibility-bound/amendment-01/amendment.json", "sha256": "b55a31ca8b64d8cf518cee022a34f82c9e3859229600549d05e85c41dac3f180" },
+      { "file": "experiments/forward-reproducibility-bound/amendment-01/amendment.json", "sha256": "3fdbdbbf60bc7e43c1d4c0062ab356f1ef5e0d12c0c8f948e0a98792828afe3c" },
       { "file": "experiments/forward-reproducibility-bound/erratum-01/erratum.json", "sha256": "0ffe41e88f22842d1428d70c99b785131c6c113ca8b600a580f671837607423e" }
     ],
     "frozenCommit": "afcd3e15966074e3923881a5a36ffb41b391a9b5",
@@ -23,7 +23,7 @@
     "script": "experiments/forward-reproducibility-bound/analyse.mjs",
     "rebind": {
       "from": "df72d9bc67cfa5ded7639de222709f7ea49603e70433bd3889dba163aa34459d",
-      "to": "8194c45e047ba998464aa3c0a8fffcfa9d8392c54dd07747cfc30f774b6a27a2"
+      "to": "bc51b04fb2cc63a1bb7ca2a7469ab2f95997c3eb40603e0e1bdb5f9f373e6fcb"
     },
     "changes": [
       {
@@ -33,6 +33,10 @@
       {
         "what": "One timestamp convention: UTC",
         "rule": "The frozen rule counts a run toward the day its ranAt's first 10 characters name, and the window is 30 whole UTC days. Both hold together only for a ranAt written in UTC: for such a time its first 10 characters are its UTC day. The analysis now requires that form (YYYY-MM-DDTHH:MM:SS, an optional fraction, then Z) and assigns each run to the day its first 10 characters name; a run is in the window exactly when that day is one of the window's 30 days, with no second test on the parsed instant. A ranAt with an offset, without a zone, or naming no real calendar time fails the analysis rather than being dropped or moved to another day."
+      },
+      {
+        "what": "A run through a linked path still runs the checks",
+        "rule": "The script ran its checks only when the path it was started by, resolved as written, equalled its own resolved file path. Node resolves symbolic links in the entry script's own path, so started through a linked directory the two differed: no check ran and the process exited 0, reporting nothing. Both paths are now compared after resolving symbolic links; a path that cannot be resolved is compared as written. A run by the repository's own path, as the workflows start it, is unaffected."
       },
       {
         "what": "Pins",

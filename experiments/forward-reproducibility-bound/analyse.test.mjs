@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -279,6 +279,28 @@ test('every mode that reads lab records fails on one truncated record, and the w
     const r = spawnSync('node', [join(dir, 'analyse.mjs'), '--window-snapshot'], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /EXP 028 measured-blind: coverage 1\/30/);
+  });
+});
+
+test('run through a symbolically linked directory, the script still runs its checks: a truncated record fails', () => {
+  const good = JSON.stringify({ runs: [run('2026-12-07T05:00:00Z')] });
+  const truncated = JSON.stringify({ runs: [run('2026-12-08T05:00:00Z', { verdict: 'DIFFERENT' })] }).slice(0, -3);
+  copiedRecord({ rogue: good, review: good, 'red-build': good, 'measured-blind': truncated }, dir => {
+    const root = dirname(dirname(dir));
+    const links = mkdtempSync(join(tmpdir(), 'exp-028-link-'));
+    try {
+      const linked = join(links, 'repo');
+      symlinkSync(root, linked, 'dir');
+      const script = join(linked, 'experiments', 'forward-reproducibility-bound', 'analyse.mjs');
+      const r = spawnSync('node', [script, '--window-snapshot'], { encoding: 'utf8' });
+      assert.equal(r.status, 1, `through a link the script must still fail on the truncated record: ${r.stdout}${r.stderr}`);
+      assert.match(r.stderr, /measured-blind\/record\.json: not valid JSON/);
+      const t = spawnSync('node', [script, '--tamper-check'], { encoding: 'utf8' });
+      assert.equal(t.status, 0, t.stderr);
+      assert.match(t.stdout, /EXP 028/, 'the tamper control ran and reported');
+    } finally {
+      rmSync(links, { recursive: true, force: true });
+    }
   });
 });
 
