@@ -68,22 +68,42 @@ export function checkPins({ preregText, pinnedPreregHash, analyseBytes, pinnedAn
 /** Whether `re` matches anywhere in `text`, on a fresh copy (a shared /g regex would carry lastIndex between calls). */
 const matches = (re, text) => new RegExp(re.source, re.flags.replace('g', '')).test(text);
 
-/** How each canary is planted: its `line` is one line, and its declared `value` occurs in that line. Recall credits a
- * hit on the line, so a value missing from its line would be counted as planted without being there. */
+/** Every match of `re` in `text`, as [start, end) spans, on a fresh global copy (so a lookbehind sees the whole line). */
+const matchSpans = (re, text) => [...text.matchAll(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`))].map(m => [m.index, m.index + m[0].length]);
+
+/** Where the declared value sits in its line: the [start, end) span of every occurrence of `value` in `line`. */
+export function valueSpans(line, value) {
+  const spans = [];
+  for (let i = line.indexOf(value); i !== -1; i = line.indexOf(value, i + 1)) spans.push([i, i + value.length]);
+  return spans;
+}
+
+/** Whether the span [start, end) lies inside one of `spans`. */
+const inside = (spans, [start, end]) => spans.some(([s, e]) => start >= s && end <= e);
+
+/** How each canary is planted: its `line` is one line, its declared `value` occurs in that line, and every match of
+ * its own class's pattern on that line lies inside an occurrence of the declared value. Recall credits a hit on the
+ * line, so a value missing from its line would be counted as planted without being there, and a second, unrelated
+ * match elsewhere on the line would earn the credit the declared value did not ("see dir/Users/example and
+ * /Users/other" with value /Users/example: the value sits where its pattern cannot match, and /Users/other does). */
 export function plantingProblems(canariesDoc) {
   const problems = [];
-  for (const list of Object.values(canariesDoc.classes)) {
+  for (const [cls, list] of Object.entries(canariesDoc.classes)) {
+    const [, re] = PATTERNS.find(([k]) => k === cls) ?? [];
     for (const c of list) {
       if (typeof c.line !== 'string' || typeof c.value !== 'string' || !c.value) { problems.push(`${c.id}: value and line must both be non-empty text`); continue; }
       if (c.line.includes('\n')) problems.push(`${c.id}: line is not single-line`);
-      if (!c.line.includes(c.value)) problems.push(`${c.id}: value does not occur in its planted line`);
+      const spans = valueSpans(c.line, c.value);
+      if (!spans.length) { problems.push(`${c.id}: value does not occur in its planted line`); continue; }
+      if (re && matchSpans(re, c.line).some(m => !inside(spans, m))) problems.push(`${c.id}: line has a ${cls} match outside its declared value`);
     }
   }
   return problems;
 }
 
 /** Every canary is planted (plantingProblems), and both its value and the whole line it is planted in match its own
- * class's pattern and no other class's. Re-checked here (not just trusted from generation time) so a PATTERNS change
+ * class's pattern and no other class's; on the line, its own class's pattern must match the declared value where it
+ * is planted, not merely somewhere. Re-checked here (not just trusted from generation time) so a PATTERNS change
  * that widens or narrows a class is caught, and so a line that would also raise another class's hit is refused. */
 export function selfValidate(canariesDoc) {
   const problems = plantingProblems(canariesDoc);
@@ -96,6 +116,8 @@ export function selfValidate(canariesDoc) {
         if (!matches(re, text)) problems.push(`${c.id}: ${what} does not match its own class's pattern`);
         for (const [otherCls, otherRe] of PATTERNS) if (otherCls !== cls && matches(otherRe, text)) problems.push(`${c.id}: ${what} also matches ${otherCls}`);
       }
+      const spans = valueSpans(c.line, c.value);
+      if (spans.length && matches(re, c.line) && !matchSpans(re, c.line).some(m => inside(spans, m))) problems.push(`${c.id}: its own class's pattern does not match the declared value where it is planted`);
     }
   }
   return problems;
@@ -124,10 +146,18 @@ export function measureRecall(canariesDoc, secret = noSecret()) {
     const scanned = scanPaths([dirRel], secret, { patterns: true });
     const perClass = {};
     for (const [cls, list] of Object.entries(canariesDoc.classes)) {
-      const inFile = scanned.hits.filter(h => h.file.endsWith(`${cls}.txt`));
-      const caughtLines = new Set(inFile.filter(h => h.kind === cls).map(h => h.line));
+      // Exactly this class's file, never a suffix match: another class's file name could end the same way.
+      const inFile = scanned.hits.filter(h => h.file === join(dirRel, `${cls}.txt`));
+      const own = inFile.filter(h => h.kind === cls);
       const crossClassHits = inFile.filter(h => h.kind !== cls).map(h => ({ line: h.line, kind: h.kind }));
-      const caught = list.filter((c, i) => caughtLines.has(i + 1)).length;
+      // A canary is caught only by a hit of its own class that starts inside an occurrence of its declared value on its
+      // own line (the file's text offset, minus where that line starts), never by any hit elsewhere on the line.
+      let lineStart = 0;
+      const caught = list.filter(c => {
+        const spans = valueSpans(c.line, c.value).map(([s, e]) => [lineStart + s, lineStart + e]);
+        lineStart += c.line.length + 1;
+        return own.some(h => spans.some(([s, e]) => h.at >= s && h.at < e));
+      }).length;
       // `planted` counts placements; distinctValues counts the different values among them (canaries.json repeats some:
       // its 43 private-key placements carry 7 distinct header values), so recall is a share of placements.
       perClass[cls] = { planted: list.length, distinctValues: new Set(list.map(c => c.value)).size, caught, recall: Math.round((caught / list.length) * 1000) / 1000, crossClassHits };

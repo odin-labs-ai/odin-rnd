@@ -99,6 +99,40 @@ test('selfValidate checks the planted line itself: a value whose line context st
   assert.ok(selfValidate(doc).some(p => /x: line does not match its own class's pattern/.test(p)));
 });
 
+// A declared value planted where its own pattern cannot match, beside an unrelated match of the same class.
+const offSpan = () => ({ classes: { 'home-path': [{ id: 'x', class: 'home-path', value: '/Users/example', line: 'see dir/Users/example and /Users/other' }] } });
+
+test('plantingProblems refuses a line whose own-class match lies outside the declared value', () => {
+  assert.deepEqual(A.plantingProblems(offSpan()), ['x: line has a home-path match outside its declared value']);
+});
+
+test('selfValidate refuses a declared value its own pattern does not match where it is planted, though the line matches elsewhere', () => {
+  const problems = selfValidate(offSpan());
+  assert.ok(problems.includes('x: line has a home-path match outside its declared value'), problems.join('\n'));
+  assert.ok(problems.includes('x: its own class\'s pattern does not match the declared value where it is planted'), problems.join('\n'));
+});
+
+test('measureRecall refuses a canary whose line holds an unrelated own-class match, rather than crediting it', () => {
+  assert.throws(() => measureRecall(offSpan()), /x: line has a home-path match outside its declared value/);
+});
+
+test('measureRecall credits a canary only by a hit inside its declared value, never by a hit elsewhere on its line', () => {
+  // A loopback hit on a canary's line but outside its declared value: the scanner reads "&#49;27.0.0.1" as
+  // "127.0.0.1", while the raw pattern (which plantingProblems reads) does not, so the planting check lets it through.
+  // (selfValidate would refuse this canary; measureRecall's own credit must not depend on that.)
+  const doc = { classes: { loopback: [{ id: 'loopback-001', class: 'loopback', value: 'fictional', line: 'fictional, also &#49;27.0.0.1' }] } };
+  assert.deepEqual(A.plantingProblems(doc), []);
+  const result = measureRecall(doc);
+  assert.equal(result.loopback.caught, 0, 'the only loopback hit sits outside the declared value');
+});
+
+test('valueSpans finds every occurrence, and a value whose second occurrence is the valid placement passes', () => {
+  assert.deepEqual(A.valueSpans('a /Users/example b /Users/example', '/Users/example'), [[2, 16], [19, 33]]);
+  const doc = { classes: { 'home-path': [{ id: 'x', class: 'home-path', value: '/Users/example', line: 'dir/Users/example then /Users/example' }] } };
+  assert.deepEqual(selfValidate(doc), []);
+  assert.equal(measureRecall(doc)['home-path'].caught, 1);
+});
+
 test('measureRecall reports placements and distinct values: the committed private-key class is 43 placements of 7 values', () => {
   const doc = JSON.parse(readFileSync(join(HERE, 'canaries.json'), 'utf8'));
   const result = measureRecall(doc);
