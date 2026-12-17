@@ -112,7 +112,7 @@ function expected(name) {
       put('figure', 'text', 'per-rule verdict:', badge(verdict));
       put(`${rule}:bars`, 'title', `${rule} catch rule: catches per stage\n(of ${d.comparedEntries} compared entries; dashed line = |U| = ${U})`);
       e[`${rule}:bars`].xtick = 'numeric';
-      limits[`${rule}:bars`] = { xlim: [0, Math.max(U, 1, ...STAGES.map(s => count(d.catches[s]))) * 1.25] };
+      limits[`${rule}:bars`] = { xlim: [0, Math.max(U, 1, ...STAGES.map(s => count(d.catches[s]))) * 1.25], lines: [{ vertical: true, at: U }] };
       same.push({ panel: `${rule}:bars` });
       put(`${rule}:bars`, 'ytick', ...[...STAGES].reverse());
       put(`${rule}:bars`, 'text', ...[...STAGES].reverse().map(s => ` ${count(d.catches[s])}`));
@@ -188,7 +188,7 @@ function expected(name) {
     put('figure', 'legend', 'pass, in order', ...S.passes.map(p => p.pass));
     for (const [panel, what, key, cap, fmt, tot] of [['attempts', 'runner-counted engine attempts (stage + rater)', 'attemptsThisPass', S.attemptCap, x => String(x), S.attempts],
       ['usd', 'runner-counted USD charged', 'usdThisPass', S.usdCap, x => x.toFixed(2), S.usd]]) {
-      put(panel, 'title', `${what}: ${fmt(tot)} of ${fmt(cap)}`); e[panel].xtick = 'numeric'; put(panel, 'text', ` cap ${fmt(cap)}`); limits[panel] = { xlim: [0, cap * 1.1] };
+      put(panel, 'title', `${what}: ${fmt(tot)} of ${fmt(cap)}`); e[panel].xtick = 'numeric'; put(panel, 'text', ` cap ${fmt(cap)}`); limits[panel] = { xlim: [0, cap * 1.1], lines: [{ vertical: true, at: cap }] };
       for (const p of S.passes) same.push({ panel, label: p.pass, legend: p.pass });
       let start = 0;
       for (const p of S.passes) { marks.push({ panel, label: p.pass, value: p[key], start }); start += p[key]; }
@@ -200,7 +200,9 @@ function expected(name) {
 /** Throws unless `c` (a manifest chart) shows exactly what the records say. */
 function checkChart(name, c) {
   const { e, marks, limits, same } = expected(name);
+  for (const [panel, ax] of Object.entries(c.axes)) assert.deepEqual(ax.lines, limits[panel]?.lines ?? [], `${name} ${panel}: reference lines`);
   for (const [panel, lim] of Object.entries(limits)) for (const [k, want] of Object.entries(lim)) {
+    if (k === 'lines') continue;
     const got = c.axes?.[panel]?.[k];
     assert.ok(got && Math.abs(got[0] - want[0]) < 1e-9 && Math.abs(got[1] - want[1]) < 1e-9, `${name} ${panel}: ${k} is ${JSON.stringify(want)} (got ${JSON.stringify(got)})`);
   }
@@ -227,7 +229,14 @@ function checkChart(name, c) {
         assert.deepEqual(list.map(x => [x.row, x.col, ws(x.text)]), want.map(x => [x.row, x.col, ws(x.text)]), `${name} ${panel}: table cells`);
       } else {
         assert.deepEqual(list.map(x => ws(x.text)), want.map(ws), `${name} ${panel} ${kind}`);
-        if (kind.endsWith('tick')) for (const x of list) if (/^\d+(\.\d+)?$/.test(x.text)) assert.ok(typeof x.at === 'number' && Math.abs(x.at - Number(x.text)) < 1e-9, `${name} ${panel} ${kind}: label ${x.text} sits at ${x.at}`);
+        if (kind.endsWith('tick')) {
+          const numeric = list.every(x => /^\d+(\.\d+)?$/.test(x.text));
+          const lim = c.axes[panel][kind === 'xtick' ? 'xlim' : 'ylim'];
+          list.forEach((x, i) => {
+            assert.ok(typeof x.at === 'number' && Math.abs(x.at - (numeric ? Number(x.text) : i)) < 1e-9, `${name} ${panel} ${kind}: ${JSON.stringify(x.text)} sits at ${numeric ? x.text : i} (got ${x.at})`);
+            assert.ok(x.at >= Math.min(...lim) - 1e-9 && x.at <= Math.max(...lim) + 1e-9, `${name} ${panel} ${kind}: ${JSON.stringify(x.text)} inside the axis`);
+          });
+        }
       }
     }
   }
@@ -242,6 +251,14 @@ function checkChart(name, c) {
     else assert.ok(typeof g.value === 'number' && Number.isFinite(g.value) && Math.abs(g.value - m.value) < 1e-9, `${name} ${key(m)}: drawn ${g.value}, record ${m.value}`);
     if ('start' in m) assert.ok(typeof g.start === 'number' && Math.abs(g.start - m.start) < 1e-9, `${name} ${key(m)}: starts at ${m.start}`);
     if (!('row' in m)) assert.equal(g.visible, m.visible ?? true, `${name} ${key(m)}: visible`);
+    const ax = c.axes[m.panel];
+    if ('label' in m && ax) {
+      const horizontal = 'start' in m;                  // horizontal bars carry their left edge in the expectation
+      const [lo, hi] = horizontal ? [Math.min(...ax.xlim), Math.max(...ax.xlim)] : [Math.min(...ax.ylim), Math.max(...ax.ylim)];
+      const base = g.start;
+      assert.ok(typeof base === 'number' && (horizontal || Math.abs(base) < 1e-9), `${name} ${key(m)}: a vertical bar stands on zero`);
+      assert.ok(base >= lo - 1e-9 && base + g.value <= hi + 1e-9, `${name} ${key(m)}: the bar is inside the plotting area`);
+    }
   }
   const legend = Object.fromEntries(c.items.filter(i => i.kind === 'legend' && i.color).map(i => [i.text, i.color]));
   for (const grp of same) {
@@ -281,14 +298,15 @@ test('the manifest pins exactly the six PNGs in the asset folder, and the note s
   }
 });
 
-test('the manifest names the committed renderer and the current public records as its inputs, and the renderer reads no other file', () => {
+test('the manifest names the committed renderer and the current public records as its inputs, and the renderer names no other file path', () => {
   const script = readFileSync(SCRIPT, 'utf8');
   assert.equal(M.renderer.path, SCRIPT);
   assert.equal(M.renderer.sha256, sha256(readFileSync(SCRIPT)), 'the renderer changed after the charts were drawn: redraw them');
   for (const [path, sum] of Object.entries(M.inputs)) assert.equal(sha256(readFileSync(path)), sum, `${path} changed after the charts were drawn: redraw them`);
   assert.deepEqual(Object.keys(M.inputs).sort(), [`${DATA}/preregistration.json`, `${DATA}/results.json`]);
   const paths = [...script.matchAll(/'((?:site|experiments|scripts)\/[^']+)'/g)].map(m => m[1]).sort();
-  assert.deepEqual(paths, [MANIFEST, SCRIPT, ASSETS, `${DATA}/preregistration.json`, `${DATA}/results.json`].sort(), 'the renderer names no other file');
+  assert.deepEqual(paths, [MANIFEST, SCRIPT, ASSETS, `${DATA}/preregistration.json`, `${DATA}/results.json`].sort(), 'the renderer names no other repository path');
+  assert.doesNotMatch(script, /open\((?!RESULTS|PREREG|MANIFEST|c\['file'\]|os\.path\.join\(tmp|os\.path\.join\(out_dir|path)|"\/|'\/[A-Za-z]/, 'no other open() and no absolute path in the renderer');
   assert.match(M.renderer.matplotlib, /^\d+\.\d+\.\d+$/);
 });
 
@@ -344,6 +362,12 @@ test('the checks refuse a wrong number anywhere, a value moved to another panel 
     ['h3.png', c => { const m = c.marks.find(x => x.panel === 'primary:as-real' && x.series === 'raw'); m.color = c.marks.find(x => x.series === 'adjudicated').color; }],
     ['spend.png', c => { const ms = c.marks.filter(m => m.panel === 'usd'); [ms[0].color, ms[1].color] = [ms[1].color, ms[0].color]; }],
     ['h3.png', c => { c.items.find(i => i.panel === 'primary:as-real' && i.kind === 'ytick' && i.text === '1.0').at = 1.2; }],
+    ['h2.png', c => { c.axes['leadBased:bars'].lines[0].at = 20; }],
+    ['h2.png', c => { c.axes['leadBased:bars'].ylim = [0.5, 2.4]; }],
+    ['detection.png', c => { c.axes.finders.xlim = [1.5, 3.5]; }],
+    ['h3.png', c => { c.items.find(i => i.panel === 'primary:as-real' && i.kind === 'xtick').at = 77; }],
+    ['spend.png', c => { c.axes.usd.lines[0].at = 300; }],
+    ['detection.png', c => { c.marks.find(m => m.panel === 'pooled' && m.label === 'S1').start = 0.2; }],
   ];
   for (const [name, edit] of refused) assert.throws(mutate(name, edit), undefined, `${name}: a mutated chart must be refused`);
   for (const c of M.charts) assert.doesNotThrow(mutate(c.file.slice(ASSETS.length + 1), () => {}));

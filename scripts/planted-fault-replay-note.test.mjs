@@ -23,6 +23,9 @@ function within(text, s) {
     // a letter, digit or _ next to s continues it; so does . / - or a digit-group separator joined to one
     if (TOKEN.test(s[0]) && (/[A-Za-z0-9_]$/.test(before) || /[A-Za-z0-9][./,'-]$/.test(before))) continue;
     if (TOKEN.test(s[s.length - 1]) && (/^[A-Za-z0-9_]/.test(after) || /^[./,'-][A-Za-z0-9]/.test(after))) continue;
+    // s ends in a number followed by punctuation ("38,"): a digit straight after it would make "38,000"
+    if (/\d[,.']$/.test(s) && /^\d/.test(after)) continue;
+    if (/^[,.']\d/.test(s) && /\d$/.test(before)) continue;
     return true;
   }
   return false;
@@ -408,14 +411,15 @@ test('review 3: invariance is claimed for the primary verdicts only, execution o
   }
   assert.match(json('preregistration').hypotheses.H3.scopeAnnotation, /does not follow from the scoring rule/);
   assert.ok(note.startsWith('<!doctype html>'));
-  assert.ok(noteHas('<p>The finder table, the H2 and H3 tables, the safety flags and the gate appendix show exactly what the scoring command wrote'));
+  assert.ok(noteHas('<p>The finder table, the H2 and H3 tables, the safety flags and the gate appendix show the values the scoring command wrote'));
+  assert.ok(noteHas('in the public edition that results.json publicEdition describes'));
   assert.doesNotMatch(note, /Every detection, H2, H3, safety-flag and gate number is exactly/);
   for (const p of ['scripts/updates.mjs', 'site/methods/index.html', 'site/data/updates.json']) {
     const t = readFileSync(p, 'utf8');
     assert.doesNotMatch(t, /EXP 026[^]{0,300}before any counted call|frozen privately as hashed files before any counted call/, `${p}: no "before any counted call" for EXP 026`);
   }
   const why = JSON.parse(readFileSync('site/data/note-openings.json', 'utf8')).notes['journal/planted-fault-replay-results.html'].why;
-  assert.match(why, /counted a quota refusal as a failed attempt and had no procedure to recover the refused calls/);
+  assert.match(why, /counted a quota refusal as a failed attempt and had no way to recover a call whose every attempt was refused/);
 });
 
 test('pre-review: every quantitative sentence, sensitivity narrative, recall triple, canary sum and cross-record hash is bound to its record', () => {
@@ -481,4 +485,75 @@ test('pre-review: every quantitative sentence, sensitivity narrative, recall tri
   assert.equal(results.producedBy.privatePreregistrationV9Sha256, chain[plan.registration.bindingVersion]);
   assert.equal(plan.registration.bindingVersion, 9);
   assert.equal(new Set(Object.values(chain)).size, 9, 'nine distinct private versions');
+});
+
+test('pre-review 2: matcher, guard, caps, recall, labels, inventory and chronology are bound exactly', () => {
+  for (const [text, want] of [['failed on 38,000 subjects', 'failed on 38,'], ['the run made 2,424,000', 'the run made 2,424,'], ['is 260;', 'is 26'], ['of 410', 'of 41'], ['m=37,000', 'm=37'], ['0.150', '0.15']]) {
+    assert.equal(within(text, want), false, `${JSON.stringify(want)} must not be found in ${JSON.stringify(text)}`);
+  }
+  for (const [text, want] of [['failed on 38, and', 'failed on 38,'], ['is 26; S1', 'is 26'], ['of 41.', 'of 41']]) assert.equal(within(text, want), true);
+  const plan = json('preregistration');
+  // guard: exactly the plan's two guard faults, every view, both rules; the aggregate follows from the cells
+  const guard = [...plan.decisionRules.H2.ascertainmentGuard.split('. GM:')[0].matchAll(/\b(rnd\d+-[a-z0-9-]+[a-z0-9])\b/g)].map(m => m[1]).sort();
+  const G = results.postReviewAdditions.guardByView;
+  assert.deepEqual(Object.keys(G.entries).sort(), guard);
+  for (const e of guard) {
+    assert.deepEqual(Object.keys(G.entries[e]).sort(), ['S1', 'S2-adj', 'S2-raw', 'S3']);
+    for (const v of Object.values(G.entries[e])) assert.deepEqual(Object.keys(v).sort(), ['harmonised', 'leadBased']);
+  }
+  assert.equal(G.caughtByAnyView, guard.some(e => Object.values(G.entries[e]).some(v => Object.values(v).includes('CAUGHT'))));
+  // caps: the same caps everywhere, and the runner's verdict from the runner's own counts
+  const sp = results.spend, cr = results.postReviewAdditions.capReconciliation;
+  assert.equal(sp.attemptCap, plan.budget.caps.calls); assert.equal(sp.usdCap, plan.budget.caps.usd);
+  assert.equal(cr.total.attempts.cap, plan.budget.caps.calls); assert.equal(cr.total.usd.cap, plan.budget.caps.usd);
+  assert.equal(sp.capReached, sp.attempts >= sp.attemptCap || sp.usdUnrounded >= sp.usdCap);
+  // recall in every scenario: adjudicated catches are a subset of raw ones, both within the denominator; without R-P
+  // and R-Q no fault is caught on both repeats, because every R3 batch for S2's second repeat was refused
+  const reach = Object.values(R.finderTable).reduce((t, f) => t + f['S2-raw'].applicable, 0);
+  for (const [name, x] of Object.entries(results.postReviewAdditions.completionRuleSensitivity.scenarios)) {
+    for (const pool of ['primary', 'allItems']) {
+      const r = x.h3Recall[pool];
+      assert.ok(r.adjudicatedCaught <= r.rawCaught && r.rawCaught <= r.denominator && r.denominator <= reach, `${name} ${pool}: ${JSON.stringify(r)}`);
+      assert.equal(r.denominator, reach - x.entriesWithAMissingCell, `${name} ${pool}: the denominator loses exactly the faults with a MISSING cell`);
+      if (/RPRQ|Any/.test(name)) assert.deepEqual([r.rawCaught, r.adjudicatedCaught], [0, 0], `${name} ${pool}: no catch without the rater make-up`);
+    }
+  }
+  // resolved labels and precision, recomputed exactly from the published tuples
+  const add = results.postReviewAdditions, L = add.h3ResolvedLabels;
+  const fr = (a, b) => { const g = (x, y) => (y ? g(y, x % y) : x); const d = g(Math.abs(a), Math.abs(b)) || 1; return `${a / d}/${b / d}`; };
+  for (const [key, block] of [['primary', R.H3primary], ['allItemsSensitivity', R.H3allItemsSensitivity]]) {
+    const m = Object.values(block['as-real'].components).reduce((t, c) => t + c[0], 0);
+    assert.equal(L[key].resolved + L[key].unresolved, m, `${key}: resolved + unresolved = every paired raw item`);
+    for (const tr of ['as-real', 'excluded']) {
+      const C = Object.values(block[tr].components), sum = i => C.reduce((t, c) => t + c[i], 0);
+      assert.equal(block[tr].precisionRaw, fr(sum(2), sum(1)), `${key} ${tr}: precision_raw`);
+      assert.equal(block[tr].G, fr(sum(4) * sum(1) - sum(2) * sum(3), sum(3) * sum(1)), `${key} ${tr}: G`);
+    }
+  }
+  // the planned-analysis inventory, exactly
+  const inv = add.plannedAnalyses;
+  assert.equal(inv.length, 29);
+  assert.equal(new Set(inv.map(a => a.analysis)).size, inv.length);
+  assert.ok(inv.some(a => /rater self-preference/.test(a.analysis) && a.status === 'omitted'));
+  for (const a of inv) {
+    assert.match(a.status, /^(reported|omitted|NOT-DONE)/);
+    if (a.where) { const path = a.where.split('.'); let o = path[0] === 'results' ? R : path[0] === 'postReviewAdditions' ? add : undefined; for (const k of path.slice(1)) o = o?.[k]; assert.ok(o !== undefined, `${a.where} exists`); }
+  }
+  assert.match(plan.threatsAnnotation, /results\.json postReviewAdditions\.plannedAnalyses lists them as omitted/);
+  // chronology: windows, scoring time and milestones from the records, in order
+  const W = results.window, t = s => /(\d{2}):(\d{2})Z/.exec(s).slice(1).join(':');
+  assert.ok(noteHas(`on 16 December 2026 at ${t(results.producedBy.writtenAt)} UTC`));
+  assert.ok(noteHas(`after ${W.stageCalls} stage calls (14 Dec ${t(W.stageWindow.split(' to ')[0])} to 15 Dec ${t(W.stageWindow.split(' to ')[1])} UTC) and ${W.raterBatches.toLocaleString('en-US')} rater batches (15 Dec ${t(W.raterWindow.split(' to ')[0])} to 16 Dec ${t(W.raterWindow.split(' to ')[1])} UTC)`));
+  const order = [W.stageWindow.split(' to ')[0], W.stageWindow.split(' to ')[1], W.raterWindow.split(' to ')[0], W.raterWindow.split(' to ')[1], results.producedBy.writtenAt];
+  assert.deepEqual([...order].sort(), order, 'stage run, rater run, then scoring');
+  assert.ok(noteHas(`The run had crashed at 02:28 after ${results.spend.passes[0].attemptsThisPass} calls`));
+  assert.match(json('amendment-10').timing, new RegExp(`with ${results.spend.passes[0].attemptsThisPass} calls made$`));
+  assert.ok(noteHas('The run resumed at 12:52.') && /resumed at 2026-12-15T12:52Z/.test(json('amendment-11').timing));
+  assert.ok(noteHas(`so the AI stages reviewed ${plan.corpus.entries.controls - 1} controls on ${plan.corpus.subjects.total - 1} subjects`));
+  assert.ok(noteHas(`so it reviewed only the ${/\((\d+) diff-mode/.exec(W.subjects)[1]} diff-mode subjects, not the ${/(\d+) tree-mode\)/.exec(W.subjects)[1]} tree-mode ones`));
+  assert.ok(noteHas(`39 faults (${plan.corpus.defectsByRepository.publicOdinRnd} from public pull requests`));
+  assert.ok(noteHas(`${plan.corpus.defectsByRepository.privateRepository} from a private repository)`));
+  // the 58 calls and 429 batches, against the attempt ledgers' counts
+  assert.equal(results.spend.quotaRefusals.stage, 2 * 58); assert.equal(results.spend.quotaRefusals.rater, 2 * 429);
+  for (const [text, n] of [[json('amendment-12').why, 58], [json('amendment-13').why, 429]]) assert.ok(within(text, `${n}`), `${n} in the amendment`);
 });

@@ -7,7 +7,7 @@
     "title": "Do review stages with different roles catch different faults?"
   },
   "preregistration": "experiments/planted-fault-replay/preregistration.json",
-  "preregistrationSha256": "6937c898d7eb794c9dd727b132fdcf141b483373adb45b24077bd1526657ba35",
+  "preregistrationSha256": "3e2df611df09726e00f8b04e32cb91bc7c19b619d3d06a973ee500e8475a8319",
   "producedBy": {
     "command": "the replay runner's --score command at drop level D3, run once, under preregistration v9 and amendment 13",
     "writtenAt": "2026-12-16T08:59Z",
@@ -92,7 +92,7 @@
     "the H3 recall counts (only the REC predicate is in the output)"
   ],
   "corrections": {
-    "why": "A review of the first publication of this record found claims it did not support and numbers the plan requires that were missing. Each correction below states what the record said before. results, the scoring output, is unchanged.",
+    "why": "A review of the edition first proposed for review in odin-rnd pull request #394 (head 4d654dcd) found claims this record did not support and numbers the plan requires that were missing. Each correction below states what that edition said; wording proposed and withdrawn during the review itself is not listed. results, the scoring output, is unchanged.",
     "entries": [
       {
         "date": "2026-12-17",
@@ -132,7 +132,7 @@
       "note": "Counts of corpus entries among the reachable defect entries whose S2-raw and S2-adj cells are not MISSING (none was). They are conditional on the corpus, faults some original process caught, and are not absolute recall. One count per pool serves both REAL-OTHER treatments."
     },
     "completionRuleSensitivity": {
-      "what": "The published verdicts are under the completion rule as amended after outputs existed by rulings R-M to R-Q: R-M and R-N for 58 stage calls, R-P and R-Q for 429 R3 rater batches, and R-O, which acted only inside the rater make-up (one batch refused on four tries, then a clean stop). These scenarios score the same ledgers with the make-up records removed, which is the outcome under the completion rule as frozen; withoutRPRQ also removes R-O's effect. Rulings R-J, R-K and R-L stay applied (they reached one call directory, two preflight failures and the S3 status).",
+      "what": "Retrospective rescorings of the same ledgers, not runs under a different rule. The published verdicts are under the completion rule as amended after outputs existed by rulings R-M to R-Q: R-M and R-N for 58 stage calls, R-P and R-Q for 429 R3 rater batches, and R-O, which acted only inside the rater make-up (one batch refused on four tries, then a clean stop). These scenarios score the same ledgers with the named make-up records removed, so the refused calls and batches count as the frozen completion rule counts them; everything else stays as it ran, including rulings R-J, R-K and R-L and the order in which the calls ran; withoutRPRQ also removes R-O's effect. Rulings R-J, R-K and R-L stay applied (they reached one call directory, two preflight failures and the S3 status).",
       "scenarios": {
         "asPublished": {
           "H2": "INCONCLUSIVE",

@@ -490,7 +490,7 @@ def drawn_marks(fig):
                 else:
                     cx = x + w / 2
                     j = round(cx)
-                    m = {'panel': gid, 'label': xt[round(float(j), 6)], 'value': float(h)}
+                    m = {'panel': gid, 'label': xt[round(float(j), 6)], 'value': float(h), 'start': float(y)}
                     if abs(cx - j) > 1e-9:
                         m['series'] = 'raw' if cx < j else 'adjudicated'
                 m['visible'] = bool(b.get_visible())
@@ -509,8 +509,18 @@ def save(fig, path, foot=FOOT):
     fig.canvas.draw()
     items, marks = drawn_items(fig), drawn_marks(fig)
     text = list(dict.fromkeys(it['text'] for it in items))     # every visible string, each once
-    axes = {ax.get_gid(): {'xlim': [float(v) for v in ax.get_xlim()], 'ylim': [float(v) for v in ax.get_ylim()]}
-            for ax in fig.axes if ax.axison}
+    axes = {}
+    for ax in fig.axes:
+        if not ax.axison:
+            continue
+        lines = []
+        for ln in ax.lines:                              # reference lines: axvline / axhline
+            xs, ys = ln.get_xdata(), ln.get_ydata()
+            if len(set(map(float, xs))) == 1:
+                lines.append({'vertical': True, 'at': float(xs[0])})
+            elif len(set(map(float, ys))) == 1:
+                lines.append({'vertical': False, 'at': float(ys[0])})
+        axes[ax.get_gid()] = {'xlim': [float(v) for v in ax.get_xlim()], 'ylim': [float(v) for v in ax.get_ylim()], 'lines': lines}
     fig.savefig(path, dpi=110, metadata={'Software': None})
     plt.close(fig)
     return text, items, marks, axes

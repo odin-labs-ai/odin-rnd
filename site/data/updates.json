@@ -38,7 +38,7 @@
       "experiment": "EXP 026",
       "title": "Do review stages with different roles catch different faults?",
       "kind": "Amendment",
-      "text": "Amendment 09: execution only: a locked ledger append, study-wide caps across processes, resume; no sharding.",
+      "text": "Amendment 09: execution only: a locked ledger append, caps counted across processes over the stage and rater ledgers, resume; no sharding.",
       "href": "journal/planted-fault-replay-results.html",
       "source": "data/planted-fault-replay/amendment-09.json",
       "date": "2026-12-15"
@@ -68,7 +68,7 @@
       "experiment": "EXP 026",
       "title": "Do review stages with different roles catch different faults?",
       "kind": "Amendment",
-      "text": "Amendment 12: rulings R-M (a quota refusal is not an attempt), R-N (a make-up pass re-makes the refused calls; scoring reads the latest final record), R-O (a quota refusal stops a pass cleanly).",
+      "text": "Amendment 12: rulings R-M (a quota refusal is not an attempt), R-N (a make-up pass re-makes the refused calls; scoring reads the latest final record), R-O (a refusal that persists through three retries stops a pass cleanly; it did not stop the main rater pass, see amendment 13).",
       "href": "journal/planted-fault-replay-results.html",
       "source": "data/planted-fault-replay/amendment-12.json",
       "date": "2026-12-15"

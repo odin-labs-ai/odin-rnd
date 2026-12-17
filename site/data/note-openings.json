@@ -663,11 +663,11 @@
           "."
         ],
         [
-          "Whether the adjudicator makes findings more precise depends on how findings that are real but not the planted fault are counted: counted as real, ",
+          "Adjudication made findings more precise whichever way findings that are real but not the planted fault are treated, but how much, and so the verdict, depends on that treatment: counted as real, ",
           {
             "quote": "adjudication adds almost no precision (REFUTED)"
           },
-          "; left out, the gain is large but too uneven."
+          "; left out, the gain is large but in too few components."
         ],
         [
           "The run needed a string of dated amendments, and the lesson we weigh most is that ",
@@ -677,7 +677,7 @@
           "."
         ]
       ],
-      "why": "A frozen plan protects a result only as far as its rules for quota outages and crashes hold up. Ours counted a quota refusal as a failed attempt and had no procedure to recover the refused calls, so we replaced that refusal rule after outputs existed, while what an engine may read of its own files was settled before the run began.",
+      "why": "A frozen plan protects a result only as far as its rules for quota outages and crashes hold up. Ours counted a quota refusal as a failed attempt and had no way to recover a call whose every attempt was refused, so we replaced that refusal rule after outputs existed, while what an engine may read of its own files was settled before the run began.",
       "limit": "We wrote the plan down and froze it privately before the run, but published it only with the results, so a reader cannot check that it came before the data; and every fault in the corpus had already been caught by someone."
     },
     "journal/publish-latency-results.html": {

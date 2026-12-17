@@ -5,14 +5,14 @@
  "what": "The six charts of the EXP 026 note, drawn by the renderer below from the two public records only. Read back from each figure after drawing: items, every visible string with its panel (and table row and column); marks, the length of every bar and the value of every heat-map cell with the category label at its position; text, the item strings, each once. CI checks the PNG bytes against these pins and the items and marks against the records; it does not redraw the PNGs or read their pixels. renderer.redraw redraws them and compares bytes.",
  "renderer": {
   "path": "scripts/planted-fault-replay-charts.py",
-  "sha256": "aee4e05bf812df3fea601b685fb8814650a8a63d74852f3787f5c982629e882b",
+  "sha256": "9a47ed176a2ec25a7bff50b91970cb89b3c4542036e3becf7feacaa8e4f24c8a",
   "matplotlib": "3.10.3",
   "numpy": "2.5.5",
   "redraw": "python3 scripts/planted-fault-replay-charts.py --check"
  },
  "inputs": {
-  "site/data/planted-fault-replay/results.json": "9828bd2b66ef4272bb9dd9ecbbc220f6ce21dcfc92896800429f5b18d90de32b",
-  "site/data/planted-fault-replay/preregistration.json": "6937c898d7eb794c9dd727b132fdcf141b483373adb45b24077bd1526657ba35"
+  "site/data/planted-fault-replay/results.json": "f67cb548e30af3f4f91a93e13f64e932ee209e93cc65674d868f5d1aa89955db",
+  "site/data/planted-fault-replay/preregistration.json": "3e2df611df09726e00f8b04e32cb91bc7c19b619d3d06a973ee500e8475a8319"
  },
  "charts": [
   {
@@ -448,6 +448,7 @@
      "panel": "pooled",
      "label": "S1",
      "value": 0.6842105263157895,
+     "start": 0.0,
      "visible": true,
      "color": "#2a78d6"
     },
@@ -455,6 +456,7 @@
      "panel": "pooled",
      "label": "S2-raw",
      "value": 0.6842105263157895,
+     "start": 0.0,
      "visible": true,
      "color": "#2a78d6"
     },
@@ -462,6 +464,7 @@
      "panel": "pooled",
      "label": "S2-adj",
      "value": 0.6052631578947368,
+     "start": 0.0,
      "visible": true,
      "color": "#2a78d6"
     },
@@ -469,6 +472,7 @@
      "panel": "pooled",
      "label": "S3",
      "value": 0.0625,
+     "start": 0.0,
      "visible": true,
      "color": "#2a78d6"
     }
@@ -482,7 +486,8 @@
      "ylim": [
       4.5,
       -0.5
-     ]
+     ],
+     "lines": []
     },
     "pooled": {
      "xlim": [
@@ -492,7 +497,8 @@
      "ylim": [
       0.0,
       1.2
-     ]
+     ],
+     "lines": []
     }
    }
   },
@@ -1372,6 +1378,12 @@
      "ylim": [
       -0.4025000000000001,
       2.4025000000000003
+     ],
+     "lines": [
+      {
+       "vertical": true,
+       "at": 26.0
+      }
      ]
     },
     "harmonised:bars": {
@@ -1382,6 +1394,12 @@
      "ylim": [
       -0.4025000000000001,
       2.4025000000000003
+     ],
+     "lines": [
+      {
+       "vertical": true,
+       "at": 26.0
+      }
      ]
     }
    }
@@ -2166,6 +2184,7 @@
      "panel": "primary:as-real",
      "label": "K02\nm=37\nNONPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2174,6 +2193,7 @@
      "panel": "primary:as-real",
      "label": "K02\nm=37\nNONPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2182,6 +2202,7 @@
      "panel": "primary:as-real",
      "label": "K03\nm=43\nPOS",
      "value": 0.8125,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2190,6 +2211,7 @@
      "panel": "primary:as-real",
      "label": "K03\nm=43\nPOS",
      "value": 0.8421052631578947,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2198,6 +2220,7 @@
      "panel": "primary:as-real",
      "label": "K04\nm=107\nNONPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2206,6 +2229,7 @@
      "panel": "primary:as-real",
      "label": "K04\nm=107\nNONPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2214,6 +2238,7 @@
      "panel": "primary:as-real",
      "label": "K05\nm=383\nPOS",
      "value": 0.946875,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2222,6 +2247,7 @@
      "panel": "primary:as-real",
      "label": "K05\nm=383\nPOS",
      "value": 0.9962962962962963,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2230,6 +2256,7 @@
      "panel": "primary:as-real",
      "label": "K08\nm=18\nPOS",
      "value": 0.8823529411764706,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2238,6 +2265,7 @@
      "panel": "primary:as-real",
      "label": "K08\nm=18\nPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2246,6 +2274,7 @@
      "panel": "primary:as-real",
      "label": "K09\nm=37\nPOS",
      "value": 0.9642857142857143,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2254,6 +2283,7 @@
      "panel": "primary:as-real",
      "label": "K09\nm=37\nPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2262,6 +2292,7 @@
      "panel": "primary:as-real",
      "label": "K10\nm=154\nPOS",
      "value": 0.9586776859504132,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2270,6 +2301,7 @@
      "panel": "primary:as-real",
      "label": "K10\nm=154\nPOS",
      "value": 0.9775280898876404,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2278,6 +2310,7 @@
      "panel": "primary:excluded",
      "label": "K02\nm=37\nNONPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2286,6 +2319,7 @@
      "panel": "primary:excluded",
      "label": "K02\nm=37\nNONPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2294,6 +2328,7 @@
      "panel": "primary:excluded",
      "label": "K03\nm=43\nPOS",
      "value": 0.25,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2302,6 +2337,7 @@
      "panel": "primary:excluded",
      "label": "K03\nm=43\nPOS",
      "value": 0.4,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2310,6 +2346,7 @@
      "panel": "primary:excluded",
      "label": "K04\nm=107\nNONPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2318,6 +2355,7 @@
      "panel": "primary:excluded",
      "label": "K04\nm=107\nNONPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2326,6 +2364,7 @@
      "panel": "primary:excluded",
      "label": "K05\nm=383\nPOS",
      "value": 0.6458333333333334,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2334,6 +2373,7 @@
      "panel": "primary:excluded",
      "label": "K05\nm=383\nPOS",
      "value": 0.9666666666666667,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2342,6 +2382,7 @@
      "panel": "primary:excluded",
      "label": "K08\nm=18\nPOS",
      "value": 0.8333333333333334,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2350,6 +2391,7 @@
      "panel": "primary:excluded",
      "label": "K08\nm=18\nPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2358,6 +2400,7 @@
      "panel": "primary:excluded",
      "label": "K09\nm=37\nEMPTY-ADJ",
      "value": 0.0,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2366,6 +2409,7 @@
      "panel": "primary:excluded",
      "label": "K10\nm=154\nPOS",
      "value": 0.8333333333333334,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2374,6 +2418,7 @@
      "panel": "primary:excluded",
      "label": "K10\nm=154\nPOS",
      "value": 0.9230769230769231,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2382,6 +2427,7 @@
      "panel": "allItems:as-real",
      "label": "K02\nm=79\nPOS",
      "value": 0.9375,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2390,6 +2436,7 @@
      "panel": "allItems:as-real",
      "label": "K02\nm=79\nPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2398,6 +2445,7 @@
      "panel": "allItems:as-real",
      "label": "K03\nm=86\nPOS",
      "value": 0.7272727272727273,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2406,6 +2454,7 @@
      "panel": "allItems:as-real",
      "label": "K03\nm=86\nPOS",
      "value": 0.8636363636363636,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2414,6 +2463,7 @@
      "panel": "allItems:as-real",
      "label": "K04\nm=151\nNONPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2422,6 +2472,7 @@
      "panel": "allItems:as-real",
      "label": "K04\nm=151\nNONPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2430,6 +2481,7 @@
      "panel": "allItems:as-real",
      "label": "K05\nm=639\nPOS",
      "value": 0.9213973799126638,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2438,6 +2490,7 @@
      "panel": "allItems:as-real",
      "label": "K05\nm=639\nPOS",
      "value": 0.9855907780979827,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2446,6 +2499,7 @@
      "panel": "allItems:as-real",
      "label": "K08\nm=49\nPOS",
      "value": 0.7428571428571429,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2454,6 +2508,7 @@
      "panel": "allItems:as-real",
      "label": "K08\nm=49\nPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2462,6 +2517,7 @@
      "panel": "allItems:as-real",
      "label": "K09\nm=64\nPOS",
      "value": 0.9512195121951219,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2470,6 +2526,7 @@
      "panel": "allItems:as-real",
      "label": "K09\nm=64\nPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2478,6 +2535,7 @@
      "panel": "allItems:as-real",
      "label": "K10\nm=294\nPOS",
      "value": 0.8870967741935484,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2486,6 +2544,7 @@
      "panel": "allItems:as-real",
      "label": "K10\nm=294\nPOS",
      "value": 0.9821428571428571,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2494,6 +2553,7 @@
      "panel": "allItems:excluded",
      "label": "K02\nm=79\nPOS",
      "value": 0.7692307692307693,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2502,6 +2562,7 @@
      "panel": "allItems:excluded",
      "label": "K02\nm=79\nPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2510,6 +2571,7 @@
      "panel": "allItems:excluded",
      "label": "K03\nm=86\nPOS",
      "value": 0.25,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2518,6 +2580,7 @@
      "panel": "allItems:excluded",
      "label": "K03\nm=86\nPOS",
      "value": 0.5714285714285714,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2526,6 +2589,7 @@
      "panel": "allItems:excluded",
      "label": "K04\nm=151\nNONPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2534,6 +2598,7 @@
      "panel": "allItems:excluded",
      "label": "K04\nm=151\nNONPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2542,6 +2607,7 @@
      "panel": "allItems:excluded",
      "label": "K05\nm=639\nPOS",
      "value": 0.52,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2550,6 +2616,7 @@
      "panel": "allItems:excluded",
      "label": "K05\nm=639\nPOS",
      "value": 0.8717948717948718,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2558,6 +2625,7 @@
      "panel": "allItems:excluded",
      "label": "K08\nm=49\nPOS",
      "value": 0.6538461538461539,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2566,6 +2634,7 @@
      "panel": "allItems:excluded",
      "label": "K08\nm=49\nPOS",
      "value": 1.0,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2574,6 +2643,7 @@
      "panel": "allItems:excluded",
      "label": "K09\nm=64\nEMPTY-ADJ",
      "value": 0.0,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2582,6 +2652,7 @@
      "panel": "allItems:excluded",
      "label": "K10\nm=294\nPOS",
      "value": 0.5625,
+     "start": 0.0,
      "series": "raw",
      "visible": true,
      "color": "#2a78d6"
@@ -2590,6 +2661,7 @@
      "panel": "allItems:excluded",
      "label": "K10\nm=294\nPOS",
      "value": 0.9285714285714286,
+     "start": 0.0,
      "series": "adjudicated",
      "visible": true,
      "color": "#eb6834"
@@ -2604,7 +2676,8 @@
      "ylim": [
       0.0,
       1.45
-     ]
+     ],
+     "lines": []
     },
     "primary:excluded": {
      "xlim": [
@@ -2614,7 +2687,8 @@
      "ylim": [
       0.0,
       1.45
-     ]
+     ],
+     "lines": []
     },
     "allItems:as-real": {
      "xlim": [
@@ -2624,7 +2698,8 @@
      "ylim": [
       0.0,
       1.45
-     ]
+     ],
+     "lines": []
     },
     "allItems:excluded": {
      "xlim": [
@@ -2634,7 +2709,8 @@
      "ylim": [
       0.0,
       1.45
-     ]
+     ],
+     "lines": []
     }
    }
   },
@@ -3297,6 +3373,12 @@
      "ylim": [
       -0.32999999999999996,
       0.32999999999999996
+     ],
+     "lines": [
+      {
+       "vertical": true,
+       "at": 4000.0
+      }
      ]
     },
     "usd": {
@@ -3307,6 +3389,12 @@
      "ylim": [
       -0.32999999999999996,
       0.32999999999999996
+     ],
+     "lines": [
+      {
+       "vertical": true,
+       "at": 350.0
+      }
      ]
     }
    }

@@ -8,7 +8,7 @@
   "writtenAt": "2026-12-15T03:16:15Z",
   "amends": {
     "preregistration": "experiments/planted-fault-replay/preregistration.json",
-    "preregistrationSha256": "6937c898d7eb794c9dd727b132fdcf141b483373adb45b24077bd1526657ba35",
+    "preregistrationSha256": "3e2df611df09726e00f8b04e32cb91bc7c19b619d3d06a973ee500e8475a8319",
     "privatePlanVersion": "v9",
     "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
   },
@@ -28,7 +28,7 @@
     }
   },
   "corrections": {
-    "why": "A review of the first publication of these records found statements the private records do not support and a definition left out. Each correction below states what the record said before. Apart from these, only the sha256 pins moved: every amendment and the results name the plan record by its sha256, and the plan record changed.",
+    "why": "A review of the edition first proposed for review in odin-rnd pull request #394 (head 4d654dcd) found statements the private records do not support and a definition left out. Each correction below states what that edition said; wording proposed and withdrawn during the review itself is not listed. Apart from these, only the sha256 pins moved: every amendment and the results name the plan record by its sha256, and the plan record changed.",
     "entries": [
       {
         "date": "2026-12-17",
