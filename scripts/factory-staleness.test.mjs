@@ -659,6 +659,88 @@ test('main() fixture replay: a lab-kits fixture whose workflow_runs is not an ar
   assert.match(lab.evidence.error, /lab-kits runs: response has no workflow_runs array/);
 });
 
+test('identifiers carrying a control, format or line look-alike character (U+0085, which trim() keeps) are refused, never compared or filtered', () => {
+  const now = '2026-01-01T04:00:00Z';
+  // A U+0085 HEAD sha and the same deployed sha compare equal: without the check this reads GREEN.
+  for (const sha of ['\u0085', '​', 'a\u0085']) {
+    assert.throws(() => deployDriftSignal(driftRaw({ commit: { sha, commit: { committer: { date: '2026-01-01T00:00:00Z' } } },
+      deployments: [{ id: 1, sha }] }), now), /commits\/main: response has no sha/, JSON.stringify(sha));
+    assert.throws(() => deployDriftSignal(driftRaw({ publishRuns: { workflow_runs: [{ id: 9, head_sha: sha }] } }), now), /publish runs: a run has no head_sha/);
+  }
+  // A padded ref or repo name is not a value git or GitHub produces: refused, not filtered out of the queue.
+  for (const head of [{ ref: ' records/x', repo: { full_name: 'odin-labs-ai/odin-rnd' } }, { ref: 'records/x', repo: { full_name: 'odin-labs-ai/odin-rnd ' } },
+    { ref: 'records/x\t', repo: null }, { ref: 'records/x', repo: { full_name: '\u0085' } }]) {
+    assert.throws(() => normalizeRecordPRs([{ number: 6, head, created_at: '2020-01-01T00:00:00Z' }]), /#6 has no readable head ref\/repo/, JSON.stringify(head));
+  }
+  // GitHub repository names are case-insensitive: a differently cased name of this repo is still this repo.
+  assert.deepEqual(normalizeRecordPRs([{ number: 7, head: { ref: 'records/x', repo: { full_name: 'ODIN-LABS-AI/Odin-Rnd' } }, created_at: '2020-01-01T00:00:00Z' }]).map(p => p.number), [7]);
+});
+
+test('a deployment id listed twice is refused, in the pure signal and before a second statuses read overwrites the first', async t => {
+  const head = 'a'.repeat(40);
+  // Pure: the first listing of id 1 is a failure, so the scan reaches the repeat of the same id.
+  assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha: 'b'.repeat(40) }, { id: 1, sha: head }], statusesById: { 1: [{ state: 'failure' }] } }), '2026-01-01T04:00:00Z'),
+    /id 1 is listed twice/);
+  // Live: the first read of id 1 is unreadable ("succes"), the second a success; without the refusal
+  // the second overwrites the first and the signal reads GREEN.
+  let n = 0;
+  withFetch(t, url => {
+    if (url.includes('/statuses')) return new Response(JSON.stringify([{ state: ++n === 1 ? 'succes' : 'success' }]), { status: 200 });
+    if (url.includes('/deployments?')) return new Response(JSON.stringify([{ id: 1, sha: head }, { id: 1, sha: head }]), { status: 200 });
+    if (url.includes('/pulls')) return new Response(JSON.stringify([]), { status: 200 });
+    if (url.includes('/commits/main')) return new Response(JSON.stringify({ sha: head, commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 });
+    return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
+  });
+  const drift = (await buildReport({ token: 'tok', now: '2026-01-01T04:00:00Z' })).signals.find(s => s.id === 'deploy-drift');
+  assert.equal(drift.status, 'RED');
+  assert.equal(drift.evidence.cause, 'unreadable');
+});
+
+test('evidence dated after the clock beyond the 5-minute skew allowance is RED/unreadable in every signal, never a negative GREEN age', async t => {
+  const { out } = withConsole(t);
+  const dir = mkdtempSync(join(tmpdir(), 'factory-staleness-out-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // The captured drift replayed with a clock days BEFORE its own evidence.
+  assert.equal(await main(['--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-01T00:00:00Z', '--out', dir]), 1);
+  const report = JSON.parse(readFileSync(join(dir, 'staleness.json'), 'utf8'));
+  for (const s of report.signals) {
+    assert.equal(s.status, 'RED', s.id);
+    assert.equal(s.evidence.cause, 'unreadable', s.id);
+  }
+  assert.deepEqual(out, []);
+  // Within the allowance (ordinary clock skew) the signals still compute: 4 minutes ahead is GREEN.
+  const now = '2026-01-01T00:00:00Z';
+  assert.equal(deployDriftSignal(driftRaw({ commit: { sha: 'headsha0000000000000000000000000000000', commit: { committer: { date: '2026-01-01T00:04:00Z' } } } }), now).status, 'GREEN');
+  assert.equal(recordPrAgeSignal([{ number: 1, ref: 'records/x', createdAt: '2026-01-01T00:04:00Z' }], now).status, 'GREEN');
+  assert.equal(labRunAgeSignal({ id: 1, created_at: '2026-01-01T00:04:00Z' }, now).status, 'GREEN');
+  assert.equal(labRunAgeSignal({ id: 1, created_at: '2026-01-01T00:06:00Z' }, now).evidence.cause, 'unreadable');
+});
+
+test('main() fixture replay: a lab-kits run whose conclusion is not a success is RED/unreadable, never aged as the last success', async t => {
+  withConsole(t);
+  const copy = mkdtempSync(join(tmpdir(), 'factory-staleness-fixture-'));
+  const out = mkdtempSync(join(tmpdir(), 'factory-staleness-out-'));
+  t.after(() => { rmSync(copy, { recursive: true, force: true }); rmSync(out, { recursive: true, force: true }); });
+  for (const name of ['commit-main.json', 'deployments.json', 'deployment-statuses.json', 'publish-runs.json', 'pulls.json']) {
+    writeFileSync(join(copy, name), readFileSync(join(FIXTURES, 'synthetic-green', name)));
+  }
+  writeFileSync(join(copy, 'lab-kits-runs.json'), JSON.stringify({ workflow_runs: [{ id: 2, created_at: '2026-01-01T22:00:00Z', conclusion: 'failure' }] }));
+  assert.equal(await main(['--fixture', copy, '--now', '2026-01-02T00:00:00Z', '--out', out]), 1);
+  const lab = JSON.parse(readFileSync(join(out, 'staleness.json'), 'utf8')).signals.find(s => s.id === 'lab-run-age');
+  assert.equal(lab.status, 'RED');
+  assert.match(lab.evidence.error, /not a success/);
+});
+
+test('main() refuses a value flag given twice (exit 2): a later value never replaces an earlier, refused one', async t => {
+  const { err } = withConsole(t);
+  for (const argv of [['--fixture', join(FIXTURES, 'synthetic-green'), '--now', 'invalid', '--now', '2026-01-02T00:00:00Z'],
+    ['--fixture', '/nonexistent', '--fixture', join(FIXTURES, 'synthetic-green'), '--now', '2026-01-02T00:00:00Z']]) {
+    err.length = 0;
+    assert.equal(await main(argv), 2, argv.join(' '));
+    assert.match(err.join('\n'), /is given more than once/, argv.join(' '));
+  }
+});
+
 test('main() refuses an unknown argument with exit 2 rather than ignoring it', async t => {
   const { err } = withConsole(t);
   assert.equal(await main(['--fixture', join(FIXTURES, 'synthetic-green'), '--now', '2026-01-02T00:00:00Z', '--nwo', 'x']), 2);

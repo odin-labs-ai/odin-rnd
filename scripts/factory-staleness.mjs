@@ -51,16 +51,27 @@ const MAX_PR_PAGES = 10;
 export const REQUEST_TIMEOUT_MS = 15000;
 export const RUN_BUDGET_MS = 150000;
 
-// An identifier the decision compares or filters on (a sha, a ref, a repo name, a deployment state)
-// must be a string with real content: an empty or whitespace-only one would otherwise compare equal
-// to another blank, or fail a filter and silently shrink what is counted, instead of failing closed.
-const isNonBlank = v => typeof v === 'string' && v.trim() !== '';
+// An identifier the decision compares or filters on must be a well-formed string: an empty, padded or
+// blank one would otherwise compare equal to another blank, or fail a filter and silently shrink what
+// is counted, instead of failing closed. A sha, a repo name or a state never holds whitespace, a
+// control or format character, or a line look-alike (the same class plain() neutralizes below; note
+// String.prototype.trim keeps U+0085), so any such character refuses it. A git ref may hold non-ASCII
+// characters, but git itself forbids ASCII control characters, space and DEL in one, so those (and an
+// empty ref) refuse it; a ref that is legal but odd is read as written and simply fails the prefix.
+const isToken = v => typeof v === 'string' && v !== '' && !Array.from(v).some(ch => isLineLike(ch));
+const isGitRef = v => typeof v === 'string' && v !== '' && !/[\x00-\x20\x7f]/.test(v);
 // Every state GitHub documents for a deployment status. Any other value (empty, misspelled, or a
 // state added later) cannot be told apart from a success the scan should have stopped at, so it is
 // refused (RED/unreadable) rather than treated as "not a success" and skipped to an older deployment.
 const DEPLOYMENT_STATES = new Set(['error', 'failure', 'inactive', 'in_progress', 'queued', 'pending', 'success']);
 // A deployment id is the API's positive integer; it is also spliced into the statuses URL.
 const isDeploymentId = id => Number.isSafeInteger(id) && id > 0;
+// GitHub answers owner/repo in canonical case, but names are case-insensitive: compare without case.
+const THIS_REPO = `${OWNER}/${REPO}`.toLowerCase();
+// A timestamp more than this far AFTER the clock is not a fresh age: it is a skewed or wrong clock (or
+// wrong evidence), and a negative age or gap is never over any threshold, so it would read GREEN. The
+// allowance covers ordinary clock skew between a committer's machine, GitHub and the runner.
+const FUTURE_SKEW_MINUTES = 5;
 
 async function get(path, ctx) {
   const signal = AbortSignal.any([AbortSignal.timeout(ctx.timeoutMs), ctx.deadline]);
@@ -91,8 +102,10 @@ async function fetchDeployDriftRaw(ctx) {
   if (!Array.isArray(deployments)) throw new Error('deployments: response is not an array');
   const statusesById = {};
   for (const d of deployments) {
-    // Checked before the id is spliced into a URL; deployDriftSignal repeats the full check.
+    // Checked before the id is spliced into a URL; deployDriftSignal repeats the full check. A repeated
+    // id would let a later statuses read overwrite an earlier, unreadable one.
     if (!d || typeof d !== 'object' || !isDeploymentId(d.id)) throw new Error('deployments: an entry has no id or sha');
+    if (Object.hasOwn(statusesById, d.id)) throw new Error(`deployments: id ${d.id} is listed twice`);
     const statuses = await get(`/repos/${OWNER}/${REPO}/deployments/${d.id}/statuses`, ctx);
     if (!Array.isArray(statuses)) throw new Error(`deployments/${d.id}/statuses: response is not an array`);
     statusesById[d.id] = statuses;
@@ -121,22 +134,25 @@ export function deployDriftSignal({ commit, deployments, statusesById, publishRu
   // instant is a non-finite gap). The display-only evidence fields (deployment created_at, the publish
   // run's id and conclusion) are passed through as read, not checked.
   const headSha = commit?.sha;
-  if (!isNonBlank(headSha)) throw new Error('commits/main: response has no sha');
+  if (!isToken(headSha)) throw new Error('commits/main: response has no sha');
   const headDate = commit.commit?.committer?.date; // a missing date is the non-finite gap below
   if (!Array.isArray(deployments)) throw new Error('deployments: response is not an array');
   if (!Array.isArray(publishRuns?.workflow_runs)) throw new Error('publish runs: response has no workflow_runs array');
   for (const r of publishRuns.workflow_runs) {
-    if (!r || typeof r !== 'object' || !isNonBlank(r.head_sha)) throw new Error('publish runs: a run has no head_sha');
+    if (!r || typeof r !== 'object' || !isToken(r.head_sha)) throw new Error('publish runs: a run has no head_sha');
   }
   // Newest-first: every deployment scanned before the first success must have a readable statuses
   // list (an absent list, or an entry with no state or one outside DEPLOYMENT_STATES, cannot be told
   // apart from a success), and the scan stops at that first success -- the live read fetches nothing
   // past it.
   let deployed = null;
+  const seen = new Set();
   for (const d of deployments) {
-    if (!d || typeof d !== 'object' || !isDeploymentId(d.id) || !isNonBlank(d.sha)) {
+    if (!d || typeof d !== 'object' || !isDeploymentId(d.id) || !isToken(d.sha)) {
       throw new Error('deployments: an entry has no id or sha');
     }
+    if (seen.has(d.id)) throw new Error(`deployments: id ${d.id} is listed twice`);
+    seen.add(d.id);
     const statuses = statusesById?.[d.id];
     if (!Array.isArray(statuses)) throw new Error(`deployments/${d.id}/statuses: not read, or not an array`);
     for (const st of statuses) {
@@ -151,12 +167,13 @@ export function deployDriftSignal({ commit, deployments, statusesById, publishRu
   }
   // Compare the RAW gap against the threshold, before any rounding: rounding first (e.g. 30.4m -> 30)
   // can slide a true positive across the boundary and read it as GREEN.
-  const rawGapMinutes = (instant(now) - instant(headDate)) / 60000;
-  // A non-finite gap (a missing/malformed headDate, or main()'s own --now validation somehow bypassed)
-  // must fail closed: `NaN > threshold` is false, which would otherwise read as GREEN.
+  const rawGapMinutes = elapsedMs(now, headDate) / 60000;
+  // A non-finite gap (a missing/malformed headDate, a headDate past the clock beyond the skew allowance,
+  // or main()'s own --now validation somehow bypassed) must fail closed: `NaN > threshold` is false,
+  // which would otherwise read as GREEN.
   if (!Number.isFinite(rawGapMinutes)) {
     return { id: 'deploy-drift', status: 'RED', observed: null, threshold: `${DEPLOY_DRIFT_MINUTES}m`,
-      evidence: { cause: 'unreadable', reason: 'the gap is not a finite number', headSha, headDate, now } };
+      evidence: { cause: 'unreadable', reason: 'the gap is not a finite number (a missing, malformed or future head date)', headSha, headDate, now } };
   }
   const gapMinutes = Math.round(rawGapMinutes);
   const same = deployed.sha === headSha;
@@ -199,8 +216,8 @@ const fixtureRecordPRsRaw = dir => readFixture(dir, 'pulls.json');
  * records/* head whose own repo is this one is this factory's own automation. Never widened to
  * any other prefix: this probe tracks records/* only.
  *
- * Every entry is shape-checked first, whatever its prefix: an entry with no head object, no non-blank
- * string head.ref, or a head.repo that is neither null nor carries a non-blank string full_name throws
+ * Every entry is shape-checked first, whatever its prefix: an entry with no head object, no well-formed
+ * head.ref (isGitRef), or a head.repo that is neither null nor carries a well-formed full_name throws
  * (RED/unreadable) instead of failing the filter and silently shrinking the queue toward a GREEN
  * "0 open". A null
  * head.repo is the API's real shape for a PR whose source repository was deleted: a valid
@@ -209,13 +226,13 @@ export function normalizeRecordPRs(raw) {
   if (!Array.isArray(raw)) throw new Error('pulls: response is not an array');
   for (const pr of raw) {
     const head = pr?.head;
-    if (!pr || typeof pr !== 'object' || !head || typeof head !== 'object' || !isNonBlank(head.ref)
-      || (head.repo !== null && (typeof head.repo !== 'object' || !isNonBlank(head.repo.full_name)))) {
+    if (!pr || typeof pr !== 'object' || !head || typeof head !== 'object' || !isGitRef(head.ref)
+      || (head.repo !== null && (typeof head.repo !== 'object' || !isToken(head.repo.full_name)))) {
       throw new Error(`pulls: entry${pr?.number !== undefined ? ` #${pr.number}` : ''} has no readable head ref/repo`);
     }
   }
   return raw
-    .filter(pr => pr.head.repo?.full_name === `${OWNER}/${REPO}` && /^records\//.test(pr.head.ref))
+    .filter(pr => pr.head.repo?.full_name.toLowerCase() === THIS_REPO && /^records\//.test(pr.head.ref))
     .map(pr => ({ number: pr.number, ref: pr.head.ref, createdAt: pr.created_at }));
 }
 
@@ -225,12 +242,12 @@ export function normalizeRecordPRs(raw) {
 export function recordPrAgeSignal(prs, now) {
   // `over` is decided on the RAW age, before rounding to one decimal for display: rounding first
   // (2h59m30s -> 3.0h) can slide a true positive across the boundary and read it as GREEN. A
-  // non-finite age (a missing/malformed createdAt) must fail closed the same way a read failure
+  // non-finite age (a missing/malformed/future createdAt) must fail closed the same way a read failure
   // does: `NaN > threshold` is false, which would otherwise read as GREEN.
   let unreadable = false;
   const items = prs
     .map(pr => {
-      const raw = (instant(now) - instant(pr.createdAt)) / 3600000;
+      const raw = elapsedMs(now, pr.createdAt) / 3600000;
       const finite = Number.isFinite(raw);
       if (!finite) unreadable = true;
       return { number: pr.number, ref: pr.ref, ageHours: finite ? Math.round(raw * 10) / 10 : null, over: !finite || raw > RECORD_PR_AGE_HOURS };
@@ -248,7 +265,13 @@ export function recordPrAgeSignal(prs, now) {
 // shape (e.g. workflow_runs as an object with a "0" key) that the live read refuses.
 const newestLabRun = json => {
   if (!Array.isArray(json?.workflow_runs)) throw new Error('lab-kits runs: response has no workflow_runs array');
-  return json.workflow_runs[0] ?? null;
+  const run = json.workflow_runs[0] ?? null;
+  // The live query asks for successes only; an answer that names any other conclusion contradicts it
+  // and is refused, never aged as if it were the last success.
+  if (run && typeof run === 'object' && run.conclusion !== undefined && run.conclusion !== 'success') {
+    throw new Error('lab-kits runs: the newest run is not a success');
+  }
+  return run;
 };
 async function fetchLabRunRaw(ctx) {
   return newestLabRun(await get(`/repos/${OWNER}/${REPO}/actions/workflows/lab-kits.yml/runs?event=schedule&status=success&per_page=1`, ctx));
@@ -264,12 +287,12 @@ export function labRunAgeSignal(run, now) {
   if (!run) return { id: 'lab-run-age', status: 'RED', observed: null, threshold: `${LAB_RUN_AGE_HOURS}h`,
     evidence: { cause: 'unreadable', reason: 'no scheduled success run of lab-kits.yml found' } };
   // Same reasoning as recordPrAgeSignal: compare the RAW age against the threshold, round only for
-  // display, and fail closed on a non-finite age (a missing/malformed created_at) instead of letting
+  // display, and fail closed on a non-finite age (a missing/malformed/future created_at) instead of letting
   // `NaN > threshold` read as GREEN.
-  const rawAgeHours = (instant(now) - instant(run.created_at)) / 3600000;
+  const rawAgeHours = elapsedMs(now, run.created_at) / 3600000;
   if (!Number.isFinite(rawAgeHours)) {
     return { id: 'lab-run-age', status: 'RED', observed: null, threshold: `${LAB_RUN_AGE_HOURS}h`,
-      evidence: { cause: 'unreadable', reason: 'the age is not a finite number', runId: run.id, createdAt: run.created_at } };
+      evidence: { cause: 'unreadable', reason: 'the age is not a finite number (a missing, malformed or future created_at)', runId: run.id, createdAt: run.created_at } };
   }
   const ageHours = Math.round(rawAgeHours * 10) / 10;
   return { id: 'lab-run-age', status: rawAgeHours > LAB_RUN_AGE_HOURS ? 'RED' : 'GREEN',
@@ -352,6 +375,8 @@ function parseArgs(argv) {
     if (Object.hasOwn(VALUE_FLAGS, arg)) {
       const value = argv[i + 1];
       if (value === undefined || value === '' || value.startsWith('--')) return { error: `${arg} needs a value` };
+      // A repeated flag would let a later value silently replace an earlier, refused one.
+      if (opt[VALUE_FLAGS[arg]] !== undefined) return { error: `${arg} is given more than once` };
       opt[VALUE_FLAGS[arg]] = value;
       i++;
       continue;
@@ -381,6 +406,14 @@ export function isUtcIsoTimestamp(text) {
  * signal's RED/unreadable path -- never silently rolled over into a plausible one. */
 function instant(text) {
   return isUtcIsoTimestamp(text) ? Date.parse(text) : NaN;
+}
+
+/** Milliseconds from `then` to `now`, both read through instant(); NaN (the signal's RED/unreadable
+ * path) when either is not a real UTC ISO instant or `then` lies more than FUTURE_SKEW_MINUTES after
+ * `now`. A small negative remainder within the allowance is kept as is: it is never over a threshold. */
+function elapsedMs(now, then) {
+  const ms = instant(now) - instant(then);
+  return ms < -FUTURE_SKEW_MINUTES * 60000 ? NaN : ms;
 }
 
 export async function main(argv) {
