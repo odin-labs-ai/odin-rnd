@@ -43,7 +43,7 @@
         "rule": "analyse.mjs checks this amendment against its own pin (amendment.sha256) and against the pre-registration bytes it amends, and accepts only the script this rebind names, reached from the frozen analysis.sha256. The pre-registration still names the original script; with this amendment present, that script no longer passes the check."
       }
     ],
-    "workflowNote": "The daily workflow's comment says the window snapshot fails only on a real BROKEN lab. It now also fails when a lab record cannot be read. The workflow file itself is unchanged.",
+    "workflowNote": "The window snapshot now also fails when a lab record cannot be read. The daily workflow's header and its snapshot step's name say so: the snapshot fails on a real BROKEN lab or a lab record it cannot read, never on a mere gap.",
     "supersedes": "Amendment 01 says analyse.mjs stays byte-identical, and erratum 01 that the analysis script and its pin are unchanged. Both were true when written, and both records stay as published. From this amendment on, the analysis is the script this rebind names."
   },
   "unchanged": "The window [2026-12-07T00:00:00Z, 2027-01-06T00:00:00Z), the four labs, every metric, the decision rule (minCoverage 0.9; BROKEN, then GAPPED, then SOUND), the prediction, the stopping rule and the tamper control are unchanged. preregistration.json and preregistration.sha256 stay byte-identical."

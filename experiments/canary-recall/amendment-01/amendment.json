@@ -54,7 +54,7 @@
         "rule": "analyse.mjs checks this amendment against its own pin (amendment.sha256) and against the pre-registration bytes it amends, and accepts only the script this rebind names, reached from the frozen analysis.sha256. The pre-registration still names the original script; with this amendment present, that script no longer passes the check."
       }
     ],
-    "workflowNote": "The record's workflow names its check step as writing the SOUND/GAPPED table to the job summary. From this amendment on, that step writes only the check's validation status there, unless an amendment authorizes a result. The workflow file itself is unchanged.",
+    "workflowNote": "The record's workflow runs --check and writes its output, stderr included, to the job summary, on a pass and on a failure. From this amendment on, that output is only the check's validation status, with no per-class figure, unless an amendment authorizes a result; the workflow's own header says the same.",
     "unchanged": "The recall measurement (one temporary file per class, line-indexed), the tracked-tree false-positive scan, the subtraction of reviewed rows and the SOUND and GAPPED rule are unchanged."
   },
   "results": {
