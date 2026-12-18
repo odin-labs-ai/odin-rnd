@@ -7,9 +7,11 @@
 # No secret is loaded and none is needed: the in-memory secret this record builds carries no term or canary, so
 # only the leak gate's seven machine-shaped PATTERNS classes can ever produce a hit. No model call, no install
 # step; network use is the checkout and setup-node (which may download Node 22 when the runner does not have it). Effects: --check's output,
-# stderr included, is written to check.txt and to this job's summary on a pass AND on a failure, and the step then
-# fails with --check's own exit code. It prints no per-class figure unless a pinned amendment authorizes a committed
-# results file. Never commits. Credentials: the job's token is contents: read and the checkout keeps no credential
+# stderr included, goes to this job's Actions run log, to check.txt and to this job's summary, on a pass AND on a
+# failure. When --check fails, the step fails with --check's own exit code, even if a write failed too; when --check
+# passes but check.txt or the summary could not be written, the step says so and fails with exit code 1. It prints no
+# per-class figure unless a pinned amendment authorizes a committed results file. Never commits. Credentials: the
+# job's token is contents: read and the checkout keeps no credential
 # (persist-credentials: false). The analysis is started under `env -i` with only PATH and HOME, so no runner variable
 # or token is passed to it. It still runs as the runner user on the host, so this is not an isolation boundary:
 # whatever that user can reach on a hosted runner, the analysis can too. No secret is used anywhere in this workflow.
@@ -48,11 +50,18 @@ jobs:
         with:
           node-version: '22'
       - name: Recall and false positives (--check; writes its output to the job summary, pass or fail)
-        # The summary is written on a failure too, then the step exits with --check's own status (never tee's).
+        # The summary is written on a failure too. The step exits with --check's own status when --check fails; when
+        # --check passes, a failed tee or summary write fails the step with exit code 1.
         shell: bash
         run: |
           set +e
           env -i PATH="$PATH" HOME="$HOME" node experiments/canary-recall/analyse.mjs --check 2>&1 | tee check.txt
-          rc=${PIPESTATUS[0]}
-          { echo '### EXP 027 canary recall'; echo "exit status: $rc"; cat check.txt; } >> "$GITHUB_STEP_SUMMARY"
+          st=("${PIPESTATUS[@]}")
+          rc=${st[0]}
+          printf '### EXP 027 canary recall\nexit status: %s\n' "$rc" >> "$GITHUB_STEP_SUMMARY" && cat check.txt >> "$GITHUB_STEP_SUMMARY"
+          ws=$?
+          if [ "${st[1]}" -ne 0 ] || [ "$ws" -ne 0 ]; then
+            echo "::error::EXP 027 evidence was not fully written (tee status ${st[1]}, summary status $ws)"
+            [ "$rc" -ne 0 ] || rc=1
+          fi
           exit "$rc"
