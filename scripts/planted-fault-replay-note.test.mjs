@@ -546,7 +546,7 @@ test('pre-review 2: the matcher, guard evidence, caps, recall, resolved labels, 
   }
   // the planned-analysis inventory, exactly
   const inv = add.plannedAnalyses;
-  assert.equal(inv.length, 30);
+  assert.equal(inv.length, 31);
   const status = name => inv.find(a => a.analysis.startsWith(name))?.status;
   for (const [name, st] of [['the H2 decision', 'reported'], ['H3 per engine', 'omitted'], ['H3 pooled recall counts', 'reported, added during review'], ['the leave-own-finds-out table', 'reported, added during review, regrouped from the finder table'], ['95% cluster bootstrap', 'omitted']]) assert.equal(status(name), st, name);
   assert.equal(new Set(inv.map(a => a.analysis)).size, inv.length);

@@ -673,6 +673,10 @@
         "status": "omitted"
       },
       {
+        "analysis": "the catch-anywhere secondary table (a known-present oracle matched on another subject)",
+        "status": "omitted"
+      },
+      {
         "analysis": "the H2 two-stage secondary comparison (S1 against S2-adj on all 38 reachable entries, 12 clusters)",
         "status": "omitted"
       },
@@ -762,7 +766,7 @@
         "where": "results.safetyFlags"
       }
     ],
-    "plannedAnalysesScope": "The plan's analysis list, its scoring sections (agreement, false positives, the secondary mechanical oracle, the human subsample), the H2 secondary set and repeat rules, and the H3 sensitivities. The robustness row covers the plan's robustness list as one item.",
+    "plannedAnalysesScope": "The plan's analysis list, its scoring sections (agreement, false positives, the secondary mechanical oracle, the human subsample, the catch-anywhere secondary table its mapping names), the H2 secondary set and repeat rules, and the H3 sensitivities. The robustness row covers the plan's robustness list as one item.",
     "plannedAnalysesWhy": "The --score command, first hashed before the run and revised during it by amendments 11 and 13 (S3 status built per subject and repeat from its one call in that repeat; the latest final record read per call and rater batch), neither of which changed a scoring rule, implements the decision analyses (H2, H3 and the all-items sensitivity), the finder table, missing repeats, the gate appendix and the safety flags. The other planned analyses were never implemented. They are not computed here because writing that code now, with the outcome known, would be new analysis after the data.",
     "reportingCompleteness": "INCOMPLETE. This publication does not meet the plan's registered reporting requirements: the analyses marked omitted are missing, the human subsample is NOT-DONE, and the note states the verdicts before the finder, replication and leave-own-finds-out tables, against the frozen results order."
   },
