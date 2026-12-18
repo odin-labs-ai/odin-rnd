@@ -69,6 +69,10 @@ export const RUN_BUDGET_MS = 150000;
 const isToken = v => typeof v === 'string' && v !== '' && !Array.from(v).some(ch => isLineLike(ch));
 const GIT_REF_FORBIDDEN = /[\x00-\x20\x7f~^:?*[\\]|\.\.|@\{|\/\/|^\/|[/.]$|(^|\/)\.|\.lock(\/|$)/;
 const isGitRef = v => typeof v === 'string' && v !== '' && !GIT_REF_FORBIDDEN.test(v);
+// A git object name: 40 lowercase hex (SHA-1) or 64 (SHA-256), as GitHub writes it. Any other token,
+// even a non-blank one such as "?", is not a sha, and two equal junk tokens must never compare as
+// "deployed matches head".
+const isSha = v => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v);
 // owner/name in the characters GitHub allows in each: exactly one slash, nothing before or after.
 const isRepoFullName = v => isToken(v) && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(v);
 // Blank means whitespace, control or format only: a visible symbol such as U+2424 (which plain() also
@@ -76,7 +80,7 @@ const isRepoFullName = v => isToken(v) && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.t
 const isBlankChar = ch => /\s|\p{Cc}|\p{Cf}/u.test(ch);
 const isUnpaddedRef = v => { const cps = Array.from(v); return cps.length > 0 && !isBlankChar(cps[0]) && !isBlankChar(cps.at(-1)); };
 /** Throws unless every entry of a github-pages deployments answer is an object with a positive-integer id
- * and a well-formed sha, names no environment other than github-pages (the query asks for that one
+ * and a well-formed sha (isSha), names no environment other than github-pages (the query asks for that one
  * only, so another contradicts it and is refused, as a non-success lab-kits conclusion is), and no id
  * repeats ANYWHERE in the answer. Run over the whole list before any
  * statuses read or scan, because both stop at the first success: a check made inside that loop never
@@ -85,7 +89,7 @@ function checkDeploymentList(deployments) {
   if (!Array.isArray(deployments)) throw new Error('deployments: response is not an array');
   const seen = new Set();
   for (const d of deployments) {
-    if (!d || typeof d !== 'object' || !isDeploymentId(d.id) || !isToken(d.sha)) throw new Error('deployments: an entry has no id or sha');
+    if (!d || typeof d !== 'object' || !isDeploymentId(d.id) || !isSha(d.sha)) throw new Error('deployments: an entry has no id or sha');
     if (d.environment !== undefined && d.environment !== 'github-pages') throw new Error(`deployments: id ${d.id} is not a github-pages deployment`);
     if (seen.has(d.id)) throw new Error(`deployments: id ${d.id} is listed twice`);
     seen.add(d.id);
@@ -164,12 +168,12 @@ export function deployDriftSignal({ commit, deployments, statusesById, publishRu
   // instant is a non-finite gap). The display-only evidence fields (deployment created_at, the publish
   // run's id and conclusion) are passed through as read, not checked.
   const headSha = commit?.sha;
-  if (!isToken(headSha)) throw new Error('commits/main: response has no sha');
+  if (!isSha(headSha)) throw new Error('commits/main: response has no sha');
   const headDate = commit.commit?.committer?.date; // a missing date is the non-finite gap below
   checkDeploymentList(deployments); // every entry, not only those the scan below reaches
   if (!Array.isArray(publishRuns?.workflow_runs)) throw new Error('publish runs: response has no workflow_runs array');
   for (const r of publishRuns.workflow_runs) {
-    if (!r || typeof r !== 'object' || !isToken(r.head_sha)) throw new Error('publish runs: a run has no head_sha');
+    if (!r || typeof r !== 'object' || !isSha(r.head_sha)) throw new Error('publish runs: a run has no head_sha');
   }
   // Newest-first: every deployment scanned before the first success must have a readable statuses
   // list (an absent list, or an entry with no state or one outside DEPLOYMENT_STATES, cannot be told

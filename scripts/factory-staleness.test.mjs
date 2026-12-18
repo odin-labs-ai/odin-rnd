@@ -31,10 +31,10 @@ function withConsole(t) {
 // ---- deployDriftSignal: boundary and the sha-matches / unreadable shapes ----
 
 const driftRaw = (overrides = {}) => ({
-  commit: { sha: 'headsha0000000000000000000000000000000', commit: { committer: { date: '2026-01-01T00:00:00Z' } } },
-  deployments: [{ id: 1, sha: 'deployedsha000000000000000000000000000', created_at: '2026-01-01T00:01:00Z' }],
+  commit: { sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', commit: { committer: { date: '2026-01-01T00:00:00Z' } } },
+  deployments: [{ id: 1, sha: 'd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2', created_at: '2026-01-01T00:01:00Z' }],
   statusesById: { 1: [{ state: 'success', created_at: '2026-01-01T00:01:30Z' }] },
-  publishRuns: { workflow_runs: [{ id: 9, head_sha: 'headsha0000000000000000000000000000000', conclusion: 'success' }] },
+  publishRuns: { workflow_runs: [{ id: 9, head_sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', conclusion: 'success' }] },
   ...overrides,
 });
 
@@ -45,14 +45,14 @@ test('deployDriftSignal: 29 minutes of drift with a mismatched sha is GREEN, 31 
 });
 
 test('deployDriftSignal: a matching sha is GREEN no matter how old HEAD is', () => {
-  const raw = driftRaw({ deployments: [{ id: 1, sha: 'headsha0000000000000000000000000000000', created_at: '2026-01-01T00:01:00Z' }] });
+  const raw = driftRaw({ deployments: [{ id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', created_at: '2026-01-01T00:01:00Z' }] });
   assert.equal(deployDriftSignal(raw, '2026-06-01T00:00:00Z').status, 'GREEN');
 });
 
 test('deployDriftSignal: reports the head/deployed shas, the gap and the publish run conclusion for HEAD', () => {
   const signal = deployDriftSignal(driftRaw(), '2026-01-01T01:00:00Z');
-  assert.equal(signal.evidence.headSha, 'headsha0000000000000000000000000000000');
-  assert.equal(signal.evidence.deployedSha, 'deployedsha000000000000000000000000000');
+  assert.equal(signal.evidence.headSha, 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1');
+  assert.equal(signal.evidence.deployedSha, 'd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2');
   assert.equal(signal.evidence.gapMinutes, 60);
   assert.deepEqual(signal.evidence.publishRunForHead, { id: 9, conclusion: 'success' });
 });
@@ -70,7 +70,7 @@ test('deployDriftSignal: 30m20s of drift with a mismatched sha is RED (a mutant 
 });
 
 test('deployDriftSignal: a non-finite gap (an unreadable head date) is RED/unreadable, never NaN-compared into GREEN', () => {
-  const raw = driftRaw({ commit: { sha: 'headsha0000000000000000000000000000000', commit: { committer: { date: undefined } } } });
+  const raw = driftRaw({ commit: { sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', commit: { committer: { date: undefined } } } });
   const signal = deployDriftSignal(raw, '2026-01-01T01:00:00Z');
   assert.equal(signal.status, 'RED');
   assert.equal(signal.evidence.cause, 'unreadable');
@@ -79,8 +79,8 @@ test('deployDriftSignal: a non-finite gap (an unreadable head date) is RED/unrea
 test('deployDriftSignal: the newest deployment failed and an older one succeeded -- deployedSha is the older sha, not the newest', () => {
   const raw = driftRaw({
     deployments: [
-      { id: 1, sha: 'headsha0000000000000000000000000000000', created_at: '2026-01-01T02:00:00Z' }, // newest, failed
-      { id: 2, sha: 'oldersha0000000000000000000000000000000', created_at: '2026-01-01T00:00:00Z' }, // older, succeeded
+      { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', created_at: '2026-01-01T02:00:00Z' }, // newest, failed
+      { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', created_at: '2026-01-01T00:00:00Z' }, // older, succeeded
     ],
     statusesById: {
       1: [{ state: 'failure', created_at: '2026-01-01T02:00:30Z' }],
@@ -92,12 +92,12 @@ test('deployDriftSignal: the newest deployment failed and an older one succeeded
   // case this probe exists to catch.
   const signal = deployDriftSignal(raw, '2026-01-01T04:00:00Z');
   assert.equal(signal.status, 'RED');
-  assert.equal(signal.evidence.deployedSha, 'oldersha0000000000000000000000000000000');
+  assert.equal(signal.evidence.deployedSha, 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3');
 });
 
 test('deployDriftSignal: a publish-runs answer with no workflow_runs array throws (RED/unreadable), never read as "no run for HEAD"', () => {
   // The deployment matches HEAD, so a mutant that defaults the missing list to [] reads this as GREEN.
-  const raw = driftRaw({ deployments: [{ id: 1, sha: 'headsha0000000000000000000000000000000', created_at: '2026-01-01T00:01:00Z' }], publishRuns: {} });
+  const raw = driftRaw({ deployments: [{ id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', created_at: '2026-01-01T00:01:00Z' }], publishRuns: {} });
   assert.throws(() => deployDriftSignal(raw, '2026-01-01T01:00:00Z'), /workflow_runs/);
 });
 
@@ -106,8 +106,8 @@ test('deployDriftSignal: a newest deployment whose status entry has no state thr
   // next one is HEAD with a success. A mutant that treats [{}] as "not a success" moves on and reads GREEN.
   const raw = driftRaw({
     deployments: [
-      { id: 2, sha: 'oldersha0000000000000000000000000000000', created_at: '2026-01-01T02:00:00Z' },
-      { id: 1, sha: 'headsha0000000000000000000000000000000', created_at: '2026-01-01T00:01:00Z' },
+      { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', created_at: '2026-01-01T02:00:00Z' },
+      { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', created_at: '2026-01-01T00:01:00Z' },
     ],
     statusesById: { 2: [{}], 1: [{ state: 'success' }] },
   });
@@ -117,8 +117,8 @@ test('deployDriftSignal: a newest deployment whose status entry has no state thr
 test('deployDriftSignal: a deployment scanned before the first success with no statuses read at all throws, never counted as "not a success"', () => {
   const raw = driftRaw({
     deployments: [
-      { id: 2, sha: 'oldersha0000000000000000000000000000000', created_at: '2026-01-01T02:00:00Z' },
-      { id: 1, sha: 'headsha0000000000000000000000000000000', created_at: '2026-01-01T00:01:00Z' },
+      { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', created_at: '2026-01-01T02:00:00Z' },
+      { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', created_at: '2026-01-01T00:01:00Z' },
     ],
     statusesById: { 1: [{ state: 'success' }] },
   });
@@ -145,8 +145,8 @@ test('deployDriftSignal: an empty or unrecognized status state on the newest dep
   for (const state of ['', 'succes', 'SUCCESS', ' success']) {
     const raw = driftRaw({
       deployments: [
-        { id: 2, sha: 'oldersha0000000000000000000000000000000', created_at: '2026-01-01T02:00:00Z' },
-        { id: 1, sha: 'headsha0000000000000000000000000000000', created_at: '2026-01-01T00:01:00Z' },
+        { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', created_at: '2026-01-01T02:00:00Z' },
+        { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', created_at: '2026-01-01T00:01:00Z' },
       ],
       statusesById: { 2: [{ state }], 1: [{ state: 'success' }] },
     });
@@ -156,8 +156,8 @@ test('deployDriftSignal: an empty or unrecognized status state on the newest dep
   for (const state of ['error', 'failure', 'inactive', 'in_progress', 'queued', 'pending']) {
     const raw = driftRaw({
       deployments: [
-        { id: 2, sha: 'oldersha0000000000000000000000000000000', created_at: '2026-01-01T02:00:00Z' },
-        { id: 1, sha: 'headsha0000000000000000000000000000000', created_at: '2026-01-01T00:01:00Z' },
+        { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', created_at: '2026-01-01T02:00:00Z' },
+        { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', created_at: '2026-01-01T00:01:00Z' },
       ],
       statusesById: { 2: [{ state }], 1: [{ state: 'success' }] },
     });
@@ -178,7 +178,7 @@ test('deployDriftSignal: a blank head sha, deployment sha, deployment id or publ
       /publish runs: a run has no head_sha/, JSON.stringify(sha));
   }
   for (const id of ['', ' ', '1', 0, -1, 1.5]) {
-    assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id, sha: 'deployedsha000000000000000000000000000' }], statusesById: { [id]: [{ state: 'success' }] } }), now),
+    assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id, sha: 'd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2' }], statusesById: { [id]: [{ state: 'success' }] } }), now),
       /deployments: an entry has no id or sha/, JSON.stringify(id));
   }
 });
@@ -302,7 +302,7 @@ test('an impossible evidence date (2026-02-31) is RED/unreadable in every signal
   // now is 2026-03-03T01:00Z: Date.parse rolls each 2026-02-31 date over to 2026-03-03 (minutes or an
   // hour earlier), which reads as a fresh, GREEN age or gap.
   const now = '2026-03-03T01:00:00Z';
-  const drift = deployDriftSignal(driftRaw({ commit: { sha: 'headsha0000000000000000000000000000000', commit: { committer: { date: '2026-02-31T00:55:00Z' } } } }), now);
+  const drift = deployDriftSignal(driftRaw({ commit: { sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', commit: { committer: { date: '2026-02-31T00:55:00Z' } } } }), now);
   assert.equal(drift.status, 'RED');
   assert.equal(drift.evidence.cause, 'unreadable');
   const prs = recordPrAgeSignal([{ number: 1, ref: 'records/x', createdAt: '2026-02-31T00:00:00Z' }], now);
@@ -322,7 +322,7 @@ test('a timestamp of the wrong JSON type (a one-element array) is RED/unreadable
   const wrap = text => [text];
   assert.equal(isUtcIsoTimestamp(wrap(now)), false);
   assert.equal(isUtcIsoTimestamp({ toString: () => now }), false);
-  const drift = deployDriftSignal(driftRaw({ commit: { sha: 'headsha0000000000000000000000000000000', commit: { committer: { date: wrap('2026-01-01T00:55:00Z') } } } }), now);
+  const drift = deployDriftSignal(driftRaw({ commit: { sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', commit: { committer: { date: wrap('2026-01-01T00:55:00Z') } } } }), now);
   assert.equal(drift.status, 'RED');
   assert.equal(drift.evidence.cause, 'unreadable');
   const prs = recordPrAgeSignal([{ number: 1, ref: 'records/x', createdAt: wrap('2026-01-01T00:30:00Z') }], now);
@@ -343,7 +343,7 @@ test('buildReport: a 500 on the deployments call is this signal\'s own RED/unrea
     : url.includes('/pulls')
       ? new Response(JSON.stringify([]), { status: 200 })
       : url.includes('/commits/main')
-        ? new Response(JSON.stringify({ sha: 'x', commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 })
+        ? new Response(JSON.stringify({ sha: 'e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4', commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 })
         : new Response(JSON.stringify({ workflow_runs: [{ id: 1, created_at: '2026-01-01T00:00:00Z' }] }), { status: 200 })));
   const report = await buildReport({ token: 'tok', now: '2026-01-01T01:00:00Z' });
   assert.equal(report.signals.length, 3);
@@ -359,11 +359,11 @@ test('buildReport: stops at the first deployment with a success status, never ch
   const calls = withFetch(t, url => (url.includes('/statuses')
     ? new Response(JSON.stringify([{ state: 'success' }]), { status: 200 })
     : url.includes('/deployments?')
-      ? new Response(JSON.stringify([{ id: 1, sha: 'x', created_at: '2026-01-01T00:00:30Z' }, { id: 2, sha: 'y', created_at: '2026-01-01T00:00:00Z' }]), { status: 200 })
+      ? new Response(JSON.stringify([{ id: 1, sha: 'e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4', created_at: '2026-01-01T00:00:30Z' }, { id: 2, sha: 'f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5', created_at: '2026-01-01T00:00:00Z' }]), { status: 200 })
       : url.includes('/pulls')
         ? new Response(JSON.stringify([]), { status: 200 })
         : url.includes('/commits/main')
-          ? new Response(JSON.stringify({ sha: 'x', commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 })
+          ? new Response(JSON.stringify({ sha: 'e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4', commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 })
           : new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 })));
   await buildReport({ token: 'tok', now: '2026-01-01T00:01:00Z' });
   assert.equal(calls.filter(c => c.url.includes('/statuses')).length, 1, 'a mutant that removes the early stop would make 2 calls here');
@@ -757,9 +757,9 @@ test('a visible symbol at the end of a same-repo ref (U+2424, which only the mar
 test('an answer that contradicts its own query filter is refused: a non-github-pages deployment, a non-scheduled lab-kits run', async t => {
   const now = '2026-01-01T04:00:00Z';
   // A staging success at HEAD would otherwise stand in for a github-pages deployment and read GREEN.
-  const raw = driftRaw({ deployments: [{ id: 1, sha: 'headsha0000000000000000000000000000000', environment: 'staging' }] });
+  const raw = driftRaw({ deployments: [{ id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', environment: 'staging' }] });
   assert.throws(() => deployDriftSignal(raw, now), /id 1 is not a github-pages deployment/);
-  assert.equal(deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha: 'headsha0000000000000000000000000000000', environment: 'github-pages' }] }), now).status, 'GREEN');
+  assert.equal(deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', environment: 'github-pages' }] }), now).status, 'GREEN');
   // A fresh manual run would otherwise be aged as the last scheduled success and read GREEN.
   const { out } = withConsole(t);
   const copy = mkdtempSync(join(tmpdir(), 'factory-staleness-fixture-'));
@@ -797,6 +797,22 @@ test('a head ref git itself refuses, or a repo name that is not exactly owner/na
   assert.deepEqual(normalizeRecordPRs([{ number: 30, head: { ref: 'records/x', repo: { full_name: 'some_one.else/odin-rnd.fork' } }, created_at: '2020-01-01T00:00:00Z' }]), []);
 });
 
+test('a sha that is not 40 or 64 lowercase hex characters is refused -- the same junk head and deployed sha never compare equal into GREEN', () => {
+  const now = '2026-01-01T04:00:00Z';
+  for (const sha of ['?', 'x', 'HEAD', 'A'.repeat(40), 'a'.repeat(39), 'a'.repeat(41), 'g'.repeat(40)]) {
+    // Head and deployed sha are the same junk token: without the check this reads "deployed matches head", GREEN.
+    assert.throws(() => deployDriftSignal(driftRaw({ commit: { sha, commit: { committer: { date: '2026-01-01T00:00:00Z' } } },
+      deployments: [{ id: 1, sha }] }), now), /commits\/main: response has no sha/, sha);
+    assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha }] }), now), /an entry has no id or sha/, sha);
+    assert.throws(() => deployDriftSignal(driftRaw({ publishRuns: { workflow_runs: [{ id: 9, head_sha: sha }] } }), now), /publish runs: a run has no head_sha/, sha);
+  }
+  // Past the first success too: the whole list is checked.
+  assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha: 'd2'.repeat(20) }, { id: 2, sha: '?' }] }), now), /an entry has no id or sha/);
+  // A SHA-256 object name (64 hex) is a real sha.
+  const sha = 'b'.repeat(64);
+  assert.equal(deployDriftSignal(driftRaw({ commit: { sha, commit: { committer: { date: '2026-01-01T00:00:00Z' } } }, deployments: [{ id: 1, sha }] }), now).status, 'GREEN');
+});
+
 test('evidence dated after the clock beyond the 5-minute skew allowance is RED/unreadable in every signal, never a negative GREEN age', async t => {
   const { out } = withConsole(t);
   const dir = mkdtempSync(join(tmpdir(), 'factory-staleness-out-'));
@@ -811,7 +827,7 @@ test('evidence dated after the clock beyond the 5-minute skew allowance is RED/u
   assert.deepEqual(out, []);
   // Within the allowance (ordinary clock skew) the signals still compute: 4 minutes ahead is GREEN.
   const now = '2026-01-01T00:00:00Z';
-  assert.equal(deployDriftSignal(driftRaw({ commit: { sha: 'headsha0000000000000000000000000000000', commit: { committer: { date: '2026-01-01T00:04:00Z' } } } }), now).status, 'GREEN');
+  assert.equal(deployDriftSignal(driftRaw({ commit: { sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', commit: { committer: { date: '2026-01-01T00:04:00Z' } } } }), now).status, 'GREEN');
   assert.equal(recordPrAgeSignal([{ number: 1, ref: 'records/x', createdAt: '2026-01-01T00:04:00Z' }], now).status, 'GREEN');
   assert.equal(labRunAgeSignal({ id: 1, created_at: '2026-01-01T00:04:00Z' }, now).status, 'GREEN');
   assert.equal(labRunAgeSignal({ id: 1, created_at: '2026-01-01T00:06:00Z' }, now).evidence.cause, 'unreadable');
