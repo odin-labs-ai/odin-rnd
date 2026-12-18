@@ -386,8 +386,14 @@ const statOf = p => {
 /** The stat of the committed results.json, or null when it is absent (before a first result is committed). Whether
  * it exists is read from this directory's listing, never from a failed stat: a 'not found' from a stat can be a fault
  * or a race on a file that is there, and reading it as absent would let a hard link to the committed file pass as
- * another file and be rewritten (erratum-03 #2). A listed file is stat'd strictly. */
-const committedResultsStat = () => (readdirSync(HERE).includes('results.json') ? statOf(join(HERE, 'results.json')) : null);
+ * another file and be rewritten (erratum-03 #2). The name is matched in any case, as isCommittedResults() matches a
+ * new one (a case-insensitive volume keeps whatever case the file was stored under, and its stat is the same file),
+ * preferring the exact name; the listed file is stat'd strictly. */
+function committedResultsStat() {
+  const names = readdirSync(HERE).filter(n => n.toLowerCase() === 'results.json');
+  if (names.length === 0) return null;
+  return statOf(join(HERE, names.includes('results.json') ? 'results.json' : names[0]));
+}
 
 /** True when two stats are the same file or directory: same device and inode. Path strings cannot decide this: a
  * case-insensitive volume, a firmlink (macOS /System/Volumes/Data/...) or a hard link gives one file several real

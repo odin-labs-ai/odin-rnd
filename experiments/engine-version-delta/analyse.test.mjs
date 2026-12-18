@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -949,7 +949,7 @@ test('erratum-03 #2: an identity of runs/ that cannot be read is a refusal -- an
   }
 });
 
-test('erratum-03 #2: an identity of the committed results.json that cannot be read (an I/O error, a permission error, a symlink loop or "not found"), or that moved, is a refusal -- at the check of --out, at the check just before truncating it, and when the committed file is moved onto --out before the open', () => {
+test('erratum-03 #2: an identity of the committed results.json that cannot be read (an I/O error, a permission error, a symlink loop or "not found"), or that moved, is a refusal -- at the check of --out, at the check just before truncating it, when the file is stored under another case, and when the committed file is moved onto --out before the open', () => {
   const dir = experimentCopy('exp030-stat-fault-results-', COMMITTED_COPY);
   const other = realpathSync(mkdtempSync(join(tmpdir(), 'exp030-stat-fault-results-other-')));
   try {
@@ -989,6 +989,17 @@ test('erratum-03 #2: an identity of the committed results.json that cannot be re
       assert.match(res.stderr, /FAULT fired [1-9]/, `${code}: the fault reached the check before truncating`);
       assert.equal(readFileSync(keep, 'utf8'), 'keep-me\n', `${code}: --out is not truncated`);
     }
+    // Regression guard for the listing that decides whether the committed file exists: stored under another case, it
+    // is still the committed results.json (a hard link to it, or the name itself, is refused, as the identity check
+    // did before the listing existed).
+    renameSync(committedPath, join(dir, 'Results.json'));
+    for (const out of [join(dir, 'Results.json'), join(other, 'hard.json')]) {
+      const res = spawnSync(process.execPath, [join(dir, 'analyse.mjs'), '--runs-dir', join(other, 'runs'), '--out', out], { encoding: 'utf8' });
+      assert.equal(res.status, 1, `stored as Results.json, --out ${out}: refused\n${res.stderr}`);
+      assert.match(res.stderr, /refusing to write the committed results\.json/);
+    }
+    assert.equal(readFileSync(join(dir, 'Results.json'), 'utf8'), committed, 'the committed bytes are untouched under the other case');
+    renameSync(join(dir, 'Results.json'), committedPath);
     // The committed results.json moved onto --out after the check and before the open: its own path is then truly
     // absent, so only the identity main() read at the check recognises the opened file.
     const moved = join(other, 'moved.json');

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "experiment": "EXP 030",
-  "preregistrationSha256": "4500d212d4e96ec55acd9c5a31df8ebd71c213d952302362a09d760a336527ca",
+  "preregistrationSha256": "960350b1a9427113830343ed474940c9328b3a600e0ba0eded556ea89c1fe1d3",
   "arms": [
     "0.3.1",
     "0.6.4"
