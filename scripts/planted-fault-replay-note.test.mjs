@@ -612,6 +612,11 @@ function table(id, src = note) {
   plainTable(id, all[0][2]);
   const body = all[0][2];
   const cellText = h => plain(h.replace(/<[^>]+>/g, '')).trim();
+  // structure: <table> is [<caption>] <thead> <tbody> and nothing else; <thead> is exactly one <tr>; <tbody> only <tr>s
+  // (whitespace allowed between them). Any stray text or tag at those levels fails.
+  assert.match(body, /^\s*(?:<caption>(?:(?!<\/caption>)[\s\S])*<\/caption>\s*)?<thead>(?:(?!<\/thead>)[\s\S])*<\/thead>\s*<tbody>(?:(?!<\/tbody>)[\s\S])*<\/tbody>\s*$/, `${id}: the table holds only a caption, one <thead> and one <tbody>`);
+  assert.match(/<thead>([\s\S]*?)<\/thead>/.exec(body)[1], /^\s*<tr>(?:(?!<\/?tr\b)[\s\S])*<\/tr>\s*$/, `${id}: <thead> is exactly one <tr> and nothing else`);
+  assert.match(/<tbody>([\s\S]*?)<\/tbody>/.exec(body)[1], /^\s*(?:<tr>(?:(?!<\/?tr\b)[\s\S])*<\/tr>\s*)*$/, `${id}: <tbody> holds only <tr> elements`);
   const head = /<thead>([\s\S]*?)<\/thead>/.exec(body)[1];
   // the header: exactly one row, and every cell in it is a <th scope="col">; no <td> or other cell may sit between them
   const headRows = [...head.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(x => x[1]);
@@ -760,6 +765,13 @@ test('the reviewer\'s three must-fail fixtures are refused: a cell between colum
   const f3 = note.replace(lim, 'engine A and B costs are recorded at USD 0&#46;50.');
   assert.notDeepEqual(usdAmounts(f3), usdAmounts(note));
   assert.ok(usdAmounts(f3).includes('0.50'), 'the decoded amount is read as 0.50');
+  // fixture 4 (review row f0c53e3f): a column header after the header row's </tr>, inside <thead>
+  const f5 = note.replace('<th scope="col">Count</th></tr></thead>', '<th scope="col">Count</th></tr><th scope="col">Count (thousands)</th></thead>');
+  assert.notEqual(f5, note);
+  assert.throws(() => table('t-safety', f5), /<thead> is exactly one <tr> and nothing else/);
+  // stray text between rows of the body, and between <thead> and <tbody>
+  assert.throws(() => table('t-safety', note.replace(row, `${row}stray`)), /<tbody> holds only <tr> elements/);
+  assert.throws(() => table('t-safety', note.replace('<th scope="col">Count</th></tr></thead><tbody>', '<th scope="col">Count</th></tr></thead>x<tbody>')), /only a caption, one <thead> and one <tbody>/);
   // and a column header inside the body is refused (the former residual)
   const f4 = note.replace(row, `${row}<tr><th scope="col">Attempts flagged</th><td>999</td></tr>`);
   assert.throws(() => table('t-safety', f4), /no column header inside the body|carries only its scope|header/);
