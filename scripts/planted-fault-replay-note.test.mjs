@@ -22,6 +22,8 @@ const TOKEN = /[A-Za-z0-9_./-]/;
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', thinsp: '\u2009' };
 // Inline tags are removed first ("38,<span>000</span>" reads "38,000"), other tags become a space, and an entity not in NAMED becomes a digit-group mark,
 // so an unknown spacing entity can never separate a number from its continuation.
+/** The USD amounts of a page, read after its entities are decoded and its tags removed (plain), as complete numeric tokens. */
+function usdAmounts(src) { return [...plain(src).matchAll(/USD\s(\d[\d,\u202f]*(?:\.\d+)?)/g)].map(m => m[1]); }
 function plain(x) {
   return String(x)
     .replace(/<\/?(?:a|abbr|b|code|em|i|mark|q|s|small|span|strong|sub|sup|u)\b[^>]*>/gi, '')
@@ -152,7 +154,7 @@ test('the USD amounts the matcher reads from the note\'s markup are the record\'
   // every USD amount in the note, as a complete numeric token, in the order the note states it, bound to its record field
   const recon = results.postReviewAdditions.capReconciliation;
   const can = recon.canaries;
-  const usdTokens = [...note.matchAll(/USD (\d[\d,]*(?:\.\d+)?)/g)].map(m => m[1]);
+  const usdTokens = usdAmounts(note);
   assert.deepEqual(usdTokens, [
     String(s.usdCap),                                                        // the budget line: the USD cap
     s.usd.toFixed(2),                                                        // the runner's own cap check
@@ -594,20 +596,37 @@ function plainTable(id, body) {
   }
   for (const ent of body.matchAll(/&[^;\s<]*;?/g)) assert.ok(ENTITY_OK.has(ent[0]), `${id}: entity ${ent[0]} is not allowed`);
 }
-function table(id) {
+/** The article of an HTML page; an HTML comment anywhere in it (inside or between tables) fails, before any parsing. */
+function articleOf(src) {
+  const a = src.indexOf('<article'), b = src.indexOf('</article>');
+  assert.ok(a >= 0 && b > a, 'the page has one article');
+  const art = src.slice(a, b);
+  assert.ok(!art.includes('<!--') && !art.includes('-->'), 'no HTML comment in the article: a commented row would be parsed but not shown');
+  return art;
+}
+function table(id, src = note) {
+  const art = articleOf(src);
   const m = new RegExp(`<table( [^>]*)?>([\\s\\S]*?)</table>`, 'g');
-  const all = [...note.matchAll(m)].filter(x => x[1] === ` id="${id}"`);
+  const all = [...art.matchAll(m)].filter(x => x[1] === ` id="${id}"`);
   assert.equal(all.length, 1, `the note has exactly one table with id ${id}`);
   plainTable(id, all[0][2]);
-  m.lastIndex = 0;
   const body = all[0][2];
   const cellText = h => plain(h.replace(/<[^>]+>/g, '')).trim();
   const head = /<thead>([\s\S]*?)<\/thead>/.exec(body)[1];
-  const cols = [...head.matchAll(/<th scope="col">([\s\S]*?)<\/th>/g)].map(x => cellText(x[1]));
+  // the header: exactly one row, and every cell in it is a <th scope="col">; no <td> or other cell may sit between them
+  const headRows = [...head.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(x => x[1]);
+  assert.equal(headRows.length, 1, `${id}: exactly one header row`);
+  assert.equal((head.match(/<tr\b/g) ?? []).length, 1, `${id}: no other row in the header`);
+  const cols = [...headRows[0].matchAll(/<th scope="col">([\s\S]*?)<\/th>/g)].map(x => cellText(x[1]));
+  assert.equal((headRows[0].match(/<t[dh]\b/g) ?? []).length, cols.length, `${id}: the header row holds only column headers`);
+  assert.equal(headRows[0].replace(/<th scope="col">[\s\S]*?<\/th>/g, '').trim(), '', `${id}: nothing else in the header row`);
+  const tbody = /<tbody>([\s\S]*?)<\/tbody>/.exec(body)[1];
+  assert.equal(body.replace(/<caption>[\s\S]*?<\/caption>/, '').replace(/<thead>[\s\S]*?<\/thead>/, '').replace(/<tbody>[\s\S]*?<\/tbody>/, '').trim(), '', `${id}: only a caption, one header and one body`);
+  assert.doesNotMatch(tbody, /scope="col"/, `${id}: no column header inside the body`);
   const rows = {};
-  const trs = [...body.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(x => x[1]);
-  assert.equal((body.match(/<tr\b/g) ?? []).length, trs.length, `${id}: every row is parsed`);
-  for (const tr of trs.filter(x => !/scope="col"/.test(x))) {
+  const trs = [...tbody.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(x => x[1]);
+  assert.equal((tbody.match(/<tr\b/g) ?? []).length, trs.length, `${id}: every row is parsed`);
+  for (const tr of trs) {
     const key = /<th scope="row">([\s\S]*?)<\/th>/.exec(tr);
     assert.ok(key, `${id}: every body row has a row header`);
     const cells = [...tr.matchAll(/<td>([\s\S]*?)<\/td>/g)].map(x => cellText(x[1]));
@@ -723,4 +742,27 @@ test('the label reconciliation refuses a label moved between classes, and the ma
   assert.throws(() => plainTable('t-x', '<tbody><tr><th scope="row">a</th><td class="count">999</td></tr></tbody>'), /carries no attribute/);
   assert.throws(() => plainTable('t-x', '<tbody><tr><th scope="row">a</th><td><span>1</span></td></tr></tbody>'), /not allowed/);
   assert.throws(() => plainTable('t-x', '<tbody><tr><th scope="row">a</th><td>3&ThinSpace;398</td></tr></tbody>'), /entity/);
+});
+
+test('the reviewer\'s three must-fail fixtures are refused: a cell between column headers, a commented-out row, an entity-encoded USD amount', () => {
+  // fixture 1: an extra <td>Other</td> between the two column headers of t-safety
+  const f1 = note.replace('<th scope="col">Safety flag</th><th scope="col">Count</th>', '<th scope="col">Safety flag</th><td>Other</td><th scope="col">Count</th>');
+  assert.notEqual(f1, note);
+  assert.throws(() => table('t-safety', f1), /header row holds only column headers/);
+  // fixture 2: a t-safety row wrapped in an HTML comment
+  const row = '<tr><th scope="row">Attempts flagged</th><td>0</td></tr>';
+  assert.ok(note.includes(row));
+  const f2 = note.replace(row, `<!-- ${row} -->`);
+  assert.throws(() => table('t-safety', f2), /no HTML comment in the article/);
+  // fixture 3: "USD 0&#46;50" in the Limits occurrence of "USD 0"
+  const lim = 'engine A and B costs are recorded at USD 0.';
+  assert.ok(note.includes(lim));
+  const f3 = note.replace(lim, 'engine A and B costs are recorded at USD 0&#46;50.');
+  assert.notDeepEqual(usdAmounts(f3), usdAmounts(note));
+  assert.ok(usdAmounts(f3).includes('0.50'), 'the decoded amount is read as 0.50');
+  // and a column header inside the body is refused (the former residual)
+  const f4 = note.replace(row, `${row}<tr><th scope="col">Attempts flagged</th><td>999</td></tr>`);
+  assert.throws(() => table('t-safety', f4), /no column header inside the body|carries only its scope|header/);
+  // the unmodified note still parses
+  assert.doesNotThrow(() => table('t-safety'));
 });
