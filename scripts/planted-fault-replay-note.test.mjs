@@ -598,6 +598,47 @@ function checkArticleTag(t) {
     && Object.entries(got).every(([k, v]) => Object.hasOwn(allowed, k) && allowed[k].test(v)));
   assert.ok(ok, `attributes not allowed on <${name}>: ${t}`);
 }
+// The whole page, article and everything outside it, is read by ONE quote-aware, fail-closed tokenizer (tokenize):
+// after a leading <!doctype html>, the source must be a sequence of tags <name attr="value" ...> or </name> (lower-case
+// names, HTML whitespace between attributes, every value double-quoted and made only of characters other than < > " '
+// and &, or the entity &amp;) and text runs holding no < or >. Anything else (a comment, an unquoted or single-quoted
+// value, a > or " inside a value, an upper-case or spaced tag name, a stray angle bracket) makes the page fail to parse.
+// Then, over the whole page:
+// - tags outside the article must be ones the page uses (PAGE_TAGS), and tags inside it must match ARTICLE_TAGS exactly;
+// - the tags are well nested: void elements (meta, link, img) are never closed, every close tag closes the innermost
+//   open element, and every element is closed, so a stray or unmatched close tag fails;
+// - content model: tr only directly inside table, thead or tbody; td and th only directly inside tr; thead, tbody and
+//   caption only directly inside table; li only directly inside ul or ol. A table-internal element anywhere else fails.
+const PAGE_TAGS = new Set(['html', 'head', 'meta', 'title', 'link', 'body', 'a', 'header', 'img', 'span', 'strong', 'nav', 'main', 'p', 'h1', 'footer', 'div']);
+const VOID_TAGS = new Set(['meta', 'link', 'img']);
+const PARENTS = { tr: ['table', 'thead', 'tbody'], td: ['tr'], th: ['tr'], thead: ['table'], tbody: ['table'], caption: ['table'], li: ['ul', 'ol'] };
+const DOCTYPE = '<!doctype html>';
+/** Parses and checks the whole page as above; returns the tokens outside the article (its own tags excluded). */
+function checkPage(src) {
+  assert.ok(src.startsWith(DOCTYPE), `the page starts with ${DOCTYPE}`);
+  const open = [], outside = [];
+  let articles = 0;
+  for (const t of tokenize(src.slice(DOCTYPE.length))) {
+    const inArticle = open.includes('article');
+    if (!('tag' in t)) { if (!inArticle) outside.push(t); continue; }
+    if (inArticle || t.name === 'article') checkArticleTag(t.tag);
+    else assert.ok(PAGE_TAGS.has(t.name), `the tag <${t.name}> is not one the page uses`);
+    if (t.close) {
+      assert.ok(!t.attrs && !VOID_TAGS.has(t.name), `a close tag with attributes or for a void element: ${t.tag}`);
+      const top = open.pop();
+      assert.equal(top, t.name, `the close tag </${t.name}> does not close the innermost open element <${top ?? 'none'}>`);
+    } else {
+      const parent = open[open.length - 1];
+      if (PARENTS[t.name]) assert.ok(PARENTS[t.name].includes(parent), `<${t.name}> directly inside <${parent ?? 'none'}>: it may only be directly inside ${PARENTS[t.name].map(p => `<${p}>`).join(' or ')}`);
+      if (t.name === 'article') { articles++; assert.ok(!inArticle, 'no article inside the article'); }
+      if (!VOID_TAGS.has(t.name)) open.push(t.name);
+    }
+    if (!inArticle && t.name !== 'article') outside.push(t);
+  }
+  assert.deepEqual(open, [], 'every element on the page is closed');
+  assert.equal(articles, 1, 'the page has exactly one article');
+  return outside;
+}
 /** The article of an HTML page, checked as above; an HTML comment anywhere in it fails too, before any parsing. */
 function articleOf(src) {
   const opens = [...src.matchAll(/<\s*article(?=[\s>/])/gi)].length, closes = [...src.matchAll(/<\s*\/\s*article\s*>/gi)].length;
@@ -607,19 +648,7 @@ function articleOf(src) {
   const art = src.slice(a, b) + src.slice(b).match(/^<\s*\/\s*article\s*>/i)[0];
   assert.ok(!art.includes('<!--') && !art.includes('-->'), 'no HTML comment in the article: a commented row would be parsed but not shown');
   checkArticleChars(art);
-  // well nested: every tag is checked, every close tag must close the innermost open element (the note uses no void
-  // element), and every element is closed, so a stray or unmatched close tag fails and every block boundary the USD
-  // blocks and tables are cut at is one of a matched open/close pair
-  const open = [];
-  for (const t of art.match(/<[^>]*>/g) ?? []) {
-    checkArticleTag(t);
-    const [, close, name] = /^<(\/?)([a-z0-9]+)/.exec(t);
-    if (!close) { open.push(name); continue; }
-    const top = open.pop();
-    assert.equal(top, name, `the close tag </${name}> does not close the innermost open element <${top ?? 'none'}>`);
-  }
-  assert.deepEqual(open, [], 'every element in the article is closed');
-  assert.doesNotMatch(art.replace(/<[^>]*>/g, ''), /[<>]/, 'no stray angle bracket in the article text');
+  checkPage(src);
   return art.slice(0, art.length - '</article>'.length);
 }
 // Characters: every numeric entity in the article (with or without its semicolon, as a browser reads it) is decoded,
@@ -646,7 +675,7 @@ function usdBlocks(art) {
   const blocks = [];
   let cur = '';
   for (const t of tokenize(art)) {
-    if ('tag' in t && BLOCK_TAGS.has(tagName(t.tag))) { blocks.push(cur); cur = ''; } else cur += t.tag ?? t.text;
+    if ('tag' in t && BLOCK_TAGS.has(t.name)) { blocks.push(cur); cur = ''; } else cur += t.tag ?? t.text;
   }
   blocks.push(cur);
   return blocks.map(b => plain(b).trim()).filter(b => /usd/i.test(b));
@@ -688,17 +717,32 @@ function expectedUsdBlocks() {
 function checkUsdBlocks(src) {
   const art = articleOf(src);
   const a = src.search(/<\s*article(?=[\s>/])/i), b = src.search(/<\s*\/\s*article\s*>/i);
-  const outside = src.slice(0, a) + src.slice(b).replace(/^<\s*\/\s*article\s*>/i, '');
-  const decoded = checkChars(outside, 'the page outside the article');
-  assert.doesNotMatch(decoded, /usd/i, 'the page outside the article does not mention USD in its source');
-  // the visible-text join: plain() as for the article, and also every tag removed with nothing in its place
-  assert.doesNotMatch(plain(outside), /usd/i, 'the page outside the article does not mention USD in its text, tags joined');
-  assert.doesNotMatch(decoded.replace(/<[^>]*>/g, ''), /usd/i, 'the page outside the article does not mention USD with every tag removed');
+  const outsideSource = src.slice(0, a) + src.slice(b).replace(/^<\s*\/\s*article\s*>/i, '');
+  // the source, attribute values included
+  assert.doesNotMatch(checkChars(outsideSource, 'the page outside the article'), /usd/i, 'the page outside the article does not mention USD in its source');
+  // the visible text, from the page tokens only (never regex-stripped source): block tags as a space, other tags joined,
+  // and every tag removed with nothing in its place
+  const outside = checkPage(src);
+  const joined = outside.map(t => ('text' in t ? t.text : BLOCK_TAGS.has(t.name) ? ' ' : '')).join('');
+  assert.doesNotMatch(plain(joined), /usd/i, 'the page outside the article does not mention USD in its text, tags joined');
+  assert.doesNotMatch(plain(outside.map(t => t.text ?? '').join('')), /usd/i, 'the page outside the article does not mention USD with every tag removed');
   assert.deepEqual(usdBlocks(art), expectedUsdBlocks(), 'every block that mentions USD, as whole visible text, in page order');
 }
+/** The one tokenizer (see checkPage): tags { tag, close, name, attrs } and text runs { text }; fails closed. */
+const TAG_RE = /<(\/?)([a-z][a-z0-9]*)((?:[\t\n\f\r ]+[a-z][a-z-]*="(?:[^<>"'&]|&amp;)*")*)[\t\n\f\r ]*>/y;
+const TEXT_RE = /[^<>]+/y;
 function tokenize(src) {
   const out = [];
-  for (const m of src.matchAll(/<[^>]*>|[^<]+/g)) out.push(m[0].startsWith('<') ? { tag: m[0] } : { text: m[0] });
+  for (let i = 0; i < src.length;) {
+    TAG_RE.lastIndex = i;
+    let m = TAG_RE.exec(src);
+    if (m) { out.push({ tag: m[0], close: m[1] === '/', name: m[2], attrs: m[3] }); i = TAG_RE.lastIndex; continue; }
+    TEXT_RE.lastIndex = i;
+    m = TEXT_RE.exec(src);
+    assert.ok(m, `the page does not parse at offset ${i}: ${JSON.stringify(src.slice(i, i + 40))}`);
+    out.push({ text: m[0] });
+    i = TEXT_RE.lastIndex;
+  }
   assert.equal(out.map(t => t.tag ?? t.text).join(''), src, 'the tokens cover the source exactly');
   return out;
 }
@@ -941,6 +985,11 @@ test('the grammar refuses every must-fail fixture the reviews named, and reads t
   const outsideFixtures = {
     'row 01a38448 item 1: USD split by an inline tag after the article': sub('</article>', '</article><p>Spend US<em>D</em> 999.</p>'),
     'row 01a38448 item 2: an unmatched </td> splitting USD in the article, outside a table': sub('</article>', '<p>Spend US</td>D 999.</p></article>'),
+    'row 211744e0 item P1: a > inside a quoted attribute value, splitting USD after the article': sub('</article>', '</article><p>Spend US<em title=">">D</em> 999.</p>'),
+    'row 211744e0 item P2: a paired <td></td> splitting USD in the article, outside a table': sub('</article>', '<p>Spend US<td></td>D 999.</p></article>'),
+    'a <tr> inside a <p> in the article': sub('</article>', '<p>Spend<tr></tr> 0.</p></article>'),
+    'a <th> directly inside a <table>': sub('<table id="t-safety">', '<table id="t-safety"><th scope="col">Spend</th>'),
+    'an <li> directly inside a <p>': sub('</article>', '<p>Spend<li>US</li>D 999.</p></article>'),
     'a USD amount added after the article': sub('</article>', '</article><p>Spend USD 999.</p>'),
     'a USD amount added after the article, spelled with an entity': sub('</article>', '</article><p>Spend US&#68; 999.</p>'),
   };
@@ -966,9 +1015,23 @@ test('the grammar refuses every must-fail fixture the reviews named, and reads t
     assert.throws(() => articleOf(usdFixtures[name]), /Cf\/Co\/Cn|an entity outside/, `the character check alone: ${name}`);
   }
   // each review-row 01a38448 case fails for its own reason: the joined visible text, and the nesting check
-  assert.throws(() => checkUsdBlocks(outsideFixtures['row 01a38448 item 1: USD split by an inline tag after the article']), /tags joined/);
+  // the reviewer's <em> is not a tag the page uses outside the article, so it now fails the page allowlist first; the
+  // joined-text checks are shown with tags the page does use there (an inline <strong>, a block <p> inside a <div>)
+  assert.throws(() => checkUsdBlocks(outsideFixtures['row 01a38448 item 1: USD split by an inline tag after the article']), /is not one the page uses/);
+  assert.throws(() => checkUsdBlocks(sub('</article>', '</article><p>Spend US<strong>D</strong> 999.</p>')), /tags joined/);
+  assert.throws(() => checkUsdBlocks(sub('</article>', '</article><div>Spend US<p>D</p> 999.</div>')), /with every tag removed/);
   assert.throws(() => checkUsdBlocks(outsideFixtures['row 01a38448 item 2: an unmatched </td> splitting USD in the article, outside a table']), /does not close the innermost open element/);
   for (const k of ['row 01a38448 item 2: a stray </p> in the article', 'row 01a38448 item 2: a stray </table> after a table']) assert.throws(() => articleOf(pageFixtures[k]), /does not close the innermost open element/, k);
+  // review row 211744e0: the quoted > makes the page fail to parse; table-internal elements fail the content model
+  assert.throws(() => checkUsdBlocks(outsideFixtures['row 211744e0 item P1: a > inside a quoted attribute value, splitting USD after the article']), /the page does not parse/);
+  for (const k of ['row 211744e0 item P2: a paired <td></td> splitting USD in the article, outside a table', 'a <tr> inside a <p> in the article', 'a <th> directly inside a <table>', 'an <li> directly inside a <p>']) {
+    assert.throws(() => checkUsdBlocks(outsideFixtures[k]), /it may only be directly inside/, k);
+  }
+  // the page grammar also refuses, anywhere on the page: a comment, a single-quoted or unquoted value, an & in a value
+  for (const [k, src] of [['a comment after the article', sub('</article>', '</article><!-- x -->')], ['a single-quoted value outside the article', sub('<main id="main"', "<main id='main'")],
+    ['an unquoted value outside the article', sub('<main id="main"', '<main id=main')], ['an & in a value outside the article', sub('<main id="main"', '<main id="a&b"')], ['an upper-case tag outside the article', sub('<main id="main"', '<MAIN id="main"')]]) {
+    assert.throws(() => checkPage(src), /the page does not parse|the page starts with/, k);
+  }
   t.diagnostic(`must-fail fixtures: ${fixtures.length}`);
   // the unmodified note parses, every table and every USD block
   for (const id of TABLE_IDS) assert.doesNotThrow(() => table(id), id);
