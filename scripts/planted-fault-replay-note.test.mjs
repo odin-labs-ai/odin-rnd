@@ -26,7 +26,8 @@ const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0'
 // an unknown spacing entity can never separate a number from its continuation.
 // Tag names are compared in full (never by prefix): <p-cost> is not <p>.
 const BLOCK_TAGS = new Set(['article', 'caption', 'div', 'h2', 'h3', 'li', 'p', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul']);
-const tagName = t => (/^<\/?\s*([^\s/>]+)/.exec(t)?.[1] ?? '').toLowerCase();
+// HTML whitespace is exactly TAB, LF, FF, CR and SPACE (U+00A0 and other Unicode spaces are NOT tag separators).
+const tagName = t => (/^<\/?[\t\n\f\r ]*([^\t\n\f\r />]+)/.exec(t)?.[1] ?? '').toLowerCase();
 /** The USD amounts of a page, read after its entities are decoded and its tags removed (plain), as complete numeric tokens. */
 function usdAmounts(src) { return [...plain(src).matchAll(/USD\s(\d[\d,\u202f]*(?:\.\d+)?)/g)].map(m => m[1]); }
 function plain(x) {
@@ -600,13 +601,13 @@ const ARTICLE_TAGS = {
   h2: [{}], h3: [{}], ul: [{}], li: [{}], em: [{}], strong: [{}], caption: [{}], thead: [{}], tbody: [{}], tr: [{}], td: [{}],
 };
 function checkArticleTag(t) {
-  const m = /^<(\/?)([a-z0-9]+)((?:\s+[a-z-]+="[^"]*")*)>$/.exec(t);
+  const m = /^<(\/?)([a-z0-9]+)((?:[\t\n\f\r ]+[a-z-]+="[^"]*")*)>$/.exec(t);
   assert.ok(m, `a tag written otherwise than <name attr="value" ...>: ${t}`);
   const [, close, name, attrs] = m;
   assert.ok(Object.hasOwn(ARTICLE_TAGS, name), `the tag <${close}${name}> is not one the note uses`);
   if (close) { assert.equal(attrs, '', `a closing tag carries no attribute: ${t}`); return; }
-  const got = Object.fromEntries([...attrs.matchAll(/\s+([a-z-]+)="([^"]*)"/g)].map(x => [x[1], x[2]]));
-  assert.equal(Object.keys(got).length, [...attrs.matchAll(/\s+([a-z-]+)=/g)].length, `a repeated attribute: ${t}`);
+  const got = Object.fromEntries([...attrs.matchAll(/[\t\n\f\r ]+([a-z-]+)="([^"]*)"/g)].map(x => [x[1], x[2]]));
+  assert.equal(Object.keys(got).length, [...attrs.matchAll(/[\t\n\f\r ]+([a-z-]+)=/g)].length, `a repeated attribute: ${t}`);
   const ok = ARTICLE_TAGS[name].some(allowed => Object.keys(allowed).length === Object.keys(got).length
     && Object.entries(got).every(([k, v]) => Object.hasOwn(allowed, k) && allowed[k].test(v)));
   assert.ok(ok, `attributes not allowed on <${name}>: ${t}`);
@@ -813,6 +814,7 @@ test('the grammar refuses every must-fail fixture the reviews named, and reads t
   const fix = edit => { const t = edit(S0); assert.notEqual(t, S0, 'fixture changes the table'); return note.replace(S0, t); };
   const fixtures = {
     'row 2b7015c0 item 1: a nested <article></article> before a single-quoted duplicate t-safety table': note.replace(S0, `${S0}<article></article><table id='t-safety'>${S0.slice('<table id="t-safety">'.length).replace('<td>0</td>', '<td>999</td>')}`),
+    'row f887266e item 3: U+00A0 after a block tag name (HTML reads <p\u00a0class=...> as an unknown inline tag)': note.replace('engine A and B costs are recorded at USD 0.', 'engine A and B costs are recorded at USD 0.<p\u00a0class="article-note">50</p>.'),
     'row 2b7015c0 item 3: <p-cost> around digits in the article': note.replace('engine A and B costs are recorded at USD 0.', 'engine A and B costs are recorded at USD 0.<p-cost>50</p-cost>.'),
     'an <ins> element in the article': note.replace('engine A and B costs are recorded at USD 0.', 'engine A and B costs are recorded at USD 0.<ins>50</ins>.'),
     'a <wbr> element in the article': note.replace('engine A and B costs are recorded at USD 0.', 'engine A and B costs are recorded at USD 0<wbr>.'),
