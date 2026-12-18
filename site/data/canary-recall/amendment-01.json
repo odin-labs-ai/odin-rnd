@@ -47,7 +47,7 @@
       },
       {
         "what": "A run through a linked path still runs the checks",
-        "rule": "The script ran its checks only when the path it was started by, resolved as written, equalled its own resolved file path. Node resolves symbolic links in the entry script's own path, so started through a linked directory the two differed: no check ran and the process exited 0, reporting nothing. Both paths are now compared after resolving symbolic links; a path that cannot be resolved is compared as written. A run by the repository's own path, as the workflow starts it, is unaffected."
+        "rule": "The script ran its checks only when the path it was started by, resolved as written, equalled its own resolved file path. Node resolves symbolic links in the entry script's own path, so started through a linked directory the two differed: no check ran and the process exited 0, reporting nothing. Both paths are now compared after resolving symbolic links; a path that cannot be resolved is compared as written. An entry given as a file: URL, as Node's --entry-url starts a script, is first read as the file path it names; a file: URL that names no file path is taken as written. A run by the repository's own path, as the workflow starts it, is unaffected."
       },
       {
         "what": "Pins",
