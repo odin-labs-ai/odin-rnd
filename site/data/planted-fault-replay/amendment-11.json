@@ -50,6 +50,12 @@
       },
       {
         "date": "2026-12-18",
+        "field": "why",
+        "before": "R-J lets the run resume without spending one of the orphaned call's two attempts on an engine that never ran. R-K turns the crash class into a clean, resumable stop. R-L fixes a runner defect that would have crashed scoring on multi-chunk subjects. None changes what a call is asked or how it is scored.",
+        "why": "That the engine never ran rests on the evidence the R-J annotation lists, not on the missing prompt file alone."
+      },
+      {
+        "date": "2026-12-18",
         "field": "title",
         "before": "Amendment 11: rulings R-J (a call directory with no engine started is not an attempt), R-K (a failed engine preflight is retried, then stops the run cleanly), R-L (S3 status from its one call)",
         "why": "S3 status is per subject and repeat."
