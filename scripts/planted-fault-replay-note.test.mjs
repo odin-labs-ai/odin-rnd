@@ -607,7 +607,18 @@ function articleOf(src) {
   const art = src.slice(a, b) + src.slice(b).match(/^<\s*\/\s*article\s*>/i)[0];
   assert.ok(!art.includes('<!--') && !art.includes('-->'), 'no HTML comment in the article: a commented row would be parsed but not shown');
   checkArticleChars(art);
-  for (const t of art.match(/<[^>]*>/g) ?? []) checkArticleTag(t);
+  // well nested: every tag is checked, every close tag must close the innermost open element (the note uses no void
+  // element), and every element is closed, so a stray or unmatched close tag fails and every block boundary the USD
+  // blocks and tables are cut at is one of a matched open/close pair
+  const open = [];
+  for (const t of art.match(/<[^>]*>/g) ?? []) {
+    checkArticleTag(t);
+    const [, close, name] = /^<(\/?)([a-z0-9]+)/.exec(t);
+    if (!close) { open.push(name); continue; }
+    const top = open.pop();
+    assert.equal(top, name, `the close tag </${name}> does not close the innermost open element <${top ?? 'none'}>`);
+  }
+  assert.deepEqual(open, [], 'every element in the article is closed');
   assert.doesNotMatch(art.replace(/<[^>]*>/g, ''), /[<>]/, 'no stray angle bracket in the article text');
   return art.slice(0, art.length - '</article>'.length);
 }
@@ -678,7 +689,11 @@ function checkUsdBlocks(src) {
   const art = articleOf(src);
   const a = src.search(/<\s*article(?=[\s>/])/i), b = src.search(/<\s*\/\s*article\s*>/i);
   const outside = src.slice(0, a) + src.slice(b).replace(/^<\s*\/\s*article\s*>/i, '');
-  assert.doesNotMatch(checkChars(outside, 'the page outside the article'), /usd/i, 'the page outside the article does not mention USD');
+  const decoded = checkChars(outside, 'the page outside the article');
+  assert.doesNotMatch(decoded, /usd/i, 'the page outside the article does not mention USD in its source');
+  // the visible-text join: plain() as for the article, and also every tag removed with nothing in its place
+  assert.doesNotMatch(plain(outside), /usd/i, 'the page outside the article does not mention USD in its text, tags joined');
+  assert.doesNotMatch(decoded.replace(/<[^>]*>/g, ''), /usd/i, 'the page outside the article does not mention USD with every tag removed');
   assert.deepEqual(usdBlocks(art), expectedUsdBlocks(), 'every block that mentions USD, as whole visible text, in page order');
 }
 function tokenize(src) {
@@ -901,6 +916,8 @@ test('the grammar refuses every must-fail fixture the reviews named, and reads t
     'a row one cell short': fix(t => t.replace(row, '<tr><th scope="row">Attempts flagged</th></tr>')),
     'a row one cell long': fix(t => t.replace(row, '<tr><th scope="row">Attempts flagged</th><td>0</td><td>9</td></tr>')),
     'the row header after its cell': fix(t => t.replace(row, '<tr><td>0</td><th scope="row">Attempts flagged</th></tr>')),
+    'row 01a38448 item 2: a stray </p> in the article': note.replace('engine A and B costs are recorded at USD 0.', 'engine A and B costs are recorded at USD 0.</p>'),
+    'row 01a38448 item 2: a stray </table> after a table': note.replace(S0, `${S0}</table>`),
   };
   // USD: every block that mentions USD is compared whole (checkUsdBlocks); each fixture edits one USD block
   const sub = (from, to) => { assert.ok(note.includes(from), `fixture anchor: ${from}`); return note.replace(from, to); };
@@ -919,8 +936,11 @@ test('the grammar refuses every must-fail fixture the reviews named, and reads t
     'an amount continued after a space (a sentence split would pass it)': sub(LIM, 'engine A and B costs are recorded at USD 0. 50.'),
     'a USD block dropped': sub(LIM, 'engine A and B costs are recorded at no cost.'),
   };
-  // the page outside the article may not mention USD at all (the article's blocks are the only USD text)
+  // markup around the USD blocks: the page outside the article may not mention USD at all (the article's blocks are the
+  // only USD text), and the article must be well nested
   const outsideFixtures = {
+    'row 01a38448 item 1: USD split by an inline tag after the article': sub('</article>', '</article><p>Spend US<em>D</em> 999.</p>'),
+    'row 01a38448 item 2: an unmatched </td> splitting USD in the article, outside a table': sub('</article>', '<p>Spend US</td>D 999.</p></article>'),
     'a USD amount added after the article': sub('</article>', '</article><p>Spend USD 999.</p>'),
     'a USD amount added after the article, spelled with an entity': sub('</article>', '</article><p>Spend US&#68; 999.</p>'),
   };
@@ -945,6 +965,10 @@ test('the grammar refuses every must-fail fixture the reviews named, and reads t
   for (const name of Object.keys(usdFixtures).filter(n => /U\+|&#|&Zero/.test(n))) {
     assert.throws(() => articleOf(usdFixtures[name]), /Cf\/Co\/Cn|an entity outside/, `the character check alone: ${name}`);
   }
+  // each review-row 01a38448 case fails for its own reason: the joined visible text, and the nesting check
+  assert.throws(() => checkUsdBlocks(outsideFixtures['row 01a38448 item 1: USD split by an inline tag after the article']), /tags joined/);
+  assert.throws(() => checkUsdBlocks(outsideFixtures['row 01a38448 item 2: an unmatched </td> splitting USD in the article, outside a table']), /does not close the innermost open element/);
+  for (const k of ['row 01a38448 item 2: a stray </p> in the article', 'row 01a38448 item 2: a stray </table> after a table']) assert.throws(() => articleOf(pageFixtures[k]), /does not close the innermost open element/, k);
   t.diagnostic(`must-fail fixtures: ${fixtures.length}`);
   // the unmodified note parses, every table and every USD block
   for (const id of TABLE_IDS) assert.doesNotThrow(() => table(id), id);
