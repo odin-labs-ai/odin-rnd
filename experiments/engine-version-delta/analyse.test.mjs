@@ -949,7 +949,7 @@ test('erratum-03 #2: an identity of runs/ that cannot be read is a refusal -- an
   }
 });
 
-test('erratum-03 #2: an identity of the committed results.json that cannot be read, or that moved, is a refusal -- at the check of --out, at the check just before truncating it, and when the committed file is moved onto --out before the open', () => {
+test('erratum-03 #2: an identity of the committed results.json that cannot be read (an I/O error, a permission error, a symlink loop or "not found"), or that moved, is a refusal -- at the check of --out, at the check just before truncating it, and when the committed file is moved onto --out before the open', () => {
   const dir = experimentCopy('exp030-stat-fault-results-', COMMITTED_COPY);
   const other = realpathSync(mkdtempSync(join(tmpdir(), 'exp030-stat-fault-results-other-')));
   try {
@@ -971,7 +971,8 @@ test('erratum-03 #2: an identity of the committed results.json that cannot be re
       '--import', pathToFileURL(join(other, preload)).href, join(dir, 'analyse.mjs'), '--runs-dir', join(other, 'runs'), '--out', out,
     ], { encoding: 'utf8', env: { ...process.env, ...env } });
     linkSync(committedPath, join(other, 'hard.json'));
-    for (const code of ['EIO', 'EACCES', 'ELOOP']) {
+    // ENOENT included: the committed file is there, so a 'not found' from its stat is a fault or a race, never absence.
+    for (const code of ['EIO', 'EACCES', 'ELOOP', 'ENOENT']) {
       // The check of --out: a hard link to the committed results.json, whose identity cannot be read.
       let res = run('stat-fault.mjs', { FAULT_PATHS: committedPath, FAULT_CODE: code, FAULT_SKIP: '0' }, join(other, 'hard.json'));
       assert.equal(res.status, 1, `${code} at the check: refused\n${res.stderr}`);
