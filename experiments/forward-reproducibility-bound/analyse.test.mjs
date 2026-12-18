@@ -298,14 +298,39 @@ test('run through a symbolically linked directory or by a file: URL, the script 
       const t = spawnSync('node', [script, '--tamper-check'], { encoding: 'utf8' });
       assert.equal(t.status, 0, t.stderr);
       assert.match(t.stdout, /EXP 028/, 'the tamper control ran and reported');
-      // Started by a file: URL, the entry argument is the URL itself; the script must still run its checks.
-      const u = spawnSync('node', ['--entry-url', pathToFileURL(join(dir, 'analyse.mjs')).href, '--window-snapshot'], { encoding: 'utf8' });
-      assert.equal(u.status, 1, `started by a file: URL the script must still fail on the truncated record: ${u.stdout}${u.stderr}`);
-      assert.match(u.stderr, /measured-blind\/record\.json: not valid JSON/);
+      // Started by a file: URL, the entry argument is the URL itself; the script must still run its checks. A URL
+      // scheme is case-insensitive, so FILE: and File: name the same file and must run them too.
+      const href = pathToFileURL(join(dir, 'analyse.mjs')).href;
+      for (const scheme of ['file:', 'FILE:', 'File:']) {
+        const u = spawnSync('node', ['--entry-url', href.replace(/^file:/, scheme), '--window-snapshot'], { encoding: 'utf8' });
+        assert.equal(u.status, 1, `started by a ${scheme} URL the script must still fail on the truncated record: ${u.stdout}${u.stderr}`);
+        assert.match(u.stderr, /measured-blind\/record\.json: not valid JSON/, scheme);
+      }
+      // Entered by a URL of another scheme that imports the script, the entry is neither a file: URL nor a path: the
+      // run fails, never exits 0 having checked nothing.
+      const viaData = `data:text/javascript,${encodeURIComponent(`import ${JSON.stringify(href)};`)}`;
+      const d = spawnSync('node', ['--entry-url', viaData, '--window-snapshot'], { encoding: 'utf8' });
+      assert.equal(d.status, 1, `entered by a data: URL the run must fail: ${d.stdout}${d.stderr}`);
+      assert.match(d.stderr, /EXP 028: the entry .* is neither a file: URL nor an existing path/);
     } finally {
       rmSync(links, { recursive: true, force: true });
     }
   });
+});
+
+test('isEntry reads a URL scheme in any case and refuses an entry that is neither a file: URL nor an existing path', () => {
+  const self = join(HERE, 'analyse.mjs');
+  const href = pathToFileURL(self).href;
+  for (const scheme of ['file:', 'FILE:', 'File:', 'fIlE:']) assert.equal(A.isEntry(href.replace(/^file:/, scheme), self), true, scheme);
+  assert.equal(A.isEntry(self, self), true, 'the plain path');
+  assert.equal(A.isEntry(join(HERE, 'analyse.test.mjs'), self), false, 'an existing path that is another file (as under the test runner)');
+  assert.equal(A.isEntry(pathToFileURL(join(HERE, 'analyse.test.mjs')).href.replace(/^file:/, 'FILE:'), self), false);
+  assert.equal(A.isEntry(undefined, self), false, 'no entry at all (an import from a REPL)');
+  for (const entry of [href.replace(/^file:/, 'https:'), href.replace(/^file:/, 'data:'), join(HERE, 'no-such-analyse.mjs')]) {
+    assert.throws(() => A.isEntry(entry, self), /is neither a file: URL nor an existing path/, entry);
+  }
+  // A file: URL that names no file on this system (a host other than localhost) is refused too, never read as a path.
+  assert.throws(() => A.isEntry(href.replace(/^file:\/\//, 'FILE://other'), self));
 });
 
 test('the committed records all read whole: every published ranAt is UTC, so amendment 02 changes no count', () => {
