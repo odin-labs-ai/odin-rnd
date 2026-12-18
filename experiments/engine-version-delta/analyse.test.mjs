@@ -262,9 +262,19 @@ test('summaryTable names the overall verdict and every recipe row, with no excep
   const result = analyse(sixJobs({ candidateOverrides: { 'module-layering': { passed: false } } }), PREREG);
   const table = summaryTable(result);
   assert.match(table, /VERDICT-CHANGED/);
-  assert.match(table, /module-layering/);
-  assert.match(table, /python-module-layering/);
-  assert.match(table, /configuration-allowlist/);
+  // Each recipe id must be the whole first cell of its own row: a substring match would let python-module-layering's
+  // row satisfy module-layering's check, so deleting the module-layering row would go unnoticed.
+  const ids = ['module-layering', 'python-module-layering', 'configuration-allowlist'];
+  const hasRow = (text, id) => text.split('\n').some(line => line.split('|')[1]?.trim() === id && line.startsWith('| '));
+  for (const id of ids) assert.ok(hasRow(table, id), `${id} has its own row`);
+  // Mutation: delete each row on its own (by position, not by the id being checked); only that id's check fails.
+  const lines = table.split('\n');
+  const rowAt = lines.findIndex(line => line.startsWith('|---'));
+  ids.forEach((id, i) => {
+    const mutated = lines.filter((_, n) => n !== rowAt + 1 + i).join('\n');
+    assert.equal(hasRow(mutated, id), false, `deleting ${id}'s row is caught`);
+    for (const otherId of ids.filter(o => o !== id)) assert.ok(hasRow(mutated, otherId), `deleting ${id}'s row leaves ${otherId}'s`);
+  });
 });
 
 test("checkPins: a preregistration or analyse.mjs edited without updating its own pin is caught, independently of the other", () => {
@@ -881,15 +891,19 @@ test('erratum-02 #6 (CLI wiring): analyse.mjs --check analyses the very bytes pr
 
 /** An --import preload for analyse.mjs's own main(), in the shape of SWAP_AFTER_READ above: every statSync of a path
  * in FAULT_PATHS (newline-separated) after the first FAULT_SKIP of them throws FAULT_CODE, as a failing disk, a
- * permission change, a symlink loop or a race would. It reports how many it threw, so a test can tell that the
- * fault reached the module. */
+ * permission change, a symlink loop or a race would. With FAULT_ONCE=1 only the one stat at index FAULT_SKIP throws
+ * and every later one succeeds, as a transient fault would, so a guard that retried or swallowed the first failure
+ * would see a good answer next. It reports how many it threw, so a test can tell that the fault reached the module. */
 const STAT_FAULT = `import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 const original = fs.statSync;
 const targets = (process.env.FAULT_PATHS ?? '').split('\\n').filter(Boolean);
+const skip = Number(process.env.FAULT_SKIP ?? 0);
+const once = process.env.FAULT_ONCE === '1';
 let seen = 0, fired = 0;
 fs.statSync = function (path, ...rest) {
-  if (targets.includes(String(path)) && seen++ >= Number(process.env.FAULT_SKIP ?? 0)) {
+  const index = targets.includes(String(path)) ? seen++ : -1;
+  if (index >= 0 && (once ? index === skip : index >= skip)) {
     fired++;
     const e = new Error(process.env.FAULT_CODE + ': injected, stat ' + path);
     e.code = process.env.FAULT_CODE;
@@ -925,21 +939,50 @@ test('erratum-03 #2: an identity of runs/ that cannot be read is a refusal -- an
     writeFileSync(file, JSON.stringify(replication, null, 2) + '\n');
     writeFileSync(join(other, 'stat-fault.mjs'), STAT_FAULT);
     symlinkSync(join(dir, 'runs'), join(other, 'alias'), 'dir');
-    const run = (spelling, code, skip, out) => spawnSync(process.execPath, [
+    const run = (spelling, code, skip, out, once = false) => spawnSync(process.execPath, [
       '--import', pathToFileURL(join(other, 'stat-fault.mjs')).href, join(dir, 'analyse.mjs'), ...spelling, '--out', out,
-    ], { encoding: 'utf8', env: { ...process.env, FAULT_PATHS: join(dir, 'runs'), FAULT_CODE: code, FAULT_SKIP: String(skip) } });
+    ], { encoding: 'utf8', env: { ...process.env, FAULT_PATHS: join(dir, 'runs'), FAULT_CODE: code, FAULT_SKIP: String(skip), FAULT_ONCE: once ? '1' : '0' } });
+    const fired = res => Number(/FAULT fired (\d+)/.exec(res.stderr)?.[1]);
     // The default runs/ and a symlinked alias of it: each is the committed runs/, which needs provenance.json.
-    for (const spelling of [[], ['--runs-dir', join(other, 'alias')]]) {
+    // How many times main() looks runs/ up, per spelling: a named --runs-dir is stat'd once as resolved and the
+    // committed runs/ once to compare with it (two lookups); with --runs-dir omitted the directory is the committed
+    // runs/ by construction, so it is stat'd once and the comparison lookup does not happen. A fault at a lookup that
+    // happens must fire and be the refusal; a fault placed at one that does not happen must fire zero times, and the
+    // refusal is then provenance's own, never a pass by default.
+    const spellings = [{ args: [], label: '(default runs/)', lookups: 1 }, { args: ['--runs-dir', join(other, 'alias')], label: '--runs-dir <alias>', lookups: 2 }];
+    for (const { args, label, lookups } of spellings) {
       for (const code of ['EIO', 'EACCES', 'ELOOP', 'ENOENT']) {
         for (const skip of [0, 1]) {
-          const out = join(other, `out-${spelling.length}-${code}-${skip}.json`);
-          const res = run(spelling, code, skip, out);
-          const at = `${spelling.join(' ') || '(default runs/)'} ${code} after ${skip} stat(s)`;
+          const out = join(other, `out-${args.length}-${code}-${skip}.json`);
+          const res = run(args, code, skip, out);
+          const at = `${label} ${code} after ${skip} stat(s)`;
           assert.equal(res.status, 1, `${at}: refused\n${res.stderr}`);
-          assert.match(res.stderr, new RegExp(`cannot identify .*\\(${code}\\)|is not the counted run's artifact bytes`), at);
           assert.doesNotMatch(res.stdout, /wrote/, at);
           assert.equal(existsSync(out), false, `${at}: nothing is written`);
-          if (skip === 0) assert.match(res.stderr, /FAULT fired [1-9]/, `${at}: the fault reached analyse.mjs`);
+          if (skip < lookups) {
+            assert.ok(fired(res) >= 1, `${at}: the fault reached analyse.mjs (FAULT fired ${fired(res)})\n${res.stderr}`);
+            assert.match(res.stderr, new RegExp(`cannot identify .*\\(${code}\\)`), `${at}: refused at the lookup that failed`);
+          } else {
+            assert.equal(fired(res), 0, `${at}: there is no lookup ${skip + 1} of runs/ on this path, so nothing fires`);
+            assert.doesNotMatch(res.stderr, /cannot identify/, at);
+            assert.match(res.stderr, /is not the counted run's artifact bytes/, `${at}: refused by provenance.json, which this path always requires`);
+          }
+        }
+      }
+    }
+    // One-shot: the fault fires at exactly one lookup and every later lookup succeeds, as a transient fault would. The
+    // run is still refused and --out (an existing file) keeps its bytes, at every lookup each spelling makes.
+    for (const { args, label, lookups } of spellings) {
+      for (const code of ['EIO', 'EACCES', 'ELOOP', 'ENOENT']) {
+        for (let skip = 0; skip < lookups; skip++) {
+          const out = join(other, `once-${args.length}-${code}-${skip}.json`);
+          writeFileSync(out, 'keep-me\n');
+          const res = run(args, code, skip, out, true);
+          const at = `${label} one-shot ${code} at lookup ${skip + 1}`;
+          assert.equal(res.status, 1, `${at}: refused\n${res.stderr}`);
+          assert.equal(fired(res), 1, `${at}: the fault fired exactly once\n${res.stderr}`);
+          assert.match(res.stderr, new RegExp(`cannot identify .*\\(${code}\\)`), at);
+          assert.equal(readFileSync(out, 'utf8'), 'keep-me\n', `${at}: --out is byte-unchanged`);
         }
       }
     }
@@ -988,6 +1031,24 @@ test('erratum-03 #2: an identity of the committed results.json that cannot be re
       assert.match(res.stderr, new RegExp(`cannot write .*cannot identify .*results\\.json \\(${code}\\)`), code);
       assert.match(res.stderr, /FAULT fired [1-9]/, `${code}: the fault reached the check before truncating`);
       assert.equal(readFileSync(keep, 'utf8'), 'keep-me\n', `${code}: --out is not truncated`);
+      // One-shot: each of those lookups fails once and every later lookup succeeds, as a transient fault would. The
+      // run is still refused, the fault fired exactly once, and neither the committed file nor --out changes a byte.
+      res = run('stat-fault.mjs', { FAULT_PATHS: committedPath, FAULT_CODE: code, FAULT_SKIP: '0', FAULT_ONCE: '1' }, join(other, 'hard.json'));
+      assert.equal(res.status, 1, `${code} one-shot at the check: refused\n${res.stderr}`);
+      assert.match(res.stderr, /FAULT fired 1\n/, `${code} one-shot at the check: fired exactly once`);
+      assert.match(res.stderr, new RegExp(`cannot identify .*results\\.json \\(${code}\\)`), code);
+      assert.equal(readFileSync(committedPath, 'utf8'), committed, `${code} one-shot: the committed results.json is untouched`);
+      for (const skip of ['0', '1']) {
+        const keepOnce = join(other, `keep-once-${code}-${skip}.json`);
+        writeFileSync(keepOnce, 'keep-me\n');
+        res = run('stat-fault.mjs', { FAULT_PATHS: committedPath, FAULT_CODE: code, FAULT_SKIP: skip, FAULT_ONCE: '1' }, keepOnce);
+        const at = `${code} one-shot at lookup ${Number(skip) + 1} of the committed results.json`;
+        assert.equal(res.status, 1, `${at}: refused\n${res.stderr}`);
+        assert.match(res.stderr, /FAULT fired 1\n/, `${at}: fired exactly once`);
+        assert.match(res.stderr, new RegExp(`cannot identify .*results\\.json \\(${code}\\)`), at);
+        assert.equal(readFileSync(keepOnce, 'utf8'), 'keep-me\n', `${at}: --out is byte-unchanged`);
+        assert.equal(readFileSync(committedPath, 'utf8'), committed, `${at}: the committed results.json is untouched`);
+      }
     }
     // Regression guard for the listing that decides whether the committed file exists: stored under another case, it
     // is still the committed results.json (a hard link to it, or the name itself, is refused, as the identity check
@@ -1075,6 +1136,28 @@ test('erratum-03 (frozen material): writing back the analysis.sha256 it replaced
   assert.equal(preregText.split(current).length, 2, 'the new pin occurs exactly once in preregistration.json');
   assert.equal(sha256Hex(preregText.replace(current, old)), erratum.parent.sha256);
   assert.ok(erratum.parent.published.includes(`reproduces preregistration.json byte for byte, sha256 ${erratum.parent.sha256}`));
+});
+
+test('erratum-04: pinned by its own .sha256, its parent is the committed preregistration (unchanged), and it names the published baseline file and the transcript hashes that file and every counted record carry', () => {
+  const bytes = readFileSync(join(HERE, 'erratum-04.json'));
+  assert.equal(readFileSync(join(HERE, 'erratum-04.sha256'), 'utf8').trim().split(/\s+/)[0], sha256Hex(bytes), 'erratum-04.json matches erratum-04.sha256');
+  const erratum = JSON.parse(bytes);
+  assert.equal(erratum.id, 'erratum-04');
+  assert.deepEqual(erratum.corrections.map(c => c.finding), [1]);
+  const preregText = readFileSync(join(HERE, 'preregistration.json'), 'utf8');
+  const preregPin = readFileSync(join(HERE, 'preregistration.sha256'), 'utf8').trim().split(/\s+/)[0];
+  assert.equal(sha256Hex(preregText), preregPin);
+  assert.equal(erratum.parent.sha256, preregPin, 'erratum-04 changes no byte of the preregistration it names');
+  const e3 = JSON.parse(readFileSync(join(HERE, 'erratum-03.json'), 'utf8'));
+  assert.ok(e3.parent.published.includes(`preregistration.sha256 moves from ${e3.parent.sha256} to ${preregPin}`), 'erratum-04\'s parent is the preregistration erratum-03 pinned');
+  const { baseline } = JSON.parse(preregText);
+  const text = erratum.corrections[0].now;
+  assert.ok(text.includes(baseline.atRevision) && text.includes(baseline.sha256) && text.includes(baseline.source), 'names the published file, its revision and its sha256');
+  // Every committed record's transcript hash for a recipe is one the erratum names for that recipe, so the published
+  // transcripts it points to are the ones the counted run reproduced.
+  for (const { recipes } of loadRuns(join(HERE, 'runs'))) {
+    for (const r of recipes) assert.match(text, new RegExp(`${r.id} ${r.transcriptSha256}`), `${r.id}: the erratum names the transcript hash the counted record carries`);
+  }
 });
 
 test('erratum-02 (frozen material): the original preregistration bytes are recoverable from the committed file -- writing back the old analysis.sha256 the erratum names reproduces the parent sha256 it names, and the erratum says so', () => {
