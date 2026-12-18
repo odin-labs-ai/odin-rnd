@@ -65,11 +65,14 @@ export function firstCommitDay(file, cwd = process.cwd()) {
 // Only an entry's date is frozen (buildFeed), so this text can be corrected without moving any published date.
 // A plan that was never published before its run is not Pre-registered at all, as How we test defines the word: it
 // gets its own kind (PREREG_KIND), so the feed, the weekly summary and Find never file it as a pre-registration.
+// Both records above are such plans (each frozen by hash, privately, before its counted run, and published after it),
+// so both map to 'Registered privately'; every key of PREREG_TEXT must have a PREREG_KIND (updates.test.mjs).
 export const PREREG_TEXT = new Map([
   ['EXP 023', 'The question and how it will be scored were committed before the counted capture was fetched, and published in a pull request opened about eleven minutes after it; the capture is a retrospective read of pull requests that already existed.'],
   ['EXP 026', 'The question and its decision rules were frozen privately as hashed files before any subject-bearing stage or rater call (the completion rule, which decides which calls count, was changed after outputs existed by rulings R-M to R-Q), and published here only with the results, after the run: not a public pre-registration. The public record is an edition of those files and lists their sha256 values as commitments.'],
 ]);
 export const PREREG_KIND = new Map([
+  ['EXP 023', 'Registered privately'],
   ['EXP 026', 'Registered privately'],
 ]);
 
