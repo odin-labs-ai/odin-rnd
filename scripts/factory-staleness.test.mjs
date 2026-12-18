@@ -10,6 +10,9 @@ import {
 } from './factory-staleness.mjs';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
+// The fields a lab-kits.yml run shows to answer the live query (scheduled successes of that workflow);
+// a run without any one of them is refused, so every run a test expects to compute states all three.
+const LAB_RUN = { conclusion: 'success', event: 'schedule', path: '.github/workflows/lab-kits.yml' };
 
 function withFetch(t, handler) {
   const real = globalThis.fetch;
@@ -32,7 +35,7 @@ function withConsole(t) {
 
 const driftRaw = (overrides = {}) => ({
   commit: { sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', commit: { committer: { date: '2026-01-01T00:00:00Z' } } },
-  deployments: [{ id: 1, sha: 'd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2', created_at: '2026-01-01T00:01:00Z' }],
+  deployments: [{ id: 1, sha: 'd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2', environment: 'github-pages', created_at: '2026-01-01T00:01:00Z' }],
   statusesById: { 1: [{ state: 'success', created_at: '2026-01-01T00:01:30Z' }] },
   publishRuns: { workflow_runs: [{ id: 9, head_sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', conclusion: 'success' }] },
   ...overrides,
@@ -45,7 +48,7 @@ test('deployDriftSignal: 29 minutes of drift with a mismatched sha is GREEN, 31 
 });
 
 test('deployDriftSignal: a matching sha is GREEN no matter how old HEAD is', () => {
-  const raw = driftRaw({ deployments: [{ id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', created_at: '2026-01-01T00:01:00Z' }] });
+  const raw = driftRaw({ deployments: [{ id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', environment: 'github-pages', created_at: '2026-01-01T00:01:00Z' }] });
   assert.equal(deployDriftSignal(raw, '2026-06-01T00:00:00Z').status, 'GREEN');
 });
 
@@ -79,8 +82,8 @@ test('deployDriftSignal: a non-finite gap (an unreadable head date) is RED/unrea
 test('deployDriftSignal: the newest deployment failed and an older one succeeded -- deployedSha is the older sha, not the newest', () => {
   const raw = driftRaw({
     deployments: [
-      { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', created_at: '2026-01-01T02:00:00Z' }, // newest, failed
-      { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', created_at: '2026-01-01T00:00:00Z' }, // older, succeeded
+      { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', environment: 'github-pages', created_at: '2026-01-01T02:00:00Z' }, // newest, failed
+      { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', environment: 'github-pages', created_at: '2026-01-01T00:00:00Z' }, // older, succeeded
     ],
     statusesById: {
       1: [{ state: 'failure', created_at: '2026-01-01T02:00:30Z' }],
@@ -97,7 +100,7 @@ test('deployDriftSignal: the newest deployment failed and an older one succeeded
 
 test('deployDriftSignal: a publish-runs answer with no workflow_runs array throws (RED/unreadable), never read as "no run for HEAD"', () => {
   // The deployment matches HEAD, so a mutant that defaults the missing list to [] reads this as GREEN.
-  const raw = driftRaw({ deployments: [{ id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', created_at: '2026-01-01T00:01:00Z' }], publishRuns: {} });
+  const raw = driftRaw({ deployments: [{ id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', environment: 'github-pages', created_at: '2026-01-01T00:01:00Z' }], publishRuns: {} });
   assert.throws(() => deployDriftSignal(raw, '2026-01-01T01:00:00Z'), /workflow_runs/);
 });
 
@@ -106,8 +109,8 @@ test('deployDriftSignal: a newest deployment whose status entry has no state thr
   // next one is HEAD with a success. A mutant that treats [{}] as "not a success" moves on and reads GREEN.
   const raw = driftRaw({
     deployments: [
-      { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', created_at: '2026-01-01T02:00:00Z' },
-      { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', created_at: '2026-01-01T00:01:00Z' },
+      { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', environment: 'github-pages', created_at: '2026-01-01T02:00:00Z' },
+      { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', environment: 'github-pages', created_at: '2026-01-01T00:01:00Z' },
     ],
     statusesById: { 2: [{}], 1: [{ state: 'success' }] },
   });
@@ -117,8 +120,8 @@ test('deployDriftSignal: a newest deployment whose status entry has no state thr
 test('deployDriftSignal: a deployment scanned before the first success with no statuses read at all throws, never counted as "not a success"', () => {
   const raw = driftRaw({
     deployments: [
-      { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', created_at: '2026-01-01T02:00:00Z' },
-      { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', created_at: '2026-01-01T00:01:00Z' },
+      { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', environment: 'github-pages', created_at: '2026-01-01T02:00:00Z' },
+      { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', environment: 'github-pages', created_at: '2026-01-01T00:01:00Z' },
     ],
     statusesById: { 1: [{ state: 'success' }] },
   });
@@ -130,7 +133,7 @@ test('buildReport: a 200 statuses answer of [{}] on the newest deployment is RED
   withFetch(t, url => {
     if (url.includes('/deployments/2/statuses')) return new Response(JSON.stringify([{}]), { status: 200 });
     if (url.includes('/deployments/1/statuses')) return new Response(JSON.stringify([{ state: 'success' }]), { status: 200 });
-    if (url.includes('/deployments?')) return new Response(JSON.stringify([{ id: 2, sha: 'b'.repeat(40), created_at: '2026-01-01T02:00:00Z' }, { id: 1, sha: head, created_at: '2026-01-01T00:01:00Z' }]), { status: 200 });
+    if (url.includes('/deployments?')) return new Response(JSON.stringify([{ id: 2, sha: 'b'.repeat(40), environment: 'github-pages', created_at: '2026-01-01T02:00:00Z' }, { id: 1, sha: head, environment: 'github-pages', created_at: '2026-01-01T00:01:00Z' }]), { status: 200 });
     if (url.includes('/pulls')) return new Response(JSON.stringify([]), { status: 200 });
     if (url.includes('/commits/main')) return new Response(JSON.stringify({ sha: head, commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 });
     return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
@@ -145,8 +148,8 @@ test('deployDriftSignal: an empty or unrecognized status state on the newest dep
   for (const state of ['', 'succes', 'SUCCESS', ' success']) {
     const raw = driftRaw({
       deployments: [
-        { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', created_at: '2026-01-01T02:00:00Z' },
-        { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', created_at: '2026-01-01T00:01:00Z' },
+        { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', environment: 'github-pages', created_at: '2026-01-01T02:00:00Z' },
+        { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', environment: 'github-pages', created_at: '2026-01-01T00:01:00Z' },
       ],
       statusesById: { 2: [{ state }], 1: [{ state: 'success' }] },
     });
@@ -156,8 +159,8 @@ test('deployDriftSignal: an empty or unrecognized status state on the newest dep
   for (const state of ['error', 'failure', 'inactive', 'in_progress', 'queued', 'pending']) {
     const raw = driftRaw({
       deployments: [
-        { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', created_at: '2026-01-01T02:00:00Z' },
-        { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', created_at: '2026-01-01T00:01:00Z' },
+        { id: 2, sha: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', environment: 'github-pages', created_at: '2026-01-01T02:00:00Z' },
+        { id: 1, sha: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', environment: 'github-pages', created_at: '2026-01-01T00:01:00Z' },
       ],
       statusesById: { 2: [{ state }], 1: [{ state: 'success' }] },
     });
@@ -170,15 +173,15 @@ test('deployDriftSignal: a blank head sha, deployment sha, deployment id or publ
   // A blank HEAD sha and a blank deployed sha compare equal: without the check this reads GREEN.
   for (const sha of ['', '   ']) {
     const raw = driftRaw({ commit: { sha, commit: { committer: { date: '2026-01-01T00:00:00Z' } } },
-      deployments: [{ id: 1, sha, created_at: '2026-01-01T00:01:00Z' }] });
+      deployments: [{ id: 1, sha, environment: 'github-pages', created_at: '2026-01-01T00:01:00Z' }] });
     assert.throws(() => deployDriftSignal(raw, now), /commits\/main: response has no sha/, JSON.stringify(sha));
-    assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha, created_at: '2026-01-01T00:01:00Z' }] }), now),
+    assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha, environment: 'github-pages', created_at: '2026-01-01T00:01:00Z' }] }), now),
       /deployments: an entry has no id or sha/, JSON.stringify(sha));
     assert.throws(() => deployDriftSignal(driftRaw({ publishRuns: { workflow_runs: [{ id: 9, head_sha: sha, conclusion: 'success' }] } }), now),
       /publish runs: a run has no head_sha/, JSON.stringify(sha));
   }
   for (const id of ['', ' ', '1', 0, -1, 1.5]) {
-    assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id, sha: 'd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2' }], statusesById: { [id]: [{ state: 'success' }] } }), now),
+    assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id, sha: 'd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2', environment: 'github-pages' }], statusesById: { [id]: [{ state: 'success' }] } }), now),
       /deployments: an entry has no id or sha/, JSON.stringify(id));
   }
 });
@@ -187,7 +190,7 @@ test('buildReport: a deployment with a non-integer id is RED/unreadable before i
   const head = 'a'.repeat(40);
   const calls = withFetch(t, url => {
     if (url.includes('/statuses')) return new Response(JSON.stringify([{ state: 'success' }]), { status: 200 });
-    if (url.includes('/deployments?')) return new Response(JSON.stringify([{ id: '../../commits/main', sha: head }]), { status: 200 });
+    if (url.includes('/deployments?')) return new Response(JSON.stringify([{ id: '../../commits/main', sha: head, environment: 'github-pages' }]), { status: 200 });
     if (url.includes('/pulls')) return new Response(JSON.stringify([]), { status: 200 });
     if (url.includes('/commits/main')) return new Response(JSON.stringify({ sha: head, commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 });
     return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
@@ -344,7 +347,7 @@ test('buildReport: a 500 on the deployments call is this signal\'s own RED/unrea
       ? new Response(JSON.stringify([]), { status: 200 })
       : url.includes('/commits/main')
         ? new Response(JSON.stringify({ sha: 'e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4', commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 })
-        : new Response(JSON.stringify({ workflow_runs: [{ id: 1, created_at: '2026-01-01T00:00:00Z' }] }), { status: 200 })));
+        : new Response(JSON.stringify({ workflow_runs: [{ id: 1, created_at: '2026-01-01T00:00:00Z', ...LAB_RUN }] }), { status: 200 })));
   const report = await buildReport({ token: 'tok', now: '2026-01-01T01:00:00Z' });
   assert.equal(report.signals.length, 3);
   const drift = report.signals.find(s => s.id === 'deploy-drift');
@@ -359,7 +362,7 @@ test('buildReport: stops at the first deployment with a success status, never ch
   const calls = withFetch(t, url => (url.includes('/statuses')
     ? new Response(JSON.stringify([{ state: 'success' }]), { status: 200 })
     : url.includes('/deployments?')
-      ? new Response(JSON.stringify([{ id: 1, sha: 'e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4', created_at: '2026-01-01T00:00:30Z' }, { id: 2, sha: 'f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5', created_at: '2026-01-01T00:00:00Z' }]), { status: 200 })
+      ? new Response(JSON.stringify([{ id: 1, sha: 'e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4', environment: 'github-pages', created_at: '2026-01-01T00:00:30Z' }, { id: 2, sha: 'f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5', environment: 'github-pages', created_at: '2026-01-01T00:00:00Z' }]), { status: 200 })
       : url.includes('/pulls')
         ? new Response(JSON.stringify([]), { status: 200 })
         : url.includes('/commits/main')
@@ -378,7 +381,7 @@ test('buildReport: three failed/in-progress redeploys after a success at HEAD ar
     if (url.includes('/deployments?')) {
       // newest first, and honouring per_page as the real API does: a lookback of 3 never sees id 4
       const perPage = Number(new URL(url).searchParams.get('per_page') ?? '30');
-      const all = [1, 2, 3, 4].map(id => ({ id, sha: head, created_at: '2026-01-01T00:00:00Z' }));
+      const all = [1, 2, 3, 4].map(id => ({ id, sha: head, environment: 'github-pages', created_at: '2026-01-01T00:00:00Z' }));
       return new Response(JSON.stringify(all.slice(0, perPage)), { status: 200 });
     }
     if (url.includes('/pulls')) return new Response(JSON.stringify([]), { status: 200 });
@@ -470,7 +473,7 @@ test('buildReport: a call that never answers is its own RED/unreadable row, and 
   const calls = withFetch(t, (url, n) => {
     if (url.includes('/commits/main')) return hangingFetch(url, calls[n - 1].init);
     if (url.includes('/pulls')) return new Response(JSON.stringify([]), { status: 200 });
-    return new Response(JSON.stringify({ workflow_runs: [{ id: 1, created_at: '2026-01-01T00:00:00Z' }] }), { status: 200 });
+    return new Response(JSON.stringify({ workflow_runs: [{ id: 1, created_at: '2026-01-01T00:00:00Z', ...LAB_RUN }] }), { status: 200 });
   });
   const report = await buildReport({ token: 'tok', now: '2026-01-01T01:00:00Z', requestTimeoutMs: 50 });
   const drift = report.signals.find(s => s.id === 'deploy-drift');
@@ -664,7 +667,7 @@ test('identifiers carrying a control, format or line look-alike character (U+008
   // A U+0085 HEAD sha and the same deployed sha compare equal: without the check this reads GREEN.
   for (const sha of ['\u0085', '\u200b', 'a\u0085']) {
     assert.throws(() => deployDriftSignal(driftRaw({ commit: { sha, commit: { committer: { date: '2026-01-01T00:00:00Z' } } },
-      deployments: [{ id: 1, sha }] }), now), /commits\/main: response has no sha/, JSON.stringify(sha));
+      deployments: [{ id: 1, sha, environment: 'github-pages' }] }), now), /commits\/main: response has no sha/, JSON.stringify(sha));
     assert.throws(() => deployDriftSignal(driftRaw({ publishRuns: { workflow_runs: [{ id: 9, head_sha: sha }] } }), now), /publish runs: a run has no head_sha/);
   }
   // A padded ref or repo name is not a value git or GitHub produces: refused, not filtered out of the queue.
@@ -679,14 +682,14 @@ test('identifiers carrying a control, format or line look-alike character (U+008
 test('a deployment id listed twice is refused, in the pure signal and before a second statuses read overwrites the first', async t => {
   const head = 'a'.repeat(40);
   // Pure: the first listing of id 1 is a failure, so the scan reaches the repeat of the same id.
-  assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha: 'b'.repeat(40) }, { id: 1, sha: head }], statusesById: { 1: [{ state: 'failure' }] } }), '2026-01-01T04:00:00Z'),
+  assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha: 'b'.repeat(40), environment: 'github-pages' }, { id: 1, sha: head, environment: 'github-pages' }], statusesById: { 1: [{ state: 'failure' }] } }), '2026-01-01T04:00:00Z'),
     /id 1 is listed twice/);
   // Live: the first read of id 1 is unreadable ("succes"), the second a success; without the refusal
   // the second overwrites the first and the signal reads GREEN.
   let n = 0;
   withFetch(t, url => {
     if (url.includes('/statuses')) return new Response(JSON.stringify([{ state: ++n === 1 ? 'succes' : 'success' }]), { status: 200 });
-    if (url.includes('/deployments?')) return new Response(JSON.stringify([{ id: 1, sha: head }, { id: 1, sha: head }]), { status: 200 });
+    if (url.includes('/deployments?')) return new Response(JSON.stringify([{ id: 1, sha: head, environment: 'github-pages' }, { id: 1, sha: head, environment: 'github-pages' }]), { status: 200 });
     if (url.includes('/pulls')) return new Response(JSON.stringify([]), { status: 200 });
     if (url.includes('/commits/main')) return new Response(JSON.stringify({ sha: head, commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 });
     return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
@@ -701,11 +704,11 @@ test('a deployment id repeated PAST the first success, with a different sha, is 
   const now = '2026-01-01T04:00:00Z';
   // The first listing of id 1 is a success at HEAD, so a scan that stops there never sees the second
   // listing of the same id at another sha: without a whole-list check this reads GREEN.
-  const deployments = [{ id: 1, sha: head }, { id: 1, sha: 'b'.repeat(40) }];
+  const deployments = [{ id: 1, sha: head, environment: 'github-pages' }, { id: 1, sha: 'b'.repeat(40), environment: 'github-pages' }];
   const raw = driftRaw({ commit: { sha: head, commit: { committer: { date: '2026-01-01T00:00:00Z' } } }, deployments, statusesById: { 1: [{ state: 'success' }] } });
   assert.throws(() => deployDriftSignal(raw, now), /id 1 is listed twice/);
   // Same for an unreadable entry past the first success: every listed entry is checked, not only scanned ones.
-  assert.throws(() => deployDriftSignal({ ...raw, deployments: [{ id: 1, sha: head }, { id: 2, sha: '' }] }, now), /an entry has no id or sha/);
+  assert.throws(() => deployDriftSignal({ ...raw, deployments: [{ id: 1, sha: head, environment: 'github-pages' }, { id: 2, sha: '', environment: 'github-pages' }] }, now), /an entry has no id or sha/);
   // Live: refused before any statuses read, so the early stop never hides the repeat.
   const calls = withFetch(t, url => {
     if (url.includes('/statuses')) return new Response(JSON.stringify([{ state: 'success' }]), { status: 200 });
@@ -780,6 +783,103 @@ test('an answer that contradicts its own query filter is refused: a non-github-p
   assert.deepEqual(out, []);
 });
 
+// A live answer whose deployments and lab-kits run are otherwise current, with HEAD deployed: GREEN
+// unless an override leaves out a field the query filters on. Called several times in one test, so it
+// restores fetch itself after each report rather than stacking withFetch hooks.
+async function liveAnswers({ deployments, labRun }) {
+  const head = 'a'.repeat(40);
+  const real = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = String(input);
+    if (/\/deployments\/\d+\/statuses/.test(url)) return new Response(JSON.stringify([{ state: 'success' }]), { status: 200 });
+    if (url.includes('/deployments?')) return new Response(JSON.stringify(deployments(head)), { status: 200 });
+    if (url.includes('/pulls')) return new Response(JSON.stringify([]), { status: 200 });
+    if (url.includes('/commits/main')) return new Response(JSON.stringify({ sha: head, commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 });
+    if (url.includes('/publish.yml/')) return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
+    if (url.includes('/lab-kits.yml/')) return new Response(JSON.stringify({ workflow_runs: [labRun] }), { status: 200 });
+    return new Response(JSON.stringify({ message: `unexpected ${url}` }), { status: 404 });
+  };
+  try {
+    return await buildReport({ token: 'tok', now: '2026-01-01T05:00:00Z' });
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+const pagesDeployments = head => [1, 2].map(id => ({ id, sha: head, environment: 'github-pages', created_at: '2026-01-01T00:00:00Z' }));
+const freshLabRun = { id: 1, created_at: '2026-01-01T04:00:00Z', ...LAB_RUN };
+const signal = (report, id) => report.signals.find(s => s.id === id);
+
+test('live: deployments and a lab-kits run with every queried field are GREEN (the baseline the refusals below differ from)', async t => {
+  const report = await liveAnswers({ deployments: pagesDeployments, labRun: freshLabRun });
+  assert.equal(signal(report, 'deploy-drift').status, 'GREEN');
+  assert.equal(signal(report, 'lab-run-age').status, 'GREEN');
+});
+
+test('live: a deployment with no environment field is RED/unreadable naming the field, never GREEN (the id+sha shape a lookback test once read as GREEN)', async t => {
+  // Every deployment lacks it, as the three-failed-redeploys test's answer once did.
+  let report = await liveAnswers({ deployments: head => pagesDeployments(head).map(({ environment, ...d }) => d), labRun: freshLabRun });
+  assert.equal(signal(report, 'deploy-drift').status, 'RED');
+  assert.equal(signal(report, 'deploy-drift').evidence.cause, 'unreadable');
+  assert.match(signal(report, 'deploy-drift').evidence.error, /deployments: id 1 has no environment field/);
+  // Only the one past the first success lacks it: the whole list is checked, not only what the scan reaches.
+  report = await liveAnswers({ deployments: head => pagesDeployments(head).map((d, i) => (i === 1 ? { id: d.id, sha: d.sha } : d)), labRun: freshLabRun });
+  assert.equal(signal(report, 'deploy-drift').status, 'RED');
+  assert.match(signal(report, 'deploy-drift').evidence.error, /deployments: id 2 has no environment field/);
+  // A null environment is not github-pages either.
+  report = await liveAnswers({ deployments: head => pagesDeployments(head).map(d => ({ ...d, environment: null })), labRun: freshLabRun });
+  assert.match(signal(report, 'deploy-drift').evidence.error, /deployments: id 1 is not a github-pages deployment/);
+});
+
+test('live: a lab-kits run missing any one queried field (conclusion, event, path) is RED/unreadable naming that field, never GREEN', async t => {
+  for (const field of Object.keys(LAB_RUN)) {
+    const { [field]: _, ...run } = freshLabRun;
+    const lab = signal(await liveAnswers({ deployments: pagesDeployments, labRun: run }), 'lab-run-age');
+    assert.equal(lab.status, 'RED', field);
+    assert.equal(lab.evidence.cause, 'unreadable', field);
+    assert.match(lab.evidence.error, new RegExp(`lab-kits runs: the newest run has no ${field} field`), field);
+  }
+  // The created_at-only shape the 500-on-deployments test once expected GREEN from.
+  const bare = signal(await liveAnswers({ deployments: pagesDeployments, labRun: { id: 1, created_at: '2026-01-01T04:00:00Z' } }), 'lab-run-age');
+  assert.equal(bare.status, 'RED');
+  assert.match(bare.evidence.error, /has no conclusion field/);
+  // A run of another workflow contradicts the per-workflow query.
+  const other = signal(await liveAnswers({ deployments: pagesDeployments, labRun: { ...freshLabRun, path: '.github/workflows/publish.yml' } }), 'lab-run-age');
+  assert.match(other.evidence.error, /the newest run is not a lab-kits\.yml run/);
+});
+
+test('fixture replay: a captured answer missing any one queried field is refused as the live read is, never filled in by default', async t => {
+  withConsole(t);
+  const copy = mkdtempSync(join(tmpdir(), 'factory-staleness-fixture-'));
+  const dir = mkdtempSync(join(tmpdir(), 'factory-staleness-out-'));
+  t.after(() => { rmSync(copy, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }); });
+  const green = name => readFileSync(join(FIXTURES, 'synthetic-green', name), 'utf8');
+  const replay = async (deployments, labRuns) => {
+    for (const f of ['commit-main.json', 'deployment-statuses.json', 'publish-runs.json', 'pulls.json']) writeFileSync(join(copy, f), green(f));
+    writeFileSync(join(copy, 'deployments.json'), deployments);
+    writeFileSync(join(copy, 'lab-kits-runs.json'), labRuns);
+    const code = await main(['--fixture', copy, '--now', '2026-01-02T00:00:00Z', '--out', dir]);
+    return { code, report: JSON.parse(readFileSync(join(dir, 'staleness.json'), 'utf8')) };
+  };
+  // The unchanged fixture is GREEN, so each refusal below is the one removed field.
+  assert.equal((await replay(green('deployments.json'), green('lab-kits-runs.json'))).code, 0);
+  // One fixture per missing field: the deployment's environment, then each of the run's three.
+  const deployments = JSON.parse(green('deployments.json'));
+  let { code, report } = await replay(JSON.stringify(deployments.map(({ environment, ...d }) => d)), green('lab-kits-runs.json'));
+  assert.equal(code, 1);
+  assert.equal(signal(report, 'deploy-drift').status, 'RED');
+  assert.match(signal(report, 'deploy-drift').evidence.error, /has no environment field/);
+  assert.equal(signal(report, 'lab-run-age').status, 'GREEN', 'only the deployment field was removed');
+  const run = JSON.parse(green('lab-kits-runs.json')).workflow_runs[0];
+  for (const field of Object.keys(LAB_RUN)) {
+    const { [field]: _, ...without } = run;
+    ({ code, report } = await replay(green('deployments.json'), JSON.stringify({ workflow_runs: [without] })));
+    assert.equal(code, 1, field);
+    assert.equal(signal(report, 'lab-run-age').status, 'RED', field);
+    assert.match(signal(report, 'lab-run-age').evidence.error, new RegExp(`has no ${field} field`), field);
+    assert.equal(signal(report, 'deploy-drift').status, 'GREEN', `${field}: only the run field was removed`);
+  }
+});
+
 test('a head ref git itself refuses, or a repo name that is not exactly owner/name, is refused, never filtered into a GREEN empty queue', () => {
   // Each is a stale records/x PR read malformed: without the check it fails the prefix or the repo
   // compare and the queue reads "0 open", GREEN. Every ref here is one git check-ref-format refuses.
@@ -802,15 +902,15 @@ test('a sha that is not 40 or 64 lowercase hex characters is refused -- the same
   for (const sha of ['?', 'x', 'HEAD', 'A'.repeat(40), 'a'.repeat(39), 'a'.repeat(41), 'g'.repeat(40)]) {
     // Head and deployed sha are the same junk token: without the check this reads "deployed matches head", GREEN.
     assert.throws(() => deployDriftSignal(driftRaw({ commit: { sha, commit: { committer: { date: '2026-01-01T00:00:00Z' } } },
-      deployments: [{ id: 1, sha }] }), now), /commits\/main: response has no sha/, sha);
-    assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha }] }), now), /an entry has no id or sha/, sha);
+      deployments: [{ id: 1, sha, environment: 'github-pages' }] }), now), /commits\/main: response has no sha/, sha);
+    assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha, environment: 'github-pages' }] }), now), /an entry has no id or sha/, sha);
     assert.throws(() => deployDriftSignal(driftRaw({ publishRuns: { workflow_runs: [{ id: 9, head_sha: sha }] } }), now), /publish runs: a run has no head_sha/, sha);
   }
   // Past the first success too: the whole list is checked.
-  assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha: 'd2'.repeat(20) }, { id: 2, sha: '?' }] }), now), /an entry has no id or sha/);
+  assert.throws(() => deployDriftSignal(driftRaw({ deployments: [{ id: 1, sha: 'd2'.repeat(20), environment: 'github-pages' }, { id: 2, sha: '?', environment: 'github-pages' }] }), now), /an entry has no id or sha/);
   // A SHA-256 object name (64 hex) is a real sha.
   const sha = 'b'.repeat(64);
-  assert.equal(deployDriftSignal(driftRaw({ commit: { sha, commit: { committer: { date: '2026-01-01T00:00:00Z' } } }, deployments: [{ id: 1, sha }] }), now).status, 'GREEN');
+  assert.equal(deployDriftSignal(driftRaw({ commit: { sha, commit: { committer: { date: '2026-01-01T00:00:00Z' } } }, deployments: [{ id: 1, sha, environment: 'github-pages' }] }), now).status, 'GREEN');
 });
 
 test('evidence dated after the clock beyond the 5-minute skew allowance is RED/unreadable in every signal, never a negative GREEN age', async t => {
@@ -841,7 +941,7 @@ test('main() fixture replay: a lab-kits run whose conclusion is not a success is
   for (const name of ['commit-main.json', 'deployments.json', 'deployment-statuses.json', 'publish-runs.json', 'pulls.json']) {
     writeFileSync(join(copy, name), readFileSync(join(FIXTURES, 'synthetic-green', name)));
   }
-  writeFileSync(join(copy, 'lab-kits-runs.json'), JSON.stringify({ workflow_runs: [{ id: 2, created_at: '2026-01-01T22:00:00Z', conclusion: 'failure' }] }));
+  writeFileSync(join(copy, 'lab-kits-runs.json'), JSON.stringify({ workflow_runs: [{ id: 2, created_at: '2026-01-01T22:00:00Z', ...LAB_RUN, conclusion: 'failure' }] }));
   assert.equal(await main(['--fixture', copy, '--now', '2026-01-02T00:00:00Z', '--out', out]), 1);
   const lab = JSON.parse(readFileSync(join(out, 'staleness.json'), 'utf8')).signals.find(s => s.id === 'lab-run-age');
   assert.equal(lab.status, 'RED');

@@ -1,1 +1,1 @@
-{"workflow_runs":[{"id":2,"created_at":"2026-01-01T22:00:00Z"}]}
+{"workflow_runs":[{"id":2,"created_at":"2026-01-01T22:00:00Z","conclusion":"success","event":"schedule","path":".github/workflows/lab-kits.yml"}]}

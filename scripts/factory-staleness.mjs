@@ -80,9 +80,10 @@ const isRepoFullName = v => isToken(v) && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.t
 const isBlankChar = ch => /\s|\p{Cc}|\p{Cf}/u.test(ch);
 const isUnpaddedRef = v => { const cps = Array.from(v); return cps.length > 0 && !isBlankChar(cps[0]) && !isBlankChar(cps.at(-1)); };
 /** Throws unless every entry of a github-pages deployments answer is an object with a positive-integer id
- * and a well-formed sha (isSha), names no environment other than github-pages (the query asks for that one
- * only, so another contradicts it and is refused, as a non-success lab-kits conclusion is), and no id
- * repeats ANYWHERE in the answer. Run over the whole list before any
+ * and a well-formed sha (isSha), states its environment and names github-pages there (the query asks for
+ * that one only: another contradicts it, and an absent one leaves it unshown, so both are refused, as a
+ * lab-kits run with no or another conclusion is), and no id repeats ANYWHERE in the answer. Run over the
+ * whole list before any
  * statuses read or scan, because both stop at the first success: a check made inside that loop never
  * sees an entry past it (the same id listed again with another sha would go unchecked). */
 function checkDeploymentList(deployments) {
@@ -90,7 +91,8 @@ function checkDeploymentList(deployments) {
   const seen = new Set();
   for (const d of deployments) {
     if (!d || typeof d !== 'object' || !isDeploymentId(d.id) || !isSha(d.sha)) throw new Error('deployments: an entry has no id or sha');
-    if (d.environment !== undefined && d.environment !== 'github-pages') throw new Error(`deployments: id ${d.id} is not a github-pages deployment`);
+    if (d.environment === undefined) throw new Error(`deployments: id ${d.id} has no environment field`);
+    if (d.environment !== 'github-pages') throw new Error(`deployments: id ${d.id} is not a github-pages deployment`);
     if (seen.has(d.id)) throw new Error(`deployments: id ${d.id} is listed twice`);
     seen.add(d.id);
   }
@@ -298,16 +300,23 @@ export function recordPrAgeSignal(prs, now) {
 
 // One shape check for the live answer and the fixture alike: a fixture must not be able to pass a
 // shape (e.g. workflow_runs as an object with a "0" key) that the live read refuses.
+// The live query asks lab-kits.yml for scheduled successes only. The run must show each of those itself:
+// a run that names another workflow, conclusion or event contradicts the query, and one that leaves any
+// of them out does not show it answers the query, so both are refused (RED/unreadable), never aged as
+// if the run were the last scheduled success.
+const LAB_RUN_IDENTITY = [
+  ['conclusion', 'success', 'the newest run is not a success'],
+  ['event', 'schedule', 'the newest run is not a scheduled run'],
+  ['path', '.github/workflows/lab-kits.yml', 'the newest run is not a lab-kits.yml run'],
+];
 const newestLabRun = json => {
   if (!Array.isArray(json?.workflow_runs)) throw new Error('lab-kits runs: response has no workflow_runs array');
   const run = json.workflow_runs[0] ?? null;
-  // The live query asks for scheduled successes only; an answer that names any other conclusion or
-  // event contradicts it and is refused, never aged as if it were the last scheduled success.
-  if (run && typeof run === 'object' && run.conclusion !== undefined && run.conclusion !== 'success') {
-    throw new Error('lab-kits runs: the newest run is not a success');
-  }
-  if (run && typeof run === 'object' && run.event !== undefined && run.event !== 'schedule') {
-    throw new Error('lab-kits runs: the newest run is not a scheduled run');
+  if (run === null) return null;
+  if (typeof run !== 'object') throw new Error('lab-kits runs: the newest run is not an object');
+  for (const [field, expected, refusal] of LAB_RUN_IDENTITY) {
+    if (run[field] === undefined) throw new Error(`lab-kits runs: the newest run has no ${field} field`);
+    if (run[field] !== expected) throw new Error(`lab-kits runs: ${refusal}`);
   }
   return run;
 };
