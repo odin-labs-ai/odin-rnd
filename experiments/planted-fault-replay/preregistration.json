@@ -240,7 +240,7 @@
     "call": "One scheduled LLM invocation. An attempt fails on (a) a process error, a timeout or a refusal, or an output with no parseable item and no empty-output sentinel; (b) an executed model id that differs from its role's; (c) contamination. A failed attempt is re-run once; a call gets at most two attempts. A call is COMPLETED when an attempt did not fail and MISSING when both failed, when its engine is missing for the whole replay, or when a hard cap stopped the run before it.",
     "repeat": "One stage run on one subject over all its chunks. An S2 repeat is COMPLETED only when, on every chunk, all three engine calls and the adjudicator call are COMPLETED. A MISSING repeat is never a catch, never a miss and never a source of items.",
     "cell": "One (stage, entry) pair over the retained repeats. With 2 retained repeats (drop level D3), the cell is MISSING when either repeat is MISSING, and CAUGHT (primary rule) only when both are COMPLETED and both catch. A MISSING cell is excluded from every comparison and reported.",
-    "note": "Summarised from the frozen rule; the frozen text also holds the adjudicator attempt and call tables and 14 worked cases. Amendment 11 ruled on two situations the rule did not foresee (a call directory with no engine started, and an engine preflight that fails before any invocation; in the run they reached one call directory and two preflight failures). A quota refusal is not one of them: the frozen rule names a refusal as a failed attempt. Rulings R-M, R-N and R-O (amendment 12) and R-P and R-Q (amendment 13), made after stage outputs existed, changed that: a quota refusal no longer counts as an attempt (R-M, R-P), the refused calls and rater batches were re-made (R-N, R-Q), and a refusal that lasts stops the pass instead of failing the call (R-O). results.json postReviewAdditions.completionRuleSensitivity reports the outcome without those rulings."
+    "note": "Summarised from the frozen rule; the frozen text also holds the adjudicator attempt and call tables and 14 worked cases. Amendment 11 ruled on two situations the rule did not foresee (a call directory with no engine started, and an engine preflight that fails before any invocation; in the run they reached one call directory and two preflight failures). A quota refusal is not one of them: the frozen rule names a refusal as a failed attempt. Rulings R-M, R-N and R-O (amendment 12) and R-P and R-Q (amendment 13), made after stage outputs existed, changed that: a quota refusal no longer counts as an attempt (R-M, R-P), the refused calls and rater batches were re-made (R-N, R-Q), and a refusal that lasts stops the pass instead of failing the call (R-O). results.json postReviewAdditions.completionRuleSensitivity reports the outcome without those rulings. Added on 2026-12-18: R-O, as amended, was not enforced during the main rater pass. The runner then recognised a quota refusal only by engine C's marker, so engine D's refusals ran as ordinary failed attempts: 429 R3 batches were each refused twice, 858 attempts counted against the caps, and the pass went on instead of stopping. Amendment 13 records this as an execution deviation (its executionDeviation field); from ruling R-P on, R-O covered engine D."
   },
   "decisionRules": {
     "H2": {
@@ -433,6 +433,7 @@
       "D3": "drop S2 repeat 3 for every engine and its adjudication; EVERY stage is then scored on repeats 1-2 with 2-of-2 for every cross-stage comparison and for the H2 guard.",
       "D4": "drop repeat 3 of S1 and S3."
     },
+    "dropOrderAnnotation": "Annotation added on 2026-12-18, during review and before first publication; the drop order above transcribes the frozen plan and is left as it is. D2's 16 independent-control subjects are counted before any drop: the frozen corpus has 51 subjects, 35 of them defect or paired-control subjects, and 51 - 35 = 16. D1 is applied first and removes one of those independent controls, so as executed D2 applied to 15 independent-control subjects. results.json postReviewAdditions.raterCoverage gives the S2 batches on them that have no R3 label.",
     "dropLevelSet": "D3, by amendment 01 on projected cost alone, before any subject ran."
   },
   "rulings": {
@@ -510,10 +511,10 @@
         "now": "an annotation on the frozen raters sentence, which is left as it is"
       },
       {
-        "date": "2026-12-17",
+        "date": "2026-12-18",
         "field": "completion.note",
         "before": "Amendments 11 to 13 later ruled on three situations the rule did not foresee (a call directory with no engine started, a failed engine preflight, and a quota refusal); see those amendments.",
-        "now": "the frozen rule names a refusal as a failed attempt; rulings R-M to R-Q changed that after outputs existed"
+        "now": "the frozen rule names a refusal as a failed attempt; rulings R-M to R-Q changed that after outputs existed; written on 2026-12-17, and its sentences on R-O not being enforced during the main rater pass (858 attempts, amendment 13) added on 2026-12-18"
       },
       {
         "date": "2026-12-18",
@@ -558,10 +559,16 @@
         "now": "the amendments placed against the plan versions and the run"
       },
       {
-        "date": "2026-12-17",
+        "date": "2026-12-18",
         "field": "threatsAnnotation",
         "before": "(absent)",
-        "now": "an annotation on the frozen rater threat, which says self-preference is measured; it was not"
+        "now": "an annotation on the frozen rater threat, which says self-preference is measured; it was not; written on 2026-12-17, and its sentences on the last threat (NE against the verdict when MC holds first) added on 2026-12-18"
+      },
+      {
+        "date": "2026-12-18",
+        "field": "budget.dropOrderAnnotation",
+        "before": "(absent)",
+        "now": "an annotation on the frozen D2 count: 16 independent-control subjects before D1, 15 as executed"
       },
       {
         "date": "2026-12-18",
@@ -583,7 +590,7 @@
       }
     ]
   },
-  "threatsAnnotation": "Annotation added on 2026-12-17, during review and before first publication; the threats below transcribe the frozen plan and are left as they are. The rater threat says self-preference is measured. In this publication it is not: the analyses that would measure it (rater agreement, the single-rater tables, the R1-inclusive and R3-only H3 sensitivities) were never computed, and results.json postReviewAdditions.plannedAnalyses lists them as omitted. Self-preference is neither measured nor removed here.",
+  "threatsAnnotation": "Annotation added on 2026-12-17, during review and before first publication; the threats below transcribe the frozen plan and are left as they are. The rater threat says self-preference is measured. In this publication it is not: the analyses that would measure it (rater agreement, the single-rater tables, the R1-inclusive and R3-only H3 sensitivities) were never computed, and results.json postReviewAdditions.plannedAnalyses lists them as omitted. Self-preference is neither measured nor removed here. Extended on 2026-12-18: the last threat says 3 ineligible components out of 7 are enough to make H3 not evaluable. That holds for the NE predicate (E = 4 < 5) whichever 3 components are ineligible, but not always for the verdict. When the 3 are THIN (m < 3), only 4 components have m >= 3, so MC holds too, and the truth table checks MC first: the verdict is then INCONCLUSIVE (low yield), not INCONCLUSIVE (not evaluable). The verdict is INCONCLUSIVE (not evaluable) only when NE holds and MC does not. In this run neither applied: no component was THIN, MC and NE were false in the primary pool and in the all-items sensitivity under both treatments, and E was 7 counting real-other findings as real and 6 leaving them out (one component EMPTY-ADJ); results.json results.H3primary and results.H3allItemsSensitivity hold the predicates.",
   "threats": [
     "One run, one operator, one repository family, two repositories; the 39 defects are not independent (one shared root cause; multi-item review rows).",
     "Ascertainment: the corpus holds what some stage already caught; 31 of 39 were pool catches, so S1 is favoured; faults no stage caught are absent by construction.",
