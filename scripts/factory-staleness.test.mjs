@@ -723,34 +723,34 @@ test('a deployment id repeated PAST the first success, with a different sha, is 
 
 test('a same-repo head ref that is blank or padded only in non-ASCII whitespace or format characters (U+00A0 and siblings) is refused, never filtered into a GREEN empty queue', async t => {
   // Each is legal to git (only ASCII control, space and DEL are forbidden), so the ASCII check alone passes it.
-  for (const ref of [' ', '　', '﻿', '​', ' ​　', ' records/x', 'records/x ', 'records/x​']) {
+  for (const ref of ['\u00a0', '\u3000', '\ufeff', '\u200b', '\u00a0\u200b\u3000', '\u00a0records/x', 'records/x\u00a0', 'records/x\u200b']) {
     assert.throws(() => normalizeRecordPRs([{ number: 8, head: sameRepoHead(ref), created_at: '2020-01-01T00:00:00Z' }]),
       /#8 has a blank or padded head ref/, JSON.stringify(ref));
   }
   // Through buildReport: a stale PR whose ref reads U+00A0 is RED/unreadable, not "0 open records/* PRs".
   withFetch(t, url => (url.includes('/pulls')
-    ? new Response(JSON.stringify([{ number: 8, head: sameRepoHead(' '), created_at: '2020-01-01T00:00:00Z' }]), { status: 200 })
+    ? new Response(JSON.stringify([{ number: 8, head: sameRepoHead('\u00a0'), created_at: '2020-01-01T00:00:00Z' }]), { status: 200 })
     : new Response(JSON.stringify({ message: 'not under test' }), { status: 404 })));
   const prs = (await buildReport({ token: 'tok', now: '2026-01-01T00:00:00Z' })).signals.find(s => s.id === 'record-pr-age');
   assert.equal(prs.status, 'RED');
   assert.equal(prs.evidence.cause, 'unreadable');
   // A non-ASCII letter is an ordinary ref, read as written and counted.
   assert.deepEqual(normalizeRecordPRs([
-    { number: 9, head: sameRepoHead('records/café'), created_at: '2020-01-01T00:00:00Z' },
-    { number: 10, head: sameRepoHead('records/日本'), created_at: '2020-01-01T00:00:00Z' },
-    { number: 11, head: sameRepoHead('records/a b'), created_at: '2020-01-01T00:00:00Z' },
+    { number: 9, head: sameRepoHead('records/caf\u00e9'), created_at: '2020-01-01T00:00:00Z' },
+    { number: 10, head: sameRepoHead('records/\u65e5\u672c'), created_at: '2020-01-01T00:00:00Z' },
+    { number: 11, head: sameRepoHead('records/a\u00a0b'), created_at: '2020-01-01T00:00:00Z' },
   ]).map(p => p.number), [9, 10, 11]);
   // A fork's or a deleted source's head never counts whatever its ref reads, so an odd ref there is not a refusal.
   assert.deepEqual(normalizeRecordPRs([
-    { number: 12, head: { ref: ' ', repo: { full_name: 'someone-else/odin-rnd' } }, created_at: '2020-01-01T00:00:00Z' },
-    { number: 13, head: { ref: ' ', repo: null }, created_at: '2020-01-01T00:00:00Z' },
+    { number: 12, head: { ref: '\u00a0', repo: { full_name: 'someone-else/odin-rnd' } }, created_at: '2020-01-01T00:00:00Z' },
+    { number: 13, head: { ref: '\u00a0', repo: null }, created_at: '2020-01-01T00:00:00Z' },
   ]), []);
 });
 
 test('a visible symbol at the end of a same-repo ref (U+2424, which only the markdown renderer neutralizes) is an ordinary ref, not a refusal', () => {
   assert.deepEqual(normalizeRecordPRs([
-    { number: 14, head: sameRepoHead('feature/show-␤'), created_at: '2020-01-01T00:00:00Z' },
-    { number: 15, head: sameRepoHead('records/x-␤'), created_at: '2020-01-01T00:00:00Z' },
+    { number: 14, head: sameRepoHead('feature/show-\u2424'), created_at: '2020-01-01T00:00:00Z' },
+    { number: 15, head: sameRepoHead('records/x-\u2424'), created_at: '2020-01-01T00:00:00Z' },
   ]).map(p => p.number), [15]);
 });
 
@@ -778,6 +778,23 @@ test('an answer that contradicts its own query filter is refused: a non-github-p
   writeFileSync(join(copy, 'lab-kits-runs.json'), JSON.stringify({ workflow_runs: [{ ...run, event: 'schedule' }] }));
   assert.equal(await main(['--fixture', copy, '--now', '2026-01-02T00:00:00Z', '--out', dir]), 0);
   assert.deepEqual(out, []);
+});
+
+test('a head ref git itself refuses, or a repo name that is not exactly owner/name, is refused, never filtered into a GREEN empty queue', () => {
+  // Each is a stale records/x PR read malformed: without the check it fails the prefix or the repo
+  // compare and the queue reads "0 open", GREEN. Every ref here is one git check-ref-format refuses.
+  for (const ref of ['/records/x', 'records/x/', 'records//x', 'records/../x', 'records/.x', 'records/x.lock', 'records/x.', 'records/a@{b',
+    'records/a~1', 'records/a^', 'records/a:b', 'records/a?', 'records/a*', 'records/a[b', 'records/a\\b']) {
+    assert.throws(() => normalizeRecordPRs([{ number: 16, head: sameRepoHead(ref), created_at: '2020-01-01T00:00:00Z' }]), /#16 has no readable head ref\/repo/, JSON.stringify(ref));
+  }
+  for (const full_name of ['odin-labs-ai/odin-rnd/', '/odin-labs-ai/odin-rnd', 'odin-labs-ai//odin-rnd', 'odin-labs-ai', 'odin-labs-ai/odin-rnd/x', 'odin-labs-ai/odin rnd']) {
+    assert.throws(() => normalizeRecordPRs([{ number: 17, head: { ref: 'records/x', repo: { full_name } }, created_at: '2020-01-01T00:00:00Z' }]),
+      /#17 has no readable head ref\/repo/, full_name);
+  }
+  // Refs git takes stay ordinary: an "@" not followed by "{", ".lock" not at a component end, a dot inside a name.
+  assert.deepEqual(normalizeRecordPRs(['records/a@b', 'records/x.lockx', 'records/a.b', 'records/-x'].map((ref, i) =>
+    ({ number: 20 + i, head: sameRepoHead(ref), created_at: '2020-01-01T00:00:00Z' }))).map(p => p.number), [20, 21, 22, 23]);
+  assert.deepEqual(normalizeRecordPRs([{ number: 30, head: { ref: 'records/x', repo: { full_name: 'some_one.else/odin-rnd.fork' } }, created_at: '2020-01-01T00:00:00Z' }]), []);
 });
 
 test('evidence dated after the clock beyond the 5-minute skew allowance is RED/unreadable in every signal, never a negative GREEN age', async t => {

@@ -57,14 +57,20 @@ export const RUN_BUDGET_MS = 150000;
 // is counted, instead of failing closed. A sha, a repo name or a state never holds whitespace, a
 // control or format character, or a line look-alike (the same class plain() neutralizes below; note
 // String.prototype.trim keeps U+0085), so any such character refuses it. A git ref may hold non-ASCII
-// characters, but git itself forbids ASCII control characters, space and DEL in one, so those (and an
-// empty ref) refuse it. Git does allow a non-ASCII whitespace or format character (U+00A0, U+3000,
+// characters, but git itself (git check-ref-format on refs/heads/<ref>) forbids ASCII control characters,
+// space, DEL and ~ ^ : ? * [ \ anywhere, "..", "@{" and "//", a leading "/", a trailing "/" or ".", a
+// path component that starts with "." or ends in ".lock": a ref breaking any of those
+// (or an empty one) is not one GitHub can hold, so it refuses it -- for a fork's head too, since no fork
+// can name a branch that way. Git does allow a non-ASCII whitespace or format character (U+00A0, U+3000,
 // U+FEFF, U+200B), so a ref made only of those, or padded with one at either end, is legal to git yet
 // still a blank or padded value: on a head in this repository (the only heads the decision counts) it
 // is refused too, never read as "not records/*" and filtered into a GREEN empty queue. A non-ASCII
-// letter anywhere (records/é) is an ordinary ref, read as written.
+// letter anywhere (U+00E9, as in a ref spelled records/caf\u00e9) is an ordinary ref, read as written.
 const isToken = v => typeof v === 'string' && v !== '' && !Array.from(v).some(ch => isLineLike(ch));
-const isGitRef = v => typeof v === 'string' && v !== '' && !/[\x00-\x20\x7f]/.test(v);
+const GIT_REF_FORBIDDEN = /[\x00-\x20\x7f~^:?*[\\]|\.\.|@\{|\/\/|^\/|[/.]$|(^|\/)\.|\.lock(\/|$)/;
+const isGitRef = v => typeof v === 'string' && v !== '' && !GIT_REF_FORBIDDEN.test(v);
+// owner/name in the characters GitHub allows in each: exactly one slash, nothing before or after.
+const isRepoFullName = v => isToken(v) && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(v);
 // Blank means whitespace, control or format only: a visible symbol such as U+2424 (which plain() also
 // neutralizes for markdown) is an ordinary ref character here, never a refusal.
 const isBlankChar = ch => /\s|\p{Cc}|\p{Cf}/u.test(ch);
@@ -235,7 +241,7 @@ const fixtureRecordPRsRaw = dir => readFixture(dir, 'pulls.json');
  * any other prefix: this probe tracks records/* only.
  *
  * Every entry is shape-checked first, whatever its prefix: an entry with no head object, no well-formed
- * head.ref (isGitRef), or a head.repo that is neither null nor carries a well-formed full_name throws
+ * head.ref (isGitRef), or a head.repo that is neither null nor carries a well-formed owner/name full_name throws
  * (RED/unreadable) instead of failing the filter and silently shrinking the queue toward a GREEN
  * "0 open"; a head in this repository whose ref is blank or padded with a whitespace or format
  * character git allows (U+00A0, U+3000, U+FEFF, U+200B) throws the same way. A null
@@ -246,7 +252,7 @@ export function normalizeRecordPRs(raw) {
   for (const pr of raw) {
     const head = pr?.head;
     if (!pr || typeof pr !== 'object' || !head || typeof head !== 'object' || !isGitRef(head.ref)
-      || (head.repo !== null && (typeof head.repo !== 'object' || !isToken(head.repo.full_name)))) {
+      || (head.repo !== null && (typeof head.repo !== 'object' || !isRepoFullName(head.repo.full_name)))) {
       throw new Error(`pulls: entry${pr?.number !== undefined ? ` #${pr.number}` : ''} has no readable head ref/repo`);
     }
     // A head in this repository is one the filter below may count, so its ref must also not be blank or
