@@ -729,8 +729,14 @@ function checkUsdBlocks(src) {
   assert.deepEqual(usdBlocks(art), expectedUsdBlocks(), 'every block that mentions USD, as whole visible text, in page order');
 }
 /** The one tokenizer (see checkPage): tags { tag, close, name, attrs } and text runs { text }; fails closed. */
-const TAG_RE = /<(\/?)([a-z][a-z0-9]*)((?:[\t\n\f\r ]+[a-z][a-z-]*="(?:[^<>"'&]|&amp;)*")*)[\t\n\f\r ]*>/y;
-const TEXT_RE = /[^<>]+/y;
+// Characters no page token may hold, in text or in an attribute value: every C0 control but TAB, LF and CR (so NUL,
+// which a browser drops, cannot join "US\0D" into USD), DEL, the C1 controls U+0080 to U+009F, lone surrogates and the
+// Unicode noncharacters (U+FDD0 to U+FDEF and the last two code points of every plane). One of them anywhere on the
+// page is a parse error. Tags are separated by TAB, LF, CR or SPACE only.
+const NONCHARS = Array.from({ length: 17 }, (_, p) => `\\u{${(p * 0x10000 + 0xfffe).toString(16)}}\\u{${(p * 0x10000 + 0xffff).toString(16)}}`).join('');
+const NOT_IN_TOKENS = `\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\uD800-\\uDFFF\\uFDD0-\\uFDEF${NONCHARS}`;
+const TAG_RE = new RegExp(`<(\\/?)([a-z][a-z0-9]*)((?:[\\t\\n\\r ]+[a-z][a-z-]*="(?:[^<>"'&${NOT_IN_TOKENS}]|&amp;)*")*)[\\t\\n\\r ]*>`, 'yu');
+const TEXT_RE = new RegExp(`[^<>${NOT_IN_TOKENS}]+`, 'yu');
 function tokenize(src) {
   const out = [];
   for (let i = 0; i < src.length;) {
@@ -990,6 +996,15 @@ test('the grammar refuses every must-fail fixture the reviews named, and reads t
     'a <tr> inside a <p> in the article': sub('</article>', '<p>Spend<tr></tr> 0.</p></article>'),
     'a <th> directly inside a <table>': sub('<table id="t-safety">', '<table id="t-safety"><th scope="col">Spend</th>'),
     'an <li> directly inside a <p>': sub('</article>', '<p>Spend<li>US</li>D 999.</p></article>'),
+    'row ff07b04f item 2: NUL inside a USD amount in the article': sub(LIM, 'engine A and B costs are recorded at USD 0.\u000050.'),
+    'row ff07b04f item 2: NUL splitting USD after the article': sub('</article>', '</article><p>Spend US\u0000D 999.</p>'),
+    'row ff07b04f item 2: U+0001 splitting USD after the article': sub('</article>', '</article><p>Spend US\u0001D 999.</p>'),
+    'row ff07b04f item 2: U+007F splitting USD in the article': sub('</article>', '<p>Spend US\u007fD 999.</p></article>'),
+    'row ff07b04f item 2: U+0085 splitting USD after the article': sub('</article>', '</article><p>Spend US\u0085D 999.</p>'),
+    'a form feed inside a tag outside the article': sub('<main id="main"', '<main\fid="main"'),
+    'a lone surrogate after the article': sub('</article>', '</article><p>Spend US\ud800D 999.</p>'),
+    'a noncharacter (U+FFFE) after the article': sub('</article>', '</article><p>Spend US￾D 999.</p>'),
+    'a noncharacter (U+10FFFF) in an attribute value outside the article': sub('<main id="main"', '<main id="m\u{10ffff}"'),
     'a USD amount added after the article': sub('</article>', '</article><p>Spend USD 999.</p>'),
     'a USD amount added after the article, spelled with an entity': sub('</article>', '</article><p>Spend US&#68; 999.</p>'),
   };
@@ -1026,6 +1041,10 @@ test('the grammar refuses every must-fail fixture the reviews named, and reads t
   assert.throws(() => checkUsdBlocks(outsideFixtures['row 211744e0 item P1: a > inside a quoted attribute value, splitting USD after the article']), /the page does not parse/);
   for (const k of ['row 211744e0 item P2: a paired <td></td> splitting USD in the article, outside a table', 'a <tr> inside a <p> in the article', 'a <th> directly inside a <table>', 'an <li> directly inside a <p>']) {
     assert.throws(() => checkUsdBlocks(outsideFixtures[k]), /it may only be directly inside/, k);
+  }
+  // review row ff07b04f: controls, lone surrogates and noncharacters are parse errors, in the article and outside it
+  for (const k of Object.keys(outsideFixtures).filter(n => /ff07b04f|form feed|surrogate|noncharacter/.test(n))) {
+    assert.throws(() => checkPage(outsideFixtures[k]), /the page does not parse/, k);
   }
   // the page grammar also refuses, anywhere on the page: a comment, a single-quoted or unquoted value, an & in a value
   for (const [k, src] of [['a comment after the article', sub('</article>', '</article><!-- x -->')], ['a single-quoted value outside the article', sub('<main id="main"', "<main id='main'")],
