@@ -8,7 +8,7 @@
   "writtenAt": "2026-12-15T12:30:34Z",
   "amends": {
     "preregistration": "experiments/planted-fault-replay/preregistration.json",
-    "preregistrationSha256": "6bb2d01b6e39516ff49657cd601d337fcb81a180e102d65f9c4e306d8f128fc7",
+    "preregistrationSha256": "394e069a2cfc656e9a56b4b8d636c9c3f868834c4fe72b58a4ca96b9dc823286",
     "privatePlanVersion": "v9",
     "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
   },
@@ -36,7 +36,7 @@
     }
   },
   "annotations": {
-    "R-J": "Annotation added on 2026-12-18, during review and before first publication. R-J reads the absence of the prompt file as proof that no engine ran. That file is written before the engine is spawned, so its absence alone shows order, not that no engine ran. In this run R-J was applied once, to one call (stage call 145 of 758), and the private record of the crash gives more: the attempt directory held only an empty session directory; the call had no ledger record and no cost; and the process died on a timeout in the engine's version check, a preflight that runs before the engine is invoked. An attempt directory that holds a prompt file stays fail-closed under R-J (refused, or reconciled as a failed attempt).",
+    "R-J": "Annotation added on 2026-12-18, during review and before first publication. R-J reads the absence of the prompt file as proof that no engine ran. That file is written before the engine is spawned, so its absence alone shows order, not that no engine ran. In this run R-J was applied once, to one call (stage call 145 of 758), and the private record of the crash gives more: the attempt directory held only an empty session directory; the call had no ledger record and no cost; and the process died on a timeout in the engine's version check, a preflight that runs before the engine is invoked. An attempt directory that holds a prompt file stays fail-closed under R-J (refused, or reconciled as a failed attempt). That evidence supports this one recovery; the record does not show that R-J, as a general rule, never treats a call that did reach an engine as not an attempt.",
     "R-L": "Annotation added on 2026-12-18, during review and before first publication. The R-L text above is an edited transcription (its quoting label says so) and keeps the ruling's own words \"one call per subject\". S3 runs only on the diff-mode subjects and once per subject in each repeat (three repeats, two retained at drop level D3), so \"one call per subject\" means one call per subject and repeat, and each repeat of each subject has its own S3 status (amendment 12 counts S3 repeat 2 MISSING on 15 subjects without the make-up)."
   },
   "corrections": {

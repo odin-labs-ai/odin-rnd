@@ -188,7 +188,8 @@
       "diffMode": 41,
       "treeMode": 10,
       "chunks": 66,
-      "definition": "A subject is what one stage call reviews: a pull request's diff (diff mode) or the faulty files at one commit (tree mode). Byte-identical subjects are one subject, run once and scored against the union of their entries."
+      "definition": "A subject is what one stage call reviews: a pull request's diff (diff mode) or the faulty files at one commit (tree mode). Byte-identical subjects are one subject, run once and scored against the union of their entries.",
+      "definitionAnnotation": "Annotation added on 2026-12-18, during review and before first publication; the definition above transcribes the frozen plan. A subject is the unit reviewed, not one engine invocation: the runner splits a subject into chunks (66 chunks over 51 subjects; one subject has 8). S1, each S2 engine and the S2 adjudicator make one call per chunk and repeat; S3 makes one call per subject and repeat, on diff-mode subjects only. A repeat of a stage on a subject is the set of its calls over all chunks (completion.repeat)."
     },
     "clusters": {
       "count": 12,
@@ -284,6 +285,7 @@
       "quoting": "the frozen sentences with internal cross-references trimmed; no condition, threshold or tie rule changed"
     },
     "H3": {
+      "componentsAnnotation": "Annotation added on 2026-12-18, during review and before first publication. The frozen plan defines the subject component as the resampling unit for H3, \"subjects joined when they share a cluster\", 7 components on the 35 defect and paired-control subjects. The frozen subject map records each subject's component. Checked during review: the recorded components are exactly the connected groups of defect and paired-control subjects that share a cluster (sizes 18, 4, 3, 3, 3, 2 and 2). The map itself is not published, so a reader cannot rebuild the grouping from public files.",
       "measure": "Precision real / (real + wrong) of S2 items on defect and paired-control subjects, raw vs adjudicated, over the same PAIRED items (items of COMPLETED S2 repeats), pooled over every retained repeat, under two treatments of REAL-OTHER items (a real defect that is not the oracle): counted as real, and excluded. Per subject component k: m = raw items; nR, rR = scorable and real raw items; nA, rA = the same for adjudicated items; gain g = rA/nA - rR/nR.",
       "componentStatus": [
         {
@@ -512,6 +514,18 @@
         "field": "completion.note",
         "before": "Amendments 11 to 13 later ruled on three situations the rule did not foresee (a call directory with no engine started, a failed engine preflight, and a quota refusal); see those amendments.",
         "now": "the frozen rule names a refusal as a failed attempt; rulings R-M to R-Q changed that after outputs existed"
+      },
+      {
+        "date": "2026-12-18",
+        "field": "corpus.subjects.definitionAnnotation",
+        "before": "(absent)",
+        "now": "the difference between a subject and an engine call (chunks, per-stage calls)"
+      },
+      {
+        "date": "2026-12-18",
+        "field": "decisionRules.H3.componentsAnnotation",
+        "before": "(absent)",
+        "now": "the frozen component rule (subjects joined when they share a cluster) and that the recorded components match it"
       },
       {
         "date": "2026-12-18",

@@ -17,7 +17,7 @@ const note = readFileSync(NOTE, 'utf8');
 // noteHas(s): the note contains s, and where s starts or ends with a digit, letter or . / - _, the note's neighbouring
 // character is not one of those and not a digit group (",000"), so "is 26" never matches "is 260" and "of 41" never "of 410".
 const TOKEN = /[A-Za-z0-9_./-]/;
-// plain(x): the text a reader sees: HTML entities decoded, and no-break or thin spaces kept as one digit-group mark
+// plain(x): an approximation of the text a reader sees (not an HTML renderer): HTML entities decoded, and no-break or thin spaces kept as one digit-group mark
 // (U+202F) so "38&#8239;000" or "38&nbsp;000" still reads as one number; other whitespace runs become one space.
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', thinsp: '\u2009' };
 // Inline tags are removed first ("38,<span>000</span>" reads "38,000"), other tags become a space, and an entity not in NAMED becomes a digit-group mark,
@@ -146,7 +146,7 @@ test('the note, its home row and the feed say the plan was registered privately 
   assert.match(plan.text, /frozen privately .* published here only with the results, after the run: not a public pre-registration/);
 });
 
-test('every USD and attempt figure in the note is the record\'s, and the record explains its rounding and its quota refusals', () => {
+test('the USD amounts the matcher reads from the note\'s markup are the record\'s, in order, and the record explains its rounding and its quota refusals', () => {
   const s = results.spend;
   const n = x => x.toLocaleString('en-US');
   // every USD amount in the note, as a complete numeric token, in the order the note states it, bound to its record field
@@ -162,7 +162,7 @@ test('every USD and attempt figure in the note is the record\'s, and the record 
     s.usdPassSum.toFixed(2),                                                 // the spend table's caption: the pass rows' sum
     '0',                                                                     // Limits: engine A and B costs at USD 0
     s.usd.toFixed(2), String(s.usdCap),                                      // the footer
-  ], 'every USD amount in the note, in order, and the record field it states');
+  ], 'the USD amounts the regex reads from the markup, in order, and the record field each states');
   assert.ok(noteHas(`The recorded canary cost is USD ${can.byEngine.C.usdRecorded.toFixed(2)} for engine C and USD ${can.byEngine.D.usdRecorded.toFixed(2)} for engine D`));
   assert.ok(noteHas(`Runner-counted spend USD ${s.usd.toFixed(2)} of a USD ${s.usdCap} cap;`));
   assert.ok(noteHas(`Caps of ${s.attemptCap.toLocaleString('en-US')} attempts and USD ${s.usdCap}.`));
@@ -621,7 +621,7 @@ function table(id) {
 }
 const fmt = n => n.toLocaleString('en-US');
 
-test('every cell of every results table is the record\'s value for its row and column', () => {
+test('the cells the parser reads from each results table\'s plain markup are the record\'s values for their row and column', () => {
   const ids = [...note.matchAll(/<table id="([a-z0-9-]+)">/g)].map(m => m[1]);
   assert.deepEqual(ids, ['t-finder', 't-lofo', 't-h2', 't-h3-components', 't-h3-components-all', 't-h3', 't-spend', 't-safety', 't-gate-rows', 't-gate-checks', 't-amendments', 't-sensitivity']);
   const body = note.slice(note.indexOf('<article class="article-body">'), note.indexOf('</article>'));
@@ -705,7 +705,7 @@ test('every cell of every results table is the record\'s value for its row and c
   for (let n = 1; n <= 13; n++) { const id = String(n).padStart(2, '0'); assert.ok(note.includes(`<th scope="row"><a href="../data/planted-fault-replay/amendment-${id}.json">${id}</a></th>`), `amendment ${id} links its own record`); }
 });
 
-test('the matcher sees the text a reader sees: entities and narrow spaces cannot hide a longer number', () => {
+test('the matcher decodes entities and narrow spaces before matching, so these cases cannot hide a longer number', () => {
   for (const [text, want] of [['failed on 38,&#48;00 subjects', 'failed on 38,'], ['failed on 38&#8239;000', 'failed on 38'], ['of 41&nbsp;000', 'of 41'], ['is 2&#54;0;', 'is 26'], ['USD 291.33&#x30;', 'USD 291.33']]) {
     assert.equal(within(text, want), false, `${JSON.stringify(want)} must not be found in ${JSON.stringify(text)}`);
   }

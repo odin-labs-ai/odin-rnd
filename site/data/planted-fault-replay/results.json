@@ -7,7 +7,7 @@
     "title": "Do review stages with different roles catch different faults?"
   },
   "preregistration": "experiments/planted-fault-replay/preregistration.json",
-  "preregistrationSha256": "6bb2d01b6e39516ff49657cd601d337fcb81a180e102d65f9c4e306d8f128fc7",
+  "preregistrationSha256": "394e069a2cfc656e9a56b4b8d636c9c3f868834c4fe72b58a4ca96b9dc823286",
   "producedBy": {
     "command": "the replay runner's --score command at drop level D3, run once, under preregistration v9 and amendment 13",
     "writtenAt": "2026-12-16T08:59Z",

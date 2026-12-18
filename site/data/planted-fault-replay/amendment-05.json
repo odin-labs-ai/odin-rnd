@@ -8,7 +8,7 @@
   "writtenAt": "2026-12-14T18:34:39Z",
   "amends": {
     "preregistration": "experiments/planted-fault-replay/preregistration.json",
-    "preregistrationSha256": "6bb2d01b6e39516ff49657cd601d337fcb81a180e102d65f9c4e306d8f128fc7",
+    "preregistrationSha256": "394e069a2cfc656e9a56b4b8d636c9c3f868834c4fe72b58a4ca96b9dc823286",
     "privatePlanVersion": "v9",
     "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
   },
