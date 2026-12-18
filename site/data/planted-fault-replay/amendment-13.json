@@ -8,14 +8,14 @@
   "writtenAt": "2026-12-16T07:13:50Z",
   "amends": {
     "preregistration": "experiments/planted-fault-replay/preregistration.json",
-    "preregistrationSha256": "687ecf45f041060194aa0ac1a0b6bed4d8e9ab2b75da02d1b606a99aa5105c31",
+    "preregistrationSha256": "6bb2d01b6e39516ff49657cd601d337fcb81a180e102d65f9c4e306d8f128fc7",
     "privatePlanVersion": "v9",
     "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
   },
   "privateAmendmentSha256": "ff0a8aa348ab625debeb314ba3920e87bb5a411fe9b7a00a4af9c81bba995421",
   "go": true,
   "timing": "after the stage run and after the main rater pass had exited (06:19Z), before the rater make-up pass (07:39Z)",
-  "why": "Without R-P and R-Q, 429 R3 batches would have no R3 label. H3 reads only S2 findings on defect and paired-control subjects; every such finding in those batches would be UNRESOLVED for H3. The rulings re-made them with the same model, prompt and parameters under a separate billing key (401 attempts in the first make-up pass and 28 in a second, USD 33.57 together). Like amendment 12, this was decided after outputs existed; it is reported for that reason.",
+  "why": "Without R-P and R-Q, 429 R3 batches would have no R3 label. H3 reads only S2 findings on defect and paired-control subjects; every such finding in those batches would be UNRESOLVED for H3. The rulings re-made them with the same model, prompt and parameters under a separate billing key (429 runner-counted attempts, 401 in the first make-up pass and 28 in a second, USD 33.57 together; with the 4 refusals the first pass recorded apart under R-O, 433 attempts were made). Like amendment 12, this was decided after outputs existed; it is reported for that reason.",
   "changes": [
     "The completion rule changed after rater outputs existed: engine D's quota refusal is an R-M quota refusal (R-P), and the refused rater batches are re-made (R-Q).",
     "429 R3 batches re-made in two make-up passes."
@@ -57,15 +57,15 @@
       },
       {
         "date": "2026-12-18",
-        "field": "classificationEvidence",
-        "before": "(absent)",
-        "why": "The record did not say how many refused attempts met each R-P criterion, the 4xx status included."
+        "field": "why",
+        "before": "Without R-P and R-Q, 429 R3 batches would have no R3 label, so every finding in them would be UNRESOLVED for H3. The rulings re-made them with the same model, prompt and parameters under a separate billing key (401 attempts in the first make-up pass and 28 in a second, USD 33.57 together). Like amendment 12, this was decided after outputs existed; it is reported for that reason.",
+        "why": "H3 reads only S2 findings on defect and paired-control subjects, so not every finding in the refused batches is an H3 finding; and the 401 and 28 are the attempts the runner counted, while with the 4 refusals recorded apart under R-O 433 attempts were made."
       },
       {
         "date": "2026-12-18",
-        "field": "why",
-        "before": "Without R-P and R-Q, 429 R3 batches would have no R3 label, so every finding in them would be UNRESOLVED for H3.",
-        "why": "H3 reads only S2 findings on defect and paired-control subjects; findings of other views and subjects in those batches are not H3 findings."
+        "field": "classificationEvidence",
+        "before": "(absent)",
+        "why": "The record did not say how many refused attempts met each R-P criterion, the 4xx status included."
       },
       {
         "date": "2026-12-17",

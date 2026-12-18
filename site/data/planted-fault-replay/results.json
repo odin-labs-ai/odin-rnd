@@ -7,7 +7,7 @@
     "title": "Do review stages with different roles catch different faults?"
   },
   "preregistration": "experiments/planted-fault-replay/preregistration.json",
-  "preregistrationSha256": "687ecf45f041060194aa0ac1a0b6bed4d8e9ab2b75da02d1b606a99aa5105c31",
+  "preregistrationSha256": "6bb2d01b6e39516ff49657cd601d337fcb81a180e102d65f9c4e306d8f128fc7",
   "producedBy": {
     "command": "the replay runner's --score command at drop level D3, run once, under preregistration v9 and amendment 13",
     "writtenAt": "2026-12-16T08:59Z",
@@ -122,7 +122,7 @@
   },
   "postReviewAdditions": {
     "added": "2026-12-17",
-    "why": "A review of the edition first proposed for review found decision-relevant numbers missing and claims the records did not support. This block adds what the private run data can give without new analysis code, and lists what it cannot. It is not part of the --score output: results above is unchanged.",
+    "why": "A review of the edition first proposed for review found decision-relevant numbers missing and claims the records did not support. This block adds what the private run data can give without new analysis code, and lists what it cannot. It is not part of the --score output: the results block of this record is unchanged.",
     "method": "On 2026-12-17 the replay runner's own scoring functions (the code --score runs: labelled stage runs, cells, the H2 scorer and the H3 tuple builder, recall and verdict) were run on byte copies of the stage and rater ledgers, outside the run gate and without writing the run's results file. On the unmodified copies they reproduce every H2, H3, finder-table and missing-repeat value in results. Each sensitivity scenario then removes the named make-up records from the copies, so the superseded records (two failed attempts each) are final again, and scores once more. Nothing here decides H2 or H3.",
     "h3Recall": {
       "definition": "preregistration decisionRules.H3.recall",

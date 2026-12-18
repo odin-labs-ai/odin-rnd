@@ -267,7 +267,7 @@ test('the corrections: no record still says the amendments changed no rule, and 
   assert.match(plan.roles.stages.ratersAnnotation, /R1 and R2 each rated 562 batches and R3 534/);
   assert.ok(plan.corrections.entries.length >= 4);
   assert.ok(!noteHas('under the rules we froze before the run.</strong>'));
-  assert.ok(noteHas('<h2>Corrections, 17 December 2026</h2>'));
+  assert.ok(noteHas('<h2>Corrections, 17 and 18 December 2026</h2>'));
   const row = readFileSync('site/index.html', 'utf8');
   assert.doesNotMatch(row, /INCONCLUSIVE under the frozen rules/);
   assert.doesNotMatch(readFileSync('site/data/updates.json', 'utf8'), /INCONCLUSIVE under the frozen rules/);

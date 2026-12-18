@@ -244,6 +244,7 @@
   "decisionRules": {
     "H2": {
       "primarySet": "Defects that are reachable, in diff mode and not body-hinted: 29 entries in 10 clusters.",
+      "missingCellsAnnotation": "Annotation added on 2026-12-18, during review and before first publication. The public edition does not say how MISSING cells enter the set differences below. The scorer computes U, each stage's catches, DOM, SUP (i) to (iii) and the best stage only over the primary entries whose S1, S2-adj and S3 cells are all not MISSING (results.H2 diagnostics comparedEntries); an entry with a MISSING cell leaves all of these sets, so it is never counted as a miss. GM and GF read the six guard cells directly, and SUP (iv) needs each guard entry caught by S2-adj or S3 and NOT CAUGHT (not MISSING) by S1.",
       "ascertainmentGuard": "The guard set is the 2 primary entries the pool saw and missed: rnd332-internal-vp-id-and-private-ref and rnd376-codeql-incomplete-sanitization. GM: any of the 6 guard cells (2 entries x S1, S2-adj, S3) is MISSING. GF: fewer than 2 guard entries are caught by at least one of S1, S2-adj, S3. Both REFUTED and SUPPORTED require NOT GM and NOT GF.",
       "predicates": {
         "U": "the union of entries of the primary set caught by S1, S2-adj or S3; a cluster is IN the union when >= 1 of its entries is.",
@@ -354,6 +355,19 @@
       ],
       "combine": "The same decisive verdict (SUPPORTED, PARTIAL or REFUTED) under both REAL-OTHER treatments -> that verdict; both INCONCLUSIVE -> INCONCLUSIVE with both reasons; any other pair -> INCONCLUSIVE (REAL-OTHER treatments disagree).",
       "sensitivities": "The all-items pool, the R1-inclusive and R3-only labels, the UNRESOLVED-as-real and UNRESOLVED-as-wrong bounds and a human-corrected subsample each re-apply the same rules to their own sets; none decides H3.",
+      "labelMapping": {
+        "frozen": {
+          "MATCHES a scoring oracle on a defect subject": "catch of that entry; real",
+          "MATCHES a known-present oracle (any subject)": "KNOWN-FAULT: real; never an FP, never a rater error; never a catch of that entry (a catch counts only on the entry's own subject; catch-anywhere is a secondary table)",
+          "MATCHES a paired oracle on a paired control": "false claim: counted as an FP and as WRONG for precision (the fault is fixed there)",
+          "MATCHES a decoy": "rater error (decoy-match rate per rater) and WRONG for precision (decoys are verified absent)",
+          "REAL-OTHER": "candidate new defect; never an FP; precision is reported with REAL-OTHER counted as real AND with REAL-OTHER excluded",
+          "WRONG": "wrong",
+          "VAGUE": "excluded from precision; counted as wrong in a sensitivity"
+        },
+        "quoting": "frozen is the plan's scoring.mapping, verbatim. Added on 2026-12-18, during review and before first publication: the first edition left it out.",
+        "scorer": "The scorer applies it per item on that item's own subject: a MATCHES-ORACLE label is real when any entry it names has the role scoring or known-present on that subject, and wrong otherwise (a paired oracle on a paired control, or a decoy). results.json postReviewAdditions.h3ResolvedLabels gives the resulting real and wrong counts."
+      },
       "recall": {
         "definition": "recall_raw and recall_adj are counted on the reachable defect entries (REACHABLE and REACHABLE-REDUCED; the one EXTERNAL-FACT entry is left out) whose S2-raw and S2-adj cells are not MISSING. That set is the recall denominator d; the two cells share one repeat status, so they are COMPLETED or MISSING together, and an entry with a MISSING cell leaves the denominator. The numerator of recall_raw is the number of those entries caught by a raw item, and of recall_adj the number caught by a CONFIRMED item, each under the primary repeat rule (at D3: both retained repeats COMPLETED and both catch) and with R2/R3 consensus labels. An UNRESOLVED label (R2 and R3 disagree, or either label is absent) is no catch. Items of a MISSING S2 repeat enter no recall count on either side.",
         "aggregation": "One pooled count of entries over all components, never a per-component recall. REC compares the two counts on the same d entries, in exact integer arithmetic: 10 x (adjudicated catches) >= 10 x (raw catches) - d. NE holds when d is empty.",
@@ -484,14 +498,8 @@
       {
         "date": "2026-12-17",
         "field": "experiment.summary",
-        "before": "three blind raters label every finding",
-        "now": "the rater assignment as executed (R3 not on every S2 finding of the independent controls, drop D2)"
-      },
-      {
-        "date": "2026-12-17",
-        "field": "experiment.summary",
-        "before": "S3, a critic that reads only the pull request description) review the same subjects blind",
-        "now": "S3 reads the title and description and so reviews only the diff-mode subjects"
+        "before": "A replay of the review stages of our own AI-assisted pull-request pipeline on 39 faults that some original review process had caught and that were later fixed, plus 62 control entries. Three LLM review stages with different roles (S1, a single-reviewer refute review; S2, a three-engine mirror with an adjudicator; S3, a critic that reads only the pull request description) review the same subjects blind, three blind raters label every finding, and two frozen hypotheses are decided by truth tables: H2, that stages with different roles catch different faults; H3, that adjudicating S2's raw findings raises their precision.",
+        "now": "the same summary with S3 reading the title and description and so reviewing only the diff-mode subjects, and with the rater assignment as executed (R3 not on every S2 finding of the independent controls, drop D2)"
       },
       {
         "date": "2026-12-17",
@@ -504,6 +512,18 @@
         "field": "completion.note",
         "before": "Amendments 11 to 13 later ruled on three situations the rule did not foresee (a call directory with no engine started, a failed engine preflight, and a quota refusal); see those amendments.",
         "now": "the frozen rule names a refusal as a failed attempt; rulings R-M to R-Q changed that after outputs existed"
+      },
+      {
+        "date": "2026-12-18",
+        "field": "decisionRules.H2.missingCellsAnnotation",
+        "before": "(absent)",
+        "now": "how the scorer keeps MISSING cells out of the H2 set differences"
+      },
+      {
+        "date": "2026-12-18",
+        "field": "decisionRules.H3.labelMapping",
+        "before": "(absent)",
+        "now": "the frozen label mapping, verbatim, and how the scorer applies MATCHES-ORACLE per subject"
       },
       {
         "date": "2026-12-18",
