@@ -579,23 +579,15 @@ test('pre-review 2: the matcher, guard evidence, caps, recall, resolved labels, 
 });
 
 // ---------------------------------------------------------------- the results tables, cell by cell
-/** The table with this id as { caption, cols: [header...], rows: { rowKey: { colHeader: text } } }; refuses a duplicate row key. */
-// Before a table is parsed, its markup must be plain: <table> carries only its id; <caption>, <thead>, <tbody>, <tr> and
-// <td> carry nothing; <th> carries only scope="col" or scope="row"; no other tag appears, except the amendment number
-// link in t-amendments' row headers; and the only entities are &amp; &lt; &gt; &nbsp; &#8239;. A row or cell the parser
-// could skip, or text a browser would show differently, therefore fails here.
+// The results tables are read by a tokenizer and an exact grammar, never by searching the markup. The table source is
+// split into a flat list of tags and text runs, and the token list must be exactly:
+//   <table id=X> [<caption> TEXT </caption>] <thead> <tr> (<th scope="col"> TEXT </th>)+ </tr> </thead>
+//   <tbody> (<tr> <th scope="row"> TEXT </th> (<td> TEXT </td>)+ </tr>)+ </tbody> </table>
+// with only whitespace between structural tags, every row as wide as the header, and TEXT a text run with no tag and only
+// the entities &amp; &lt; &gt; &nbsp; &#8239;. The one exception: in t-amendments a row header is
+// <th scope="row"> <a href="../data/planted-fault-replay/amendment-NN.json"> NN </a> </th>, its link to that record.
+// Headers and cells are read only from the token stream the grammar accepted.
 const ENTITY_OK = new Set(['&amp;', '&lt;', '&gt;', '&nbsp;', '&#8239;']);
-function plainTable(id, body) {
-  for (const tag of body.matchAll(/<\/?([a-z0-9]+)([^>]*)>/gi)) {
-    const [whole, name, attrs] = tag, closing = whole.startsWith('</');
-    if (closing) { assert.ok(['caption', 'thead', 'tbody', 'tr', 'th', 'td', 'a'].includes(name), `${id}: </${name}>`); continue; }
-    if (['caption', 'thead', 'tbody', 'tr', 'td'].includes(name)) assert.equal(attrs, '', `${id}: <${name}> carries no attribute`);
-    else if (name === 'th') assert.match(attrs, /^ scope="(col|row)"$/, `${id}: <th> carries only its scope`);
-    else if (name === 'a') assert.ok(id === 't-amendments' && /^ href="\.\.\/data\/planted-fault-replay\/amendment-\d{2}\.json"$/.test(attrs), `${id}: <a${attrs}> is not the allowed amendment link`);
-    else assert.fail(`${id}: <${name}${attrs}> is not allowed in a results table`);
-  }
-  for (const ent of body.matchAll(/&[^;\s<]*;?/g)) assert.ok(ENTITY_OK.has(ent[0]), `${id}: entity ${ent[0]} is not allowed`);
-}
 /** The article of an HTML page; an HTML comment anywhere in it (inside or between tables) fails, before any parsing. */
 function articleOf(src) {
   const a = src.indexOf('<article'), b = src.indexOf('</article>');
@@ -604,43 +596,59 @@ function articleOf(src) {
   assert.ok(!art.includes('<!--') && !art.includes('-->'), 'no HTML comment in the article: a commented row would be parsed but not shown');
   return art;
 }
+function tokenize(src) {
+  const out = [];
+  for (const m of src.matchAll(/<[^>]*>|[^<]+/g)) out.push(m[0].startsWith('<') ? { tag: m[0] } : { text: m[0] });
+  assert.equal(out.map(t => t.tag ?? t.text).join(''), src, 'the tokens cover the source exactly');
+  return out;
+}
+function textRun(id, t) {
+  assert.ok(t && 'text' in t, `${id}: expected text, got ${JSON.stringify(t?.tag)}`);
+  for (const ent of t.text.matchAll(/&[^;\s<]*;?/g)) assert.ok(ENTITY_OK.has(ent[0]), `${id}: entity ${ent[0]} is not allowed`);
+  return plain(t.text).trim();
+}
+/** The table with this id, parsed by the grammar above: { cols: [header...], rows: { rowKey: { colHeader: text } } }. */
 function table(id, src = note) {
   const art = articleOf(src);
-  const m = new RegExp(`<table( [^>]*)?>([\\s\\S]*?)</table>`, 'g');
-  const all = [...art.matchAll(m)].filter(x => x[1] === ` id="${id}"`);
-  assert.equal(all.length, 1, `the note has exactly one table with id ${id}`);
-  plainTable(id, all[0][2]);
-  const body = all[0][2];
-  const cellText = h => plain(h.replace(/<[^>]+>/g, '')).trim();
-  // structure: <table> is [<caption>] <thead> <tbody> and nothing else; <thead> is exactly one <tr>; <tbody> only <tr>s
-  // (whitespace allowed between them). Any stray text or tag at those levels fails.
-  assert.match(body, /^\s*(?:<caption>(?:(?!<\/caption>)[\s\S])*<\/caption>\s*)?<thead>(?:(?!<\/thead>)[\s\S])*<\/thead>\s*<tbody>(?:(?!<\/tbody>)[\s\S])*<\/tbody>\s*$/, `${id}: the table holds only a caption, one <thead> and one <tbody>`);
-  assert.match(/<thead>([\s\S]*?)<\/thead>/.exec(body)[1], /^\s*<tr>(?:(?!<\/?tr\b)[\s\S])*<\/tr>\s*$/, `${id}: <thead> is exactly one <tr> and nothing else`);
-  assert.match(/<tbody>([\s\S]*?)<\/tbody>/.exec(body)[1], /^\s*(?:<tr>(?:(?!<\/?tr\b)[\s\S])*<\/tr>\s*)*$/, `${id}: <tbody> holds only <tr> elements`);
-  const head = /<thead>([\s\S]*?)<\/thead>/.exec(body)[1];
-  // the header: exactly one row, and every cell in it is a <th scope="col">; no <td> or other cell may sit between them
-  const headRows = [...head.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(x => x[1]);
-  assert.equal(headRows.length, 1, `${id}: exactly one header row`);
-  assert.equal((head.match(/<tr\b/g) ?? []).length, 1, `${id}: no other row in the header`);
-  const cols = [...headRows[0].matchAll(/<th scope="col">([\s\S]*?)<\/th>/g)].map(x => cellText(x[1]));
-  assert.equal((headRows[0].match(/<t[dh]\b/g) ?? []).length, cols.length, `${id}: the header row holds only column headers`);
-  assert.equal(headRows[0].replace(/<th scope="col">[\s\S]*?<\/th>/g, '').trim(), '', `${id}: nothing else in the header row`);
-  const tbody = /<tbody>([\s\S]*?)<\/tbody>/.exec(body)[1];
-  assert.equal(body.replace(/<caption>[\s\S]*?<\/caption>/, '').replace(/<thead>[\s\S]*?<\/thead>/, '').replace(/<tbody>[\s\S]*?<\/tbody>/, '').trim(), '', `${id}: only a caption, one header and one body`);
-  assert.doesNotMatch(tbody, /scope="col"/, `${id}: no column header inside the body`);
+  const open = `<table id="${id}">`;
+  const at = art.indexOf(open);
+  assert.ok(at >= 0 && art.indexOf(open, at + 1) < 0, `the note has exactly one table with id ${id}`);
+  const end = art.indexOf('</table>', at);
+  assert.ok(end > at, `${id}: the table is closed`);
+  const toks = tokenize(art.slice(at, end + '</table>'.length)).filter(t => !('text' in t) || t.text.trim() !== '');
+  let k = 0;
+  const next = () => toks[k++];
+  const peek = () => toks[k]?.tag;
+  const tag = want => { const t = next(); assert.ok(t && t.tag === want, `${id}: expected ${want}, got ${JSON.stringify(t?.tag ?? t?.text)}`); };
+  tag(open);
+  if (peek() === '<caption>') { tag('<caption>'); textRun(id, next()); tag('</caption>'); }
+  tag('<thead>'); tag('<tr>');
+  const cols = [];
+  while (peek() === '<th scope="col">') { tag('<th scope="col">'); cols.push(textRun(id, next())); tag('</th>'); }
+  assert.ok(cols.length >= 2, `${id}: a header row of at least two column headers`);
+  tag('</tr>'); tag('</thead>'); tag('<tbody>');
   const rows = {};
-  const trs = [...tbody.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(x => x[1]);
-  assert.equal((tbody.match(/<tr\b/g) ?? []).length, trs.length, `${id}: every row is parsed`);
-  for (const tr of trs) {
-    const key = /<th scope="row">([\s\S]*?)<\/th>/.exec(tr);
-    assert.ok(key, `${id}: every body row has a row header`);
-    const cells = [...tr.matchAll(/<td>([\s\S]*?)<\/td>/g)].map(x => cellText(x[1]));
-    assert.equal((tr.match(/<t[dh]\b/g) ?? []).length, cells.length + 1, `${id}: every cell of the row is parsed`);
-    assert.equal(cells.length, cols.length - 1, `${id} ${cellText(key[1])}: one cell per column`);
-    const k = cellText(key[1]);
-    assert.ok(!(k in rows), `${id}: row ${k} once`);
-    rows[k] = Object.fromEntries(cols.slice(1).map((c, i) => [c, cells[i]]));
+  while (peek() === '<tr>') {
+    tag('<tr>'); tag('<th scope="row">');
+    let key;
+    const link = /^<a href="\.\.\/data\/planted-fault-replay\/amendment-(\d{2})\.json">$/.exec(peek() ?? '');
+    if (id === 't-amendments' && link) {
+      next();
+      key = textRun(id, next());
+      assert.equal(key, link[1], `${id}: the row's link names its own amendment`);
+      tag('</a>');
+    } else key = textRun(id, next());
+    tag('</th>');
+    const cells = [];
+    while (peek() === '<td>') { tag('<td>'); cells.push(textRun(id, next())); tag('</td>'); }
+    tag('</tr>');
+    assert.equal(cells.length, cols.length - 1, `${id} ${key}: as many cells as column headers`);
+    assert.ok(!(key in rows), `${id}: row ${key} once`);
+    rows[key] = Object.fromEntries(cols.slice(1).map((c, n) => [c, cells[n]]));
   }
+  assert.ok(Object.keys(rows).length >= 1, `${id}: at least one body row`);
+  tag('</tbody>'); tag('</table>');
+  assert.equal(k, toks.length, `${id}: nothing after </table>`);
   return { cols, rows };
 }
 const fmt = n => n.toLocaleString('en-US');
@@ -743,38 +751,39 @@ test('the label reconciliation refuses a label moved between classes, and the ma
   for (const [text, want] of [['failed on 38,<span>000</span> subjects', 'failed on 38,'], ['38&ThinSpace;000', '38'], ['38&hairsp;000', '38'], ['2<b>6</b>0', '26']]) {
     assert.equal(within(text, want), false, `${JSON.stringify(want)} must not be found in ${JSON.stringify(text)}`);
   }
-  assert.throws(() => plainTable('t-x', '<tbody><tr class="extra"><th scope="row">a</th><td>1</td></tr></tbody>'), /carries no attribute/);
-  assert.throws(() => plainTable('t-x', '<tbody><tr><th scope="row">a</th><td class="count">999</td></tr></tbody>'), /carries no attribute/);
-  assert.throws(() => plainTable('t-x', '<tbody><tr><th scope="row">a</th><td><span>1</span></td></tr></tbody>'), /not allowed/);
-  assert.throws(() => plainTable('t-x', '<tbody><tr><th scope="row">a</th><td>3&ThinSpace;398</td></tr></tbody>'), /entity/);
 });
 
-test('the reviewer\'s three must-fail fixtures are refused: a cell between column headers, a commented-out row, an entity-encoded USD amount', () => {
-  // fixture 1: an extra <td>Other</td> between the two column headers of t-safety
-  const f1 = note.replace('<th scope="col">Safety flag</th><th scope="col">Count</th>', '<th scope="col">Safety flag</th><td>Other</td><th scope="col">Count</th>');
-  assert.notEqual(f1, note);
-  assert.throws(() => table('t-safety', f1), /header row holds only column headers/);
-  // fixture 2: a t-safety row wrapped in an HTML comment
+test('the grammar refuses every must-fail fixture the reviews named, and reads the unmodified tables', () => {
+  const S0 = note.slice(note.indexOf('<table id="t-safety">'), note.indexOf('</table>', note.indexOf('<table id="t-safety">')) + 8);
+  const cap = /<caption>[^<]*<\/caption>/.exec(S0)[0];
+  const head = '<thead><tr><th scope="col">Safety flag</th><th scope="col">Count</th></tr></thead>';
   const row = '<tr><th scope="row">Attempts flagged</th><td>0</td></tr>';
-  assert.ok(note.includes(row));
-  const f2 = note.replace(row, `<!-- ${row} -->`);
-  assert.throws(() => table('t-safety', f2), /no HTML comment in the article/);
-  // fixture 3: "USD 0&#46;50" in the Limits occurrence of "USD 0"
+  assert.ok(S0.includes(head) && S0.includes(row));
+  const fix = edit => { const t = edit(S0); assert.notEqual(t, S0, 'fixture changes the table'); return note.replace(S0, t); };
+  const fixtures = {
+    'row 1fe7780b item 5: an extra <td>Other</td> between the column headers': fix(t => t.replace('<th scope="col">Safety flag</th>', '<th scope="col">Safety flag</th><td>Other</td>')),
+    'row 1fe7780b item 6: a body row wrapped in an HTML comment': fix(t => t.replace(row, `<!-- ${row} -->`)),
+    'row f0c53e3f item 25: a column header after the header row, inside <thead>': fix(t => t.replace('</tr></thead>', '</tr><th scope="col">Count (thousands)</th></thead>')),
+    'row c29a39e3 item 26: structural tags inside <caption>': fix(t => t.replace(cap, '<caption>x<thead><tr><th scope="col">Safety flag</th><th scope="col">Thousands</th></tr></thead></caption>')),
+    'a <thead> repeated after the <tbody>': fix(t => t.replace('</tbody>', `</tbody>${head}`)),
+    'a <tr> directly in <table>, before the <thead>': fix(t => t.replace('<thead>', `${row}<thead>`)),
+    'a tag inside a <td>': fix(t => t.replace(row, '<tr><th scope="row">Attempts flagged</th><td><span>0</span></td></tr>')),
+    'a column header inside the body': fix(t => t.replace(row, `${row}<tr><th scope="col">Attempts flagged</th><td>999</td></tr>`)),
+    'stray text between body rows': fix(t => t.replace(row, `${row}stray`)),
+    'stray text between </thead> and <tbody>': fix(t => t.replace('</thead><tbody>', '</thead>x<tbody>')),
+    'an attribute on a row': fix(t => t.replace(row, row.replace('<tr>', '<tr class="extra">'))),
+    'an entity outside the allowlist in a cell': fix(t => t.replace(row, row.replace('<td>0</td>', '<td>3&ThinSpace;398</td>'))),
+    'a row one cell short': fix(t => t.replace(row, '<tr><th scope="row">Attempts flagged</th></tr>')),
+    'a row one cell long': fix(t => t.replace(row, '<tr><th scope="row">Attempts flagged</th><td>0</td><td>9</td></tr>')),
+    'the row header after its cell': fix(t => t.replace(row, '<tr><td>0</td><th scope="row">Attempts flagged</th></tr>')),
+  };
+  for (const [name, src] of Object.entries(fixtures)) assert.throws(() => table('t-safety', src), e => e instanceof assert.AssertionError, `must fail: ${name}`);
+  // USD: "USD 0&#46;50" in the Limits occurrence of "USD 0" is read as 0.50 (row 1fe7780b item 7)
   const lim = 'engine A and B costs are recorded at USD 0.';
   assert.ok(note.includes(lim));
   const f3 = note.replace(lim, 'engine A and B costs are recorded at USD 0&#46;50.');
   assert.notDeepEqual(usdAmounts(f3), usdAmounts(note));
   assert.ok(usdAmounts(f3).includes('0.50'), 'the decoded amount is read as 0.50');
-  // fixture 4 (review row f0c53e3f): a column header after the header row's </tr>, inside <thead>
-  const f5 = note.replace('<th scope="col">Count</th></tr></thead>', '<th scope="col">Count</th></tr><th scope="col">Count (thousands)</th></thead>');
-  assert.notEqual(f5, note);
-  assert.throws(() => table('t-safety', f5), /<thead> is exactly one <tr> and nothing else/);
-  // stray text between rows of the body, and between <thead> and <tbody>
-  assert.throws(() => table('t-safety', note.replace(row, `${row}stray`)), /<tbody> holds only <tr> elements/);
-  assert.throws(() => table('t-safety', note.replace('<th scope="col">Count</th></tr></thead><tbody>', '<th scope="col">Count</th></tr></thead>x<tbody>')), /only a caption, one <thead> and one <tbody>/);
-  // and a column header inside the body is refused (the former residual)
-  const f4 = note.replace(row, `${row}<tr><th scope="col">Attempts flagged</th><td>999</td></tr>`);
-  assert.throws(() => table('t-safety', f4), /no column header inside the body|carries only its scope|header/);
-  // the unmodified note still parses
-  assert.doesNotThrow(() => table('t-safety'));
+  // the unmodified note parses, every table
+  for (const id of [...note.matchAll(/<table id="([a-z0-9-]+)">/g)].map(m => m[1])) assert.doesNotThrow(() => table(id), id);
 });
