@@ -7,8 +7,8 @@
 # step's output goes to this job's Actions run log; the snapshot's output, stderr included, also goes to snapshot.txt
 # and to this job's summary, on a pass AND on a failure. When the snapshot fails, the step fails with the snapshot's
 # own exit code, even if a write failed too; when the snapshot passes but snapshot.txt or the summary could not be
-# written, the step says so and fails with exit code 1. Only when the tamper control and the snapshot both pass is
-# results.json recomputed and uploaded as a build artifact; a failing run uploads nothing.
+# written, the step says so and fails with exit code 1. Only when the tamper control and the snapshot both pass do
+# the recompute and upload steps run (results.json, uploaded as a build artifact); when either fails, both are skipped.
 # Never commits: nothing is pushed back to any branch. Credentials: the job's token is contents: read and the checkout
 # keeps no credential (persist-credentials: false). Each analysis is started under `env -i` with only PATH and HOME,
 # so no runner variable or token is passed to it. It still runs as the runner user on the host, so this is not an
