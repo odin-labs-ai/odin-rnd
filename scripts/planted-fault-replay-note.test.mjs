@@ -616,15 +616,18 @@ function articleOf(src) {
 // character, written raw or as an entity, in text or in an attribute. Then every & must start one of the entities
 // ENTITY_OK allows, so a named entity the matcher does not decode (&ZeroWidthSpace;, &shy;) fails too.
 const FORMAT_OR_UNASSIGNED = /[\p{Cf}\p{Co}\p{Cn}]/u;
-function checkArticleChars(art) {
+/** Checks a stretch of the page as above and returns it with its numeric entities decoded. */
+function checkChars(text, where = 'the article') {
   const cp = (x, base) => { const v = parseInt(x, base); assert.ok(v <= 0x10ffff, `an entity beyond Unicode: ${x}`); return String.fromCodePoint(v); };
-  const decoded = art.replace(/&#x([0-9a-f]+);?/gi, (_, h) => cp(h, 16)).replace(/&#(\d+);?/g, (_, d) => cp(d, 10));
+  const decoded = text.replace(/&#x([0-9a-f]+);?/gi, (_, h) => cp(h, 16)).replace(/&#(\d+);?/g, (_, d) => cp(d, 10));
   const bad = FORMAT_OR_UNASSIGNED.exec(decoded);
-  assert.ok(!bad, `a format, private-use or unassigned character (Cf/Co/Cn) in the article: U+${bad?.[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
-  for (const m of art.matchAll(/&/g)) {
-    assert.ok([...ENTITY_OK].some(e => art.startsWith(e, m.index)), `an entity outside &amp; &lt; &gt; &nbsp; &#8239; in the article: ${art.slice(m.index, m.index + 12)}`);
+  assert.ok(!bad, `a format, private-use or unassigned character (Cf/Co/Cn) in ${where}: U+${bad?.[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+  for (const m of text.matchAll(/&/g)) {
+    assert.ok([...ENTITY_OK].some(e => text.startsWith(e, m.index)), `an entity outside &amp; &lt; &gt; &nbsp; &#8239; in ${where}: ${text.slice(m.index, m.index + 12)}`);
   }
+  return decoded;
 }
+const checkArticleChars = art => checkChars(art);
 // USD: no amount is token-matched. The article (already checked by articleOf) is cut into blocks at every BLOCK_TAGS
 // tag; a block's visible text is plain() of its text runs and inline tags, trimmed. Every block whose text holds "USD"
 // (any case) is returned, in page order, for exact string comparison with the text built from the records.
@@ -669,9 +672,14 @@ function expectedUsdBlocks() {
     `Registered privately as hash-frozen files on 14 December 2026, before any stage call; published with the results after the run. Records: the plan, ${WORD[amendments]} amendments and the results. Runner-counted spend USD ${s.usd.toFixed(2)} of a USD ${s.usdCap} cap; with the canary calls, compliance with the USD cap is not established. Measured 16 December 2026; corrected 17 and 18 December 2026.`,
   ];
 }
-/** Throws unless the page's article passes articleOf and its USD blocks are exactly expectedUsdBlocks(), in order. */
+/** Throws unless the page's article passes articleOf and its USD blocks are exactly expectedUsdBlocks(), in order, and
+ * the page outside the article passes the same character and entity checks and never mentions USD, in text or markup. */
 function checkUsdBlocks(src) {
-  assert.deepEqual(usdBlocks(articleOf(src)), expectedUsdBlocks(), 'every block that mentions USD, as whole visible text, in page order');
+  const art = articleOf(src);
+  const a = src.search(/<\s*article(?=[\s>/])/i), b = src.search(/<\s*\/\s*article\s*>/i);
+  const outside = src.slice(0, a) + src.slice(b).replace(/^<\s*\/\s*article\s*>/i, '');
+  assert.doesNotMatch(checkChars(outside, 'the page outside the article'), /usd/i, 'the page outside the article does not mention USD');
+  assert.deepEqual(usdBlocks(art), expectedUsdBlocks(), 'every block that mentions USD, as whole visible text, in page order');
 }
 function tokenize(src) {
   const out = [];
@@ -899,9 +907,9 @@ test('the grammar refuses every must-fail fixture the reviews named, and reads t
   const LIM = 'engine A and B costs are recorded at USD 0.', FOOT = 'Runner-counted spend USD 291.33 of', CAPS = 'Caps of 4,000 attempts and USD 350.';
   const usdFixtures = {
     'row 1fe7780b item 7: USD 0&#46;50 in the Limits occurrence of USD 0': sub(LIM, 'engine A and B costs are recorded at USD 0&#46;50.'),
-    'row 4b5703d8 item 84: a zero-width space (&#8203;) inside an amount': sub(LIM, 'engine A and B costs are recorded at USD 0.&#8203;50.'),
-    'row 4b5703d8 item 84: a word joiner (&#x2060;) inside an amount': sub(FOOT, 'Runner-counted spend USD 291.&#x2060;33 of'),
-    'row 4b5703d8 item 84: a zero-width no-break space (&#xFEFF;) inside an amount': sub(CAPS, 'Caps of 4,000 attempts and USD 35&#xFEFF;0.'),
+    'row 201ff8b7 item 84: a zero-width space (&#8203;) inside an amount': sub(LIM, 'engine A and B costs are recorded at USD 0.&#8203;50.'),
+    'row 201ff8b7 item 84: a word joiner (&#x2060;) inside an amount': sub(FOOT, 'Runner-counted spend USD 291.&#x2060;33 of'),
+    'row 201ff8b7 item 84: a zero-width no-break space (&#xFEFF;) inside an amount': sub(CAPS, 'Caps of 4,000 attempts and USD 35&#xFEFF;0.'),
     'a raw U+200B inside an amount': sub(LIM, 'engine A and B costs are recorded at USD 0.​50.'),
     'a raw U+2060 inside an amount': sub(FOOT, 'Runner-counted spend USD 291.⁠33 of'),
     'a raw U+FEFF inside an amount': sub(CAPS, 'Caps of 4,000 attempts and USD 35﻿0.'),
@@ -911,16 +919,22 @@ test('the grammar refuses every must-fail fixture the reviews named, and reads t
     'an amount continued after a space (a sentence split would pass it)': sub(LIM, 'engine A and B costs are recorded at USD 0. 50.'),
     'a USD block dropped': sub(LIM, 'engine A and B costs are recorded at no cost.'),
   };
+  // the page outside the article may not mention USD at all (the article's blocks are the only USD text)
+  const outsideFixtures = {
+    'a USD amount added after the article': sub('</article>', '</article><p>Spend USD 999.</p>'),
+    'a USD amount added after the article, spelled with an entity': sub('</article>', '</article><p>Spend US&#68; 999.</p>'),
+  };
   // amendments: the row header must be the link to its own record, read from the parsed table only
   const H01 = '<th scope="row"><a href="../data/planted-fault-replay/amendment-01.json">01</a></th>';
   const amendmentFixtures = {
     'a plain-text amendment row header': sub(H01, '<th scope="row">01</th>'),
-    'row 4b5703d8 item 85: the linked header moved into a comment outside the article, plain 01 in the table': sub(H01, '<th scope="row">01</th>').replace('</article>', `</article><!-- ${H01} -->`),
+    'row 201ff8b7 item 85: the linked header moved into a comment outside the article, plain 01 in the table': sub(H01, '<th scope="row">01</th>').replace('</article>', `</article><!-- ${H01} -->`),
     'a row header linking another amendment\'s record': sub(H01, H01.replace('amendment-01.json', 'amendment-02.json')),
   };
   const fixtures = [
     ...Object.entries(pageFixtures).map(([name, src]) => [name, src, s => table('t-safety', s)]),
     ...Object.entries(usdFixtures).map(([name, src]) => [name, src, checkUsdBlocks]),
+    ...Object.entries(outsideFixtures).map(([name, src]) => [name, src, checkUsdBlocks]),
     ...Object.entries(amendmentFixtures).map(([name, src]) => [name, src, s => table('t-amendments', s)]),
   ];
   for (const [name, src, check] of fixtures) assert.throws(() => check(src), e => e instanceof assert.AssertionError, `must fail: ${name}`);
