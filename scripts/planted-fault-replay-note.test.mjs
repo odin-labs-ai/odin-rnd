@@ -20,17 +20,18 @@ const TOKEN = /[A-Za-z0-9_./-]/;
 // plain(x): an approximation of the text a reader sees (not an HTML renderer): HTML entities decoded, and no-break or thin spaces kept as one digit-group mark
 // (U+202F) so "38&#8239;000" or "38&nbsp;000" still reads as one number; other whitespace runs become one space.
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', thinsp: '\u2009' };
-// Tags: a tag from the fixed list of block-level and table tags becomes a space (a browser breaks text there); every
-// other tag, known or not, is removed with nothing in its place, so text separated only by tags is joined
+// Tags: a tag whose full name is in BLOCK_TAGS (the note's block and table tags) becomes a space (a browser breaks text
+// there); every other tag, known or not, is removed with nothing in its place, so text separated only by tags is joined
 // ("38,<span>000</span>" and "0.<ins>50</ins>" read as one number). An entity not in NAMED becomes a digit-group mark, so
 // an unknown spacing entity can never separate a number from its continuation.
-const BLOCK_TAG = /<\/?(?:address|article|aside|blockquote|br|caption|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|section|table|tbody|td|tfoot|th|thead|tr|ul)\b[^>]*>/gi;
+// Tag names are compared in full (never by prefix): <p-cost> is not <p>.
+const BLOCK_TAGS = new Set(['article', 'caption', 'div', 'h2', 'h3', 'li', 'p', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul']);
+const tagName = t => (/^<\/?\s*([^\s/>]+)/.exec(t)?.[1] ?? '').toLowerCase();
 /** The USD amounts of a page, read after its entities are decoded and its tags removed (plain), as complete numeric tokens. */
 function usdAmounts(src) { return [...plain(src).matchAll(/USD\s(\d[\d,\u202f]*(?:\.\d+)?)/g)].map(m => m[1]); }
 function plain(x) {
   return String(x)
-    .replace(BLOCK_TAG, ' ')
-    .replace(/<[^>]*>/g, '')
+    .replace(/<[^>]*>/g, t => (BLOCK_TAGS.has(tagName(t)) ? ' ' : ''))
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
     .replace(/&([a-z]+);/gi, (m, n) => NAMED[n.toLowerCase()] ?? '\u202f')
@@ -584,13 +585,43 @@ test('pre-review 2: the matcher, guard evidence, caps, recall, resolved labels, 
 // <th scope="row"> <a href="../data/planted-fault-replay/amendment-NN.json"> NN </a> </th>, its link to that record.
 // Headers and cells are read only from the token stream the grammar accepted.
 const ENTITY_OK = new Set(['&amp;', '&lt;', '&gt;', '&nbsp;', '&#8239;']);
-/** The article of an HTML page; an HTML comment anywhere in it (inside or between tables) fails, before any parsing. */
+// The article fails closed. The page must hold exactly one <article> open tag and one close tag, counted over the whole
+// file in any case or spacing. Every tag in the article must be well formed, with double-quoted attributes only, and
+// must match ARTICLE_TAGS exactly: the full tag name, every attribute name, and the attribute value where it is fixed.
+// Any other tag name (custom elements, <ins>, <wbr>, comments ...) or attribute fails before any table is read.
+const ANY = /^[^"<>]*$/;
+const ARTICLE_TAGS = {
+  article: [{ class: /^article-body$/ }],
+  p: [{}, { id: /^result$/ }, { class: /^article-note$/ }],
+  div: [{ class: /^table-scroll$/, role: /^region$/, 'aria-label': ANY, tabindex: /^0$/ }],
+  table: [{ id: /^t-[a-z0-9-]+$/ }],
+  th: [{ scope: /^(col|row)$/ }],
+  a: [{ href: ANY }],
+  h2: [{}], h3: [{}], ul: [{}], li: [{}], em: [{}], strong: [{}], caption: [{}], thead: [{}], tbody: [{}], tr: [{}], td: [{}],
+};
+function checkArticleTag(t) {
+  const m = /^<(\/?)([a-z0-9]+)((?:\s+[a-z-]+="[^"]*")*)>$/.exec(t);
+  assert.ok(m, `a tag written otherwise than <name attr="value" ...>: ${t}`);
+  const [, close, name, attrs] = m;
+  assert.ok(Object.hasOwn(ARTICLE_TAGS, name), `the tag <${close}${name}> is not one the note uses`);
+  if (close) { assert.equal(attrs, '', `a closing tag carries no attribute: ${t}`); return; }
+  const got = Object.fromEntries([...attrs.matchAll(/\s+([a-z-]+)="([^"]*)"/g)].map(x => [x[1], x[2]]));
+  assert.equal(Object.keys(got).length, [...attrs.matchAll(/\s+([a-z-]+)=/g)].length, `a repeated attribute: ${t}`);
+  const ok = ARTICLE_TAGS[name].some(allowed => Object.keys(allowed).length === Object.keys(got).length
+    && Object.entries(got).every(([k, v]) => Object.hasOwn(allowed, k) && allowed[k].test(v)));
+  assert.ok(ok, `attributes not allowed on <${name}>: ${t}`);
+}
+/** The article of an HTML page, checked as above; an HTML comment anywhere in it fails too, before any parsing. */
 function articleOf(src) {
-  const a = src.indexOf('<article'), b = src.indexOf('</article>');
-  assert.ok(a >= 0 && b > a, 'the page has one article');
-  const art = src.slice(a, b);
+  const opens = [...src.matchAll(/<\s*article(?=[\s>/])/gi)].length, closes = [...src.matchAll(/<\s*\/\s*article\s*>/gi)].length;
+  assert.ok(opens === 1 && closes === 1, `the page has exactly one <article> and one </article> (found ${opens} and ${closes})`);
+  const a = src.search(/<\s*article(?=[\s>/])/i), b = src.search(/<\s*\/\s*article\s*>/i);
+  assert.ok(a >= 0 && b > a, 'the article closes after it opens');
+  const art = src.slice(a, b) + src.slice(b).match(/^<\s*\/\s*article\s*>/i)[0];
   assert.ok(!art.includes('<!--') && !art.includes('-->'), 'no HTML comment in the article: a commented row would be parsed but not shown');
-  return art;
+  for (const t of art.match(/<[^>]*>/g) ?? []) checkArticleTag(t);
+  assert.doesNotMatch(art.replace(/<[^>]*>/g, ''), /[<>]/, 'no stray angle bracket in the article text');
+  return art.slice(0, art.length - '</article>'.length);
 }
 function tokenize(src) {
   const out = [];
@@ -768,7 +799,7 @@ test('the label reconciliation refuses a label moved between classes, and the ma
   const M = structuredClone(L0);
   M.matchesOracleReal += 1; M.matchesOracleWrong -= 1;               // one wrong oracle match recounted as real
   assert.throws(() => reconcileLabels('primary', M, R.H3primary), /numerator/);
-  for (const [text, want] of [['failed on 38,<span>000</span> subjects', 'failed on 38,'], ['38&ThinSpace;000', '38'], ['38&hairsp;000', '38'], ['2<b>6</b>0', '26'], ['USD 0.<ins>50</ins>.', 'USD 0'], ['USD 0<foo>.50</foo>', 'USD 0'], ['of 4<x-y>1</x-y>0', 'of 41'], ['failed on 38,<wbr>000', 'failed on 38,']]) {
+  for (const [text, want] of [['failed on 38,<span>000</span> subjects', 'failed on 38,'], ['38&ThinSpace;000', '38'], ['38&hairsp;000', '38'], ['2<b>6</b>0', '26'], ['USD 0.<ins>50</ins>.', 'USD 0'], ['USD 0<foo>.50</foo>', 'USD 0'], ['of 4<x-y>1</x-y>0', 'of 41'], ['failed on 38,<wbr>000', 'failed on 38,'], ['USD 0.<p-cost>50</p-cost>.', 'USD 0'], ['of 4<pre-x>1</pre-x>0', 'of 41']]) {
     assert.equal(within(text, want), false, `${JSON.stringify(want)} must not be found in ${JSON.stringify(text)}`);
   }
 });
@@ -781,6 +812,14 @@ test('the grammar refuses every must-fail fixture the reviews named, and reads t
   assert.ok(S0.includes(head) && S0.includes(row));
   const fix = edit => { const t = edit(S0); assert.notEqual(t, S0, 'fixture changes the table'); return note.replace(S0, t); };
   const fixtures = {
+    'row 2b7015c0 item 1: a nested <article></article> before a single-quoted duplicate t-safety table': note.replace(S0, `${S0}<article></article><table id='t-safety'>${S0.slice('<table id="t-safety">'.length).replace('<td>0</td>', '<td>999</td>')}`),
+    'row 2b7015c0 item 3: <p-cost> around digits in the article': note.replace('engine A and B costs are recorded at USD 0.', 'engine A and B costs are recorded at USD 0.<p-cost>50</p-cost>.'),
+    'an <ins> element in the article': note.replace('engine A and B costs are recorded at USD 0.', 'engine A and B costs are recorded at USD 0.<ins>50</ins>.'),
+    'a <wbr> element in the article': note.replace('engine A and B costs are recorded at USD 0.', 'engine A and B costs are recorded at USD 0<wbr>.'),
+    'an <x-y> custom element in the article': note.replace(S0, `<x-y>${S0}</x-y>`),
+    'an unknown attribute on <p>': note.replace('<p id="result">', '<p id="result" data-x="1">'),
+    'a second </article>': note.replace('</article>', '</article></article>'),
+    'an <article> with different spacing and case': note.replace(S0, `${S0}< ARTICLE >`),
     'row 7225c6a5 item 1: a second t-safety table with single-quoted id': note.replace(S0, `${S0}<table id='t-safety'>${S0.slice('<table id="t-safety">'.length).replace('<td>0</td>', '<td>999</td>')}`),
     'a table with its id after another attribute': note.replace(S0, S0.replace('<table id="t-safety">', '<table class="x" id="t-safety">')),
     'an extra table with no id': note.replace(S0, `${S0}<table><tbody><tr><td>999</td></tr></tbody></table>`),
