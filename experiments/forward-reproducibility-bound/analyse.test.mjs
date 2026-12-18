@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { analyse, analyseLab, checkPins, flipOneByte, sha256Hex, tamperCheck, verdictOf, windowDays } from './analyse.mjs';
 // Namespace import for what amendment 02 added, so each test below fails on its own when an export is missing.
 import * as A from './analyse.mjs';
@@ -282,7 +282,7 @@ test('every mode that reads lab records fails on one truncated record, and the w
   });
 });
 
-test('run through a symbolically linked directory, the script still runs its checks: a truncated record fails', () => {
+test('run through a symbolically linked directory or by a file: URL, the script still runs its checks: a truncated record fails', () => {
   const good = JSON.stringify({ runs: [run('2026-12-07T05:00:00Z')] });
   const truncated = JSON.stringify({ runs: [run('2026-12-08T05:00:00Z', { verdict: 'DIFFERENT' })] }).slice(0, -3);
   copiedRecord({ rogue: good, review: good, 'red-build': good, 'measured-blind': truncated }, dir => {
@@ -298,6 +298,10 @@ test('run through a symbolically linked directory, the script still runs its che
       const t = spawnSync('node', [script, '--tamper-check'], { encoding: 'utf8' });
       assert.equal(t.status, 0, t.stderr);
       assert.match(t.stdout, /EXP 028/, 'the tamper control ran and reported');
+      // Started by a file: URL, the entry argument is the URL itself; the script must still run its checks.
+      const u = spawnSync('node', ['--entry-url', pathToFileURL(join(dir, 'analyse.mjs')).href, '--window-snapshot'], { encoding: 'utf8' });
+      assert.equal(u.status, 1, `started by a file: URL the script must still fail on the truncated record: ${u.stdout}${u.stderr}`);
+      assert.match(u.stderr, /measured-blind\/record\.json: not valid JSON/);
     } finally {
       rmSync(links, { recursive: true, force: true });
     }

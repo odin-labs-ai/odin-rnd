@@ -23,7 +23,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadKnown, PATTERNS, scanPaths, scanText, settle } from '../../scripts/leak-gate.mjs';
+import { decoded, loadKnown, PATTERNS, scanPaths, scanText, settle } from '../../scripts/leak-gate.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');
@@ -93,14 +93,39 @@ export function valueSpans(line, value) {
 /** Whether the span [start, end) lies inside one of `spans`. */
 const inside = (spans, [start, end]) => spans.some(([s, e]) => start >= s && end <= e);
 
+/** The scanner's readings of a text that its patterns run on, by the gate's own decoder: as written, decoded, and
+ * decoded twice. Its other readings remove or space out tags, and plantingProblems refuses a line on which any of
+ * these readings holds a "<", so those readings are these same texts. */
+const READINGS = [text => text, decoded, text => decoded(decoded(text))];
+
+/** Whether every match of `re` in every reading of `line` reads only the declared value: the reading of the line must
+ * be the reading of the text before an occurrence, of the occurrence, and of the text after it, joined (no reference
+ * or escape spans the value's edge), and each match must lie inside the occurrence's own part. A match that reads
+ * any character from outside the value ("127.0.0.1%32" with value "127.0.0.1" decodes to "127.0.0.12") fails. */
+function readsOnlyValue(re, line, spans) {
+  for (const read of READINGS) {
+    const whole = read(line);
+    const parts = [];
+    for (const [s, e] of spans) {
+      const before = read(line.slice(0, s)), value = read(line.slice(s, e));
+      if (before + value + read(line.slice(e)) === whole) parts.push([before.length, before.length + value.length]);
+    }
+    if (matchSpans(re, whole).some(m => !inside(parts, m))) return false;
+  }
+  return true;
+}
+
 /** How each canary is planted: its `line` is one line, holds no NUL (the scanner drops NUL characters, so it would
  * read a different line than the one declared), its declared `value` occurs in that line, and nothing on the line
  * but the declared value can raise its own class: every match of its class's pattern on the line, overlapping ones
  * included, lies inside an occurrence of the value, and so does every hit of its class that the gate's own scanner
  * reports on the line, in any of the scanner's readings (decoded references included); a line on which the
  * scanner reports its class must hold a match of the class's own pattern, inside the value; and every such hit must be
- * one the declared value raises when scanned on its own, at the same place, so no hit reads text outside the value
- * (the scanner reports where a hit starts, not where it ends). Recall credits a hit of the
+ * one the declared value raises when scanned on its own, at the same place; and every match of the class's pattern in
+ * each of the scanner's readings (as written, decoded, decoded twice) must read only the value, so no hit reads text
+ * outside it (the scanner reports where a hit starts, not where it ends). A line with a "<" in any of those readings
+ * is refused: the scanner also reads it with tags removed, and a tag can join it to the next planted line. Recall
+ * credits a hit of the
  * class anywhere on the line, as the pre-registration's metric says, so a value missing from its line would be
  * counted as planted without being there, and an unrelated match elsewhere on the line would earn the credit the
  * declared value did not ("see dir/Users/example and /Users/other" with value /Users/example: the value sits where
@@ -111,6 +136,9 @@ export function plantingProblems(canariesDoc) {
     const [, re] = PATTERNS.find(([k]) => k === cls) ?? [];
     for (const c of list) {
       if (typeof c.line !== 'string' || typeof c.value !== 'string' || !c.value) { problems.push(`${c.id}: value and line must both be non-empty text`); continue; }
+      // A tag can span a line break, and the scanner reads a tag as nothing or as a space, which can join a line to its
+      // neighbour in the planted file; no "<" in any reading means no tag in any reading.
+      if (READINGS.some(read => read(c.line).includes('<'))) problems.push(`${c.id}: line holds a "<" in one of the scanner's readings, which it also reads with tags removed`);
       if (c.line.includes('\n')) problems.push(`${c.id}: line is not single-line`);
       if (c.line.includes('\0')) problems.push(`${c.id}: line holds a NUL character, which the scanner drops`);
       const spans = valueSpans(c.line, c.value);
@@ -127,8 +155,12 @@ export function plantingProblems(canariesDoc) {
       // The scanner names a hit by its first character only, so a decoded match that starts inside the value can still
       // read text past it ("127.0.0.1 &localhost%3A1" with value "127.0.0.1 &": the hit at "&" is "localhost:1").
       // So every hit of the class on the line must be one the declared value raises on its own, scanned by itself, at
-      // the same place: a hit whose source runs outside the value is then refused, whichever offset it maps to.
+      // the same place. That alone does not stop a hit that starts where the value's own does and reads past its end;
+      // readsOnlyValue does.
       else if (scanned.some(h => !alone.has(h.at))) problems.push(`${c.id}: the scanner reports ${cls} on the line where the declared value, scanned on its own, raises none: the hit reads text outside the value`);
+      // The scanner reports where a hit starts, not where it ends, so a match can share a start with the value's own
+      // and still read past the value's end: every match in every reading must read the value alone.
+      else if (!readsOnlyValue(re, c.line, spans)) problems.push(`${c.id}: a ${cls} match in one of the scanner's readings of the line reads text outside the declared value`);
     }
   }
   return problems;
@@ -316,11 +348,13 @@ function main(argv) {
 
 /** Whether `argv1` names this script: both paths compared after resolving symbolic links, as Node itself resolves the
  * entry script, so a run through a linked directory still runs main() instead of exiting 0 having checked nothing.
- * A path that cannot be resolved is compared as written. */
+ * An entry given as a file: URL is read as the path it names. A path that cannot be resolved is compared as written. */
 export function isEntry(argv1, self = fileURLToPath(import.meta.url)) {
   if (!argv1) return false;
   const real = p => { try { return realpathSync(p); } catch { return p; } };
-  return real(self) === real(resolve(argv1));
+  let given;
+  try { given = argv1.startsWith('file:') ? fileURLToPath(new URL(argv1)) : resolve(argv1); } catch { given = resolve(argv1); }
+  return real(self) === real(given);
 }
 
 if (isEntry(process.argv[1])) process.exit(main(process.argv.slice(2)));

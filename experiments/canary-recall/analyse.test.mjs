@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLASSES, checkPins, classify, markdownTable, measureRecall, noSecret, selfValidate, sha256Hex } from './analyse.mjs';
 // Namespace import for what amendment 01 added, so each test below fails on its own when an export is missing.
 import * as A from './analyse.mjs';
@@ -139,6 +139,23 @@ test('the planting check refuses a decoded hit that starts inside the value but 
   assert.throws(() => measureRecall(doc), /x: the scanner reports loopback on the line where the declared value/);
 });
 
+test('the planting check refuses a decoded match that starts where the value does and reads past its end', () => {
+  // "%32" decodes to "2", so the decoded reading holds 127.0.0.12. Its hit starts at the value's own start, where the
+  // value alone raises the same hit, so only reading the match itself shows it reads a character outside the value.
+  for (const [cls, value, line] of [['loopback', '127.0.0.1', '127.0.0.1%32'], ['home-path', '/Users/a', '/Users/a%62']]) {
+    const doc = { classes: { [cls]: [{ id: 'x', class: cls, value, line }] } };
+    assert.deepEqual(A.plantingProblems(doc), [`x: a ${cls} match in one of the scanner's readings of the line reads text outside the declared value`]);
+    assert.throws(() => measureRecall(doc), /reads text outside the declared value/);
+  }
+});
+
+test('the planting check refuses a "<" in any reading: a tag can join a planted line to the next one', () => {
+  for (const line of ['127.0.0.1<b>2', '127.0.0.1 &lt;b']) {
+    const doc = { classes: { loopback: [{ id: 'x', class: 'loopback', value: '127.0.0.1', line }] } };
+    assert.ok(A.plantingProblems(doc).includes('x: line holds a "<" in one of the scanner\'s readings, which it also reads with tags removed'), line);
+  }
+});
+
 test('the planting check finds an own-class match that overlaps the declared value and runs past it', () => {
   // A global scan matches 127.0.0.127 and then resumes after it, so it never sees 127.0.0.1 starting inside the value.
   const doc = { classes: { loopback: [{ id: 'x', class: 'loopback', value: '127.0.0.127', line: '127.0.0.127.0.0.1' }] } };
@@ -262,7 +279,7 @@ test('the committed pins hold (preregistration, canaries, amendment 01 and the s
 // dedicated workflow (.github/workflows/exp-027-canary-recall.yml), which runs as its own PR check with its own
 // timeout, not nested inside this fast unit-test file. This file deliberately stops at the pure-function level.
 
-test('run through a symbolically linked directory, the script still runs its checks: a broken pin fails', () => {
+test('run through a symbolically linked directory or by a file: URL, the script still runs its checks: a broken pin fails', () => {
   // A throwaway copy of this record and the scanner it imports, with one pin broken, reached through a linked directory.
   const root = mkdtempSync(join(tmpdir(), 'exp-027-copy-'));
   try {
@@ -275,6 +292,10 @@ test('run through a symbolically linked directory, the script still runs its che
     const r = spawnSync('node', [join(root, 'linked', 'experiments', 'canary-recall', 'analyse.mjs'), '--check'], { encoding: 'utf8' });
     assert.equal(r.status, 1, `through a link the script must still check its pins: ${r.stdout}${r.stderr}`);
     assert.match(r.stderr, /EXP 027: .*canaries\.json .*no longer matches its own pin/);
+    // Started by a file: URL, the entry argument is the URL itself; the script must still run its checks.
+    const u = spawnSync('node', ['--entry-url', pathToFileURL(join(repo, 'experiments', 'canary-recall', 'analyse.mjs')).href, '--check'], { encoding: 'utf8' });
+    assert.equal(u.status, 1, `started by a file: URL the script must still check its pins: ${u.stdout}${u.stderr}`);
+    assert.match(u.stderr, /EXP 027: .*canaries\.json .*no longer matches its own pin/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
