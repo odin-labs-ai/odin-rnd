@@ -20,14 +20,17 @@ const TOKEN = /[A-Za-z0-9_./-]/;
 // plain(x): an approximation of the text a reader sees (not an HTML renderer): HTML entities decoded, and no-break or thin spaces kept as one digit-group mark
 // (U+202F) so "38&#8239;000" or "38&nbsp;000" still reads as one number; other whitespace runs become one space.
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', thinsp: '\u2009' };
-// Inline tags are removed first ("38,<span>000</span>" reads "38,000"), other tags become a space, and an entity not in NAMED becomes a digit-group mark,
-// so an unknown spacing entity can never separate a number from its continuation.
+// Tags: a tag from the fixed list of block-level and table tags becomes a space (a browser breaks text there); every
+// other tag, known or not, is removed with nothing in its place, so text separated only by tags is joined
+// ("38,<span>000</span>" and "0.<ins>50</ins>" read as one number). An entity not in NAMED becomes a digit-group mark, so
+// an unknown spacing entity can never separate a number from its continuation.
+const BLOCK_TAG = /<\/?(?:address|article|aside|blockquote|br|caption|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|section|table|tbody|td|tfoot|th|thead|tr|ul)\b[^>]*>/gi;
 /** The USD amounts of a page, read after its entities are decoded and its tags removed (plain), as complete numeric tokens. */
 function usdAmounts(src) { return [...plain(src).matchAll(/USD\s(\d[\d,\u202f]*(?:\.\d+)?)/g)].map(m => m[1]); }
 function plain(x) {
   return String(x)
-    .replace(/<\/?(?:a|abbr|b|code|em|i|mark|q|s|small|span|strong|sub|sup|u)\b[^>]*>/gi, '')
-    .replace(/<[^>]*>/g, ' ')
+    .replace(BLOCK_TAG, ' ')
+    .replace(/<[^>]*>/g, '')
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
     .replace(/&([a-z]+);/gi, (m, n) => NAMED[n.toLowerCase()] ?? '\u202f')
@@ -408,14 +411,7 @@ test('review 3: invariance is claimed for the primary verdicts only, execution o
   for (const e of results.corrections.entries) assert.match(e.date, /^2026-12-1[78]$/);
   const L = add.h3ResolvedLabels;
   // numerators from the label counts: real = REAL-OTHER (counted as real) + the MATCHES-ORACLE items that map to real
-  for (const [key, block] of [['primary', R.H3primary], ['allItemsSensitivity', R.H3allItemsSensitivity]]) {
-    const l = L[key], num = b => Number(b.precisionRaw.split('/')[0]), den = b => Number(b.precisionRaw.split('/')[1]);
-    assert.equal(l.matchesOracleReal + l.matchesOracleWrong, l['label:MATCHES-ORACLE'], `${key}: every MATCHES-ORACLE item maps to real or wrong`);
-    assert.equal(num(block['as-real']), l['label:REAL-OTHER'] + l.matchesOracleReal, `${key}: as-real numerator`);
-    assert.equal(num(block.excluded), l.matchesOracleReal, `${key}: left-out numerator`);
-    assert.equal(den(block.excluded), l.matchesOracleReal + l.matchesOracleWrong + l['label:WRONG'], `${key}: left-out denominator`);
-    assert.equal(den(block['as-real']), l['label:REAL-OTHER'] + l['label:MATCHES-ORACLE'] + l['label:WRONG'], `${key}: as-real denominator`);
-  }
+  for (const [key, block] of [['primary', R.H3primary], ['allItemsSensitivity', R.H3allItemsSensitivity]]) reconcileLabels(key, L[key], block);
   for (const [key, block, raw] of [['primary', R.H3primary, 'resolvedRawItems'], ['allItemsSensitivity', R.H3allItemsSensitivity, 'resolvedRawItems']]) {
     const l = L[key];
     assert.equal(l.resolved, block['as-real'][raw]);
@@ -608,8 +604,17 @@ function textRun(id, t) {
   return plain(t.text).trim();
 }
 /** The table with this id, parsed by the grammar above: { cols: [header...], rows: { rowKey: { colHeader: text } } }. */
+const TABLE_IDS = ['t-finder', 't-lofo', 't-h2', 't-h3-components', 't-h3-components-all', 't-h3', 't-spend', 't-safety', 't-gate-rows', 't-gate-checks', 't-amendments', 't-sensitivity'];
+/** Every <table ...> tag in the article, however written, must be exactly <table id="ID"> for a results-table id, and each
+ * id must appear exactly once; any other table, quoting, attribute or duplicate fails. */
+function checkTableTags(art) {
+  const tags = [...art.matchAll(/<table\b[^>]*>/gi)].map(m => m[0]);
+  for (const t of tags) assert.match(t, /^<table id="[a-z0-9-]+">$/, `a table tag written otherwise: ${t}`);
+  assert.deepEqual(tags.map(t => /id="([^"]+)"/.exec(t)[1]), TABLE_IDS, 'exactly the results tables, each once, in order');
+}
 function table(id, src = note) {
   const art = articleOf(src);
+  checkTableTags(art);
   const open = `<table id="${id}">`;
   const at = art.indexOf(open);
   assert.ok(at >= 0 && art.indexOf(open, at + 1) < 0, `the note has exactly one table with id ${id}`);
@@ -652,6 +657,16 @@ function table(id, src = note) {
   return { cols, rows };
 }
 const fmt = n => n.toLocaleString('en-US');
+
+/** Throws unless one pool's resolved-label counts reproduce its published precision numerators and denominators. */
+function reconcileLabels(key, l, block) {
+  const num = b => Number(b.precisionRaw.split('/')[0]), den = b => Number(b.precisionRaw.split('/')[1]);
+  assert.equal(l.matchesOracleReal + l.matchesOracleWrong, l['label:MATCHES-ORACLE'], `${key}: every MATCHES-ORACLE item maps to real or wrong`);
+  assert.equal(num(block['as-real']), l['label:REAL-OTHER'] + l.matchesOracleReal, `${key}: as-real numerator`);
+  assert.equal(num(block.excluded), l.matchesOracleReal, `${key}: left-out numerator`);
+  assert.equal(den(block.excluded), l.matchesOracleReal + l.matchesOracleWrong + l['label:WRONG'], `${key}: left-out denominator`);
+  assert.equal(den(block['as-real']), l['label:REAL-OTHER'] + l['label:MATCHES-ORACLE'] + l['label:WRONG'], `${key}: as-real denominator`);
+}
 
 test('the cells the parser reads from each results table\'s plain markup are the record\'s values for their row and column', () => {
   const ids = [...note.matchAll(/<table id="([a-z0-9-]+)">/g)].map(m => m[1]);
@@ -745,10 +760,15 @@ test('the matcher decodes entities and narrow spaces before matching, so these c
 });
 
 test('the label reconciliation refuses a label moved between classes, and the matcher reads through tags and unknown entities', () => {
-  const L = structuredClone(results.postReviewAdditions.h3ResolvedLabels.primary);
+  const L0 = results.postReviewAdditions.h3ResolvedLabels.primary;
+  assert.doesNotThrow(() => reconcileLabels('primary', L0, R.H3primary));
+  const L = structuredClone(L0);
   L['label:WRONG'] -= 1; L['label:MATCHES-ORACLE'] += 1;           // one WRONG label moved to MATCHES-ORACLE
-  assert.notEqual(L.matchesOracleReal + L.matchesOracleWrong, L['label:MATCHES-ORACLE'], 'the mapping no longer adds up');
-  for (const [text, want] of [['failed on 38,<span>000</span> subjects', 'failed on 38,'], ['38&ThinSpace;000', '38'], ['38&hairsp;000', '38'], ['2<b>6</b>0', '26']]) {
+  assert.throws(() => reconcileLabels('primary', L, R.H3primary), /every MATCHES-ORACLE item maps to real or wrong/);
+  const M = structuredClone(L0);
+  M.matchesOracleReal += 1; M.matchesOracleWrong -= 1;               // one wrong oracle match recounted as real
+  assert.throws(() => reconcileLabels('primary', M, R.H3primary), /numerator/);
+  for (const [text, want] of [['failed on 38,<span>000</span> subjects', 'failed on 38,'], ['38&ThinSpace;000', '38'], ['38&hairsp;000', '38'], ['2<b>6</b>0', '26'], ['USD 0.<ins>50</ins>.', 'USD 0'], ['USD 0<foo>.50</foo>', 'USD 0'], ['of 4<x-y>1</x-y>0', 'of 41'], ['failed on 38,<wbr>000', 'failed on 38,']]) {
     assert.equal(within(text, want), false, `${JSON.stringify(want)} must not be found in ${JSON.stringify(text)}`);
   }
 });
@@ -761,6 +781,9 @@ test('the grammar refuses every must-fail fixture the reviews named, and reads t
   assert.ok(S0.includes(head) && S0.includes(row));
   const fix = edit => { const t = edit(S0); assert.notEqual(t, S0, 'fixture changes the table'); return note.replace(S0, t); };
   const fixtures = {
+    'row 7225c6a5 item 1: a second t-safety table with single-quoted id': note.replace(S0, `${S0}<table id='t-safety'>${S0.slice('<table id="t-safety">'.length).replace('<td>0</td>', '<td>999</td>')}`),
+    'a table with its id after another attribute': note.replace(S0, S0.replace('<table id="t-safety">', '<table class="x" id="t-safety">')),
+    'an extra table with no id': note.replace(S0, `${S0}<table><tbody><tr><td>999</td></tr></tbody></table>`),
     'row 1fe7780b item 5: an extra <td>Other</td> between the column headers': fix(t => t.replace('<th scope="col">Safety flag</th>', '<th scope="col">Safety flag</th><td>Other</td>')),
     'row 1fe7780b item 6: a body row wrapped in an HTML comment': fix(t => t.replace(row, `<!-- ${row} -->`)),
     'row f0c53e3f item 25: a column header after the header row, inside <thead>': fix(t => t.replace('</tr></thead>', '</tr><th scope="col">Count (thousands)</th></thead>')),
