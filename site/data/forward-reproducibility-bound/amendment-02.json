@@ -23,7 +23,7 @@
     "script": "experiments/forward-reproducibility-bound/analyse.mjs",
     "rebind": {
       "from": "df72d9bc67cfa5ded7639de222709f7ea49603e70433bd3889dba163aa34459d",
-      "to": "5a0f34de9ebdd9bae981009cbdfd6270a2f5c60c2337c9b72382d6a7367e3858"
+      "to": "492687c6678d5d61797ed8ae5c35fe14f55aeb89a76b0cd506ff572cdccc4e9b"
     },
     "changes": [
       {
@@ -36,7 +36,7 @@
       },
       {
         "what": "A run through a linked path still runs the checks",
-        "rule": "The script ran its checks only when the path it was started by, resolved as written, equalled its own resolved file path. Node resolves symbolic links in the entry script's own path, so started through a linked directory the two differed: no check ran and the process exited 0, reporting nothing. Both paths are now compared after resolving symbolic links. An entry given as a URL, as Node's --entry-url starts a script, is parsed as one, so its scheme is read in any case (file:, FILE: and File: alike), and a file: URL is read as the file path it names. Any other entry must be an existing path; one that is neither (another scheme, a file: URL that names no file on this system, or a path that does not exist) fails the run rather than exiting 0 having checked nothing. A run by the repository's own path, as the workflows start it, is unaffected."
+        "rule": "The script ran its checks only when the path it was started by, resolved as written, equalled its own resolved file path. Node resolves symbolic links in the entry script's own path, so started through a linked directory the two differed: no check ran and the process exited 0, reporting nothing. Both paths are now compared after resolving symbolic links. An entry given as a URL, as Node's --entry-url starts a script, is parsed as one, so its scheme is read in any case (file:, FILE: and File: alike), and a file: URL is read as the file path it names. Any other entry must be an existing path; one that is neither (another scheme, a file: URL that names no file on this system, or a path that does not exist) fails the run rather than exiting 0 having checked nothing. The one exception is \"-\", which Node leaves as the entry when a script is read from stdin: it is not a path and such a script is never this one, so importing this script from it runs no check and is not refused. A run by the repository's own path, as the workflows start it, is unaffected."
       },
       {
         "what": "Pins",

@@ -326,6 +326,13 @@ test('isEntry reads a URL scheme in any case and refuses an entry that is neithe
   assert.equal(A.isEntry(join(HERE, 'analyse.test.mjs'), self), false, 'an existing path that is another file (as under the test runner)');
   assert.equal(A.isEntry(pathToFileURL(join(HERE, 'analyse.test.mjs')).href.replace(/^file:/, 'FILE:'), self), false);
   assert.equal(A.isEntry(undefined, self), false, 'no entry at all (an import from a REPL)');
+  assert.equal(A.isEntry('-', self), false, "'-', Node's marker for a script read from stdin, is not this file");
+  // A script read from stdin that imports this module: the import proceeds and runs nothing.
+  const piped = spawnSync(process.execPath, ['--input-type=module', '-', href], {
+    encoding: 'utf8', input: 'const m = await import(process.argv[2]); console.log(typeof m.isEntry);',
+  });
+  assert.equal(piped.status, 0, `a stdin script can import analyse.mjs: ${piped.stdout}${piped.stderr}`);
+  assert.equal(piped.stdout.trim(), 'function');
   for (const entry of [href.replace(/^file:/, 'https:'), href.replace(/^file:/, 'data:'), join(HERE, 'no-such-analyse.mjs')]) {
     assert.throws(() => A.isEntry(entry, self), /is neither a file: URL nor an existing path/, entry);
   }

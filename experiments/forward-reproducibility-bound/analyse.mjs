@@ -227,9 +227,11 @@ function main(argv) {
  * The entry is parsed as a URL first, so its scheme is read in any case (file:, FILE: and File: alike), and a file:
  * URL is read as the path it names; anything else must be an existing path. An entry that is neither (another scheme,
  * a file: URL that names no file on this system, or a path that does not exist) throws, so the run fails rather than
- * exiting 0 having checked nothing. */
+ * exiting 0 having checked nothing. The one exception is '-', the marker Node leaves in argv[1] when the entry script
+ * is read from stdin: it is not a path, and a stdin script is never this file, so it is not the entry and an import
+ * from such a script proceeds. */
 export function isEntry(argv1, self = fileURLToPath(import.meta.url)) {
-  if (!argv1) return false;
+  if (!argv1 || argv1 === '-') return false;
   let url = null;
   try { url = new URL(argv1); } catch { /* not a URL: read as a path below */ }
   let given;
