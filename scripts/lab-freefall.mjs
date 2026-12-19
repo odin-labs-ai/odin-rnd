@@ -93,7 +93,7 @@ export function renderAbout(record) {
 
 export function renderMap(record) {
   const rows = record.tables
-    .map((t) => `<tr><th scope="row">${escape(t.section)}: ${escape(t.heading)}</th><td>${code(t.command)}</td><td>${num(t.n)}</td><td><time datetime="${escape(t.recordedOn)}">${escape(t.recordedOn)}</time></td><td><code>${short(t.publishedIn)}</code></td><td>${t.status === 'candidate' ? 'Re-run on that commit' : 'Not re-runnable'}</td><td>${escape(t.reason.replace(/^Not re-runnable\. /, ''))}</td></tr>`)
+    .map((t) => `<tr><th scope="row">${escape(t.section)}: ${escape(t.heading)}</th><td>${code(t.command)}</td><td>${num(t.n)}</td><td><time datetime="${escape(t.recordedOn)}">${escape(t.recordedOn)}</time></td><td><code>${short(t.publishedIn)}</code></td><td>${t.status === 'candidate' ? 'Re-runnable on that commit' : 'Not re-runnable'}</td><td>${escape(t.reason.replace(/^Not re-runnable\. /, ''))}</td></tr>`)
     .join('\n');
   const n = record.tables.filter((t) => t.status === 'candidate').length;
   return `<p>Every offline speed table on upstream's page at the pin: ${record.tables.length} tables, ${n} re-runnable. Upstream's raw files name their arguments, machine and date but no commit, and they were added in three commits that each carry several steps at once. The commit that added a raw file is therefore only a candidate for the code it was recorded on, and a matching count is consistent with it, not a proof. The <code>find</code> row is the fingerprint: three of upstream's tables print the same command with different <code>find</code> results because the code changed between them.</p>
@@ -121,9 +121,11 @@ function speedTable(r, kind) {
 
 export function renderReruns(record) {
   const out = [];
+  if (!record.tables.some((t) => t.reruns.length)) {
+    out.push('<p><strong>No re-run is recorded yet.</strong> A workflow that runs each table below on its candidate commit, offline, on GitHub-hosted Linux (x86_64 and aarch64), is in review. Its runs will fill this section: for each table, the counts here against upstream\'s, the timings with n and both machines, the command and the window of each run.</p>');
+  }
   for (const t of record.tables.filter((x) => x.status === 'candidate')) {
-    const parts = [`<h3>${escape(t.section)}: ${escape(t.heading)}</h3>`, `<p>${code(t.command)} at <code>${short(t.publishedIn)}</code> (added ${longDate(t.publishedOn)}), n = ${num(t.n)} per ${t.kind === 'replay' ? 'audio' : 'scenario'} on each side. Upstream: ${escape(t.machine)}, recorded ${longDate(t.recordedOn)}.</p>`];
-    if (!t.reruns.length) parts.push('<p>No re-run recorded yet.</p>');
+    const parts = [`<h3>${escape(t.section)}: ${escape(t.heading)}</h3>`, `<p>${code(t.command)} at <code>${short(t.publishedIn)}</code> (added ${longDate(t.publishedOn)}), n = ${num(t.n)} per ${t.kind === 'replay' ? 'audio' : 'scenario'}${t.reruns.length ? ' on each side' : ' upstream'}. Upstream: ${escape(t.machine)}, recorded ${longDate(t.recordedOn)}.</p>`];
     for (const r of t.reruns) {
       parts.push(`<p><strong>${escape(r.verdict)}</strong> on ${machineOf(r)}, run ${windowOf(r)}: ${escape(r.why)}.</p>`);
       parts.push(speedTable(r, t.kind));
