@@ -948,14 +948,17 @@ test('the check command, which the workflow runs on every pull request, refuses 
  * run job (jobRuns: the job's steps, comments dropped), run by bash with `node` stubbed, so nothing is fetched or run.
  * Returns { status, ran }: ran is the runner command the step would start, or null when it starts none.
  */
-function runJobOutcome(wf, check) {
+function runJob(wf, check, ref = 'refs/heads/main') {
   const step = (jobRuns(wf, 'run') ?? []).find(r => r.includes('claim-check-run.mjs --reproduce'));
   assert.ok(step, 'the run job has a --reproduce step');
   const r = spawnSync('bash', ['-c', `node() { printf 'RAN %s\\n' "$*"; }\n${step}`], {
-    encoding: 'utf8', env: { PATH: process.env.PATH, CHECK: check, RUNNER_TEMP: '/nonexistent', GITHUB_RUN_ID: '7', GITHUB_RUN_ATTEMPT: '1' },
+    encoding: 'utf8', env: { PATH: process.env.PATH, CHECK: check, GITHUB_REF: ref, RUNNER_TEMP: '/nonexistent', GITHUB_RUN_ID: '7', GITHUB_RUN_ATTEMPT: '1' },
   });
-  return { status: r.status, ran: /^RAN (.*)$/m.exec(r.stdout)?.[1] ?? null };
+  return { status: r.status, ran: /^RAN (.*)$/m.exec(r.stdout)?.[1] ?? null, stderr: r.stderr.trim(), step };
 }
+function runJobOutcome(wf, check) { const { status, ran } = runJob(wf, check); return { status, ran }; }
+/** The header comment of the workflow, as one line of words (so a re-wrap does not move what it says). */
+const headerWords = wf => wf.split('\n').filter(l => l.startsWith('#')).map(l => l.replace(/^#\s*/, '')).join(' ').replace(/\s+/g, ' ');
 
 test('the run job makes counted runs of real checks only: a dispatch of the fixture slug, or of no slug, starts nothing', () => {
   const wf = readFileSync('.github/workflows/claim-check.yml', 'utf8');
@@ -968,8 +971,7 @@ test('the run job makes counted runs of real checks only: a dispatch of the fixt
   const open = wf.replace(/^ +fixture-stub\) .*\n/m, '');
   assert.notEqual(open, wf);
   assert.match(runJobOutcome(open, 'fixture-stub').ran ?? '', /--reproduce fixture-stub/);
-  const header = wf.split('\n').filter(l => l.startsWith('#')).join('\n');
-  assert.match(header, /The counted run of one real check, or a repeat of it: the fixture slug is\n#\s+refused here/, 'the header says so');
+  assert.match(headerWords(wf), /The counted run of one real check, or a repeat of it: the fixture slug is refused here/, 'the header says so');
 });
 
 /**
@@ -1000,4 +1002,75 @@ test('the image the workflow pulls is the one every pre-registration pins: each 
   assert.match(pinnedImageProblems(wf.replace(`        run: ${pull}\n`, `        run: ${pull}\n      - name: again\n        run: docker pull node:22\n`), proofs)[0], /pulls 2 images, not one/);
   // The header says what this test checks.
   assert.match(wf, /# The job names its runner literally \(docs\/lab-bar\.md: no matrix expression in runs-on\)\. The image the pins job pulls\n# by digest is the one every pre-registration pins, each experiments\/\*\/proof\.json and the fixture's\n# \(scripts\/claim-check\.test\.mjs checks every one\)\./);
+});
+
+const REF_CHECK = `[ "$GITHUB_REF" = refs/heads/main ] || { echo 'the counted run is made from refs/heads/main only' >&2; exit 2; }`;
+
+/**
+ * Why the run job's step does not make its counted run from refs/heads/main only, case-exactly (empty when it does):
+ * the job's expression `if:` compares without case, so the step's first command after `set -euo pipefail` is the exact
+ * shell test REF_CHECK; and, run with node stubbed, the step starts nothing for a ref that differs from refs/heads/main
+ * in any way, saying why before it looks at the slug.
+ */
+function mainRefProblems(wf) {
+  const problems = [];
+  const { step } = runJob(wf, 'jsonrepair-fixes');
+  const lines = step.split('\n');
+  if (lines[0] !== 'set -euo pipefail' || lines[1] !== REF_CHECK) problems.push(`the step does not open with the case-exact ref test: ${JSON.stringify(lines.slice(0, 2))}`);
+  for (const ref of ['refs/heads/Main', 'refs/heads/MAIN', 'refs/heads/main-x', 'refs/heads/main/x', 'refs/heads/mainx', 'refs/tags/main', 'refs/pull/1/merge', '']) {
+    const out = runJob(wf, 'jsonrepair-fixes', ref);
+    if (out.status !== 2 || out.ran !== null || !/made from refs\/heads\/main only/.test(out.stderr)) problems.push(`ref ${JSON.stringify(ref)}: ${JSON.stringify({ status: out.status, ran: out.ran })}`);
+    const first = runJob(wf, 'not a slug', ref);
+    if (first.stderr !== 'the counted run is made from refs/heads/main only') problems.push(`ref ${JSON.stringify(ref)} with a bad slug: the ref is not checked first (${JSON.stringify(first.stderr)})`);
+  }
+  const ok = runJob(wf, 'jsonrepair-fixes', 'refs/heads/main');
+  if (ok.status !== 0 || !/^scripts\/claim-check-run\.mjs --reproduce jsonrepair-fixes /.test(ok.ran ?? '')) problems.push('refs/heads/main does not make the run');
+  return problems;
+}
+
+test('the counted run is made from refs/heads/main only, case-exactly: the expression if: and a shell test in the step', () => {
+  const wf = readFileSync('.github/workflows/claim-check.yml', 'utf8');
+  assert.deepEqual(mainRefProblems(wf), []);
+  assert.deepEqual(workflowGateProblems(wf), [], 'the expression if: stays as well');
+  const line = `          ${REF_CHECK}\n`;
+  assert.equal(wf.split(line).length, 2, 'the test is in the workflow once');
+  const negatives = [
+    ['the line removed', s => s.replace(line, '')],
+    ['= widened to a glob', s => s.replace(line, `          [[ "$GITHUB_REF" == refs/heads/[Mm]ain* ]] || { echo 'the counted run is made from refs/heads/main only' >&2; exit 2; }\n`)],
+    ['moved after the case', s => s.replace(line, '').replace('          esac\n', `          esac\n${line}`)],
+  ];
+  for (const [what, change] of negatives) {
+    const changed = change(wf);
+    assert.notEqual(changed, wf, what);
+    assert.ok(mainRefProblems(changed).length > 0, what);
+  }
+  assert.match(headerWords(wf), /run: workflow_dispatch from main only: the job's if \(a GitHub expression, which compares without case\) and then, first in its step, a case-exact shell test that GITHUB_REF is refs\/heads\/main\./, 'the header says how');
+});
+
+test('the header\'s privilege claims hold: no repository secret, a read-only token not persisted, no commit, packages fetched and never run', () => {
+  const wf = readFileSync('.github/workflows/claim-check.yml', 'utf8');
+  const code = wf.split('\n').filter(l => !/^\s*#/.test(l)).join('\n');
+  assert.doesNotMatch(code, /\bsecrets\./, 'no repository secret is read');
+  assert.match(code, /^permissions: \{\}$/m, 'nothing at workflow level');
+  for (const job of ['pins', 'run']) {
+    const lines = code.split('\n'), start = lines.indexOf(`  ${job}:`), end = lines.findIndex((l, i) => i > start && /^ {2}\S/.test(l));
+    const body = lines.slice(start + 1, end < 0 ? lines.length : end).join('\n');
+    assert.match(body, /\n {4}permissions:\n {6}contents: read\n {4}\S/, `${job}: contents: read and nothing else`);
+    const checkouts = body.split('actions/checkout@').length - 1;
+    assert.equal(checkouts, 1, `${job}: one checkout`);
+    assert.match(body, /actions\/checkout@[0-9a-f]{40} # v4\n {8}with:\n {10}persist-credentials: false/, `${job}: the checkout does not persist the token`);
+  }
+  for (const r of [...jobRuns(wf, 'pins'), ...jobRuns(wf, 'run')]) assert.doesNotMatch(r, /\bgit\s+(?:commit|push|tag)\b|gh\s+pr\b/, 'no step commits, pushes or opens a pull request');
+  // The pins job fetches each real check's package and never runs it: --verify-tool imports nothing from the package
+  // and starts no case, and npm pack runs no lifecycle script.
+  const verify = readFileSync('scripts/claim-check-run.mjs', 'utf8').split("if (flag('verify-tool'))")[1].split("} else if (flag('reproduce'))")[0];
+  assert.doesNotMatch(verify, /runCheck\(|import\(|reproduce\(|spawnSync\(|'node'/, '--verify-tool runs nothing from the package');
+  assert.match(readFileSync('scripts/claim-check.mjs', 'utf8'), /'npm', \['pack', [^\]]*'--ignore-scripts'\]/, 'npm pack with --ignore-scripts');
+  assert.match(headerWords(wf), /Two jobs, both on a GitHub-hosted ubuntu-latest runner\. Neither reads a repository secret; the automatic token is read-only \(contents: read\) and checkout does not persist it\./);
+  // "The record step does nothing until an experiments/*/record.json exists": nullglob, and the command only for a
+  // non-empty list. "The fixture record is kept ... when it exists" / "the job fails if it is missing": the upload modes.
+  const record = jobRuns(wf, 'pins').find(r => r.includes('claim-check.mjs record'));
+  assert.equal(record, ['set -euo pipefail', 'shopt -s nullglob', 'records=(experiments/*/record.json)', 'if [ "${#records[@]}" -gt 0 ]; then', 'node scripts/claim-check.mjs record "${records[@]}"', 'fi'].join('\n'));
+  assert.match(code, /name: claim-check-fixture-record\n {10}if-no-files-found: ignore\n/);
+  assert.match(code, /name: claim-check-record\n {10}if-no-files-found: error\n/);
 });

@@ -1,4 +1,5 @@
-# Claim checks (docs/claim-checks.md). Two jobs, both on a GitHub-hosted ubuntu-latest runner, neither with a secret.
+# Claim checks (docs/claim-checks.md). Two jobs, both on a GitHub-hosted ubuntu-latest runner. Neither reads a
+# repository secret; the automatic token is read-only (contents: read) and checkout does not persist it.
 #
 #   pins: on a pull request (and on any dispatch). NO counted run. Every pre-registration must hold its schema, its pin
 #         and its frozen corpus, and every folder under site/claim-checks/ must belong to a check with a committed
@@ -15,14 +16,15 @@
 #         image is pulled by digest. Then the kit's own fixture (an authored stub, never a real tool) runs end to end in
 #         that image (docker run --network none), so the container path is proven before any counted run. The fixture
 #         record is kept as an artifact when it exists.
-#   run:  workflow_dispatch from main only. The counted run of one real check, or a repeat of it: the fixture slug is
-#         refused here (the fixture runs only in pins). A check is merged before it runs: the merge is the freeze. On
-#         the runner host, with the network, the run fetches the pinned package again with npm pack (and checks its
-#         registry integrity and file pin), and docker pulls the pinned image if the host does not hold it; only the
-#         cases themselves run without network, in that image (docker run --network none). The record names this
-#         workflow run's id and attempt, so a repeat through the same workflow is told apart from the counted run. The
-#         record is kept as an artifact, and the job fails if it is missing. This workflow does not commit it:
-#         committing it, in its own pull request, is a separate step.
+#   run:  workflow_dispatch from main only: the job's if (a GitHub expression, which compares without case) and then,
+#         first in its step, a case-exact shell test that GITHUB_REF is refs/heads/main. The counted run of one real
+#         check, or a repeat of it: the fixture slug is refused here (the fixture runs only in pins). A check is merged
+#         before it runs: the merge is the freeze. On the runner host, with the network, the run fetches the pinned
+#         package again with npm pack (and checks its registry integrity and file pin), and docker pulls the pinned
+#         image if the host does not hold it; only the cases themselves run without network, in that image (docker run
+#         --network none). The record names this workflow run's id and attempt, so a repeat through the same workflow is
+#         told apart from the counted run. The record is kept as an artifact, and the job fails if it is missing. This
+#         workflow does not commit it: committing it, in its own pull request, is a separate step.
 #
 # The job names its runner literally (docs/lab-bar.md: no matrix expression in runs-on). The image the pins job pulls
 # by digest is the one every pre-registration pins, each experiments/*/proof.json and the fixture's
@@ -134,6 +136,7 @@ jobs:
           CHECK: ${{ inputs.check }}
         run: |
           set -euo pipefail
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo 'the counted run is made from refs/heads/main only' >&2; exit 2; }
           case "$CHECK" in
             ''|*[!a-z0-9-]*) echo 'not a check slug' >&2; exit 2 ;;
             fixture-stub) echo 'the fixture is never a counted run: it runs in the pins job' >&2; exit 2 ;;
