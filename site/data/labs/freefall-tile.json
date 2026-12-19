@@ -1,0 +1,25 @@
+{
+ "format": "odin-lab-tile",
+ "version": 1,
+ "kind": "results",
+ "label": "Lab 15",
+ "title": "Freefall's speed tables, re-run like for like",
+ "question": "Do Freefall's published speed tables come out the same when an outsider re-runs them on the code they were recorded on, and does its planner table add up from its own scored runs?",
+ "how": "Each speed table is re-run only on the public commit that holds its code, offline, in a pinned container on GitHub-hosted Linux; counts decide, timings are shown. The planner table is recounted from the published runs. Tables no public commit holds are listed with the reason.",
+ "experiment": "freefall",
+ "status": "Public inputs · record checksum published",
+ "record": {
+  "href": "data/labs/freefall/results.json",
+  "pin": "data/labs/freefall/results.sha256"
+ },
+ "links": [
+  {
+   "label": "The re-runs, the recount and their limits",
+   "href": "labs/freefall/index.html"
+  },
+  {
+   "label": "The full record, with a published checksum",
+   "href": "data/labs/freefall/results.json"
+  }
+ ]
+}
