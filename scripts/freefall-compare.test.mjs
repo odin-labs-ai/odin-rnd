@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REPLAY_AUDIOS, compareRun, effectiveArgs, manifestProblems, offlineCheckPasses, percentile, rawProblems } from './freefall-compare.mjs';
 import { OFFLINE_CHECK, benchArgv, loadMap, runsOf } from './freefall-rerun.mjs';
-import { IMAGE, addedIn, archiveCommit, attributesFiles, gitEnv, upstreamFile, verifyExport } from './freefall-upstream.mjs';
+import { IMAGE, addedIn, archiveCommit, attributesFiles, configValue, gitEnv, upstreamFile, verifyExport } from './freefall-upstream.mjs';
 
 const map = loadMap();
 const entryOf = (id) => map.tables.find((t) => t.id === id);
@@ -362,6 +362,33 @@ test('finding 8: a file planted in the export directory is refused', () => withT
 test('finding 8: a changed byte in an exported file is refused', () => withTinyRepo((repo, head) => {
   assert.throws(() => exportTo(repo, head, (d) => writeFileSync(join(d, 'dir', 'b.txt'), 'c\n')), /dir\/b\.txt differs from the commit's blob/);
 }));
+test('finding 8: an empty directory planted in the export is refused', () => withTinyRepo((repo, head) => {
+  assert.throws(() => exportTo(repo, head, (d) => mkdirSync(join(d, 'empty'))), /empty\/ is an empty directory/);
+}));
+test('finding 8: attributesFiles reports a worktree-scoped core.attributesFile', () => withTinyRepo((repo, head) => {
+  const attrs = join(repo, '.git', 'wt-attrs');
+  writeFileSync(attrs, '*.txt export-ignore\n');
+  git(repo, 'config', 'extensions.worktreeConfig', 'true');
+  git(repo, 'config', '--worktree', 'core.attributesFile', attrs);
+  assert.deepEqual(attributesFiles(repo, head), [`core.attributesFile=${attrs}`]);
+}));
+test('finding 8: a failing lookup throws instead of reporting no attributes file', () => withTinyRepo((repo, head) => {
+  const notRepo = mkdtempSync(join(tmpdir(), 'freefall-not-a-repo-'));
+  try {
+    assert.throws(() => attributesFiles(notRepo, head));
+  } finally {
+    rmSync(notRepo, { recursive: true, force: true });
+  }
+  git(repo, 'config', 'extensions.worktreeConfig', 'true');
+  writeFileSync(join(repo, '.git', 'config.worktree'), '[[[ not a config\n');
+  assert.throws(() => attributesFiles(repo, head));
+}));
+test('finding 8: a config lookup that fails is never read as "not set"', () => {
+  assert.equal(configValue({ status: 0, stdout: '/x/attrs\n' }, 'k'), '/x/attrs');
+  assert.equal(configValue({ status: 1, stdout: '' }, 'k'), null);
+  assert.throws(() => configValue({ status: 3, stdout: '', stderr: 'bad config line 1' }, 'k'), /exit 3\): bad config line 1/);
+  assert.throws(() => configValue({ status: null, stdout: '', stderr: '' }, 'k'), /failed/);
+});
 test('finding 8: a lost executable bit is refused', () => withTinyRepo((repo, head) => {
   assert.throws(() => exportTo(repo, head, (d) => chmodSync(join(d, 'run.sh'), 0o644)), /run\.sh has the wrong executable bit/);
 }));

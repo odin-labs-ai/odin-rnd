@@ -110,7 +110,11 @@ export function verifyExport(clone, commit, dir) {
     for (const name of readdirSync(join(dir, rel)).sort()) {
       const path = rel ? `${rel}/${name}` : name;
       const st = lstatSync(join(dir, path));
-      if (st.isDirectory()) walk(path);
+      if (st.isDirectory()) {
+        // A git tree holds no empty directory, so one in the export is not the commit's.
+        if (!readdirSync(join(dir, path)).length) throw new Error(`export of ${commit}: ${path}/ is an empty directory the commit's tree does not have`);
+        walk(path);
+      }
       else found.set(path, st);
     }
   })('');
@@ -131,6 +135,14 @@ export function verifyExport(clone, commit, dir) {
   return { entries: expected.size, tree };
 }
 
+/** A `git config --get` result: exit 0 is the value, exit 1 is "not set" (null), any other exit throws with git's
+ *  message, so a failed lookup is never read as "not set". */
+export function configValue(result, key) {
+  if (result.status === 0) return result.stdout.trim();
+  if (result.status === 1) return null;
+  throw new Error(`git config --get ${key} failed (exit ${result.status}): ${(result.stderr || '').trim()}`);
+}
+
 /** Every attributes file that could change what `git archive` exports at `commit` under the environment above: any
  *  .gitattributes in its tree, the clone's own info/attributes, and a core.attributesFile set in the clone's config.
  *  (The system and global files are switched off for every call.) Empty when there is none. */
@@ -138,10 +150,14 @@ export function attributesFiles(clone, commit) {
   checkCommit(clone, commit);
   const tree = execFileSync('git', ['-C', clone, 'ls-tree', '-r', '--name-only', commit], { encoding: 'utf8', maxBuffer: 1 << 28 }).split('\n');
   const found = tree.filter((f) => /(^|\/)\.gitattributes$/.test(f));
-  const info = execFileSync('git', ['-C', clone, 'rev-parse', '--git-path', 'info/attributes'], { encoding: 'utf8' }).trim();
+  const gitPath = spawnSync('git', ['-C', clone, 'rev-parse', '--git-path', 'info/attributes'], { encoding: 'utf8' });
+  if (gitPath.status !== 0) throw new Error(`git rev-parse --git-path info/attributes failed: ${(gitPath.stderr || '').trim()}`);
+  const info = gitPath.stdout.trim();
   const infoPath = isAbsolute(info) ? info : join(clone, info);
   if (existsSync(infoPath) && readFileSync(infoPath, 'utf8').trim()) found.push(infoPath);
-  const configured = spawnSync('git', ['-C', clone, 'config', '--local', '--get', 'core.attributesFile'], { encoding: 'utf8' }).stdout.trim();
-  if (configured) found.push(`core.attributesFile=${configured}`);
+  // The EFFECTIVE value, every enabled scope (under the allowlisted environment: local and worktree; system and global
+  // are empty). Exit 0 = set, 1 = not set, anything else = a failed lookup, which throws rather than reading as unset.
+  const configured = configValue(spawnSync('git', ['-C', clone, 'config', '--get', 'core.attributesFile'], { encoding: 'utf8' }), 'core.attributesFile');
+  if (configured !== null) found.push(`core.attributesFile=${configured}`);
   return found;
 }
