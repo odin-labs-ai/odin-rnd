@@ -125,6 +125,7 @@ function main(argv) {
   if (workflowRun && !/^https:\/\/github\.com\/odin-labs-ai\/odin-rnd\/actions\/runs\/\d+$/.test(workflowRun)) throw new Error('--workflow-run: a run of this repository');
   const r = argv.indexOf('--read-on');
   const readOn = r >= 0 ? argv[r + 1] : new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(readOn ?? '')) throw new Error('--read-on: a date, YYYY-MM-DD');
   const u = argv.indexOf('--upstream');
   const clone = upstreamClone(u >= 0 ? argv[u + 1] : undefined);
   // One line per top-level field: the record stays small enough to review as a diff.

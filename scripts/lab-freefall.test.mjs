@@ -40,31 +40,75 @@ test('a record whose bytes are not the pinned ones is refused', { skip: !present
   rmSync(root, { recursive: true, force: true });
 });
 
-test('a speed re-run called DIFFERENT, or compared on another commit, is refused', { skip: !present && 'no record yet' }, () => {
-  const r = record();
-  const t = r.tables.find((x) => x.reruns.length);
-  if (!t) return;
-  t.reruns[0].verdict = 'DIFFERENT';
-  assert.ok(freefallProblems(r).some((p) => /SAME or UNRESOLVED/.test(p)));
-  const r2 = record();
-  const t2 = r2.tables.find((x) => x.reruns.length);
-  t2.reruns[0].upstreamCommit = r2.upstream.pinnedCommit;
-  assert.ok(freefallProblems(r2).some((p) => /another commit/.test(p)));
+// A re-run in the record's shape, for a candidate table: counts as [here, upstream].
+const rerun = (t, verdict, counted = { success: [20, 20], plannerCalls: [20, 20] }) => ({ id: t.id, table: t.id, upstreamCommit: t.publishedIn, verdict, why: 'x', window: { start: '2026-12-19T00:00:00Z', end: '2026-12-19T00:10:00Z' }, ourMachine: 'GitHub-hosted ubuntu-latest (x86_64)', scenarios: [{ scenario: 'find', n: [20, 20], counted, measured: {} }] });
+const RUN = 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/1';
+const candidate = (r) => r.tables.find((x) => x.status === 'candidate');
+
+test('a re-run is refused when called DIFFERENT, on another commit, with a verdict its counts do not give, or with no workflow run', { skip: !present && 'no record yet' }, () => {
+  const ok = record();
+  candidate(ok).reruns = [rerun(candidate(ok), 'SAME')];
+  ok.workflowRun = RUN;
+  assert.deepEqual(freefallProblems(ok), []);
+  const cases = [
+    [(r) => { candidate(r).reruns = [rerun(candidate(r), 'DIFFERENT')]; }, /SAME or UNRESOLVED/],
+    [(r) => { candidate(r).reruns = [{ ...rerun(candidate(r), 'SAME'), upstreamCommit: r.upstream.pinnedCommit }]; }, /another commit/],
+    [(r) => { candidate(r).reruns = [rerun(candidate(r), 'SAME', { success: [0, 30] })]; }, /does not follow from its counts/],
+    [(r) => { candidate(r).reruns = [rerun(candidate(r), 'UNRESOLVED')]; }, /does not follow from its counts/],
+  ];
+  for (const [mutate, want] of cases) {
+    const r = record();
+    r.workflowRun = RUN;
+    mutate(r);
+    assert.ok(freefallProblems(r).some((p) => want.test(p)), String(want));
+  }
+  const noRun = record();
+  candidate(noRun).reruns = [rerun(candidate(noRun), 'SAME')];
+  assert.ok(freefallProblems(noRun).some((p) => /workflowRun/.test(p)));
 });
 
-test("a verdict on today's code, a compared table not re-runnable, or a money field is refused", { skip: !present && 'no record yet' }, () => {
+test("a verdict on today's code, a today's run off the pin, or a compared table not re-runnable is refused", { skip: !present && 'no record yet' }, () => {
+  const today = (r, extra) => ({ id: 'today-default', upstreamCommit: r.upstream.pinnedCommit, command: '.venv/bin/python scripts/bench_speed.py', n: 30, verdict: null, label: "today's code", why: 'x', window: { start: '2026-12-19T00:00:00Z', end: '2026-12-19T00:10:00Z' }, ourMachine: 'm', summary: {}, ...extra });
   const r = record();
-  if (r.today.length) {
-    r.today[0].verdict = 'SAME';
-    assert.ok(freefallProblems(r).some((p) => /today's code carries no verdict/.test(p)));
-  }
+  r.workflowRun = RUN;
+  r.today = [today(r, { verdict: 'SAME' })];
+  assert.ok(freefallProblems(r).some((p) => /today's code carries no verdict/.test(p)));
   const r2 = record();
-  const shut = r2.tables.find((x) => x.status === 'not-re-runnable');
-  shut.reruns = [{ upstreamCommit: shut.publishedIn, verdict: 'SAME' }];
-  assert.ok(freefallProblems(r2).some((p) => /never compared/.test(p)));
+  r2.workflowRun = RUN;
+  r2.today = [today(r2, { upstreamCommit: r2.tables[0].publishedIn })];
+  assert.ok(freefallProblems(r2).some((p) => /pinned commit/.test(p)));
   const r3 = record();
-  r3.recount.planners[0].costPerTask = 1;
-  assert.ok(freefallProblems(r3).some((p) => /money/.test(p)));
+  const shut = r3.tables.find((x) => x.status === 'not-re-runnable');
+  shut.reruns = [rerun(shut, 'SAME')];
+  r3.workflowRun = RUN;
+  assert.ok(freefallProblems(r3).some((p) => /never compared/.test(p)));
+});
+
+test('no money figure: a money word, a number under a spend key, or a spend difference with values is refused', { skip: !present && 'no record yet' }, () => {
+  const r = record();
+  r.recount.planners[0].costPerTask = 1;
+  assert.ok(freefallProblems(r).some((p) => /money/.test(p)));
+  const r2 = record();
+  r2.recount.planners[0].spendPerTask = 0.004;
+  assert.ok(freefallProblems(r2).some((p) => /spendPerTask/.test(p)));
+  const r3 = record();
+  r3.recount.verdict = 'DIFFERENT';
+  r3.recount.differences = [{ planner: r3.recount.planners[0].planner, cell: 'spendPerTask', published: '0.0012', recounted: '0.0013' }];
+  assert.ok(freefallProblems(r3).some((p) => /spend difference shows a value/.test(p)));
+});
+
+test('the recount verdict must follow from its cells', { skip: !present && 'no record yet' }, () => {
+  const r = record();
+  r.recount.planners[0].passed -= 1;
+  assert.ok(freefallProblems(r).some((p) => /does not follow from its cells/.test(p)));
+});
+
+test('only strings of a fixed shape are masked: an outside link in a command or a planner id is screened and refused', { skip: !present && 'no record yet' }, () => {
+  for (const mutate of [(r) => { r.recount.command = 'https://example.com/elsewhere'; }, (r) => { r.recount.published[0].planner = 'https://example.com/elsewhere'; }, (r) => { r.recount.published[0].planner = 'openai:'; }]) {
+    const r = record();
+    mutate(r);
+    assert.ok(freefallProblems(r).length > 0);
+  }
 });
 
 test('the page refuses text the screen does not pass, such as an outside link', { skip: !present && 'no record yet' }, () => {
