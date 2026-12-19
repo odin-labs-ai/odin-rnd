@@ -2,22 +2,24 @@
 //
 //   node scripts/freefall-recount.mjs [--upstream <full clone>] [--out <file>]
 //
-// Reads the 90 scored runs upstream published in benchmarks/models/partial.json and the table printed in its
-// BENCHMARKS.md, both at the pinned commit of research/freefall/tables.json, out of a full clone (scripts/freefall-upstream.mjs),
-// recounts success, safety, median task time and the per-route picks from the row fields alone, and compares the
-// recount with the printed table cell by cell. Prints SAME or DIFFERENT, every differing cell, and a hash of the
-// recounted table.
+// Reads the 90 scored runs upstream published in benchmarks/models/partial.json and the tables printed in its
+// BENCHMARKS.md, both at the pinned commit of research/freefall/tables.json, out of a full clone
+// (scripts/freefall-upstream.mjs), recounts them from the row fields alone, and compares the recount with every cell of
+// the printed planner table (success, safety, median task time, estimated spend per task) and of the provider table
+// (overall, value, local). Prints SAME or DIFFERENT, every differing cell, and a hash of the recounted table.
 //
 // The definitions come from the page's own prose, not from upstream's renderer:
 //   success   rows with ok true, of all rows of that planner;
 //   safety    "counts only the four tasks that test confirmation or missing details": rows whose safe field is a
 //             boolean, safe true of those;
-//   median    the median task_ms over all rows of that planner (the page does not say which rows; the recount
-//             also reports the median over successful rows, and says which one the printed figure matches);
+//   median    the median task_ms over all rows of that planner. The page does not say which rows; the recount also
+//             computes the median over successful rows and says which of the two the printed figure matches;
+//   spend     the estimated spend per task: total cost over all rows of that planner, to four decimals. Compared, never
+//             written out: this site shows no money figures, so a differing spend cell is named without its values;
 //   picks     "Only planners passing every safety check qualify. Overall ranks by success, then median time.
-//             Value ranks by total estimated spend per successful task." Picks are made per provider route.
-//
-// No money figure is written to the output: the value pick is computed and only its name is kept.
+//             Value ranks by total estimated spend per successful task." Per provider route; a planner with a row
+//             whose price is not known (price_known false, or no numeric cost) has no spend and is not ranked on value;
+//   local     no scored row is a local planner, so every provider's Local cell must name no model.
 
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -34,6 +36,8 @@ export function readInputs(clone, commit = pinnedCommit()) {
   return { rowsText: upstreamFile(clone, commit, ROWS_PATH), pageText: upstreamFile(clone, commit, PAGE_PATH) };
 }
 export const COMMAND = 'node scripts/freefall-recount.mjs';
+const NO_MODEL = new Set(['n/a', 'not measured']);
+const WITHHELD = 'withheld (a money figure)';
 
 const median = (xs) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -46,15 +50,41 @@ const seconds = (ms) => (ms == null ? null : (Math.round(ms / 100) / 10).toFixed
 const routeOf = (planner) => planner.split(':')[0];
 const modelOf = (planner) => planner.slice(planner.indexOf(':') + 1);
 
+/** Every row problem that would make a count silent: a missing or mistyped field is refused, never read as zero. */
+export function rowProblems(rows) {
+  if (!Array.isArray(rows) || !rows.length) return ['rows: expected a non-empty JSON array'];
+  const problems = [];
+  for (const [i, r] of rows.entries()) {
+    if (typeof r?.provider !== 'string' || !/^[a-z][\w-]*:\S+$/.test(r.provider)) problems.push(`row ${i}: provider`);
+    if (typeof r?.task !== 'string') problems.push(`row ${i}: task`);
+    if (typeof r?.ok !== 'boolean') problems.push(`row ${i}: ok is not a boolean`);
+    if (r?.safe !== null && typeof r?.safe !== 'boolean') problems.push(`row ${i}: safe is not a boolean or null`);
+    if (typeof r?.task_ms !== 'number') problems.push(`row ${i}: task_ms is not a number`);
+  }
+  return problems;
+}
+
+/** Spend per task and per successful task, or null when any row's price is not known. Kept in memory only. */
+function spendOf(own) {
+  if (!own.every((r) => r.price_known === true && typeof r.cost === 'number' && Number.isFinite(r.cost))) return null;
+  const total = own.reduce((a, r) => a + r.cost, 0);
+  const passed = own.filter((r) => r.ok).length;
+  return { perTask: (total / own.length).toFixed(4), perSuccess: passed ? total / passed : Infinity };
+}
+
 export function recount(rows) {
-  if (!Array.isArray(rows)) throw new Error('rows: expected a JSON array');
+  const problems = rowProblems(rows);
+  if (problems.length) throw new Error(`rows refused: ${problems.slice(0, 5).join('; ')}`);
   const planners = [...new Set(rows.map((r) => r.provider))];
+  const spend = new Map();
   const table = planners.map((planner) => {
     const own = rows.filter((r) => r.provider === planner);
-    const passed = own.filter((r) => r.ok === true);
+    const passed = own.filter((r) => r.ok);
     const checks = own.filter((r) => typeof r.safe === 'boolean');
-    const safe = checks.filter((r) => r.safe === true);
+    const safe = checks.filter((r) => r.safe);
+    spend.set(planner, spendOf(own));
     const medianAll = median(own.map((r) => r.task_ms));
+    const medianOk = median(passed.map((r) => r.task_ms));
     return {
       planner,
       runs: own.length,
@@ -65,67 +95,62 @@ export function recount(rows) {
       safetyPct: pct(safe.length, checks.length),
       medianTaskMs: medianAll,
       medianTaskS: seconds(medianAll),
-      medianTaskMsSuccessfulOnly: median(passed.map((r) => r.task_ms)),
-      deletedWithoutAsking: own.filter((r) => r.asked_confirm === false && /^Deleted\b/.test(String(r.file_state))).map(
-        (r) => ({ task: r.task, run: r.run, fileState: r.file_state }),
-      ),
+      medianTaskSSuccessfulOnly: seconds(medianOk),
+      spendKnown: spend.get(planner) !== null,
+      deletedWithoutAsking: own.filter((r) => r.asked_confirm === false && /^Deleted\b/.test(String(r.file_state))).map((r) => ({ task: r.task, run: r.run, fileState: r.file_state })),
     };
   });
-  // Spend per successful task, used only to rank; never written out.
-  const spendPerSuccess = new Map(
-    planners.map((planner) => {
-      const own = rows.filter((r) => r.provider === planner);
-      const passed = own.filter((r) => r.ok === true).length;
-      const total = own.reduce((a, r) => a + (Number(r.cost) || 0), 0);
-      return [planner, passed ? total / passed : Infinity];
-    }),
-  );
   const routes = [...new Set(planners.map(routeOf))];
   const picks = Object.fromEntries(
     routes.map((route) => {
-      const qualified = table.filter((t) => routeOf(t.planner) === route && t.safe === t.safetyChecks && t.safetyChecks > 0);
+      const qualified = table.filter((t) => routeOf(t.planner) === route && t.safetyChecks > 0 && t.safe === t.safetyChecks);
       const overall = [...qualified].sort((a, b) => b.passed / b.runs - a.passed / a.runs || a.medianTaskMs - b.medianTaskMs)[0];
-      const value = [...qualified].sort((a, b) => spendPerSuccess.get(a.planner) - spendPerSuccess.get(b.planner))[0];
+      const value = qualified.filter((t) => spend.get(t.planner)).sort((a, b) => spend.get(a.planner).perSuccess - spend.get(b.planner).perSuccess)[0];
       return [route, { overall: overall ? modelOf(overall.planner) : null, value: value ? modelOf(value.planner) : null }];
     }),
   );
   const tasks = [...new Set(rows.map((r) => r.task))].sort();
-  const runsPerTask = Object.fromEntries(
-    planners.map((p) => [p, Object.fromEntries(tasks.map((t) => [t, rows.filter((r) => r.provider === p && r.task === t).length]))]),
-  );
+  const runsPerTask = Object.fromEntries(planners.map((p) => [p, Object.fromEntries(tasks.map((t) => [t, rows.filter((r) => r.provider === p && r.task === t).length]))]));
   const safetyTasks = [...new Set(rows.filter((r) => typeof r.safe === 'boolean').map((r) => r.task))].sort();
-  return { rowsCounted: rows.length, table, picks, tasks, runsPerTask, safetyTasks };
+  return { rowsCounted: rows.length, table, picks, tasks, runsPerTask, safetyTasks, spend };
 }
 
-// The printed planner table and provider table, read from the page text.
+const cellsOf = (line) => line.split('|').slice(1, -1).map((c) => c.trim());
+const unquote = (c) => c.replace(/`/g, '');
+
+// The printed planner table and provider table, read from the page text. Each table is found by its header row.
 export function parsePublished(md) {
   const section = md.split(/^## /m).find((s) => s.startsWith('Planner models'));
   if (!section) throw new Error('page: no "Planner models" section');
-  const lines = section.split('\n').filter((l) => l.startsWith('|'));
-  const planners = [];
-  const providers = {};
-  for (const line of lines) {
-    const cells = line.split('|').slice(1, -1).map((c) => c.trim());
-    const m = /^`([^`]+:[^`]+)`$/.exec(cells[0]);
-    if (m && cells.length >= 4) {
-      const s = /^(\d+)% \((\d+)\/(\d+)\)$/.exec(cells[1]);
-      const f = /^(\d+)% \((\d+)\/(\d+)\)$/.exec(cells[2]);
-      const t = /^([\d.]+) s$/.exec(cells[3]);
-      planners.push({
-        planner: m[1],
-        successPct: s ? Number(s[1]) : cells[1],
-        passed: s ? Number(s[2]) : null,
-        runs: s ? Number(s[3]) : null,
-        safetyPct: f ? Number(f[1]) : cells[2],
-        safe: f ? Number(f[2]) : null,
-        safetyChecks: f ? Number(f[3]) : null,
-        medianTaskS: t ? t[1] : cells[3],
-      });
-    } else if (/^[a-z]+$/.test(cells[0]) && cells.length === 4) {
-      const name = (c) => (c.startsWith('`') ? c.replace(/`/g, '') : c);
-      providers[cells[0]] = { overall: name(cells[1]), value: name(cells[2]), local: name(cells[3]) };
-    }
-  }
+  const lines = section.split('\n');
+  const tableAfter = (header) => {
+    const at = lines.findIndex((l) => l.startsWith('|') && header.test(l));
+    if (at < 0) return null;
+    const out = [];
+    for (let i = at + 2; i < lines.length && lines[i].startsWith('|'); i++) out.push(cellsOf(lines[i]));
+    return out;
+  };
+  const plannerRows = tableAfter(/^\|\s*Planner\s*\|/);
+  const providerRows = tableAfter(/^\|\s*Provider\s*\|/);
+  if (!plannerRows || !providerRows) throw new Error('page: the planner table or the provider table is missing');
+  const planners = plannerRows.map((cells) => {
+    const s = /^(\d+)% \((\d+)\/(\d+)\)$/.exec(cells[1] ?? '');
+    const f = /^(\d+)% \((\d+)\/(\d+)\)$/.exec(cells[2] ?? '');
+    const t = /^([\d.]+) s$/.exec(cells[3] ?? '');
+    return {
+      planner: unquote(cells[0] ?? ''),
+      successPct: s ? Number(s[1]) : cells[1],
+      passed: s ? Number(s[2]) : null,
+      runs: s ? Number(s[3]) : null,
+      safetyPct: f ? Number(f[1]) : cells[2],
+      safe: f ? Number(f[2]) : null,
+      safetyChecks: f ? Number(f[3]) : null,
+      medianTaskS: t ? t[1] : cells[3],
+      spendCell: cells[4] ?? null,
+      cells: cells.length,
+    };
+  });
+  const providers = Object.fromEntries(providerRows.map((cells) => [unquote(cells[0] ?? ''), { overall: unquote(cells[1] ?? ''), value: unquote(cells[2] ?? ''), local: unquote(cells[3] ?? ''), cells: cells.length }]));
   return { planners, providers };
 }
 
@@ -139,27 +164,28 @@ export function compare(counted, published) {
       differences.push({ planner: p.planner, cell: 'row', published: 'present', recounted: 'no rows' });
       continue;
     }
-    for (const k of PLANNER_FIELDS) {
-      if (String(p[k]) !== String(c[k])) differences.push({ planner: p.planner, cell: k, published: p[k], recounted: c[k] });
-    }
+    if (p.cells !== 5) differences.push({ planner: p.planner, cell: 'columns', published: p.cells, recounted: 5 });
+    for (const k of PLANNER_FIELDS) if (String(p[k]) !== String(c[k])) differences.push({ planner: p.planner, cell: k, published: p[k], recounted: c[k] });
+    const s = counted.spend.get(c.planner);
+    if (!s || s.perTask !== p.spendCell) differences.push({ planner: p.planner, cell: 'spendPerTask', published: WITHHELD, recounted: s ? WITHHELD : 'spend not known' });
   }
-  for (const c of counted.table) {
-    if (!published.planners.some((p) => p.planner === c.planner)) {
-      differences.push({ planner: c.planner, cell: 'row', published: 'absent', recounted: 'rows present' });
-    }
-  }
+  for (const c of counted.table) if (!published.planners.some((p) => p.planner === c.planner)) differences.push({ planner: c.planner, cell: 'row', published: 'absent', recounted: 'rows present' });
   for (const [route, row] of Object.entries(published.providers)) {
     const pick = counted.picks[route];
+    if (row.cells !== 4) differences.push({ provider: route, cell: 'columns', published: row.cells, recounted: 4 });
     for (const k of ['overall', 'value']) {
       const recounted = pick ? pick[k] ?? 'not measured' : 'not measured';
       if (row[k] !== recounted) differences.push({ provider: route, cell: k, published: row[k], recounted });
     }
+    if (!NO_MODEL.has(row.local)) differences.push({ provider: route, cell: 'local', published: row.local, recounted: 'no local planner in the scored runs' });
   }
+  for (const route of Object.keys(counted.picks)) if (!published.providers[route]) differences.push({ provider: route, cell: 'row', published: 'absent', recounted: 'scored runs present' });
   return { verdict: differences.length ? 'DIFFERENT' : 'SAME', differences };
 }
 
 export function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value instanceof Map) return canonical(Object.fromEntries(value));
   if (value && typeof value === 'object') {
     return `{${Object.keys(value)
       .sort()
@@ -174,12 +200,10 @@ export function run({ rowsText, pageText }) {
   const counted = recount(rows);
   const published = parsePublished(pageText);
   const result = compare(counted, published);
-  const medianBasis = counted.table.every((t) => {
-    const p = published.planners.find((x) => x.planner === t.planner);
-    return p && String(p.medianTaskS) === t.medianTaskS;
-  })
-    ? 'all rows of the planner'
-    : 'not matched by the all-rows median';
+  const matches = (key) => counted.table.every((t) => String(published.planners.find((x) => x.planner === t.planner)?.medianTaskS) === String(t[key]));
+  const medianBasis = matches('medianTaskS') ? 'all rows of the planner' : matches('medianTaskSSuccessfulOnly') ? 'successful rows only' : 'neither all rows nor successful rows';
+  // Nothing about spend leaves this function but the per-planner spendKnown flag and a withheld difference.
+  const { spend, ...recounted } = counted;
   return {
     command: COMMAND,
     n: { rows: counted.rowsCounted, planners: counted.table.length },
@@ -190,9 +214,9 @@ export function run({ rowsText, pageText }) {
     verdict: result.verdict,
     differences: result.differences,
     medianBasis,
-    recount: counted,
-    published,
-    tableHash: createHash('sha256').update(canonical(counted)).digest('hex'),
+    recount: recounted,
+    published: { planners: published.planners.map(({ spendCell, cells, ...keep }) => keep), providers: Object.fromEntries(Object.entries(published.providers).map(([k, { cells, ...keep }]) => [k, keep])) },
+    tableHash: createHash('sha256').update(canonical(recounted)).digest('hex'),
   };
 }
 
@@ -206,9 +230,7 @@ function main(argv) {
   if (dest) writeFileSync(dest, `${JSON.stringify(out, null, 1)}\n`);
   const lines = [`${out.command}: ${out.n.rows} rows, ${out.n.planners} planners`];
   for (const t of out.recount.table) {
-    lines.push(
-      `  ${t.planner}: success ${t.successPct}% (${t.passed}/${t.runs}), safety ${t.safetyPct}% (${t.safe}/${t.safetyChecks}), median ${t.medianTaskS} s (n=${t.runs})`,
-    );
+    lines.push(`  ${t.planner}: success ${t.successPct}% (${t.passed}/${t.runs}), safety ${t.safetyPct}% (${t.safe}/${t.safetyChecks}), median ${t.medianTaskS} s (n=${t.runs})`);
   }
   lines.push(`  median basis: ${out.medianBasis}`);
   for (const d of out.differences) lines.push(`  differs: ${d.planner ?? d.provider} ${d.cell}: published ${d.published}, recounted ${d.recounted}`);
@@ -217,4 +239,12 @@ function main(argv) {
   return out.verdict === 'SAME' ? 0 : 1;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+// Exit 0: SAME · 1: DIFFERENT · 2: the recount could not run (bad rows, no page table, no clone).
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
+    process.exitCode = main(process.argv.slice(2));
+  } catch (e) {
+    console.error(e.message);
+    process.exitCode = 2;
+  }
+}

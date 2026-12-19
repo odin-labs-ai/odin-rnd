@@ -8,19 +8,26 @@
 // The table map is research/freefall/tables.json. For each run the kit:
 //   1. exports the run's upstream commit from a full clone (git archive; the commit id is checked, so the code is exactly
 //      that commit),
-//   2. installs it into a virtual environment inside the pinned image, with network (pip, from the commit's exact pins),
-//   3. starts a second container from the same image with networking disabled, checks that an outside connection is
-//      refused, and runs the table's published command with only two flags added: --label (the raw file's own label)
-//      and --scratch (where the result is written). Neither flag changes what is measured.
-//   4. writes the raw result as upstream's script wrote it, and a manifest beside it: upstream commit, image digest,
-//      machine class, command, n, start and end time, and the egress check.
+//   2. installs it into a virtual environment inside the pinned image, with network: `pip install -e ".[dev]"` against
+//      the commit's own pyproject (at these commits every listed dependency is pinned with ==; nothing locks their
+//      hashes, so the manifest records every installed version, `pip freeze`),
+//   3. starts a second container from the same image with networking disabled. In that one container it first checks
+//      that loopback is the only interface and that a connection out fails with "network unreachable" (anything else
+//      stops the run), then runs the table's published command with only two flags added: --label (the raw file's own
+//      label) and --scratch (the output folder). In upstream's script those two only name the output files and folder
+//      and appear in the printed summary line (a test reads every use of them at each commit, with a clone at hand).
+//   4. checks the raw result (every scenario holds n runs with the fields the compare tool counts) and only then writes
+//      it, as upstream's script wrote it, with a manifest beside it: upstream commit, image digest, machine class,
+//      command, n, start and end time, the offline check, the installed versions and the raw file's sha256.
 // Needs git, docker and node. Nothing here reads a secret or calls a model.
 
+import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rawProblems } from './freefall-compare.mjs';
 import { UPSTREAM, checkCommit, upstreamClone } from './freefall-upstream.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -66,11 +73,24 @@ export function benchArgv(run) {
 
 export const resultName = (run) => `${run.kind === 'replay' ? 'endpoint' : 'speed'}-result-${run.label}.json`;
 
-const EGRESS_PROBE = [
-  '/usr/local/bin/python',
-  '-c',
-  'import socket\ns = socket.socket()\ns.settimeout(3)\ntry:\n    s.connect(("1.1.1.1", 443))\n    print("connected")\nexcept OSError as e:\n    print("refused:", type(e).__name__)',
-];
+/** The only offline-check line that lets a run count: loopback alone, and a connection out unreachable. */
+export const offlineCheckPasses = (line) => /^offline-check: interfaces lo; connect out ENETUNREACH$/.test(line);
+
+// Runs first in the offline container. Exit 0 only when loopback is the sole interface and a connection out fails with
+// ENETUNREACH; a timeout, a refusal or a success all stop the run. Its one output line goes into the manifest.
+export const OFFLINE_CHECK = [
+  'import errno, socket, sys',
+  'names = sorted(n for _, n in socket.if_nameindex())',
+  's = socket.socket()',
+  's.settimeout(3)',
+  'try:',
+  '    s.connect(("1.1.1.1", 443))',
+  '    code = "CONNECTED"',
+  'except OSError as e:',
+  '    code = errno.errorcode.get(e.errno, str(e.errno))',
+  'print("offline-check: interfaces " + ",".join(names) + "; connect out " + code)',
+  'sys.exit(0 if names == ["lo"] and code == "ENETUNREACH" else 3)',
+].join('\n');
 
 function sh(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, ...opts });
@@ -81,6 +101,9 @@ function sh(cmd, args, opts = {}) {
 
 function exportCommit(clone, commit, into) {
   checkCommit(clone, commit);
+  // git archive honours export-ignore and export-subst from .gitattributes; none of the pinned commits has one, and a
+  // commit that does is refused rather than exported with files left out or rewritten.
+  if (spawnSync('git', ['-C', clone, 'cat-file', '-e', `${commit}:.gitattributes`]).status === 0) throw new Error(`${commit}: has a .gitattributes; refusing an export that could differ from the commit`);
   const tar = execFileSync('git', ['-C', clone, 'archive', '--format=tar', commit], { maxBuffer: 1 << 30 });
   sh('tar', ['-x', '-C', into], { input: tar, encoding: undefined });
 }
@@ -97,21 +120,26 @@ export function runOne(run, { clone, out, machineClass }) {
   try {
     exportCommit(clone, run.commit, src);
     sh('docker', ['pull', '--quiet', IMAGE]);
-    sh('docker', [
+    const installed = sh('docker', [
       'run', '--rm', ...asUser(), '-v', `${src}:/src`, '-w', '/src', IMAGE,
-      'sh', '-c', 'python -m venv /src/.venv && /src/.venv/bin/pip install --quiet --disable-pip-version-check -e ".[dev]"',
-    ]);
-    const offline = ['run', '--rm', ...asUser(), '--network', 'none', '-v', `${src}:/src`, '-v', `${scratch}:/out`, '-w', '/src', IMAGE];
-    const egress = sh('docker', [...offline, ...EGRESS_PROBE]).trim();
-    if (!egress.startsWith('refused')) throw new Error(`${run.id}: the offline container reached the network (${egress})`);
+      'sh', '-c', 'python -m venv /src/.venv && /src/.venv/bin/pip install --quiet --disable-pip-version-check -e ".[dev]" && /src/.venv/bin/pip freeze --disable-pip-version-check --exclude-editable',
+    ]).split('\n').map((l) => l.trim()).filter(Boolean).sort();
+    // One offline container: the check runs first and the bench only if it passed ("$@" is the bench's argv).
     const startedAt = new Date().toISOString();
-    const log = sh('docker', [...offline, ...benchArgv(run)]);
+    const log = sh('docker', [
+      'run', '--rm', ...asUser(), '--network', 'none', '-e', `FREEFALL_OFFLINE_CHECK=${OFFLINE_CHECK}`, '-v', `${src}:/src`, '-v', `${scratch}:/out`, '-w', '/src', IMAGE,
+      'sh', '-c', 'python -c "$FREEFALL_OFFLINE_CHECK" && exec "$@"', 'sh', ...benchArgv(run),
+    ]);
     const endedAt = new Date().toISOString();
+    const offlineCheck = log.split('\n').find((l) => l.startsWith('offline-check: ')) ?? '';
+    if (!offlineCheckPasses(offlineCheck)) throw new Error(`${run.id}: offline check did not pass (${offlineCheck || 'no output'})`);
     const produced = join(scratch, resultName(run));
     if (!existsSync(produced)) throw new Error(`${run.id}: no result file\n${log.slice(-2000)}`);
-    mkdirSync(out, { recursive: true });
-    copyFileSync(produced, join(out, `${run.id}.json`));
-    const raw = JSON.parse(readFileSync(produced, 'utf8'));
+    const bytes = readFileSync(produced);
+    const raw = JSON.parse(bytes);
+    const problems = rawProblems(raw, run.kind, run.n);
+    if (raw.args?.label !== run.label) problems.push(`label ${raw.args?.label}, not ${run.label}`);
+    if (problems.length) throw new Error(`${run.id}: the result is not a full run: ${problems.slice(0, 5).join('; ')}`);
     const manifest = {
       format: 'freefall-rerun-manifest',
       version: 1,
@@ -127,9 +155,18 @@ export function runOne(run, { clone, out, machineClass }) {
       n: run.n,
       startedAt,
       endedAt,
-      network: { install: 'on', bench: 'none', egressCheck: egress },
+      network: { install: 'on', bench: 'none', offlineCheck },
+      installed,
+      rawSha256: createHash('sha256').update(bytes).digest('hex'),
     };
-    writeFileSync(join(out, `${run.id}.manifest.json`), `${JSON.stringify(manifest, null, 1)}\n`);
+    // Written beside the output under temporary names, then renamed: a run that stops part way leaves no raw file
+    // paired with another run's manifest (the manifest also names its raw file's sha256).
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, `.${run.id}.json.tmp`), bytes);
+    writeFileSync(join(out, `.${run.id}.manifest.json.tmp`), `${JSON.stringify(manifest, null, 1)}\n`);
+    rmSync(join(out, `${run.id}.manifest.json`), { force: true });
+    renameSync(join(out, `.${run.id}.json.tmp`), join(out, `${run.id}.json`));
+    renameSync(join(out, `.${run.id}.manifest.json.tmp`), join(out, `${run.id}.manifest.json`));
     return manifest;
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -158,11 +195,16 @@ function main(argv) {
   const refused = chosen.filter((r) => r.status === 'not-re-runnable');
   if (refused.length) throw new Error(`not re-runnable on a public commit: ${refused.map((r) => r.id).join(', ')} (see the map's reason)`);
   if (!chosen.length) throw new Error('nothing to run: pass --run <id>, --candidates or --today');
-  const clone = upstreamClone(value('--upstream'));
+  const given = value('--upstream') ?? process.env.FREEFALL_UPSTREAM;
+  const clone = upstreamClone(given);
   const out = value('--out') ?? join(ROOT, 'research/freefall/runs/local');
-  for (const run of chosen) {
-    const m = runOne(run, { clone, out, machineClass });
-    console.log(`${m.id}: ${m.upstreamCommit.slice(0, 7)} n=${m.n} ${m.startedAt} to ${m.endedAt} egress ${m.network.egressCheck}`);
+  try {
+    for (const run of chosen) {
+      const m = runOne(run, { clone, out, machineClass });
+      console.log(`${m.id}: ${m.upstreamCommit.slice(0, 7)} n=${m.n} ${m.startedAt} to ${m.endedAt}, ${m.network.offlineCheck}`);
+    }
+  } finally {
+    if (!given) rmSync(clone, { recursive: true, force: true });
   }
   return 0;
 }

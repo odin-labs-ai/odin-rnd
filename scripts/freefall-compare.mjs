@@ -10,19 +10,25 @@
 //             it is never called DIFFERENT; the table and scenario are named and the question goes to the maintainer.
 //   measured  p50 and p95 of each clock, frames to model, with the delta. Timings depend on the machine; they are
 //             reported with n and both machines, never folded into the verdict.
-// A run is compared only when its manifest names the commit the map gives for that table and the map marks the table
-// re-runnable. Any other pairing, including every today's-code run, gets no verdict at all.
+// Upstream's raw file is read at the table's candidate commit (the commit that added it). A run is compared only when
+// its manifest names that same commit, the map marks the table re-runnable, the command and n are the published ones,
+// both raw files carry the same arguments (the output label aside) and every scenario holds n well-formed runs on both
+// sides. A field that is missing or of the wrong type is refused, never read as zero. Any other pairing gets no
+// verdict; a today's-code run gets none either, and only when its commit and id are the map's.
 
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { upstreamClone, upstreamFile } from './freefall-upstream.mjs';
+import { addedIn, upstreamClone, upstreamFile } from './freefall-upstream.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const COMMAND = 'node scripts/freefall-compare.mjs';
 export const CLOCKS = ['endpoint', 'feedback', 'pointer', 'action', 'answer', 'done'];
+// The raw file's arguments that may differ between two runs of the same command: the output label only (the output
+// folder is never written into the raw file by upstream's script).
+const OUTPUT_ARGS = new Set(['label']);
 
-/** Nearest-rank percentile of the non-null values; null when there are none. Same method on both sides. */
+/** Nearest-rank percentile of the numbers (null entries skipped); null when there are none. Same method on both sides. */
 export function percentile(values, p) {
   const s = values.filter((v) => typeof v === 'number').sort((a, b) => a - b);
   if (!s.length) return null;
@@ -32,14 +38,43 @@ export function percentile(values, p) {
 const mean = (xs) => (xs.length ? Math.round((10 * xs.reduce((a, b) => a + b, 0)) / xs.length) / 10 : null);
 const delta = (ours, theirs) => (typeof ours === 'number' && typeof theirs === 'number' ? ours - theirs : null);
 
-/** What one raw file says per scenario (speed) or per audio (replay): counts and timings. */
+/** Why a raw file cannot be counted for `kind` with `n` runs per scenario (empty when it can). */
+export function rawProblems(raw, kind, n) {
+  const problems = [];
+  if (!raw || typeof raw !== 'object' || !raw.results || typeof raw.results !== 'object' || Array.isArray(raw.results)) return ['no results object'];
+  const names = Object.keys(raw.results);
+  if (!names.length) return ['no scenario'];
+  for (const name of names) {
+    const runs = raw.results[name];
+    if (!Array.isArray(runs)) {
+      problems.push(`${name}: not a list of runs`);
+      continue;
+    }
+    if (n !== undefined && runs.length !== n) problems.push(`${name}: ${runs.length} runs, not ${n}`);
+    for (const [i, r] of runs.entries()) {
+      const bad = (field, want) => problems.push(`${name}[${i}].${field}: not ${want}`);
+      if (kind === 'replay') {
+        if (typeof r?.cut_off !== 'boolean') bad('cut_off', 'a boolean');
+        if (typeof r?.no_end !== 'boolean') bad('no_end', 'a boolean');
+        if (r?.endpoint_ms !== null && typeof r?.endpoint_ms !== 'number') bad('endpoint_ms', 'a number or null');
+      } else {
+        if (typeof r?.ok !== 'boolean') bad('ok', 'a boolean');
+        if (!Number.isInteger(r?.planner_turns) || r.planner_turns < 0) bad('planner_turns', 'a count');
+        for (const c of CLOCKS) if (r?.[`${c}_ms`] !== null && typeof r?.[`${c}_ms`] !== 'number') bad(`${c}_ms`, 'a number or null');
+      }
+    }
+  }
+  return problems;
+}
+
+/** What one well-formed raw file says per scenario (speed) or per audio (replay): counts and timings. */
 export function summarise(raw, kind) {
   const out = {};
   for (const [name, runs] of Object.entries(raw.results)) {
     if (kind === 'replay') {
       out[name] = {
         n: runs.length,
-        counted: { cutOff: runs.filter((r) => r.cut_off === true).length, noEnd: runs.filter((r) => r.no_end === true).length },
+        counted: { cutOff: runs.filter((r) => r.cut_off).length, noEnd: runs.filter((r) => r.no_end).length },
         measured: { endpoint: { p50: percentile(runs.map((r) => r.endpoint_ms), 50), p95: percentile(runs.map((r) => r.endpoint_ms), 95) } },
       };
     } else {
@@ -50,22 +85,17 @@ export function summarise(raw, kind) {
       }
       const frames = runs.map((r) => r.model_frames).filter((v) => typeof v === 'number');
       measured.framesToModel = frames.length === runs.length ? mean(frames) : null;
-      out[name] = {
-        n: runs.length,
-        counted: {
-          success: runs.filter((r) => r.ok === true).length,
-          plannerCalls: runs.reduce((a, r) => a + (Number(r.planner_turns) || 0), 0),
-        },
-        measured,
-      };
+      out[name] = { n: runs.length, counted: { success: runs.filter((r) => r.ok).length, plannerCalls: runs.reduce((a, r) => a + r.planner_turns, 0) }, measured };
     }
   }
   return out;
 }
 
+const argsWithout = (args) => Object.fromEntries(Object.entries(args ?? {}).filter(([k]) => !OUTPUT_ARGS.has(k)).sort(([a], [b]) => a.localeCompare(b)));
+
 /**
- * One comparison. `entry` is the map's table, or null for a run the map does not list as a table (today's code).
- * Returns { verdict: 'SAME' | 'UNRESOLVED' | null, why, scenarios }.
+ * One comparison. `entry` is the map's table, or null for a run the map does not list as a table.
+ * Returns { verdict: 'SAME' | 'UNRESOLVED' | null, why, scenarios? }.
  */
 export function compareRun({ map, entry, manifest, ours, theirs }) {
   const base = {
@@ -76,14 +106,25 @@ export function compareRun({ map, entry, manifest, ours, theirs }) {
     window: { start: manifest.startedAt, end: manifest.endedAt },
     ourMachine: `${manifest.machineClass} (${manifest.platform})`,
   };
-  if (!entry) return { ...base, label: "today's code", verdict: null, why: "today's code: never compared with a table recorded on another code state" };
+  if (!entry) {
+    const today = map.todaysCode.runs.find((r) => r.id === manifest.id);
+    if (!today || manifest.upstreamCommit !== map.todaysCode.commit || manifest.command !== today.command || manifest.n !== today.n) {
+      return { ...base, verdict: null, why: 'not a table of the map and not one of its today\'s-code runs on the pinned commit' };
+    }
+    const problems = ours ? rawProblems(ours, today.kind, today.n) : ['no raw file'];
+    if (problems.length) return { ...base, label: "today's code", verdict: null, why: `malformed run: ${problems.slice(0, 5).join('; ')}` };
+    return { ...base, label: "today's code", verdict: null, why: "today's code: never compared with a table recorded on another code state" };
+  }
   const expected = map.publishingCommits[entry.publishedIn]?.commit;
   if (entry.status !== 'candidate') return { ...base, table: entry.id, verdict: null, why: 'the map marks this table not re-runnable' };
   if (manifest.upstreamCommit !== expected) {
-    return { ...base, table: entry.id, verdict: null, why: `different code states: our run is on ${manifest.upstreamCommit.slice(0, 7)}, the table's candidate commit is ${String(expected).slice(0, 7)}` };
+    return { ...base, table: entry.id, verdict: null, why: `different code states: our run is on ${String(manifest.upstreamCommit).slice(0, 7)}, the table's candidate commit is ${String(expected).slice(0, 7)}` };
   }
-  if (manifest.command !== entry.command || manifest.n !== entry.n) {
-    return { ...base, table: entry.id, verdict: null, why: 'not the published command or not the published n' };
+  if (manifest.command !== entry.command || manifest.n !== entry.n) return { ...base, table: entry.id, verdict: null, why: 'not the published command or not the published n' };
+  const malformed = [...rawProblems(ours, entry.kind, entry.n).map((p) => `ours ${p}`), ...rawProblems(theirs, entry.kind, entry.n).map((p) => `upstream ${p}`)];
+  if (malformed.length) return { ...base, table: entry.id, verdict: null, why: `malformed raw file: ${malformed.slice(0, 5).join('; ')}` };
+  if (JSON.stringify(argsWithout(ours.args)) !== JSON.stringify(argsWithout(theirs.args))) {
+    return { ...base, table: entry.id, verdict: null, why: 'the two raw files were run with different arguments' };
   }
   const a = summarise(ours, entry.kind);
   const b = summarise(theirs, entry.kind);
@@ -97,7 +138,7 @@ export function compareRun({ map, entry, manifest, ours, theirs }) {
       continue;
     }
     const counted = Object.fromEntries(Object.keys(t.counted).map((k) => [k, { ours: o.counted[k], upstream: t.counted[k], same: o.counted[k] === t.counted[k] }]));
-    for (const [k, v] of Object.entries(counted)) if (!v.same || o.n !== t.n) unresolved.push(`${name}: ${k} ${v.ours}/${o.n} here, ${v.upstream}/${t.n} upstream`);
+    for (const [k, v] of Object.entries(counted)) if (!v.same) unresolved.push(`${name}: ${k} ${v.ours}/${o.n} here, ${v.upstream}/${t.n} upstream`);
     const measured = {};
     for (const [k, v] of Object.entries(t.measured)) {
       if (v && typeof v === 'object') {
@@ -115,27 +156,36 @@ export function compareRun({ map, entry, manifest, ours, theirs }) {
     table: entry.id,
     upstreamMachine: theirs.machine,
     verdict: unresolved.length ? 'UNRESOLVED' : 'SAME',
-    why: unresolved.length ? `counts differ (code state or operating system; asked of the maintainer): ${unresolved.join('; ')}` : 'every counted value equals upstream\'s',
+    why: unresolved.length ? `counts differ (code state or operating system; asked of the maintainer): ${unresolved.join('; ')}` : "every counted value equals upstream's",
     scenarios,
   };
 }
 
-/** `readRaw(path)` returns an upstream raw file's text at the pinned commit (raw files never changed after they were added). */
+/** `readRaw(table)` returns upstream's raw file text for a table of the map, at the commit that added it. */
 export function compareDirs(dirs, { map, readRaw }) {
   const out = [];
   for (const dir of dirs) {
-    for (const f of readdirSync(dir).filter((x) => x.endsWith('.manifest.json')).sort()) {
+    const manifests = readdirSync(dir).filter((x) => x.endsWith('.manifest.json')).sort();
+    if (!manifests.length) throw new Error(`${dir}: no run manifests`);
+    for (const f of manifests) {
       const manifest = JSON.parse(readFileSync(join(dir, f), 'utf8'));
       const ours = JSON.parse(readFileSync(join(dir, `${manifest.id}.json`), 'utf8'));
       const entry = map.tables.find((t) => t.id === manifest.id) ?? null;
-      const theirs = entry ? JSON.parse(readRaw(entry.raw)) : null;
+      const theirs = entry ? JSON.parse(readRaw(entry)) : null;
       const result = compareRun({ map, entry, manifest, ours, theirs });
-      if (!entry) result.summary = summarise(ours, manifest.command.includes('--replay') ? 'replay' : 'speed');
+      if (result.label === "today's code" && !/^malformed/.test(result.why)) result.summary = summarise(ours, manifest.command.includes('--replay') ? 'replay' : 'speed');
       out.push(result);
     }
   }
   return out;
 }
+
+/** Upstream's raw file for a table, read at its publishing commit, refused unless that commit added it. */
+export const rawReader = (clone, map) => (entry) => {
+  const commit = map.publishingCommits[entry.publishedIn].commit;
+  if (!addedIn(clone, commit, entry.raw)) throw new Error(`${entry.raw}: not added by ${commit.slice(0, 7)}; the map's publishing commit is wrong`);
+  return upstreamFile(clone, commit, entry.raw);
+};
 
 function main(argv) {
   const dirs = argv.flatMap((a, i) => (a === '--runs' ? [argv[i + 1]] : []));
@@ -143,13 +193,14 @@ function main(argv) {
   const map = JSON.parse(readFileSync(join(ROOT, 'research/freefall/tables.json'), 'utf8'));
   const u = argv.indexOf('--upstream');
   const clone = upstreamClone(u >= 0 ? argv[u + 1] : undefined);
-  const results = compareDirs(dirs, { map, readRaw: (path) => upstreamFile(clone, map.upstream.pinnedCommit, path) });
+  const results = compareDirs(dirs, { map, readRaw: rawReader(clone, map) });
   const i = argv.indexOf('--out');
   if (i >= 0) writeFileSync(argv[i + 1], `${JSON.stringify({ command: COMMAND, results }, null, 1)}\n`);
   for (const r of results) console.log(`${r.id} [${r.ourMachine}] ${r.verdict ?? 'no verdict'}: ${r.why}`);
   return results.some((r) => r.verdict === 'UNRESOLVED') ? 1 : 0;
 }
 
+// Exit 0: no UNRESOLVED table · 1: at least one UNRESOLVED · 2: the tool could not run (bad input, no clone).
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     process.exitCode = main(process.argv.slice(2));

@@ -33,3 +33,11 @@ export function upstreamFile(clone, commit, path) {
   checkCommit(clone, commit);
   return execFileSync('git', ['-C', clone, 'cat-file', '-p', `${commit}:${path}`], { encoding: 'utf8', maxBuffer: 1 << 28 });
 }
+
+/** True when `path` exists at `commit` and not at its first parent: the commit added it. */
+export function addedIn(clone, commit, path) {
+  checkCommit(clone, commit);
+  const at = spawnSync('git', ['-C', clone, 'cat-file', '-e', `${commit}:${path}`]).status === 0;
+  const before = spawnSync('git', ['-C', clone, 'cat-file', '-e', `${commit}^:${path}`]).status === 0;
+  return at && !before;
+}

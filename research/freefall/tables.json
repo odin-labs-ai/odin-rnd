@@ -1,5 +1,5 @@
 {
- "about": "Every offline speed table on Freefall's BENCHMARKS.md at the pinned commit, with its command, raw file and the commit that published the raw file. Upstream's page says each table was recorded on the code of its step, and that rerunning a command measures the code you have. The raw files carry their arguments, machine and date but no commit, so the publishing commit is only a candidate: a table is re-run there only when nothing on the page or in the raw file rules that commit out, and it counts as reproduced only when its success and planner-call counts (for the end-of-speech tables: cut-off and no-end counts) come out the same.",
+ "about": "Every offline speed table on Freefall's BENCHMARKS.md at the pinned commit, with its command, raw file and the commit that added the raw file. Upstream's page says each table was recorded on the code of its step, and that rerunning a command measures the code you have. The raw files carry their arguments, machine and date but no commit, so the commit that added a raw file is only a candidate for the code it was recorded on: a table is re-run there only when nothing on the page or in the raw file rules that commit out, and it counts as reproduced only when its success and planner-call counts (for the end-of-speech tables: cut-off and no-end counts) come out the same. A matching count is consistent with the candidate; it does not prove it.",
  "upstream": {
   "repository": "https://github.com/walidboulanouar/freefall",
   "pinnedCommit": "67d375713405aab12cea4bc5eadab121d822af71",
@@ -34,7 +34,7 @@
    "label": "baseline",
    "publishedIn": "8189603",
    "status": "not-re-runnable",
-   "reason": "Not re-runnable. The page says this table is the code before the speed work. Its find row (0/30, no planner call) is not what the publishing commit's code does: the 'Browser shortcuts only in a browser' table, a later step published in the same commit, records find 30/30 with one planner call."
+   "reason": "Not re-runnable here: the page calls it the code before the speed work, and its find row (0/30, no planner call) is not what the publishing commit's code does: the 'Browser shortcuts only in a browser' table, a later step published in the same commit, records find 30/30 with one planner call. The page names no other commit for it."
   },
   {
    "id": "speed-step2-target-feedback",
@@ -49,7 +49,7 @@
    "label": "step2-target-feedback",
    "publishedIn": "8189603",
    "status": "not-re-runnable",
-   "reason": "Not re-runnable. A step recorded before the local shortcuts (find 0/30, no planner call); later steps that change find are in the same publishing commit, and no public commit holds this step alone."
+   "reason": "Not re-runnable here: its find row (0/30, no planner call) is from before the local shortcuts, a later step published in the same commit; the page names no other commit for it."
   },
   {
    "id": "speed-step5-local-shortcuts",
@@ -64,7 +64,7 @@
    "label": "step5-local-shortcuts",
    "publishedIn": "8189603",
    "status": "not-re-runnable",
-   "reason": "Not re-runnable. Its find row (30/30, no planner call: a local key press) is the step that the next table, published in the same commit, changes back to a model call. No public commit holds this step alone."
+   "reason": "Not re-runnable here: its find row (30/30, no planner call: a local key press) is the step the next table, published in the same commit, changes back to one planner call; the page names no other commit for it."
   },
   {
    "id": "speed-browser-only-shortcuts",
@@ -79,7 +79,7 @@
    "label": "browser-only-shortcuts",
    "publishedIn": "8189603",
    "status": "candidate",
-   "reason": "Last step of its chain in the publishing commit; its arguments and per-run fields match what the bench script writes at that commit. Re-run there."
+   "reason": "Candidate: the last step of its chain published in that commit: its find row (30/30, one planner call) is what that commit's code does, its arguments are ones the bench script at that commit takes, and like the script there it writes no frames counter. Re-run there; counts decide."
   },
   {
    "id": "speed-release-zero-model",
@@ -94,7 +94,7 @@
    "label": "zero-model",
    "publishedIn": "8fc22dd",
    "status": "candidate",
-   "reason": "Last step of its chain in the publishing commit; its arguments and per-run fields match what the bench script writes at that commit. Re-run there."
+   "reason": "Candidate: both push-to-talk tables were published together in that commit and the page says they ran the same code; its arguments are ones the bench script at that commit takes. Re-run there; counts decide."
   },
   {
    "id": "speed-release-measured-model",
@@ -109,7 +109,7 @@
    "label": "measured-model",
    "publishedIn": "8fc22dd",
    "status": "candidate",
-   "reason": "Last step of its chain in the publishing commit; its arguments and per-run fields match what the bench script writes at that commit. Re-run there."
+   "reason": "Candidate: both push-to-talk tables were published together in that commit and the page says they ran the same code; its arguments are ones the bench script at that commit takes. Re-run there; counts decide."
   },
   {
    "id": "speed-codex-baseline",
@@ -124,7 +124,7 @@
    "label": "codex-baseline",
    "publishedIn": "8189603",
    "status": "not-re-runnable",
-   "reason": "Not re-runnable. The page says the app-server starts on the first request here, the code before the warm-provider step; both steps were published together in one commit."
+   "reason": "Not re-runnable here: the page says the app-server starts on the first request here, the code before the warm-provider step published in the same commit, and its find row (0/30, no planner call) is from before the local shortcuts; the page names no other commit for it."
   },
   {
    "id": "speed-codex-step3-warm-provider",
@@ -139,7 +139,7 @@
    "label": "step3-warm-provider",
    "publishedIn": "8189603",
    "status": "not-re-runnable",
-   "reason": "Not re-runnable. Its find row (0/30, no planner call) shows it was recorded before the local-shortcut step, while the publishing commit already holds the browser-only shortcuts (find 30/30 with one planner call)."
+   "reason": "Not re-runnable here: its find row (0/30, no planner call) is from before the local-shortcut step, while the publishing commit already holds the browser-only shortcuts (find 30/30 with one planner call); the page names no other commit for it."
   },
   {
    "id": "speed-step9-before-busy",
@@ -154,7 +154,7 @@
    "label": "before-busy",
    "publishedIn": "b015caa",
    "status": "not-re-runnable",
-   "reason": "Not re-runnable. The 'before' code of the busy-screen step (find 0/30, no planner call, as before the local shortcuts); the publishing commit holds the 'after' code. The bench script allows running against another checkout's brain, which fits a before-run made that way; no public commit holds that brain."
+   "reason": "Not re-runnable here: it is the 'before' code of the busy-screen step, while the publishing commit holds the 'after' code, and its find row (0/30, no planner call) is from before the local shortcuts. Upstream's bench can run against another checkout's brain; the page names no commit for that brain."
   },
   {
    "id": "speed-step9-after-busy",
@@ -169,7 +169,7 @@
    "label": "after-busy",
    "publishedIn": "b015caa",
    "status": "candidate",
-   "reason": "Last step of its chain in the publishing commit; its arguments and per-run fields match what the bench script writes at that commit. Re-run there."
+   "reason": "Candidate: the 'after' code of the busy-screen step, the step that commit publishes; its find row (30/30, one planner call) fits the browser-only shortcuts already in that commit. Re-run there; counts decide."
   },
   {
    "id": "speed-step9-before",
@@ -184,7 +184,7 @@
    "label": "before",
    "publishedIn": "b015caa",
    "status": "not-re-runnable",
-   "reason": "Not re-runnable. The 'before' code of the busy-screen step, without the banner (find 0/30, no planner call); the publishing commit holds the 'after' code."
+   "reason": "Not re-runnable here: it is the 'before' code of the busy-screen step, without the banner, while the publishing commit holds the 'after' code; its find row is 0/30 with no planner call. The page names no other commit for it."
   },
   {
    "id": "speed-step9-after",
@@ -199,7 +199,7 @@
    "label": "after",
    "publishedIn": "b015caa",
    "status": "candidate",
-   "reason": "Last step of its chain in the publishing commit; its arguments and per-run fields match what the bench script writes at that commit. Re-run there."
+   "reason": "Candidate: the 'after' code of the busy-screen step, without the banner, the step that commit publishes; its find row (30/30, one planner call) fits the browser-only shortcuts already in that commit. Re-run there; counts decide."
   },
   {
    "id": "endpoint-baseline",
@@ -214,7 +214,7 @@
    "label": "endpoint-baseline",
    "publishedIn": "8189603",
    "status": "not-re-runnable",
-   "reason": "Not re-runnable. The page says this is the energy endpoint before the noise escape; the noise-escape step is published in the same commit, and no public commit holds the earlier endpoint alone."
+   "reason": "Not re-runnable here: the page calls it the energy endpoint before the noise escape, a step published in the same commit; its scroll+fan row never ends (30/30), which the noise escape changed. The page names no other commit for it."
   },
   {
    "id": "endpoint-step4-endpointing",
@@ -229,7 +229,7 @@
    "label": "step4-endpointing",
    "publishedIn": "8189603",
    "status": "candidate",
-   "reason": "Last step of its chain in the publishing commit; its arguments and per-run fields match what the bench script writes at that commit. Re-run there."
+   "reason": "Candidate: the noise escape, the last end-of-speech step published in that commit (scroll+fan now ends). Re-run there; counts decide."
   }
  ],
  "todaysCode": {

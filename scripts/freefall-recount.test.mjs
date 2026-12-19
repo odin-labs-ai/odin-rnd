@@ -85,7 +85,38 @@ test('the page parser reads both tables, and the output carries no money figure'
   const p = parsePublished(PAGE);
   assert.equal(p.planners.length, 3);
   assert.equal(p.providers.ollama.local, 'not measured');
-  assert.doesNotMatch(JSON.stringify(run({ rowsText, pageText: PAGE })), /cost|usd|\$/i);
+  assert.doesNotMatch(JSON.stringify(run({ rowsText, pageText: PAGE })), /cost|usd|price|\$|0\.00/i);
+});
+
+test('every printed cell is compared: a changed spend cell (named, its values withheld), a model in a Local cell, a missing provider row', () => {
+  const spend = run({ rowsText, pageText: PAGE.replace('| 1.0 s | 0.0010 |', '| 1.0 s | 0.0011 |') });
+  assert.equal(spend.verdict, 'DIFFERENT');
+  assert.deepEqual(spend.differences, [{ planner: 'openai:alpha', cell: 'spendPerTask', published: 'withheld (a money figure)', recounted: 'withheld (a money figure)' }]);
+  assert.doesNotMatch(JSON.stringify(spend), /0\.001/);
+  const local = run({ rowsText, pageText: PAGE.replace('| ollama | not measured | not measured | not measured |', '| ollama | not measured | not measured | `llama` |') });
+  assert.ok(local.differences.some((d) => d.provider === 'ollama' && d.cell === 'local'));
+  const gone = run({ rowsText, pageText: PAGE.replace('| openrouter | `beta` | `beta` | n/a |\n', '') });
+  assert.ok(gone.differences.some((d) => d.provider === 'openrouter' && d.cell === 'row'));
+});
+
+test('a planner whose price is not known is not ranked on value, and a missing field is refused rather than read as zero', () => {
+  const unpriced = rows().map((r) => (r.provider === 'openrouter:beta' ? { ...r, cost: null, price_known: false } : r));
+  const c = recount(unpriced);
+  assert.equal(c.picks.openrouter.value, null);
+  assert.equal(c.table.find((t) => t.planner === 'openrouter:beta').spendKnown, false);
+  const broken = rows();
+  delete broken[4].ok;
+  assert.throws(() => recount(broken), /ok is not a boolean/);
+});
+
+test('the median basis names which median the printed figure matches', () => {
+  // gamma: successful runs half at 2000 and half at 4000 ms (median 3.0 s, as printed), failures at 9000 ms, which
+  // move the median over all its runs to 4.0 s.
+  let k = 0;
+  const slowFails = rows().map((r) => (r.provider !== 'openrouter:gamma' ? r : { ...r, task_ms: r.ok ? (k++ % 2 ? 4000 : 2000) : 9000 }));
+  const out = run({ rowsText: JSON.stringify(slowFails), pageText: PAGE });
+  assert.equal(out.medianBasis, 'successful rows only');
+  assert.ok(out.differences.some((d) => d.planner === 'openrouter:gamma' && d.cell === 'medianTaskS'));
 });
 
 // The real inputs, when a full clone of upstream is at hand (FREEFALL_UPSTREAM): the published table recounts SAME.

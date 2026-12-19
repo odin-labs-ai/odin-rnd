@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { compareRun, percentile } from './freefall-compare.mjs';
-import { benchArgv, loadMap, runsOf } from './freefall-rerun.mjs';
-import { upstreamFile } from './freefall-upstream.mjs';
+import { compareRun, percentile, rawProblems } from './freefall-compare.mjs';
+import { OFFLINE_CHECK, benchArgv, loadMap, offlineCheckPasses, runsOf } from './freefall-rerun.mjs';
+import { addedIn, upstreamFile } from './freefall-upstream.mjs';
 
 const map = loadMap();
 const entryOf = (id) => map.tables.find((t) => t.id === id);
@@ -26,13 +27,14 @@ function speedRaw(n, scenarios = ['search', 'answer', 'scroll', 'find', 'click']
       run: i + 1,
     }));
   }
-  return { args: { runs: n, label: 'fixture' }, machine: 'Apple M1 Pro, Darwin 25.6.0, Python 3.11.11', date: '2026-12-17', results };
+  return { args: { runs: n, label: 'theirs', seed: 1 }, machine: 'Apple M1 Pro, Darwin 25.6.0, Python 3.11.11', date: '2026-12-17', results };
 }
 function replayRaw(n) {
   const results = {};
   for (const a of ['answer', 'scroll+fan']) results[a] = Array.from({ length: n }, () => ({ endpoint_ms: a === 'answer' ? 520 : 820, cut_off: false, no_end: false }));
-  return { args: { runs: n, replay: true }, machine: 'Apple M1 Pro, Darwin 25.6.0, Python 3.11.11', date: '2026-12-15', results };
+  return { args: { runs: n, replay: true, label: 'theirs' }, machine: 'Apple M1 Pro, Darwin 25.6.0, Python 3.11.11', date: '2026-12-15', results };
 }
+const ours = (theirs) => ({ ...structuredClone(theirs), args: { ...theirs.args, label: 'ours' }, machine: 'x86_64, Linux, Python 3.11.11' });
 const manifestFor = (entry, commit) => ({
   id: entry.id,
   upstreamCommit: commit,
@@ -43,15 +45,14 @@ const manifestFor = (entry, commit) => ({
   startedAt: '2026-12-19T00:00:00Z',
   endedAt: '2026-12-19T00:10:00Z',
 });
+const zero = entryOf('speed-release-zero-model');
 
-test('identical inputs on the candidate commit: SAME, with every timing carrying n and both machines', () => {
-  const entry = entryOf('speed-release-zero-model');
+test('identical runs on the candidate commit: SAME, the output label aside, with n and both machines on every timing', () => {
   const theirs = speedRaw(20);
-  const r = compareRun({ map, entry, manifest: manifestFor(entry, commitOf(entry)), ours: structuredClone(theirs), theirs });
+  const r = compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: ours(theirs), theirs });
   assert.equal(r.verdict, 'SAME');
   assert.equal(r.upstreamMachine, 'Apple M1 Pro, Darwin 25.6.0, Python 3.11.11');
   assert.match(r.ourMachine, /test class/);
-  assert.match(r.window.start, /^2026-12-19T/);
   for (const s of r.scenarios) {
     assert.deepEqual(s.n, { ours: 20, upstream: 20 });
     assert.equal(s.measured.done.p50.delta, 0);
@@ -59,11 +60,10 @@ test('identical inputs on the candidate commit: SAME, with every timing carrying
 });
 
 test('a different success count is UNRESOLVED (never DIFFERENT) and names the table and scenario', () => {
-  const entry = entryOf('speed-release-zero-model');
   const theirs = speedRaw(20);
-  const ours = structuredClone(theirs);
-  ours.results.find[0].ok = false;
-  const r = compareRun({ map, entry, manifest: manifestFor(entry, commitOf(entry)), ours, theirs });
+  const mine = ours(theirs);
+  mine.results.find[0].ok = false;
+  const r = compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: mine, theirs });
   assert.equal(r.verdict, 'UNRESOLVED');
   assert.equal(r.table, 'speed-release-zero-model');
   assert.match(r.why, /find: success 19\/20 here, 20\/20 upstream/);
@@ -72,43 +72,66 @@ test('a different success count is UNRESOLVED (never DIFFERENT) and names the ta
 test('a different planner-call count is UNRESOLVED; timings alone never change the verdict', () => {
   const entry = entryOf('speed-step9-after');
   const theirs = speedRaw(30);
-  const slower = structuredClone(theirs);
+  const slower = ours(theirs);
   for (const runs of Object.values(slower.results)) for (const run of runs) run.done_ms += 500;
   const slow = compareRun({ map, entry, manifest: manifestFor(entry, commitOf(entry)), ours: slower, theirs });
   assert.equal(slow.verdict, 'SAME');
   assert.equal(slow.scenarios[0].measured.done.p50.delta, 500);
-  const extra = structuredClone(theirs);
+  const extra = ours(theirs);
   extra.results.click[3].planner_turns += 1;
   const r = compareRun({ map, entry, manifest: manifestFor(entry, commitOf(entry)), ours: extra, theirs });
   assert.equal(r.verdict, 'UNRESOLVED');
   assert.match(r.why, /click: plannerCalls/);
 });
 
-test('inputs from different upstream commits get no verdict at all', () => {
-  const entry = entryOf('speed-release-zero-model');
+test('missing or mistyped fields, empty results and short runs are refused, never counted as zero', () => {
   const theirs = speedRaw(20);
-  const r = compareRun({ map, entry, manifest: manifestFor(entry, map.todaysCode.commit), ours: theirs, theirs });
+  const noTurns = ours(theirs);
+  for (const run of noTurns.results.scroll) delete run.planner_turns;
+  assert.equal(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: noTurns, theirs }).verdict, null);
+  const empty = { ...ours(theirs), results: {} };
+  assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: empty, theirs: { ...theirs, results: {} } }).why, /malformed/);
+  const short = ours(theirs);
+  short.results.click.pop();
+  assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: short, theirs }).why, /click: 19 runs, not 20/);
+  const entry = entryOf('endpoint-step4-endpointing');
+  const blank = replayRaw(30);
+  const rows = { ...blank, results: Object.fromEntries(Object.keys(blank.results).map((k) => [k, blank.results[k].map(() => ({}))])) };
+  assert.equal(compareRun({ map, entry, manifest: manifestFor(entry, commitOf(entry)), ours: rows, theirs: blank }).verdict, null);
+  assert.deepEqual(rawProblems(speedRaw(2), 'speed', 2), []);
+});
+
+test('runs with different arguments, or from different upstream commits, get no verdict at all', () => {
+  const theirs = speedRaw(20);
+  const other = ours(theirs);
+  other.args.seed = 2;
+  assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: other, theirs }).why, /different arguments/);
+  const r = compareRun({ map, entry: zero, manifest: manifestFor(zero, map.todaysCode.commit), ours: ours(theirs), theirs });
   assert.equal(r.verdict, null);
   assert.equal(r.scenarios, undefined);
   assert.match(r.why, /different code states/);
 });
 
-test("today's code and tables marked not re-runnable get no verdict", () => {
-  const today = map.todaysCode.runs[0];
-  const t = compareRun({ map, entry: null, manifest: manifestFor({ id: today.id, command: today.command, n: today.n }, map.todaysCode.commit) });
+test("today's code gets no verdict, and only a run on the pinned commit with a listed id is labelled today's code", () => {
+  const today = map.todaysCode.runs.find((r) => r.id === 'today-release-zero-model');
+  const t = compareRun({ map, entry: null, manifest: manifestFor({ id: today.id, command: today.command, n: today.n }, map.todaysCode.commit), ours: speedRaw(20) });
   assert.equal(t.verdict, null);
   assert.equal(t.label, "today's code");
-  const entry = entryOf('speed-baseline');
+  const wrong = compareRun({ map, entry: null, manifest: manifestFor({ id: today.id, command: today.command, n: today.n }, commitOf(zero)), ours: speedRaw(20) });
+  assert.equal(wrong.label, undefined);
+  const typo = compareRun({ map, entry: null, manifest: manifestFor({ id: 'speed-release-zero-modle', command: zero.command, n: 20 }, commitOf(zero)), ours: speedRaw(20) });
+  assert.equal(typo.label, undefined);
   const theirs = speedRaw(30);
-  assert.equal(compareRun({ map, entry, manifest: manifestFor(entry, commitOf(entry)), ours: theirs, theirs }).verdict, null);
+  const shut = entryOf('speed-baseline');
+  assert.equal(compareRun({ map, entry: shut, manifest: manifestFor(shut, commitOf(shut)), ours: ours(theirs), theirs }).verdict, null);
 });
 
 test('end-of-speech tables compare cut-off and no-end counts', () => {
   const entry = entryOf('endpoint-step4-endpointing');
   const theirs = replayRaw(30);
-  const ours = structuredClone(theirs);
-  ours.results['scroll+fan'][0].no_end = true;
-  const r = compareRun({ map, entry, manifest: manifestFor(entry, commitOf(entry)), ours, theirs });
+  const mine = ours(theirs);
+  mine.results['scroll+fan'][0].no_end = true;
+  const r = compareRun({ map, entry, manifest: manifestFor(entry, commitOf(entry)), ours: mine, theirs });
   assert.equal(r.verdict, 'UNRESOLVED');
   assert.match(r.why, /scroll\+fan: noEnd 1\/30 here, 0\/30 upstream/);
 });
@@ -119,13 +142,19 @@ test('nearest-rank percentiles skip missing clocks', () => {
   assert.equal(percentile([null, null], 50), null);
 });
 
+test('only the exact offline line passes: loopback alone and a connection out unreachable', () => {
+  assert.equal(offlineCheckPasses('offline-check: interfaces lo; connect out ENETUNREACH'), true);
+  for (const line of ['offline-check: interfaces lo; connect out ETIMEDOUT', 'offline-check: interfaces eth0,lo; connect out ENETUNREACH', 'offline-check: interfaces lo; connect out CONNECTED', 'offline-check: interfaces lo; connect out ECONNREFUSED', '']) assert.equal(offlineCheckPasses(line), false, line);
+  assert.match(OFFLINE_CHECK, /if_nameindex/);
+});
+
 test('the map: fourteen tables, full commit ids, a reason for every verdict, six re-runnable', () => {
   assert.equal(map.tables.length, 14);
   assert.match(map.upstream.pinnedCommit, /^[0-9a-f]{40}$/);
   for (const c of Object.values(map.publishingCommits)) assert.match(c.commit, /^[0-9a-f]{40}$/);
   for (const t of map.tables) {
     assert.ok(['candidate', 'not-re-runnable'].includes(t.status));
-    assert.ok(t.reason.length > 40, `${t.id}: a reason a reader can check`);
+    assert.ok(t.reason.startsWith(t.status === 'candidate' ? 'Candidate: ' : 'Not re-runnable here: '), t.id);
     assert.ok(map.publishingCommits[t.publishedIn], `${t.id}: a known publishing commit`);
   }
   assert.deepEqual(map.tables.filter((t) => t.status === 'candidate').map((t) => t.id), ['speed-browser-only-shortcuts', 'speed-release-zero-model', 'speed-release-measured-model', 'speed-step9-after-busy', 'speed-step9-after', 'endpoint-step4-endpointing']);
@@ -133,22 +162,74 @@ test('the map: fourteen tables, full commit ids, a reason for every verdict, six
 
 test('the kit adds only --label and --scratch to the published command', () => {
   const runs = runsOf(map);
-  const zero = runs.find((r) => r.id === 'speed-release-zero-model');
-  assert.deepEqual(benchArgv(zero), ['/src/.venv/bin/python', 'scripts/bench_speed.py', '--runs', '20', '--stt-ms', '0', '--ttft-ms', '0', '--decide-ms', '0', '--jitter', '0', '--endpoint', 'release:0', '--label', 'zero-model', '--scratch', '/out']);
-  assert.equal(zero.commit, '8fc22dd0255aebf05d1aa777dd2920ebdcdd472a');
+  const z = runs.find((r) => r.id === 'speed-release-zero-model');
+  assert.deepEqual(benchArgv(z), ['/src/.venv/bin/python', 'scripts/bench_speed.py', '--runs', '20', '--stt-ms', '0', '--ttft-ms', '0', '--decide-ms', '0', '--jitter', '0', '--endpoint', 'release:0', '--label', 'zero-model', '--scratch', '/out']);
+  assert.equal(z.commit, '8fc22dd0255aebf05d1aa777dd2920ebdcdd472a');
   assert.ok(runs.filter((r) => r.group === 'today').every((r) => r.commit === map.upstream.pinnedCommit));
 });
 
-// Against upstream itself, when a full clone is at hand (FREEFALL_UPSTREAM).
+// Against upstream itself, when a full clone is at hand (FREEFALL_UPSTREAM): every fact the map states.
 const clone = process.env.FREEFALL_UPSTREAM;
-test('the map covers every speed table on upstream\'s page at the pin, with its exact command, n, raw file and label', { skip: !clone && 'set FREEFALL_UPSTREAM to a full clone of upstream' }, () => {
-  const page = upstreamFile(clone, map.upstream.pinnedCommit, 'BENCHMARKS.md');
-  const printed = [...page.matchAll(/^`(\.venv\/bin\/python scripts\/bench_speed\.py[^`]*)`: (\d+) runs per \w+.*Raw: \[`([^`]+)`\]/gm)].map((m) => ({ command: m[1], n: Number(m[2]), raw: `benchmarks/${m[3]}` }));
+const needClone = !clone && 'set FREEFALL_UPSTREAM to a full clone of upstream';
+const at = (commit, path) => upstreamFile(clone, commit, path);
+const commits = () => [...new Set([...Object.values(map.publishingCommits).map((c) => c.commit), map.upstream.pinnedCommit])];
+
+test('the map covers every speed table on upstream\'s page at the pin, with its exact command, n, raw file and label', { skip: needClone }, () => {
+  const printed = [...at(map.upstream.pinnedCommit, 'BENCHMARKS.md').matchAll(/^`(\.venv\/bin\/python scripts\/bench_speed\.py[^`]*)`: (\d+) runs per \w+.*Raw: \[`([^`]+)`\]/gm)].map((m) => ({ command: m[1], n: Number(m[2]), raw: `benchmarks/${m[3]}` }));
   assert.equal(printed.length, 14);
   assert.deepEqual(map.tables.map(({ command, n, raw }) => ({ command, n, raw })), printed);
+});
+
+test('each raw file was added by its publishing commit and is byte-identical at the pin', { skip: needClone }, () => {
   for (const t of map.tables) {
-    assert.equal(JSON.parse(upstreamFile(clone, map.upstream.pinnedCommit, t.raw)).args.label, t.label);
-    // The raw file is byte-identical at its publishing commit and at the pin.
-    assert.equal(upstreamFile(clone, map.publishingCommits[t.publishedIn].commit, t.raw), upstreamFile(clone, map.upstream.pinnedCommit, t.raw));
+    const commit = commitOf(t);
+    assert.ok(addedIn(clone, commit, t.raw), `${t.raw} added by ${commit.slice(0, 7)}`);
+    assert.equal(at(commit, t.raw), at(map.upstream.pinnedCommit, t.raw), t.raw);
+    assert.equal(JSON.parse(at(commit, t.raw)).args.label, t.label);
   }
+});
+
+test("each table's find row is the one its reason states", { skip: needClone }, () => {
+  for (const t of map.tables) {
+    const find = JSON.parse(at(commitOf(t), t.raw)).results.find;
+    const stated = /find row \((\d+)\/(\d+), (no planner call|one planner call)/.exec(t.reason);
+    if (!find || !stated) continue;
+    const calls = find.reduce((a, r) => a + r.planner_turns, 0);
+    assert.equal(`${find.filter((r) => r.ok).length}/${find.length}`, `${stated[1]}/${stated[2]}`, t.id);
+    assert.equal(stated[3] === 'no planner call' ? 0 : find.length, calls, t.id);
+  }
+});
+
+test("each candidate's arguments are ones the bench script at its commit takes, and frames are written only where the script writes them", { skip: needClone }, () => {
+  for (const t of map.tables.filter((x) => x.status === 'candidate')) {
+    const script = at(commitOf(t), 'scripts/bench_speed.py');
+    const takes = new Set([...script.matchAll(/add_argument\(\s*"--([\w-]+)"/g)].map((m) => m[1].replaceAll('-', '_')));
+    const raw = JSON.parse(at(commitOf(t), t.raw));
+    for (const k of Object.keys(raw.args)) assert.ok(takes.has(k), `${t.id}: --${k} at ${t.publishedIn}`);
+    if (t.kind === 'speed') {
+      const hasFrames = Object.values(raw.results).flat().some((r) => 'model_frames' in r);
+      assert.equal(hasFrames, script.includes('"model_frames"'), `${t.id}: frames counter`);
+    }
+  }
+});
+
+test('in upstream\'s script --label and --scratch only name the output files and folder and the printed summary', { skip: needClone }, () => {
+  const allowed = [
+    /^scratch = Path\(args\.scratch\)\.resolve\(\)/,
+    /^runs_dir = scratch \/ f"speed-\{args\.label\}"$/,
+    /^script = scratch \/ f"speed-script-\{args\.label\}-\{name\}\.txt"$/,
+    /^Path\(args\.scratch\)\.mkdir\(parents=True, exist_ok=True\)$/,
+    /^out = Path\(args\.scratch\) \/ f"(speed|endpoint)-result-\{args\.label\}\.json"$/,
+    /^f"\\n\{args\.label\}: end-of-speech replay, /,
+    /^f"\{args\.label\}: \{args\.runs\} runs per scenario, /,
+  ];
+  for (const commit of commits()) {
+    const lines = at(commit, 'scripts/bench_speed.py').split('\n').map((l) => l.trim()).filter((l) => /args\.(label|scratch)/.test(l));
+    assert.ok(lines.length >= 7, commit);
+    for (const l of lines) assert.ok(allowed.some((re) => re.test(l)), `${commit.slice(0, 7)}: ${l}`);
+  }
+});
+
+test('none of the commits the kit exports carries a .gitattributes', { skip: needClone }, () => {
+  for (const commit of commits()) assert.notEqual(spawnSync('git', ['-C', clone, 'cat-file', '-e', `${commit}:.gitattributes`]).status, 0, commit);
 });
