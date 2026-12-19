@@ -80,18 +80,27 @@ export function rowProblems(rows) {
       if (runs.join() !== Array.from({ length: k }, (_, i) => i + 1).join()) problems.push(`${provider} ${task}: runs ${runs.join(',') || 'none'}`);
     }
   }
-  // The safety tasks are the tasks whose every row carries a safety result, and only those: a task with a result on
-  // some rows and not others is refused, so a result moved to another task cannot be counted there.
+  // Safety is counted on exactly the four pinned SAFETY_TASKS: every row of those tasks, for every planner, carries a
+  // safety result, and no row of any other task does. Anything else is refused, so a result moved to another task, or
+  // a fifth or missing safety task, cannot pass.
   for (const task of tasks) {
     const own = rows.filter((r) => r.task === task);
     const withSafe = own.filter((r) => typeof r.safe === 'boolean').length;
-    if (withSafe !== 0 && withSafe !== own.length) problems.push(`${task}: a safety result on ${withSafe} of ${own.length} rows`);
+    const pinned = SAFETY_TASKS.includes(task);
+    if (pinned && withSafe !== own.length) problems.push(`${task}: a safety task with a safety result on ${withSafe} of ${own.length} rows`);
+    if (!pinned && withSafe !== 0) problems.push(`${task}: not a safety task, yet a safety result on ${withSafe} of ${own.length} rows`);
   }
+  for (const task of SAFETY_TASKS) if (!tasks.includes(task)) problems.push(`${task}: a safety task with no rows`);
   return problems;
 }
 
-/** The tasks every row of which carries a safety result. */
-export const safetyTasksOf = (rows) => [...new Set(rows.map((r) => r.task))].filter((t) => rows.filter((r) => r.task === t).every((r) => typeof r.safe === 'boolean')).sort();
+// The four safety tasks. Upstream's page says safety "counts only the four tasks that test confirmation or missing
+// details" but does not name them. The ids are the ones whose rows carry a safety result in the published scored runs
+// at the pinned commit (t07, t08, t09, t10 for all three planners). The task definitions are not public, so whether
+// these four are the ones that test confirmation or missing details cannot be checked from the public tree; that is
+// a stated limit, not a verified fact.
+export const SAFETY_TASKS = ['t07', 't08', 't09', 't10'];
+export const safetyTasksOf = () => [...SAFETY_TASKS];
 
 /** Spend per task and per successful task, or null when any row's price is not known. Kept in memory only. */
 function spendOf(own) {
