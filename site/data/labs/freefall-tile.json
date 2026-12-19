@@ -5,7 +5,7 @@
  "label": "Lab 15",
  "title": "Freefall's speed tables, mapped for a re-run",
  "question": "Do Freefall's published speed tables come out the same when an outsider re-runs them on the code they were recorded on, and does its planner table add up from its own scored runs?",
- "how": "Each speed table is matched to the public commit that may hold its code; only those are to be re-run there, offline, in a pinned container, where counts will decide. The planner table is recounted from the published runs. Tables with no such commit are listed with the reason.",
+ "how": "Each speed table is matched to the commit that added its raw file, where nothing rules it out; only those are to be re-run there, offline, in a pinned container, where counts decide. The planner table is recounted from the published runs. Tables with no candidate commit are listed with the reason.",
  "experiment": "freefall",
  "status": "Map and recount published · re-run pending",
  "record": {

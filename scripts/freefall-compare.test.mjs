@@ -482,6 +482,19 @@ test("each end-of-speech table's scroll+fan row is the one its reason states", {
   }
 });
 
+test('the noise-escape raw file lacks exactly planner and codex_start_ms, which the script at its commit writes', { skip: needClone }, () => {
+  const t = entryOf('endpoint-step4-endpointing');
+  const script = at(commitOf(t), 'scripts/bench_speed.py');
+  const takes = new Set([...script.matchAll(/add_argument\(\s*"--([\w-]+)"/g)].map((m) => m[1].replaceAll('-', '_')));
+  takes.delete('scratch');
+  const recorded = Object.keys(JSON.parse(at(commitOf(t), t.raw)).args);
+  assert.deepEqual([...takes].filter((k) => !recorded.includes(k)).sort(), ['codex_start_ms', 'planner']);
+  assert.deepEqual(recorded.filter((k) => !takes.has(k)), []);
+  assert.equal(t.status, 'not-re-runnable');
+  assert.match(t.reason, /writes planner and codex_start_ms; the raw file records neither/);
+  assert.doesNotMatch(t.reason, /earlier|older|before/);
+});
+
 test("each candidate's raw file holds exactly the arguments the bench script at its commit writes, and frames only where the script writes them", { skip: needClone }, () => {
   for (const t of map.tables.filter((x) => x.status === 'candidate')) {
     const script = at(commitOf(t), 'scripts/bench_speed.py');

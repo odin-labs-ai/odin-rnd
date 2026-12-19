@@ -35,9 +35,9 @@
   {
    "page": "labs/freefall/index.html",
    "image": "assets/og/labs/freefall.png",
-   "sha256": "a208f1f456b61162537eaa066252b94f43efccfeb8b630d3bb7fd6da387c3c13",
+   "sha256": "9f8d7b1f95526940a9034038798a9ab3c18004095d8022f63667f6a04f520d8a",
    "title": "Lab 15: Freefall's speed tables, mapped for a like-for-like re-run — Odin Labs R&D",
-   "description": "Speed tables matched to their own code for a re-run, the planner table recounted, the limits in plain words."
+   "description": "Five speed tables with a candidate commit, nine without, re-runs pending; the planner table recounted."
   },
   {
    "page": "labs/index.html",

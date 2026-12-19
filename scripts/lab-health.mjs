@@ -46,9 +46,8 @@ const ONE_SHOT_DATE = {
   // The day the jury sat (its latest round), never a later check of where its cited commits live: re-running that
   // check must not move the experiment's date.
   'ai-jury': record => [...(record.rounds ?? [])].map(r => r.on).filter(Boolean).sort().at(-1),
-  // The end of the latest re-run in the record (a like-for-like re-run or a run on today's code); before any re-run,
-  // the day upstream was read.
-  freefall: record => [...(record.tables ?? []).flatMap(t => t.reruns ?? []), ...(record.today ?? [])].map(r => r.window?.end).filter(Boolean).sort().at(-1) ?? record.readOn,
+  // The day upstream was read (this version of the lab records the map and the recount, no runs).
+  freefall: record => record.readOn,
 };
 
 /** The cadence classes this page renders a health reading for; anything else is refused, never shown as one of these. */
