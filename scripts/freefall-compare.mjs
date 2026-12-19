@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addedIn, upstreamClone, upstreamFile } from './freefall-upstream.mjs';
+import { IMAGE, addedIn, upstreamClone, upstreamFile } from './freefall-upstream.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const COMMAND = 'node scripts/freefall-compare.mjs';
@@ -110,11 +110,47 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 export function manifestProblems(manifest, rawBytes) {
   const problems = [];
   if (typeof manifest?.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(manifest.id)) problems.push('the manifest id is not a plain run id');
-  for (const k of ['machineClass', 'platform', 'image']) if (typeof manifest?.[k] !== 'string' || !manifest[k].trim()) problems.push(`the manifest names no ${k}`);
+  for (const k of ['machineClass', 'platform']) if (typeof manifest?.[k] !== 'string' || !manifest[k].trim()) problems.push(`the manifest names no ${k}`);
+  if (manifest?.image !== IMAGE) problems.push('the manifest does not name the pinned image');
   if (!ISO.test(manifest?.startedAt ?? '') || !ISO.test(manifest?.endedAt ?? '') || manifest.startedAt > manifest.endedAt) problems.push('the manifest has no run window');
   const line = manifest?.network?.offlineCheck;
   if (manifest?.network?.bench !== 'none' || typeof line !== 'string' || !offlineCheckPasses(line)) problems.push('the manifest records no passing offline check');
   if (rawBytes !== undefined && createHash('sha256').update(rawBytes).digest('hex') !== manifest?.rawSha256) problems.push('the raw file is not the one the manifest names (sha256)');
+  return problems;
+}
+
+// The scenarios a speed command runs when it names none (upstream's bench script, at every commit the kit uses).
+export const DEFAULT_SCENARIOS = ['search', 'answer', 'scroll', 'find', 'click'];
+/** The command's flags as upstream's raw file records them: `--stt-ms 0` is stt_ms 0, a bare flag is true. */
+export function commandArgs(command) {
+  const words = command.split(' ').filter(Boolean);
+  const at = words.indexOf('scripts/bench_speed.py');
+  const out = {};
+  for (let i = at + 1; i < words.length; i++) {
+    if (!words[i].startsWith('--')) throw new Error(`${command}: a value without a flag`);
+    const key = words[i].slice(2).replaceAll('-', '_');
+    if (i + 1 < words.length && !words[i + 1].startsWith('--')) out[key] = words[++i];
+    else out[key] = true;
+  }
+  return out;
+}
+/** Why a raw file is not a run of this command: each flag's value, the runs, and (for a speed command) the exact set of
+ *  scenarios the command selects. An end-of-speech run's audio set is not named by its command; a compared table
+ *  checks it against upstream's. */
+export function commandProblems(raw, command, n, kind) {
+  const problems = [];
+  const args = raw?.args ?? {};
+  for (const [k, v] of Object.entries(commandArgs(command))) {
+    const ok = v === true ? args[k] === true : typeof args[k] === 'number' ? args[k] === Number(v) : String(args[k]) === v;
+    if (!ok) problems.push(`args.${k} is ${JSON.stringify(args[k])}, the command says ${v}`);
+  }
+  if (args.runs !== n) problems.push(`args.runs is ${JSON.stringify(args.runs)}, not ${n}`);
+  if (kind !== 'replay') {
+    const named = commandArgs(command).scenario;
+    const want = (named === undefined || named === 'all' ? DEFAULT_SCENARIOS : [named]).slice().sort().join(',');
+    const have = Object.keys(raw?.results ?? {}).sort().join(',');
+    if (have !== want) problems.push(`scenarios ${have || 'none'}, the command runs ${want}`);
+  }
   return problems;
 }
 
@@ -126,7 +162,9 @@ const argsWithout = (args) => Object.fromEntries(Object.entries(args ?? {}).filt
  */
 export function compareRun({ map, entry, manifest, ours, theirs, evidence }) {
   // The manifest's own evidence is always checked here; a caller adds the raw file's sha256 check (compareDirs does).
+  // The machine the manifest names must be the one the raw file itself records.
   evidence = [...new Set([...manifestProblems(manifest), ...(evidence ?? [])])];
+  if (ours && manifest.platform !== ours.machine) evidence.push("the manifest's platform is not the machine the raw file records");
   const base = {
     id: manifest.id,
     upstreamCommit: manifest.upstreamCommit,
@@ -140,7 +178,7 @@ export function compareRun({ map, entry, manifest, ours, theirs, evidence }) {
     if (!today || manifest.upstreamCommit !== map.todaysCode.commit || manifest.command !== today.command || manifest.n !== today.n) {
       return { ...base, verdict: null, why: 'not a table of the map and not one of its today\'s-code runs on the pinned commit' };
     }
-    const problems = ours ? rawProblems(ours, today.kind, today.n) : ['no raw file'];
+    const problems = ours ? [...rawProblems(ours, today.kind, today.n), ...commandProblems(ours, today.command, today.n, today.kind)] : ['no raw file'];
     if (problems.length || evidence.length) return { ...base, label: "today's code", verdict: null, why: `not a usable run: ${[...evidence, ...problems].slice(0, 5).join('; ')}` };
     return { ...base, label: "today's code", verdict: null, why: "today's code: never compared with a table recorded on another code state" };
   }
@@ -151,7 +189,11 @@ export function compareRun({ map, entry, manifest, ours, theirs, evidence }) {
   }
   if (manifest.command !== entry.command || manifest.n !== entry.n) return { ...base, table: entry.id, verdict: null, why: 'not the published command or not the published n' };
   if (evidence.length) return { ...base, table: entry.id, verdict: null, why: `not a usable run: ${evidence.join('; ')}` };
-  const malformed = [...rawProblems(ours, entry.kind, entry.n).map((p) => `ours ${p}`), ...rawProblems(theirs, entry.kind, entry.n).map((p) => `upstream ${p}`)];
+  const malformed = [
+    ...rawProblems(ours, entry.kind, entry.n).map((p) => `ours ${p}`),
+    ...(ours ? commandProblems(ours, entry.command, entry.n, entry.kind).map((p) => `ours ${p}`) : []),
+    ...rawProblems(theirs, entry.kind, entry.n).map((p) => `upstream ${p}`),
+  ];
   if (malformed.length) return { ...base, table: entry.id, verdict: null, why: `malformed raw file: ${malformed.slice(0, 5).join('; ')}` };
   const names = (raw) => Object.keys(raw.results).sort().join(',');
   if (names(ours) !== names(theirs)) return { ...base, table: entry.id, verdict: null, why: `malformed raw file: scenarios ${names(ours)} here, ${names(theirs)} upstream` };

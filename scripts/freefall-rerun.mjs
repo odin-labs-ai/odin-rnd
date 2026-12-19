@@ -29,12 +29,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { offlineCheckPasses, rawProblems } from './freefall-compare.mjs';
-import { UPSTREAM, attributesFiles, checkCommit, gitEnv, upstreamClone } from './freefall-upstream.mjs';
+import { commandProblems, offlineCheckPasses, rawProblems } from './freefall-compare.mjs';
+import { IMAGE, UPSTREAM, archiveCommit, attributesFiles, upstreamClone } from './freefall-upstream.mjs';
+export { IMAGE };
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const MAP_FILE = join(ROOT, 'research/freefall/tables.json');
-export const IMAGE = 'python:3.11.11-slim-bookworm@sha256:081075da77b2b55c23c088251026fb69a7b2bf92471e491ff5fd75c192fd38e5';
 const PUBLISHED_PREFIX = '.venv/bin/python ';
 
 export const loadMap = (file = MAP_FILE) => JSON.parse(readFileSync(file, 'utf8'));
@@ -99,12 +99,11 @@ function sh(cmd, args, opts = {}) {
 
 
 function exportCommit(clone, commit, into) {
-  checkCommit(clone, commit);
   // git archive honours export-ignore and export-subst from any .gitattributes in the tree and from the clone's
   // info/attributes; none of the pinned commits has one, and an export where one exists is refused.
   const attributes = attributesFiles(clone, commit);
   if (attributes.length) throw new Error(`${commit}: attributes that could change the export (${attributes.join(', ')}); refusing`);
-  const tar = execFileSync('git', ['-C', clone, 'archive', '--format=tar', commit], { maxBuffer: 1 << 30, env: gitEnv });
+  const tar = archiveCommit(clone, commit);
   sh('tar', ['-x', '-C', into], { input: tar, encoding: undefined });
 }
 
@@ -137,7 +136,7 @@ export function runOne(run, { clone, out, machineClass }) {
     if (!existsSync(produced)) throw new Error(`${run.id}: no result file\n${log.slice(-2000)}`);
     const bytes = readFileSync(produced);
     const raw = JSON.parse(bytes);
-    const problems = rawProblems(raw, run.kind, run.n);
+    const problems = [...rawProblems(raw, run.kind, run.n), ...commandProblems(raw, run.command, run.n, run.kind)];
     if (raw.args?.label !== run.label) problems.push(`label ${raw.args?.label}, not ${run.label}`);
     if (problems.length) throw new Error(`${run.id}: the result is not a full run: ${problems.slice(0, 5).join('; ')}`);
     const manifest = {

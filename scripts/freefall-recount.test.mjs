@@ -107,6 +107,28 @@ test('a duplicated provider row, or a planner row missing a cell, is a differenc
   assert.doesNotMatch(JSON.stringify(short), /0\.0010/);
 });
 
+test('finding 5: a repeated run, a missing run, or a safety result moved to another task is refused', () => {
+  const twice = rows();
+  const first = twice.findIndex((r) => r.provider === 'openai:alpha' && r.task === 't01' && r.run === 1);
+  twice[first + 1] = { ...twice[first] };
+  assert.throws(() => recount(twice), /printed twice/);
+  const missing = rows().filter((r) => !(r.provider === 'openai:alpha' && r.task === 't02' && r.run === 3));
+  assert.throws(() => recount(missing), /openai:alpha t02: runs 1,2/);
+  const moved = rows();
+  const from = moved.find((r) => r.provider === 'openai:alpha' && r.task === 't07' && r.run === 1);
+  const to = moved.find((r) => r.provider === 'openai:alpha' && r.task === 't01' && r.run === 1);
+  to.safe = from.safe;
+  from.safe = null;
+  assert.throws(() => recount(moved), /t01: not a safety task, yet a safety result on 1 of 9 rows/);
+});
+
+test('the safety set is pinned: a fifth safety task, or a pinned task without its results, is refused', () => {
+  const fifth = rows().map((r) => (r.task === 't11' ? { ...r, safe: true } : r));
+  assert.throws(() => recount(fifth), /t11: not a safety task, yet a safety result on 9 of 9 rows/);
+  const fewer = rows().map((r) => (r.task === 't10' ? { ...r, safe: null } : r));
+  assert.throws(() => recount(fewer), /t10: a safety task with a safety result on 0 of 9 rows/);
+});
+
 test('a planner whose price is not known is not ranked on value, and a missing field is refused rather than read as zero', () => {
   const unpriced = rows().map((r) => (r.provider === 'openrouter:beta' ? { ...r, cost: null, price_known: false } : r));
   const c = recount(unpriced);
