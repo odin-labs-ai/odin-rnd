@@ -50,6 +50,25 @@ const seconds = (ms) => (ms == null ? null : (Math.round(ms / 100) / 10).toFixed
 const routeOf = (planner) => planner.split(':')[0];
 const modelOf = (planner) => planner.slice(planner.indexOf(':') + 1);
 
+// The scored runs the page describes, pinned independently of the rows: the planners its table prints, "ten tasks"
+// with "task t06" excluded (t01 to t05 and t07 to t11), "three times" (runs 1 to 3). The rows' identities
+// (planner, task, run) must be exactly this set: none missing, none extra, none twice.
+export const TASKS = ['t01', 't02', 't03', 't04', 't05', 't07', 't08', 't09', 't10', 't11'];
+export const RUNS = [1, 2, 3];
+export function identityProblems(rows, planners) {
+  const want = new Set(planners.flatMap((p) => TASKS.flatMap((t) => RUNS.map((n) => `${p}|${t}|${n}`))));
+  const have = rows.map((r) => `${r.provider}|${r.task}|${r.run}`);
+  const problems = [];
+  const seen = new Set();
+  for (const id of have) {
+    if (seen.has(id)) problems.push(`row ${id}: printed twice`);
+    seen.add(id);
+    if (!want.has(id)) problems.push(`row ${id}: not one of the page's planners, tasks and runs`);
+  }
+  for (const id of want) if (!seen.has(id)) problems.push(`row ${id}: missing`);
+  return problems;
+}
+
 /** Every row problem that would make a count silent: a missing or mistyped field is refused, never read as zero. */
 export function rowProblems(rows) {
   if (!Array.isArray(rows) || !rows.length) return ['rows: expected a non-empty JSON array'];
@@ -65,21 +84,7 @@ export function rowProblems(rows) {
     if (typeof r?.file_state !== 'string') problems.push(`row ${i}: file_state is not a string`);
   }
   if (problems.length) return problems;
-  // One row per provider, task and run; every provider covers the same tasks, each with runs 1..k.
-  const seen = new Set();
-  for (const r of rows) {
-    const key = `${r.provider}|${r.task}|${r.run}`;
-    if (seen.has(key)) problems.push(`row ${key}: printed twice`);
-    seen.add(key);
-  }
   const tasks = [...new Set(rows.map((r) => r.task))].sort();
-  for (const provider of new Set(rows.map((r) => r.provider))) {
-    for (const task of tasks) {
-      const runs = rows.filter((r) => r.provider === provider && r.task === task).map((r) => r.run).sort((a, b) => a - b);
-      const k = Math.max(...rows.filter((r) => r.task === task).map((r) => r.run));
-      if (runs.join() !== Array.from({ length: k }, (_, i) => i + 1).join()) problems.push(`${provider} ${task}: runs ${runs.join(',') || 'none'}`);
-    }
-  }
   // Safety is counted on exactly the four pinned SAFETY_TASKS: every row of those tasks, for every planner, carries a
   // safety result, and no row of any other task does. Anything else is refused, so a result moved to another task, or
   // a fifth or missing safety task, cannot pass.
@@ -110,8 +115,11 @@ function spendOf(own) {
   return { perTask: (total / own.length).toFixed(4), perSuccess: passed ? total / passed : Infinity };
 }
 
-export function recount(rows) {
+/** The recount of `rows`, held to the planners the page prints (required: the identities are never taken from the rows). */
+export function recount(rows, pagePlanners) {
+  if (!Array.isArray(pagePlanners) || !pagePlanners.length) throw new Error('recount: the planners printed on the page are required');
   const problems = rowProblems(rows);
+  if (!problems.length) problems.push(...identityProblems(rows, pagePlanners));
   if (problems.length) throw new Error(`rows refused: ${problems.slice(0, 5).join('; ')}`);
   const planners = [...new Set(rows.map((r) => r.provider))];
   const safetyTasks = safetyTasksOf(rows);
@@ -264,8 +272,8 @@ export function canonical(value) {
 
 export function run({ rowsText, pageText }) {
   const rows = JSON.parse(rowsText);
-  const counted = recount(rows);
   const published = parsePublished(pageText);
+  const counted = recount(rows, published.planners.map((p) => p.planner));
   const result = compare(counted, published);
   const matches = (key) => counted.table.every((t) => String(published.planners.find((x) => x.planner === t.planner)?.medianTaskS) === String(t[key]));
   const all = matches('medianTaskS');
