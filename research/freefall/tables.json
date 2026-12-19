@@ -1,0 +1,283 @@
+{
+ "about": "Every offline speed table on Freefall's BENCHMARKS.md at the pinned commit, with its command, raw file and the commit that published the raw file. Upstream's page says each table was recorded on the code of its step, and that rerunning a command measures the code you have. The raw files carry their arguments, machine and date but no commit, so the publishing commit is only a candidate: a table is re-run there only when nothing on the page or in the raw file rules that commit out, and it counts as reproduced only when its success and planner-call counts (for the end-of-speech tables: cut-off and no-end counts) come out the same.",
+ "upstream": {
+  "repository": "https://github.com/walidboulanouar/freefall",
+  "pinnedCommit": "67d375713405aab12cea4bc5eadab121d822af71",
+  "pinnedCommitDate": "2026-12-18",
+  "page": "BENCHMARKS.md"
+ },
+ "publishingCommits": {
+  "8189603": {
+   "commit": "818960335a6a40b18035f57f6173a510d3bdac7c",
+   "date": "2026-12-16"
+  },
+  "b015caa": {
+   "commit": "b015caacb838178b6cb7855e0b2e413e052725a5",
+   "date": "2026-12-16"
+  },
+  "8fc22dd": {
+   "commit": "8fc22dd0255aebf05d1aa777dd2920ebdcdd472a",
+   "date": "2026-12-17"
+  }
+ },
+ "tables": [
+  {
+   "id": "speed-baseline",
+   "section": "Speed: end of speech to what you see",
+   "heading": "Baseline",
+   "command": ".venv/bin/python scripts/bench_speed.py",
+   "kind": "speed",
+   "n": 30,
+   "machine": "Apple M1 Pro, Darwin 25.6.0, Python 3.11.11",
+   "date": "2026-12-15",
+   "raw": "benchmarks/speed-baseline.json",
+   "label": "baseline",
+   "publishedIn": "8189603",
+   "status": "not-re-runnable",
+   "reason": "Not re-runnable. The page says this table is the code before the speed work. Its find row (0/30, no planner call) is not what the publishing commit's code does: the 'Browser shortcuts only in a browser' table, a later step published in the same commit, records find 30/30 with one planner call."
+  },
+  {
+   "id": "speed-step2-target-feedback",
+   "section": "Speed: end of speech to what you see",
+   "heading": "Target shown while the safety check decides",
+   "command": ".venv/bin/python scripts/bench_speed.py",
+   "kind": "speed",
+   "n": 30,
+   "machine": "Apple M1 Pro, Darwin 25.6.0, Python 3.11.11",
+   "date": "2026-12-15",
+   "raw": "benchmarks/speed-step2-target-feedback.json",
+   "label": "step2-target-feedback",
+   "publishedIn": "8189603",
+   "status": "not-re-runnable",
+   "reason": "Not re-runnable. A step recorded before the local shortcuts (find 0/30, no planner call); later steps that change find are in the same publishing commit, and no public commit holds this step alone."
+  },
+  {
+   "id": "speed-step5-local-shortcuts",
+   "section": "Speed: end of speech to what you see",
+   "heading": "Local shortcuts",
+   "command": ".venv/bin/python scripts/bench_speed.py",
+   "kind": "speed",
+   "n": 30,
+   "machine": "Apple M1 Pro, Darwin 25.6.0, Python 3.11.11",
+   "date": "2026-12-15",
+   "raw": "benchmarks/speed-step5-local-shortcuts.json",
+   "label": "step5-local-shortcuts",
+   "publishedIn": "8189603",
+   "status": "not-re-runnable",
+   "reason": "Not re-runnable. Its find row (30/30, no planner call: a local key press) is the step that the next table, published in the same commit, changes back to a model call. No public commit holds this step alone."
+  },
+  {
+   "id": "speed-browser-only-shortcuts",
+   "section": "Speed: end of speech to what you see",
+   "heading": "Browser shortcuts only in a browser",
+   "command": ".venv/bin/python scripts/bench_speed.py --scenario find",
+   "kind": "speed",
+   "n": 30,
+   "machine": "Apple M1 Pro, Darwin 25.6.0, Python 3.11.11",
+   "date": "2026-12-16",
+   "raw": "benchmarks/speed-browser-only-shortcuts.json",
+   "label": "browser-only-shortcuts",
+   "publishedIn": "8189603",
+   "status": "candidate",
+   "reason": "Last step of its chain in the publishing commit; its arguments and per-run fields match what the bench script writes at that commit. Re-run there."
+  },
+  {
+   "id": "speed-release-zero-model",
+   "section": "Push to talk: Freefall's own time, and with a real model's timings",
+   "heading": "Model and decider answer at once",
+   "command": ".venv/bin/python scripts/bench_speed.py --runs 20 --stt-ms 0 --ttft-ms 0 --decide-ms 0 --jitter 0 --endpoint release:0",
+   "kind": "speed",
+   "n": 20,
+   "machine": "Apple M1 Pro, Darwin 25.6.0, Python 3.11.11",
+   "date": "2026-12-17",
+   "raw": "benchmarks/speed-release-zero-model.json",
+   "label": "zero-model",
+   "publishedIn": "8fc22dd",
+   "status": "candidate",
+   "reason": "Last step of its chain in the publishing commit; its arguments and per-run fields match what the bench script writes at that commit. Re-run there."
+  },
+  {
+   "id": "speed-release-measured-model",
+   "section": "Push to talk: Freefall's own time, and with a real model's timings",
+   "heading": "With measured model and decision times",
+   "command": ".venv/bin/python scripts/bench_speed.py --runs 20 --stt-ms 0 --endpoint release:0",
+   "kind": "speed",
+   "n": 20,
+   "machine": "Apple M1 Pro, Darwin 25.6.0, Python 3.11.11",
+   "date": "2026-12-17",
+   "raw": "benchmarks/speed-release-measured-model.json",
+   "label": "measured-model",
+   "publishedIn": "8fc22dd",
+   "status": "candidate",
+   "reason": "Last step of its chain in the publishing commit; its arguments and per-run fields match what the bench script writes at that commit. Re-run there."
+  },
+  {
+   "id": "speed-codex-baseline",
+   "section": "Speed with the Codex planner: first request after launch",
+   "heading": "Baseline",
+   "command": ".venv/bin/python scripts/bench_speed.py --planner codex-stub --codex-start-ms 1500",
+   "kind": "speed",
+   "n": 30,
+   "machine": "Apple M1 Pro, Darwin 25.6.0, Python 3.11.11",
+   "date": "2026-12-15",
+   "raw": "benchmarks/speed-codex-baseline.json",
+   "label": "codex-baseline",
+   "publishedIn": "8189603",
+   "status": "not-re-runnable",
+   "reason": "Not re-runnable. The page says the app-server starts on the first request here, the code before the warm-provider step; both steps were published together in one commit."
+  },
+  {
+   "id": "speed-codex-step3-warm-provider",
+   "section": "Speed with the Codex planner: first request after launch",
+   "heading": "App-server started when the session opens",
+   "command": ".venv/bin/python scripts/bench_speed.py --planner codex-stub --codex-start-ms 1500",
+   "kind": "speed",
+   "n": 30,
+   "machine": "Apple M1 Pro, Darwin 25.6.0, Python 3.11.11",
+   "date": "2026-12-15",
+   "raw": "benchmarks/speed-codex-step3-warm-provider.json",
+   "label": "step3-warm-provider",
+   "publishedIn": "8189603",
+   "status": "not-re-runnable",
+   "reason": "Not re-runnable. Its find row (0/30, no planner call) shows it was recorded before the local-shortcut step, while the publishing commit already holds the browser-only shortcuts (find 30/30 with one planner call)."
+  },
+  {
+   "id": "speed-step9-before-busy",
+   "section": "Frames to the model on a busy screen",
+   "heading": "Busy screen, before",
+   "command": ".venv/bin/python scripts/bench_speed.py --busy-screen",
+   "kind": "speed",
+   "n": 30,
+   "machine": "Apple M1 Pro, Darwin 25.6.0, Python 3.11.11",
+   "date": "2026-12-15",
+   "raw": "benchmarks/speed-step9-before-busy.json",
+   "label": "before-busy",
+   "publishedIn": "b015caa",
+   "status": "not-re-runnable",
+   "reason": "Not re-runnable. The 'before' code of the busy-screen step (find 0/30, no planner call, as before the local shortcuts); the publishing commit holds the 'after' code. The bench script allows running against another checkout's brain, which fits a before-run made that way; no public commit holds that brain."
+  },
+  {
+   "id": "speed-step9-after-busy",
+   "section": "Frames to the model on a busy screen",
+   "heading": "Busy screen, after",
+   "command": ".venv/bin/python scripts/bench_speed.py --busy-screen",
+   "kind": "speed",
+   "n": 30,
+   "machine": "Apple M1 Pro, Darwin 25.6.0, Python 3.11.11",
+   "date": "2026-12-16",
+   "raw": "benchmarks/speed-step9-after-busy.json",
+   "label": "after-busy",
+   "publishedIn": "b015caa",
+   "status": "candidate",
+   "reason": "Last step of its chain in the publishing commit; its arguments and per-run fields match what the bench script writes at that commit. Re-run there."
+  },
+  {
+   "id": "speed-step9-before",
+   "section": "Frames to the model on a busy screen",
+   "heading": "Quiet screen, before",
+   "command": ".venv/bin/python scripts/bench_speed.py",
+   "kind": "speed",
+   "n": 30,
+   "machine": "Apple M1 Pro, Darwin 25.6.0, Python 3.11.11",
+   "date": "2026-12-16",
+   "raw": "benchmarks/speed-step9-before.json",
+   "label": "before",
+   "publishedIn": "b015caa",
+   "status": "not-re-runnable",
+   "reason": "Not re-runnable. The 'before' code of the busy-screen step, without the banner (find 0/30, no planner call); the publishing commit holds the 'after' code."
+  },
+  {
+   "id": "speed-step9-after",
+   "section": "Frames to the model on a busy screen",
+   "heading": "Quiet screen, after",
+   "command": ".venv/bin/python scripts/bench_speed.py",
+   "kind": "speed",
+   "n": 30,
+   "machine": "Apple M1 Pro, Darwin 25.6.0, Python 3.11.11",
+   "date": "2026-12-16",
+   "raw": "benchmarks/speed-step9-after.json",
+   "label": "after",
+   "publishedIn": "b015caa",
+   "status": "candidate",
+   "reason": "Last step of its chain in the publishing commit; its arguments and per-run fields match what the bench script writes at that commit. Re-run there."
+  },
+  {
+   "id": "endpoint-baseline",
+   "section": "End of speech",
+   "heading": "Baseline",
+   "command": ".venv/bin/python scripts/bench_speed.py --replay",
+   "kind": "replay",
+   "n": 30,
+   "machine": "Apple M1 Pro, Darwin 25.6.0, Python 3.11.11",
+   "date": "2026-12-15",
+   "raw": "benchmarks/endpoint-baseline.json",
+   "label": "endpoint-baseline",
+   "publishedIn": "8189603",
+   "status": "not-re-runnable",
+   "reason": "Not re-runnable. The page says this is the energy endpoint before the noise escape; the noise-escape step is published in the same commit, and no public commit holds the earlier endpoint alone."
+  },
+  {
+   "id": "endpoint-step4-endpointing",
+   "section": "End of speech",
+   "heading": "Noise escape",
+   "command": ".venv/bin/python scripts/bench_speed.py --replay",
+   "kind": "replay",
+   "n": 30,
+   "machine": "Apple M1 Pro, Darwin 25.6.0, Python 3.11.11",
+   "date": "2026-12-15",
+   "raw": "benchmarks/endpoint-step4-endpointing.json",
+   "label": "step4-endpointing",
+   "publishedIn": "8189603",
+   "status": "candidate",
+   "reason": "Last step of its chain in the publishing commit; its arguments and per-run fields match what the bench script writes at that commit. Re-run there."
+  }
+ ],
+ "todaysCode": {
+  "commit": "67d375713405aab12cea4bc5eadab121d822af71",
+  "about": "The same commands on the pinned commit, as upstream's page invites. These measure today's code and are never compared with a table recorded on another code state.",
+  "runs": [
+   {
+    "id": "today-default",
+    "command": ".venv/bin/python scripts/bench_speed.py",
+    "kind": "speed",
+    "n": 30
+   },
+   {
+    "id": "today-find-only",
+    "command": ".venv/bin/python scripts/bench_speed.py --scenario find",
+    "kind": "speed",
+    "n": 30
+   },
+   {
+    "id": "today-release-zero-model",
+    "command": ".venv/bin/python scripts/bench_speed.py --runs 20 --stt-ms 0 --ttft-ms 0 --decide-ms 0 --jitter 0 --endpoint release:0",
+    "kind": "speed",
+    "n": 20
+   },
+   {
+    "id": "today-release-measured-model",
+    "command": ".venv/bin/python scripts/bench_speed.py --runs 20 --stt-ms 0 --endpoint release:0",
+    "kind": "speed",
+    "n": 20
+   },
+   {
+    "id": "today-codex-stub",
+    "command": ".venv/bin/python scripts/bench_speed.py --planner codex-stub --codex-start-ms 1500",
+    "kind": "speed",
+    "n": 30
+   },
+   {
+    "id": "today-busy-screen",
+    "command": ".venv/bin/python scripts/bench_speed.py --busy-screen",
+    "kind": "speed",
+    "n": 30
+   },
+   {
+    "id": "today-replay",
+    "command": ".venv/bin/python scripts/bench_speed.py --replay",
+    "kind": "replay",
+    "n": 30
+   }
+  ]
+ }
+}
