@@ -1,0 +1,24 @@
+{
+  "name": "agent-checks-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP server: run held-out silent-failure checks against your own running app; returns symptoms and pass/fail, never the expected answers.",
+  "type": "module",
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "packageManager": "pnpm@10.11.1",
+  "bin": {
+    "agent-checks-mcp": "./server.mjs"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "embedder": "node vendor/tasks/_shared/embedder.mjs --port 7997",
+    "demo": "node demo.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "3.25.76"
+  }
+}

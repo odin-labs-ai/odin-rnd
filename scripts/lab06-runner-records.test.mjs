@@ -44,7 +44,7 @@ test('a step that printed something else, or failed, is a DIFFERENT run with its
 });
 
 test('Lab 06 runs at a pinned commit: its org record names the real main head, identical or ahead, never behind or diverged', () => {
-  assert.deepEqual(PINNED_LABS, ['review'], 'only Lab 06 is pinned');
+  assert.deepEqual(PINNED_LABS, ['review', 'rogue'], 'Lab 06 and Lab 05 are pinned; the recounts read main');
   const head = 'e'.repeat(40);
   const ahead = kitRecord('review', results, { record: review, ...where, ranAt: '2026-10-28T05:33:00Z', mainHead: head });
   assert.deepEqual(ahead.commit, { sha: where.commit, mainHead: head, compare: 'ahead', onMain: true });
@@ -74,7 +74,7 @@ test("Lab 06's runs section says its org runs are at the pinned, reviewed commit
   const laptop = { ...hosted, runner: 'laptop', machineClass: 'mac', ranAt: '2026-10-28T09:00:00Z' };
   assert.doesNotMatch(renderLabRunsSection({ runs: [laptop] }), /pinned, reviewed commit/, 'laptop only');
   assert.match(renderLabRunsSection({ runs: [laptop, org] }), note, 'mixed: the statement names the org machines\' runs');
-  assert.doesNotMatch(renderLabRunsSection({ runs: [{ ...hosted, lab: 'rogue' }] }), /pinned, reviewed commit/, 'Lab 05 is not pinned');
+  assert.doesNotMatch(renderLabRunsSection({ runs: [{ ...hosted, lab: 'rogue' }] }), /pinned, reviewed commit/, 'Lab 05 does not carry Lab 06\'s pin statement');
 });
 
 test('the CLI writes --main-head into the record (compare ahead) and leaves the recordHash as it is', () => {

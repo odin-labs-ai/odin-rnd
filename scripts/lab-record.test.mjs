@@ -102,10 +102,14 @@ test('negative: a commit only on a lane, marked as on main, is refused', () => {
   refused(rehash({ ...clone(), commit: { sha: lane, mainHead: golden.commit.mainHead, compare: 'behind', onMain: true } }), /\/commit\/onMain/);
   refused(rehash({ ...clone(), commit: { sha: lane, mainHead: golden.commit.mainHead, compare: 'identical', onMain: true } }), /\/commit\/compare: does not agree/);
   assert.deepEqual(recordProblems(rehash({ ...clone(), commit: { sha: lane, mainHead: golden.commit.mainHead, compare: 'ahead', onMain: true } })), [], 'a laptop record may cite a commit main is ahead of');
-  // The checker cannot read the private repository; an org runner reads it AT main, so it may only say identical
-  // (Lab 05 here; Lab 06's pinned-commit exception is tested in lab06-runner-records.test.mjs).
+  // The checker cannot read the private repository. Lab 05 is a pinned lab (PINNED_LABS): its org runner may check the
+  // demo at the commit the record cites, so an org record may say identical or ahead, never behind or diverged. The
+  // labs that read AT main (Lab 08, Lab 13) still refuse "ahead": lab08- and lab13-runner-records.test.mjs.
   const org = { ...clone(), runner: 'org-hosted', machineClass: 'org-ci-heavy' };
-  refused(rehash({ ...org, commit: { sha: lane, mainHead: golden.commit.mainHead, compare: 'ahead', onMain: true } }), /\/commit\/compare: the org-hosted runner reads main/);
+  assert.deepEqual(recordProblems(rehash({ ...org, commit: { sha: lane, mainHead: golden.commit.mainHead, compare: 'ahead', onMain: true } })), [], 'a pinned Lab 05 org record may say ahead');
+  for (const compare of ['behind', 'diverged']) {
+    refused(rehash({ ...org, commit: { sha: lane, mainHead: golden.commit.mainHead, compare, onMain: false } }), /\/commit\/compare: the org-hosted runner runs lab rogue at a pinned commit of main/);
+  }
   assert.deepEqual(recordProblems(rehash(org)), []);
   assert.deepEqual(recordProblems(rehash({ ...clone(), commit: { sha: lane, mainHead: golden.commit.mainHead, compare: 'diverged', onMain: false } })), []);
 });

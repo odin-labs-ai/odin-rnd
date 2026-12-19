@@ -8,10 +8,11 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { validate } from './json-schema-lite.mjs';
 import { hrefOnSite, experimentIdsInData } from './site-index.mjs';
 import { FIND_MARKER, GROUPS } from './find-build.mjs';
+import { filter, facetValues } from '../site/assets/find.mjs';
 import { FIND_EXEMPT, escapeHtml, pageTitle } from './site-chrome.mjs';
 import { journalRows } from './experiment-ledger.mjs';
 import { builtCopy } from './test-build.mjs';
-import { HEADER_LABELS, labelHtml } from './site-header.mjs';
+import { HEADER_LABELS, SITE_ORIGIN, labelHtml } from './site-header.mjs';
 
 const schema = JSON.parse(readFileSync('scripts/schemas/site-index.schema.json', 'utf8'));
 const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]);
@@ -34,7 +35,7 @@ test('the build writes the site index with every item schema-valid and linking a
   assert.equal(count('update'), JSON.parse(readFileSync('site/data/updates.json', 'utf8')).updates.length, 'one item per update');
   assert.equal(count('lab'), Object.keys(JSON.parse(readFileSync('site/data/find-lab-dates.json', 'utf8')).labs).length, 'one item per lab');
   assert.equal(count('tool'), readdirSync('site/projects', { withFileTypes: true }).filter(e => e.isDirectory()).length, 'one item per tool page');
-  assert.equal(index.items.length, ['experiment', 'note', 'update', 'lab', 'tool'].map(count).reduce((a, b) => a + b), 'no item of another kind');
+  assert.equal(index.items.length, ['experiment', 'note', 'update', 'lab', 'tool', 'guide'].map(count).reduce((a, b) => a + b), 'no item of another kind');
   const pages = new Set(files);
   for (const item of index.items) {
     assert.deepEqual(validate(schema, item), [], `${item.id} matches the schema`);
@@ -65,6 +66,21 @@ test('the Find page lists every item without JavaScript, grouped by kind, each l
   const headings = [...staticBlock.matchAll(/<h2 id="find-([a-z]+)">/g)].map(m => m[1]);
   assert.deepEqual(headings, GROUPS.map(([type]) => type).filter(type => index.items.some(i => i.type === type)), 'groups in kind order');
   assert.equal((staticBlock.match(/<time datetime="\d{4}-\d{2}-\d{2}">\d{4}-\d{2}-\d{2}<\/time>/g) || []).length, index.items.length, 'every row has its date in a <time>');
+});
+
+test('Find can locate How we test by title, research methods and glossary', () => {
+  const { dist, index } = built();
+  const byTitle = filter(index.items, { q: 'how we test' }).find(item => item.href === 'methods/');
+  assert.equal(byTitle?.title, 'How we test');
+  assert.equal(byTitle?.type, 'guide');
+  for (const q of ['methods', 'research methods', 'glossary']) {
+    assert.ok(filter(index.items, { q }).some(item => item.href === 'methods/'), q);
+  }
+  assert.deepEqual(filter(index.items, { type: ['guide'] }).map(item => item.href), ['methods/']);
+  assert.ok(!facetValues(index.items, 'stage').includes('guide'));
+  const html = readFileSync(join(dist, 'find/index.html'), 'utf8');
+  assert.match(html, /name="type" value="guide"><span>Guide<\/span>/);
+  assert.match(html, /<h2 id="find-guide">Guides<\/h2>\s*<ul class="find-static-list">\s*<li><a href="\.\.\/methods\/">How we test<\/a>/);
 });
 
 test('every page carries the chrome: one Find link (bar the 404 page) and one chrome stylesheet that resolves', () => {
@@ -120,6 +136,32 @@ test('each built page marks its own section current in the header, and only that
   for (const [rel, current] of Object.entries(expected)) assert.deepEqual(currentOf(rel), current, rel);
 });
 
+// The site footer, as scripts/site-header.mjs addFooterLinks finds it: class "site-footer" as a whole class token (not
+// "site-footer-x"), and its Partners link to this site's own partners/ page, relative to the page as the header pass
+// writes it (SITE_ORIGIN on the 404 page), never any URL that merely ends in partners/ (review be20adea item 17).
+// Input contract: partnersLinks and partnersAnchors count the anchor text shape the header pass writes into the pages
+// this repository builds, by splitting the footer string. They do not parse HTML, so an anchor inside a comment or in
+// another attribute shape still counts; hand-written adversarial markup is out of scope for this build-time check.
+const siteFooterOf = html => html.match(/<footer class="site-footer(?:"|\s[^"]*")[\s\S]*?<\/footer>/)?.[0];
+const prefixOf = rel => (rel === '404.html' ? SITE_ORIGIN : '../'.repeat(rel.split('/').length - 1));
+const partnersLinks = (footer, rel) => footer.split(`<a href="${prefixOf(rel)}partners/">Partners</a>`).length - 1;
+// Every '>Partners</a>' in the footer string, wherever it points: with partnersLinks at 1, a second one to the wrong
+// place fails.
+const partnersAnchors = footer => footer.split('>Partners</a>').length - 1;
+
+test('the footer check holds only a real site footer with the site\'s own Partners link', () => {
+  const real = '<footer class="site-footer"><div><a href="../partners/">Partners</a></div></footer>';
+  assert.equal(partnersLinks(siteFooterOf(`<body>${real}</body>`), 'labs/index.html'), 1);
+  assert.ok(siteFooterOf('<footer class="site-footer dark"><div></div></footer>'), 'another class after the token');
+  assert.equal(siteFooterOf('<footer class="site-footer-x"><div><a href="../partners/">Partners</a></div></footer>'), undefined, 'a lookalike footer class');
+  for (const href of ['https://evil.example/partners/', '../other/partners/', 'partners/', '../../partners/'])
+    assert.equal(partnersLinks(`<footer class="site-footer"><div><a href="${href}">Partners</a></div></footer>`, 'labs/index.html'), 0, href);
+  assert.equal(partnersLinks(`<footer class="site-footer"><a href="${SITE_ORIGIN}partners/">Partners</a></footer>`, '404.html'), 1, 'the 404 page links absolutely');
+  const twice = '<footer class="site-footer"><div><a href="../partners/">Partners</a><a href="../other/partners/">Partners</a></div></footer>';
+  assert.equal(partnersLinks(twice, 'labs/index.html'), 1, 'the correct link is still counted once');
+  assert.equal(partnersAnchors(twice), 2, 'the correct link plus a wrong-destination Partners link is refused');
+});
+
 test('the sitemap lists /journal/ and /projects/ directly before /find/, which stays last', () => {
   assert.match(readFileSync('site/sitemap.xml', 'utf8'), /<url><loc>https:\/\/odin-labs-ai\.github\.io\/odin-rnd\/journal\/<\/loc><\/url><url><loc>https:\/\/odin-labs-ai\.github\.io\/odin-rnd\/projects\/<\/loc><\/url><url><loc>https:\/\/odin-labs-ai\.github\.io\/odin-rnd\/find\/<\/loc><\/url><\/urlset>/);
 });
@@ -133,11 +175,13 @@ test('wave 3, as built: one canonical nav on every page, journal/ and projects/ 
     const nav = html.match(/<header class="site-header[\s\S]*?<\/header>/)[0].match(/<nav\b[\s\S]*?<\/nav>/)[0];
     assert.deepEqual([...nav.matchAll(/<a\b[^>]*>([^<]*)<\/a>/g)].map(m => m[1]), CANONICAL, `${rel}: the canonical nav`);
     assert.equal(/<a href="[^"]*find\/" aria-current="page">Find<\/a>/.test(nav), rel === 'find/index.html', `${rel}: Find is current on /find/ only`);
-    // Partners left the header for the footer: every built page has a site footer, and Partners is in it once. A page
-    // with no footer fails here rather than skipping the check, so Partners can never vanish from both places.
-    const footer = html.match(/<footer class="site-footer[\s\S]*?<\/footer>/)?.[0];
+    // Partners left the header for the footer: every built page has a site footer, and the Partners anchor the header
+    // pass writes is in it once. A page with no footer fails here rather than skipping the check. The count is of that
+    // anchor's text shape, not of parsed links (see the input contract above partnersLinks).
+    const footer = siteFooterOf(html);
     assert.ok(footer, `${rel}: a site footer`);
-    assert.equal((footer.match(/href="[^"]*partners\/">Partners<\/a>/g) || []).length, 1, `${rel}: Partners once in the footer`);
+    assert.equal(partnersLinks(footer, rel), 1, `${rel}: Partners once in the footer, linking this site's partners/ page`);
+    assert.equal(partnersAnchors(footer), 1, `${rel}: no other Partners link in the footer`);
   }
   const rows = page => [...readFileSync(join(dist, page), 'utf8').matchAll(/<li class="update-item" data-reveal><a href="\.\.\/([^"]+)">/g)].map(m => m[1]);
   const hrefsOf = type => index.items.filter(i => i.type === type).map(i => i.href).sort();

@@ -7,7 +7,7 @@
 //       fetch. A broker without a key is recorded as "not keyed", never skipped silently. Per call: HTTP status,
 //       latency, served model and whether it is the requested one, the cost the broker reports. The catalogue is
 //       compared with the last committed snapshot (site/data/broker-probe/catalogue/<broker>.json, rewritten here):
-//       models added or removed and list-price changes. Keys are never written anywhere.
+//       models added or removed and list-price changes, each with every id it counts. Keys are never written anywhere.
 //   node scripts/broker-probe.mjs page [--write]
 //       Render site/probe/index.html from site/data/broker-probe/*.json; --write rewrites it, otherwise exit 1 when the
 //       committed page differs (the test runs this). A broker is named on the page only when
@@ -66,10 +66,34 @@ export function catalogueDiff(before, after) {
   return { added, removed, repriced };
 }
 
+/** The diff as the week's record holds it: three counts and every id behind each count, never a cut list. */
+export function diffRecord(diff) {
+  if (!diff) return null;
+  return { added: diff.added.length, removed: diff.removed.length, repriced: diff.repriced.length, addedIds: [...diff.added], removedIds: [...diff.removed], repricedIds: diff.repriced.map(r => r.id) };
+}
+
 export function quantile(xs, q) {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
   return s[Math.min(s.length - 1, Math.max(0, Math.ceil(q * s.length) - 1))];
+}
+
+/** Counts of the failed calls by observed class: the HTTP status ("401", "402", "429", ...), "200-no-message" for
+ * a 200 whose body held no message string (unparseable JSON, or no choices[0].message.content), or the thrown error's name ("TimeoutError", "TypeError"). It reports the class
+ * that was observed, not a diagnosis: one class can cover several causes. Only the class is recorded, never a
+ * response body. Counted in a Map, so any error name (even "constructor" or "__proto__") is an ordinary key. */
+export function errorClasses(calls) {
+  const out = new Map();
+  for (const c of calls) {
+    if (c.ok) continue;
+    const k = c.status == null ? String(c.error || 'error') : c.status === 200 ? '200-no-message' : String(c.status);
+    out.set(k, (out.get(k) || 0) + 1);
+  }
+  const rec = Object.create(null);
+  for (const k of [...out.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+    Object.defineProperty(rec, k, { value: out.get(k), enumerable: true, writable: true, configurable: true });
+  }
+  return rec;
 }
 
 /** Aggregates of one broker's calls for one model. */
@@ -82,6 +106,7 @@ export function summarise(calls) {
     ok: ok.length,
     status5xx: calls.filter(c => c.status >= 500).length,
     otherErrors: calls.filter(c => !c.ok && !(c.status >= 500)).length,
+    errorClasses: errorClasses(calls),
     servedMismatch: ok.filter(c => c.servedMatches === false).length,
     servedModels: [...new Set(ok.map(c => c.servedModel).filter(Boolean))].sort(),
     latencyMsP50: quantile(lat, 0.5),
@@ -130,7 +155,7 @@ export async function probe({ week, env = process.env, fetchImpl = fetch, dataDi
       const snapPath = join(dataDir, 'catalogue', `${broker}.json`);
       const before = existsSync(snapPath) ? JSON.parse(readFileSync(snapPath, 'utf8')).models : null;
       const diff = catalogueDiff(before, cat);
-      entry.catalogue = { status: res.status, models: Object.keys(cat).length, sha256: createHash('sha256').update(JSON.stringify(cat)).digest('hex'), diff: diff && { added: diff.added.length, removed: diff.removed.length, repriced: diff.repriced.length, addedIds: diff.added.slice(0, 50), removedIds: diff.removed.slice(0, 50), repricedIds: diff.repriced.slice(0, 50).map(r => r.id) } };
+      entry.catalogue = { status: res.status, models: Object.keys(cat).length, sha256: createHash('sha256').update(JSON.stringify(cat)).digest('hex'), diff: diffRecord(diff) };
       entry.catalogue.probeModelPrices = Object.fromEntries(Object.keys(PROBE.models).map(m => [m, cat[PROBE.models[m][broker]] ?? null]));
       if (Object.keys(cat).length) { mkdirSync(dirname(snapPath), { recursive: true }); writeFileSync(snapPath, JSON.stringify({ broker, week, models: cat }, null, 1) + '\n'); }
     } catch (e) {

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  filter, paramsFromSearch, searchFromParams, cleanParams, isEmpty, normalize, numberLabel, safeHref, facetValues, monthLabel, KEYS, topicLabels, resultPage, groupResults, RESULT_PAGE_SIZE,
+  filter, paramsFromSearch, searchFromParams, cleanParams, isEmpty, normalize, numberLabel, safeHref, facetValues, monthLabel, KEYS, topicLabels, resultPage, groupResults, detailEntries, RESULT_PAGE_SIZE,
 } from '../site/assets/find.mjs';
 import { hrefOnSite } from './site-index.mjs';
 
@@ -56,7 +56,8 @@ test('text search covers title, summary and topics, ignoring case and accents', 
   assert.deepEqual(ids(filter(items, { q: 'blueprints' })), ['exp-005', 'bce']);
   assert.deepEqual(ids(filter(items, { q: 'self check' })), ['exp-012'], 'every word must match, in any field');
   assert.deepEqual(ids(filter(items, { q: 'drift zebra' })), []);
-  assert.deepEqual(ids(filter(items, { q: 'exp-005' })), [], 'ids and hrefs are not searched');
+  assert.deepEqual(ids(filter(items, { q: 'note-cafe' })), [], 'arbitrary ids are not searched');
+  assert.deepEqual(ids(filter(items, { q: 'jev-gate.html' })), [], 'hrefs are not searched');
   assert.equal(normalize('  Ångström  Café '), 'angstrom cafe');
 });
 
@@ -83,6 +84,50 @@ test('number labels from experiment and lab ids are searchable and visible in re
   assert.match(source, /if \(label\) meta\.append\(element\(doc, 'span', \{\}, label\)\)/, 'the same label is rendered in the visible meta line');
 });
 
+test('numbered references match alternate spellings and retain related records', () => {
+  const experiment = items[0];
+  const lab = items[3];
+  const amendment = { ...experiment, id: 'update-exp-005-amendment-02', type: 'update', stage: 'amendment' };
+  const note = { ...items[2], summary: 'This note cites EXP 005 and Lab 06.' };
+  const longer = { ...items[2], id: 'note-longer', summary: 'Compare EXP 050 and Lab 16.' };
+  const unrelated = { ...items[2], id: 'note-unrelated', title: 'From the lab', summary: '6 new runs.' };
+  const catalog = [experiment, lab, amendment, note, longer, unrelated];
+  for (const q of ['EXP 005', 'EXP-005', 'exp5', 'exp‑5', '_EXP-005_', '__exp5__']) {
+    assert.deepEqual(ids(filter(catalog, { q })), ['exp-005', 'update-exp-005-amendment-02', 'note-cafe'], q);
+  }
+  for (const q of ['Lab 06', 'Lab 6', 'Lab-06', 'lab06', '(Lab 06)', 'Lab 06.', '_Lab 06_']) {
+    assert.deepEqual(ids(filter(catalog, { q })), ['lab-06', 'note-cafe'], q);
+  }
+  assert.deepEqual(ids(filter(catalog, { q: 'EXP‑005 amendment 02', type: ['update'] })), ['update-exp-005-amendment-02']);
+  assert.deepEqual(ids(filter(catalog, { q: 'exp5 lab6' })), ['note-cafe']);
+  assert.deepEqual(ids(filter(catalog, { q: 'lab06', topic: ['ci'] })), ['lab-06']);
+});
+
+test('a numbered reference in one topic still matches, but words from different fields never form one', () => {
+  const topical = { ...items[2], id: 'note-topic', title: 'Runner notes', summary: 'Machines.', topics: ['lab-6'] };
+  const split = { ...items[2], id: 'note-split', title: 'Runner notes', summary: 'Machines.', topics: ['lab', '6'] };
+  const across = { ...items[2], id: 'note-across', title: 'From the lab', summary: 'Machines.', topics: ['6'] };
+  const catalog = [topical, split, across];
+  for (const q of ['lab-6', 'lab 6', 'Lab 06']) {
+    assert.deepEqual(ids(filter(catalog, { q })), ['note-topic'], q);
+  }
+  assert.deepEqual(ids(filter(catalog, { q: 'lab-6 runner' })), ['note-topic']);
+  assert.deepEqual(ids(filter(catalog, { q: 'lab 7' })), []);
+});
+
+test('experiment number searches include dated updates and shared recordings', () => {
+  const results = { type: 'update', id: 'update-exp-005-results', title: 'The result', summary: 'A new measurement.' };
+  const plan = { ...results, id: 'update-exp-005-preregistration', title: 'The plan' };
+  const recording = { ...results, id: 'update-exp-001-003-recorded', title: 'Three recorded recipes' };
+  const catalog = [results, plan, recording];
+  assert.deepEqual(ids(filter(catalog, { q: '(EXP-005)', type: ['update'] })), [results.id, plan.id]);
+  for (const q of ['EXP 001', 'exp2', 'EXP-003']) {
+    assert.deepEqual(ids(filter(catalog, { q })), [recording.id], q);
+  }
+  assert.deepEqual(filter(catalog, { q: 'exp-004' }), []);
+  assert.equal(numberLabel(results), '', 'extra references are for search');
+});
+
 test('the stage options omit Kind duplicates while saved stage links still filter', () => {
   const sameAsKind = [
     { ...items[2], stage: 'note' },
@@ -104,6 +149,43 @@ test('group matching entries by exact destination and keep every matching amendm
   assert.deepEqual(groupResults(filter(source, { q: 'absent' })), []);
 });
 
+test('a full multi-word title ranks ahead of mentions while groups keep their history', () => {
+  const mention = { ...items[2], title: 'What we learned', summary: 'We tested the agent space.' };
+  const hiddenTitle = { ...mention, id: 'update-mention', type: 'update', title: 'The agent space' };
+  const exact = { ...items[3], title: 'The Agént Space?!' };
+  const exactUpdate = { ...exact, id: 'update-space', type: 'update', title: 'An update from the agent space' };
+  const secondExact = { ...exact, id: 'lab-08', href: 'labs/08/' };
+  const secondMention = { ...mention, id: 'note-later', href: 'journal/other.html' };
+  const records = [hiddenTitle, mention, secondMention, exactUpdate, exact, secondExact];
+  const q = '  THE AGENT SPACE  ';
+  const groups = groupResults(filter(records, { q }), q);
+  assert.deepEqual(groups, [[exactUpdate, exact], [secondExact], [hiddenTitle, mention], [secondMention]]);
+  assert.deepEqual(resultPage(groups, 1).visible, [[exactUpdate, exact]]);
+
+  const titleWithoutPunctuation = { ...exact, title: 'The agent space' };
+  const punctuatedQuery = 'the agent space?';
+  assert.deepEqual(groupResults(filter([mention, titleWithoutPunctuation], { q: punctuatedQuery }), punctuatedQuery),
+    [[titleWithoutPunctuation]]);
+});
+
+test('a single-word topic search keeps the incoming order', () => {
+  const note = { ...items[2], summary: 'A report about failover.' };
+  const lab = { ...items[3], title: 'Failover' };
+  assert.deepEqual(groupResults(filter([note, lab], { q: 'failover' }), 'failover'), [[note], [lab]]);
+});
+
+test('details show exact text once and retain each matching entry', () => {
+  const tool = Object.freeze({ ...items[4], date: '2026-12-09', summary: 'A tool description and its limit.' });
+  const update = Object.freeze({ ...tool, id: 'update-tool', type: 'update', stage: 'tool' });
+  const later = { ...update, id: 'update-later', date: '2026-12-12' };
+  const retitled = { ...update, id: 'update-retitled', title: 'A distinct title' };
+  const corrected = { ...update, id: 'update-corrected', summary: 'A revised description.' };
+  const group = [tool, update, later, retitled, corrected];
+  const [matchingUpdates] = groupResults(filter(group, { q: 'a tool description', type: ['update'], date: '2026-12' }));
+  assert.deepEqual(detailEntries(group), [tool, { ...update, summary: '' }, later, retitled, corrected]);
+  assert.deepEqual(detailEntries(matchingUpdates), [update, later, retitled]);
+});
+
 test('an entry whose destination fails safeHref is left out of the results and never rendered as a link', () => {
   const note = items[2];
   const offSite = [{ ...note, id: 'a', href: '/off-site' }, { ...note, id: 'b', href: 'https://example.invalid/x' }, { ...note, id: 'c', href: '../up/' },
@@ -115,7 +197,7 @@ test('an entry whose destination fails safeHref is left out of the results and n
   assert.deepEqual(groupResults(offSite), []);
   assert.equal(resultPage(groupResults([...offSite, note])).remaining, 0);
   // The count line and the empty state are derived from the grouped entries, so excluded entries are not counted.
-  assert.match(source, /const groups = groupResults\(filter\(items, current\)\);\s*const shown = groups\.reduce\(\(total, group\) => total \+ group\.length, 0\);/, 'render counts only shown entries');
+  assert.match(source, /const groups = groupResults\(filter\(items, current\), current\.q\);\s*const shown = groups\.reduce\(\(total, group\) => total \+ group\.length, 0\);/, 'render counts only shown entries');
   assert.doesNotMatch(source.slice(source.indexOf('function render('), source.indexOf('function metadata(')), /found\.length/, 'render never counts unfiltered matches');
   // The row renders an unsafe destination as plain heading text, never as a link (site/assets/find.mjs row()).
   assert.match(source, /const href = safeHref\(item\.href\);\s*if \(href\) heading\.append\(element\(doc, 'a'[^\n]*\n\s*else heading\.textContent = String\(item\.title \?\? ''\);/, 'an unsafe destination renders unlinked');

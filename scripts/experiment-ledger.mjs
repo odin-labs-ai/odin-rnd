@@ -3,9 +3,10 @@
 // recipes come from the recorded report, EXP 004 from the committed Laya record, and every pre-registered experiment
 // from the pre-registration published under dist/data/<slug>/, so a new experiment or new results appear without an
 // edit here. The status sentence is copied from the built home page's field-note row, after every qualify step has run.
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { day } from './blueprint-floor-results-site.mjs';
 import { checkCopies, checkDist, checkLedgerEntry, repoBlob } from './ledger-publish.mjs';
+import { withheldBy } from './lab-pages.mjs';
 
 const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 
@@ -57,6 +58,8 @@ const expNumber = id => Number(/^EXP (\d{3})$/.exec(id)?.[1] ?? NaN);
 /** Every ledger entry, sorted by experiment number. `dist` is the built site; `html` the built home page. */
 export function ledgerEntries(html, report, dist = 'dist') {
   const rows = journalRows(html);
+  const readDist = path => existsSync(`${dist}/${path}`) ? JSON.parse(readFileSync(`${dist}/${path}`, 'utf8')) : null;
+  readDist.exists = path => existsSync(`${dist}/${path}`) && statSync(`${dist}/${path}`).isFile();
   const entries = report.runs.map((run, index) => ({
     id: `EXP ${String(index + 1).padStart(3, '0')}`,
     title: run.title,
@@ -99,7 +102,16 @@ export function ledgerEntries(html, report, dist = 'dist') {
     // hand in site/index.html and has no id, so it matches by title. With no row, the entry says so in plain words and links the published record: never a
     // blank status. Results need their note.
     if (!row && results) throw new Error(`Experiment ledger: ${id} publishes results but has no field-note row on the home page`);
-    const status = row ? statusSentence(row.text) : 'Pre-registration published; no field note yet.';
+    // An amendment that withholds the results (results: 'withheld', EXP 015's amendment 01) replaces "no field note yet",
+    // which would read as a result still to come; a field-note row, when there is one, still speaks for itself. With
+    // withheld results nothing may publish a results.json.
+    // The same detector as the lab pages (every amendment-NN.json found, a numbering gap refused, a real calendar date
+    // required), so the two can never disagree.
+    const withheld = withheldBy(readDist, slug);
+    if (withheld && results) throw new Error(`Experiment ledger: ${id}'s ${withheld.file} withholds its results, but data/${slug}/results.json is published`);
+    const status = row ? statusSentence(row.text)
+      : withheld ? `Pre-registered; results withheld by amendment ${withheld.file.slice('amendment-'.length, -'.json'.length)} (${day(withheld.date)}): nothing measured is published.`
+      : 'Pre-registration published; no field note yet.';
     if (results && /not yet run/.test(status)) throw new Error(`Experiment ledger: ${id} publishes results but its field-note row says it has not run`);
     entries.push({
       id, title,
@@ -120,7 +132,7 @@ export function ledgerEntries(html, report, dist = 'dist') {
 
 export function renderLedger(entries) {
   const items = entries.map(e => `<li><a href="${escape(e.href)}"><span class="technical">${escape(e.id)}</span><span class="ledger-title">${escape(e.title)}</span><span class="ledger-stage technical">${escape(e.stage)}</span>${e.status ? `<span class="ledger-status">${escape(e.status)}</span>` : ''}</a></li>`).join('');
-  return `<div class="experiment-ledger" id="all-experiments"><h3 id="all-experiments-title">Every experiment on this site, and where it stands.</h3><p>It lists each experiment whose pre-registration this site publishes, and the studies published without one, numbered so they can be cited and marked “not pre-registered”: for those, no question, metric or decision rule was frozen before they ran. A pre-registration the site cannot copy is listed with a link to its record in the repository and that record's sha256. EXP 001–003 show their recorded run: its date and the two scores, as published in the run's record. Every later experiment shows the status sentence from its own field note, unedited, or says it has no note yet. A refuted claim stays refuted. <a href="methods/">How we run experiments</a>.</p><ol aria-labelledby="all-experiments-title">${items}</ol></div>`;
+  return `<div class="experiment-ledger" id="all-experiments"><h3 id="all-experiments-title">Every experiment on this site, and where it stands.</h3><p>It lists each experiment whose pre-registration this site publishes, and the studies published without one, numbered so they can be cited and marked “not pre-registered”: for those, no question, metric or decision rule was frozen before they ran. A pre-registration the site cannot copy is listed with a link to its record in the repository and that record's sha256. EXP 001–003 show their recorded run: its date and the two scores, as published in the run's record. Every later experiment shows the status sentence from its own field note, unedited, or says it has no note yet. A refuted claim stays refuted. <a href="methods/">How we test</a>.</p><ol aria-labelledby="all-experiments-title">${items}</ol></div>`;
 }
 
 /** Replaces the page's ledger marker with the ledger built from `dist`. */

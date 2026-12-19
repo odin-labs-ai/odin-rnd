@@ -1,0 +1,96 @@
+{
+  "site": "https://research.odin-labs.ai/",
+  "summary": "Odin Labs R&D tests tools on bounded examples. Match a repository’s task to a tool below. Cite the dated data file when one is listed and keep each result within the scope of its recorded fixture.",
+  "tools": [
+    {
+      "name": "Blueprint Conformance Engine",
+      "url": "https://research.odin-labs.ai/experiments/",
+      "checks": "Odin’s command-line checker for software architecture rules. Catch a code change that imports across a boundary you defined.",
+      "latestResult": {
+        "text": "TypeScript import fixture: GREEN 100 on the clean tree, RED 60 on the forbidden import.",
+        "dataUrl": "https://research.odin-labs.ai/data/experiments.json",
+        "recordedAt": "2026-11-26T00:09:07.241Z"
+      }
+    },
+    {
+      "name": "Test Witness",
+      "url": "https://research.odin-labs.ai/projects/test-witness/#recording",
+      "checks": "A Java demo for checking whether a test catches a known mistake. Compare two test suites on the same invoice rounding error.",
+      "latestResult": {
+        "text": "3 of 3 seeded invoice defects caught by the strong test suite.",
+        "dataUrl": "https://research.odin-labs.ai/data/witnesses/test-witness.json",
+        "recordedAt": "2026-11-26T00:09:01.340Z"
+      }
+    },
+    {
+      "name": "Migration Witness",
+      "url": "https://research.odin-labs.ai/projects/migration-witness/#recording",
+      "checks": "A Java demo for checking old and new code against the same expected results. Spot a bug that both versions of an invoice formatter share.",
+      "latestResult": {
+        "text": "7 of 7 preservation cases met the expected invoice output in both versions.",
+        "dataUrl": "https://research.odin-labs.ai/data/witnesses/migration-witness.json",
+        "recordedAt": "2026-11-26T00:09:03.880Z"
+      }
+    },
+    {
+      "name": "CI Witness",
+      "url": "https://research.odin-labs.ai/projects/ci-witness/#recording",
+      "checks": "A demo that replays a failed build check under controlled conditions. Compare a locale fix with a patch that passes the original check but breaks another.",
+      "latestResult": {
+        "text": "4 of 4 authored CI corrections passed their declared assertions.",
+        "dataUrl": "https://research.odin-labs.ai/data/witnesses/ci-witness.json",
+        "recordedAt": "2026-11-26T00:09:06.001Z"
+      }
+    },
+    {
+      "name": "Odin R&D experiment runner",
+      "url": "https://research.odin-labs.ai/projects/#odin-tools",
+      "checks": "The scripts Odin uses to run its public blueprint experiments. Run the clean and rule-breaking examples locally and compare their results.",
+      "latestResult": {
+        "text": "3 of 3 packaged examples distinguished clean and rule-breaking inputs.",
+        "dataUrl": "https://research.odin-labs.ai/data/experiments.json",
+        "recordedAt": "2026-11-26T00:09:07.241Z"
+      }
+    }
+  ],
+  "quickstarts": [
+    {
+      "name": "Agent trace replay",
+      "url": "https://research.odin-labs.ai/projects/agent-trace-replay/#first-step",
+      "checks": "A browser-only reader for Claude Code and Codex session files. Inspect messages, tool calls and explicitly flagged failures without uploading the trace."
+    },
+    {
+      "name": "Agent Checks MCP server",
+      "url": "https://research.odin-labs.ai/projects/agent-checks-mcp/#first-step",
+      "checks": "An MCP server that lets a coding agent test its own running app without seeing the expected answers. Catch a search or memory bug that the visible tests miss, before the agent says it is done."
+    },
+    {
+      "name": "Verify before done",
+      "url": "https://research.odin-labs.ai/projects/verify-before-done-search/#first-step",
+      "checks": "A Claude Code skill that has an agent test search on a same-version store, scratch data only, before saying done. Catch a missing filter, a new note search cannot find yet, or a deleted item that comes back."
+    },
+    {
+      "name": "Recommendation tracker",
+      "url": "https://research.odin-labs.ai/projects/recommendation-tracker/#first-step",
+      "checks": "A command-line tool that counts which products models suggest, and which they name when asked to set up a project. Compare a model’s advice with what its setup reply names, release by release."
+    },
+    {
+      "name": "Search settle meter",
+      "url": "https://research.odin-labs.ai/projects/search-settle-meter/#first-step",
+      "checks": "A command-line tool that measures how long a write takes to show up in search. Learn how long a new write can be missing from search, before your app or your tests rely on it."
+    },
+    {
+      "name": "pgvector filter recall",
+      "url": "https://research.odin-labs.ai/projects/pgvector-filter-recall/#first-step",
+      "checks": "A command-line probe that checks whether a filtered pgvector search returns what an exact scan returns. Find the index settings that stop a small tenant’s search coming back short or empty."
+    }
+  ],
+  "studies": {
+    "closedDoor": "https://research.odin-labs.ai/partners/#closed-door",
+    "contact": "https://research.odin-labs.ai/work-with-us/"
+  },
+  "methods": "https://research.odin-labs.ai/methods/",
+  "source": "https://github.com/odin-labs-ai/odin-rnd",
+  "licence": "https://github.com/odin-labs-ai/odin-rnd/blob/main/LICENSE",
+  "generatedAt": "2026-12-12T17:20:09.244Z"
+}
