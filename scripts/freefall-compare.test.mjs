@@ -42,8 +42,10 @@ const manifestFor = (entry, commit) => ({
   n: entry.n,
   machineClass: 'test class',
   platform: 'x86_64, Linux, Python 3.11.11',
+  image: 'python:3.11.11-slim-bookworm@sha256:test',
   startedAt: '2026-12-19T00:00:00Z',
   endedAt: '2026-12-19T00:10:00Z',
+  network: { install: 'on', bench: 'none', offlineCheck: 'offline-check: interfaces lo; connect out ENETUNREACH' },
 });
 const zero = entryOf('speed-release-zero-model');
 
@@ -194,7 +196,8 @@ test('the kit adds only --label and --scratch to the published command', () => {
   assert.ok(runs.filter((r) => r.group === 'today').every((r) => r.commit === map.upstream.pinnedCommit));
 });
 
-// Against upstream itself, when a full clone is at hand (FREEFALL_UPSTREAM): every fact the map states.
+// Against upstream itself, when a full clone is at hand (FREEFALL_UPSTREAM): the map's commands, raw files, stated rows
+// and arguments, and the facts the kit relies on. Sections, headings, dates and machines are not checked here.
 const clone = process.env.FREEFALL_UPSTREAM;
 const needClone = !clone && 'set FREEFALL_UPSTREAM to a full clone of upstream';
 const at = (commit, path) => upstreamFile(clone, commit, path);
@@ -251,7 +254,7 @@ test("each candidate's arguments are ones the bench script at its commit takes, 
   }
 });
 
-test('in upstream\'s script --label and --scratch only name the output files and folder and the printed summary', { skip: needClone }, () => {
+test('in upstream\'s script every line that uses --label or --scratch builds a path or the summary, and only --scratch is left out of the raw file', { skip: needClone }, () => {
   const allowed = [
     /^scratch = Path\(args\.scratch\)\.resolve\(\)/,
     /^runs_dir = scratch \/ f"speed-\{args\.label\}"$/,
@@ -282,6 +285,6 @@ test('at each exported commit every dependency the pyproject lists is pinned wit
   }
 });
 
-test('no attributes file can change what the kit exports at any of its commits', { skip: needClone }, () => {
+test('no attributes file the kit can see (tree, info/attributes, the clone\'s core.attributesFile) applies at any of its commits', { skip: needClone }, () => {
   for (const commit of commits()) assert.deepEqual(attributesFiles(clone, commit), [], commit);
 });

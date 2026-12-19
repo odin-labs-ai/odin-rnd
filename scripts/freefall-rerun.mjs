@@ -159,12 +159,11 @@ export function runOne(run, { clone, out, machineClass }) {
       installed,
       rawSha256: createHash('sha256').update(bytes).digest('hex'),
     };
-    // Written beside the output under temporary names, then renamed: a run that stops part way leaves no raw file
-    // paired with another run's manifest (the manifest also names its raw file's sha256).
+    // Written beside the output under temporary names, then renamed over the old pair. A run that stops between the two
+    // renames leaves a new raw file beside the old manifest, which the compare tool refuses by the manifest's sha256.
     mkdirSync(out, { recursive: true });
     writeFileSync(join(out, `.${run.id}.json.tmp`), bytes);
     writeFileSync(join(out, `.${run.id}.manifest.json.tmp`), `${JSON.stringify(manifest, null, 1)}\n`);
-    rmSync(join(out, `${run.id}.manifest.json`), { force: true });
     renameSync(join(out, `.${run.id}.json.tmp`), join(out, `${run.id}.json`));
     renameSync(join(out, `.${run.id}.manifest.json.tmp`), join(out, `${run.id}.manifest.json`));
     return manifest;

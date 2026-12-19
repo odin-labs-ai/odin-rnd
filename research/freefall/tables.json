@@ -34,7 +34,7 @@
    "label": "baseline",
    "publishedIn": "8189603",
    "status": "not-re-runnable",
-   "reason": "Not re-runnable here: the page calls it the code before the speed work, and its find row (0/30, no planner call) is not what the publishing commit's code does: the 'Browser shortcuts only in a browser' table, a later step published in the same commit, records find 30/30 with one planner call. The page names no other commit for it."
+   "reason": "Not re-runnable here: the page calls it the code before the speed work, and its find row (0/30, no planner call) differs from the 'Browser shortcuts only in a browser' table, a later step published in the same commit, which records find 30/30 with one planner call. The page names no other commit for it."
   },
   {
    "id": "speed-step2-target-feedback",
@@ -79,7 +79,7 @@
    "label": "browser-only-shortcuts",
    "publishedIn": "8189603",
    "status": "candidate",
-   "reason": "Candidate: the last step of its chain published in that commit: its find row (30/30, one planner call) is what that commit's code does, its arguments are ones the bench script at that commit takes, and like the script there it writes no frames counter. Re-run there; counts decide."
+   "reason": "Candidate: the last step of its chain published in that commit: its find row (30/30, one planner call) is the browser-only step that commit publishes, its arguments are ones the bench script at that commit takes, and like the script there it writes no frames counter. Re-run there; counts decide."
   },
   {
    "id": "speed-release-zero-model",

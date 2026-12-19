@@ -53,8 +53,13 @@ export function rawProblems(raw, kind, n) {
     }
     if (n !== undefined && runs.length !== n) problems.push(`${name}: ${runs.length} runs, not ${n}`);
     // The frames counter is on every run of a scenario or on none (older bench scripts write none).
-    if (kind !== 'replay' && runs.some((r) => 'model_frames' in (r ?? {})) && !runs.every((r) => 'model_frames' in (r ?? {}))) problems.push(`${name}: model_frames on some runs only`);
+    const isRun = (r) => r && typeof r === 'object' && !Array.isArray(r);
+    if (kind !== 'replay' && runs.some((r) => isRun(r) && 'model_frames' in r) && !runs.every((r) => isRun(r) && 'model_frames' in r)) problems.push(`${name}: model_frames on some runs only`);
     for (const [i, r] of runs.entries()) {
+      if (!r || typeof r !== 'object' || Array.isArray(r)) {
+        problems.push(`${name}[${i}]: not a run object`);
+        continue;
+      }
       const bad = (field, want) => problems.push(`${name}[${i}].${field}: not ${want}`);
       if (kind === 'replay') {
         if (typeof r?.cut_off !== 'boolean') bad('cut_off', 'a boolean');
@@ -95,13 +100,20 @@ export function summarise(raw, kind) {
   return out;
 }
 
-const hasFrames = (raw) => Object.values(raw.results).some((runs) => runs.some((r) => 'model_frames' in r));
+// Which scenarios carry the frames counter (on all their runs, per rawProblems).
+const framesOf = (raw) => Object.keys(raw.results).filter((k) => raw.results[k].some((r) => 'model_frames' in r)).sort().join(',');
 /** The only offline-check line that lets a run count: loopback alone, and a connection out unreachable. */
 export const offlineCheckPasses = (line) => /^offline-check: interfaces lo; connect out ENETUNREACH$/.test(line);
-/** Why a manifest's own evidence does not hold: the offline check, and the raw file's sha256 when its bytes are given. */
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+/** Why a manifest's own evidence does not hold: its id, machine and window, the offline check, and the raw file's
+ *  sha256 when its bytes are given. */
 export function manifestProblems(manifest, rawBytes) {
   const problems = [];
-  if (manifest?.network?.bench !== 'none' || !offlineCheckPasses(manifest?.network?.offlineCheck ?? '')) problems.push('the manifest records no passing offline check');
+  if (typeof manifest?.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(manifest.id)) problems.push('the manifest id is not a plain run id');
+  for (const k of ['machineClass', 'platform', 'image']) if (typeof manifest?.[k] !== 'string' || !manifest[k].trim()) problems.push(`the manifest names no ${k}`);
+  if (!ISO.test(manifest?.startedAt ?? '') || !ISO.test(manifest?.endedAt ?? '') || manifest.startedAt > manifest.endedAt) problems.push('the manifest has no run window');
+  const line = manifest?.network?.offlineCheck;
+  if (manifest?.network?.bench !== 'none' || typeof line !== 'string' || !offlineCheckPasses(line)) problems.push('the manifest records no passing offline check');
   if (rawBytes !== undefined && createHash('sha256').update(rawBytes).digest('hex') !== manifest?.rawSha256) problems.push('the raw file is not the one the manifest names (sha256)');
   return problems;
 }
@@ -112,7 +124,9 @@ const argsWithout = (args) => Object.fromEntries(Object.entries(args ?? {}).filt
  * One comparison. `entry` is the map's table, or null for a run the map does not list as a table.
  * Returns { verdict: 'SAME' | 'UNRESOLVED' | null, why, scenarios? }.
  */
-export function compareRun({ map, entry, manifest, ours, theirs, evidence = [] }) {
+export function compareRun({ map, entry, manifest, ours, theirs, evidence }) {
+  // The manifest's own evidence is always checked here; a caller adds the raw file's sha256 check (compareDirs does).
+  evidence = [...new Set([...manifestProblems(manifest), ...(evidence ?? [])])];
   const base = {
     id: manifest.id,
     upstreamCommit: manifest.upstreamCommit,
@@ -141,7 +155,7 @@ export function compareRun({ map, entry, manifest, ours, theirs, evidence = [] }
   if (malformed.length) return { ...base, table: entry.id, verdict: null, why: `malformed raw file: ${malformed.slice(0, 5).join('; ')}` };
   const names = (raw) => Object.keys(raw.results).sort().join(',');
   if (names(ours) !== names(theirs)) return { ...base, table: entry.id, verdict: null, why: `malformed raw file: scenarios ${names(ours)} here, ${names(theirs)} upstream` };
-  if (entry.kind !== 'replay' && hasFrames(ours) !== hasFrames(theirs)) return { ...base, table: entry.id, verdict: null, why: 'malformed raw file: the frames counter is on one side only' };
+  if (entry.kind !== 'replay' && framesOf(ours) !== framesOf(theirs)) return { ...base, table: entry.id, verdict: null, why: 'malformed raw file: the frames counter is not on the same scenarios on both sides' };
   if (JSON.stringify(argsWithout(ours.args)) !== JSON.stringify(argsWithout(theirs.args))) {
     return { ...base, table: entry.id, verdict: null, why: 'the two raw files were run with different arguments' };
   }
@@ -188,6 +202,7 @@ export function compareDirs(dirs, { map, readRaw }) {
     if (!manifests.length) throw new Error(`${dir}: no run manifests`);
     for (const f of manifests) {
       const manifest = JSON.parse(readFileSync(join(dir, f), 'utf8'));
+      if (typeof manifest.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(manifest.id) || f !== `${manifest.id}.manifest.json`) throw new Error(`${dir}/${f}: the manifest id does not name this file`);
       const bytes = readFileSync(join(dir, `${manifest.id}.json`));
       const ours = JSON.parse(bytes);
       const evidence = manifestProblems(manifest, bytes);
