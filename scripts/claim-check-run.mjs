@@ -15,18 +15,20 @@
 //     (GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT); a run elsewhere is identified by its start time in milliseconds
 //   node scripts/claim-check-run.mjs --verify-tool <slug>
 //     no counted run: fetch the pinned package and check its integrity, its file pin, its name and version and the
-//     quoted claim in its source file
+//     quoted claim in its source file; and, when the check's licence reading says it read a file of the package, that
+//     the file's sha256 there is the reading's textSha256
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { canonical } from './lab-record.mjs';
 import {
-  CLASS_OF, COMMAND, RECORD_FORMAT, REPO_ROOT, decide, loadCorpus, loadProof, preregProblems, proofPathOf, recordHash,
-  recordPathOf, recordProblems, runnerSha256, sha256, treeSha256,
+  CLASS_OF, COMMAND, RECORD_FORMAT, REPO_ROOT, TERMS_FILE, decide, fetchTool, licenceTextProblems, loadCorpus, loadProof,
+  preregProblems, proofPathOf, recordHash, recordPathOf, recordProblems, runnerSha256, runnerSha256At, sha256, treeSha256,
 } from './claim-check.mjs';
+
+export { fetchTool };
 
 /**
  * Every way the tool folder is not the pinned package (empty when it is): its file pin, the name and version in its
@@ -38,9 +40,12 @@ export function toolProblems(proof, toolDir) {
   let tree = null;
   try { tree = treeSha256(toolDir); } catch (e) { problems.push(e.message); }
   if (tree !== null && tree !== proof.tool.sha256) problems.push(`${toolDir} is not the pinned tool (sha256 ${tree}, pinned ${proof.tool.sha256})`);
-  let pkg = null;
-  try { pkg = JSON.parse(readFileSync(join(toolDir, 'package.json'), 'utf8')); } catch (e) { problems.push(`the tool's package.json cannot be read (${e.code ?? e.message})`); }
-  if (pkg && (pkg.name !== proof.tool.package || pkg.version !== proof.tool.version)) problems.push(`the tool is ${pkg.name} ${pkg.version}, not ${proof.tool.package} ${proof.tool.version}`);
+  let pkg, read = false;
+  try { pkg = JSON.parse(readFileSync(join(toolDir, 'package.json'), 'utf8')); read = true; } catch (e) { problems.push(`the tool's package.json cannot be read (${e.code ?? e.message})`); }
+  // Whatever the file parsed to, the tool is accepted only as an object whose name and version are the pinned ones:
+  // null, an array, a string or an object without them is refused, never skipped.
+  if (read && (pkg === null || typeof pkg !== 'object' || Array.isArray(pkg))) problems.push(`the tool's package.json is ${pkg === null ? 'null' : Array.isArray(pkg) ? 'an array' : `a ${typeof pkg}`}, not an object naming ${proof.tool.package} ${proof.tool.version}`);
+  else if (read && (pkg.name !== proof.tool.package || pkg.version !== proof.tool.version)) problems.push(`the tool is ${pkg.name} ${pkg.version}, not ${proof.tool.package} ${proof.tool.version}`);
   let source = null;
   try { source = readFileSync(join(toolDir, proof.claim.source.file)); } catch (e) { problems.push(`the claim's source file cannot be read (${e.code ?? e.message})`); }
   if (source && sha256(source) !== proof.claim.source.sha256) problems.push(`the claim's source file is not the pinned one (sha256 ${sha256(source)})`);
@@ -108,22 +113,16 @@ const run = (cmd, args, opts = {}) => {
   return r.stdout;
 };
 
-/** The pinned package, fetched with npm pack, its registry integrity checked, unpacked into `dir`. */
-export function fetchTool(proof, dir) {
-  const packs = mkdtempSync(join(tmpdir(), 'claim-check-pack-'));
-  try {
-    run('npm', ['pack', `${proof.tool.package}@${proof.tool.version}`, '--pack-destination', packs, '--silent', '--ignore-scripts'], { cwd: packs });
-    const [tgz] = readdirSync(packs).filter(f => f.endsWith('.tgz'));
-    if (!tgz) throw new Error('claim-check: npm pack wrote no tarball');
-    const bytes = readFileSync(join(packs, tgz));
-    const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
-    if (integrity !== proof.tool.integrity) throw new Error(`claim-check: the tarball is not the pinned package (${integrity})`);
-    mkdirSync(dir, { recursive: true });
-    run('tar', ['-xzf', join(packs, tgz), '-C', dir, '--strip-components=1']);
-    return { tarballSha256: sha256(bytes) };
-  } finally {
-    rmSync(packs, { recursive: true, force: true });
-  }
+/**
+ * The docker arguments of one run: the pinned image, no network, a read-only root with only /tmp and the output folder
+ * writable, the repository and the tool mounted read-only, and this script as the container's own command. reproduce()
+ * starts the container with exactly these.
+ */
+export function containerArgs({ image, repoRoot, toolDir, outDir, proofPath, runner, commit, runId, runAttempt }) {
+  return ['run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp',
+    '-v', `${repoRoot}:/w:ro`, '-v', `${toolDir}:/tool:ro`, '-v', `${outDir}:/out`, '-w', '/w', image,
+    'node', 'scripts/claim-check-run.mjs', '--proof', proofPath, '--tool', '/tool', '--out', '/out/record.json',
+    '--runner', runner, '--commit', commit, '--run-id', String(runId), '--run-attempt', String(runAttempt), '--image', image, '--network', 'none'];
 }
 
 /** The run id and attempt a run is told apart by: the workflow run's own, or, off GitHub, the start time in ms. */
@@ -134,8 +133,12 @@ export function runIdentity({ runId, runAttempt, env = process.env, nowMs = Date
   return { runId: id, runAttempt: attempt };
 }
 
-/** The whole check from a clone, in the pinned image with no network. Returns the record. */
-export function reproduce(slug, { out, runId, runAttempt } = {}) {
+/**
+ * The whole check from a clone, in the pinned image with no network. Returns the record. Refused before anything runs
+ * when the runner files in the checkout are not the ones committed at HEAD (the record would name a commit whose runner
+ * did not run). `exec` runs git and docker (injectable, so a test can see the exact docker arguments).
+ */
+export function reproduce(slug, { out, runId, runAttempt, exec = run } = {}) {
   if (!/^[a-z0-9][a-z0-9-]{2,40}$/.test(slug)) throw new Error('claim-check: not a check slug');
   const id = runIdentity({ runId, runAttempt });
   const proofPath = proofPathOf(slug);
@@ -148,13 +151,13 @@ export function reproduce(slug, { out, runId, runAttempt } = {}) {
     if (!proof.fixture) fetchTool(proof, toolDir);
     if (treeSha256(toolDir) !== proof.tool.sha256) throw new Error('claim-check: the unpacked package is not the pinned tool');
     mkdirSync(join(work, 'out'));
-    const commit = run('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD']).trim();
+    const commit = exec('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD']).trim();
+    if (runnerSha256(REPO_ROOT) !== runnerSha256At(commit, REPO_ROOT)) throw new Error(`claim-check: the runner files in this checkout are not the ones committed at ${commit}; commit them (or check them out) before a run`);
     const runner = process.env.GITHUB_ACTIONS === 'true' ? 'github-hosted' : process.platform === 'darwin' ? 'laptop' : 'elsewhere';
-    const image = proof.runner.image;
-    run('docker', ['run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp',
-      '-v', `${REPO_ROOT}:/w:ro`, '-v', `${resolve(toolDir)}:/tool:ro`, '-v', `${join(work, 'out')}:/out`, '-w', '/w', image,
-      'node', 'scripts/claim-check-run.mjs', '--proof', proofPath, '--tool', '/tool', '--out', '/out/record.json',
-      '--runner', runner, '--commit', commit, '--run-id', id.runId, '--run-attempt', String(id.runAttempt), '--image', image, '--network', 'none']);
+    exec('docker', containerArgs({
+      image: proof.runner.image, repoRoot: REPO_ROOT, toolDir: resolve(toolDir), outDir: join(work, 'out'), proofPath,
+      runner, commit, runId: id.runId, runAttempt: id.runAttempt,
+    }));
     const record = JSON.parse(readFileSync(join(work, 'out', 'record.json'), 'utf8'));
     const problems = recordProblems(record, { proofPath: join(REPO_ROOT, proofPath) });
     if (problems.length) throw new Error(`claim-check: the run's record is refused:\n  ${problems.join('\n  ')}`);
@@ -179,8 +182,12 @@ if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
       try {
         const { tarballSha256 } = fetchTool(proof, join(dir, 'tool'));
         const refused = toolProblems(proof, join(dir, 'tool'));
+        // The licence reading's own evidence: when it says it read a file of the package, that file must be the bytes
+        // it hashed. A reading of this repository's record is not compared here (it authorises no naming anyway).
+        const entry = JSON.parse(readFileSync(join(REPO_ROOT, TERMS_FILE), 'utf8')).tools?.[proof.tool.termsRef];
+        if (entry?.textFile?.in === 'package') refused.push(...licenceTextProblems(proof, entry, join(dir, 'tool')));
         if (refused.length) throw new Error(`claim-check: the fetched package is refused:\n  ${refused.join('\n  ')}`);
-        console.log(`${slug}: ${proof.tool.package} ${proof.tool.version} matches its registry integrity, its file pin, its name and version, and its source file holds the quoted claim (tarball sha256 ${tarballSha256})`);
+        console.log(`${slug}: ${proof.tool.package} ${proof.tool.version} matches its registry integrity, its file pin, its name and version, and its source file holds the quoted claim${entry?.textFile?.in === 'package' ? `; its ${entry.textFile.path} is the licence text the reading hashed` : ''} (tarball sha256 ${tarballSha256})`);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

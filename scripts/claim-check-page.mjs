@@ -3,13 +3,17 @@
 //
 //   - the pre-registration is checked again (its schema, its pin and the sha256 of the corpus bytes), and the record
 //     must be an honest counted run of it (scripts/claim-check.mjs recordProblems, counted: for a real tool, the
-//     record's own runner, machine class, image and network fields must be the pre-registered ones; that is what the
-//     record says, not proof of where it ran);
+//     record's own runner, machine class, image and network fields must be the pre-registered ones), and for a real
+//     tool the GitHub run it names must be a successful claim-check dispatch on main at the record's commit
+//     (provenanceProblems, over the runs the CLI reads from the GitHub API; the record's bytes are not compared with
+//     the run's artifact);
 //   - a real tool is named next to its numbers only when its licence reading in site/data/claim-checks/tool-terms.json
 //     is about that package and version and allows it, by the provider-terms rule (scripts/provider-terms.mjs
-//     refusal()). Nothing passes while the reading's lab-owner review is open. With the review cleared, a read passes
-//     only when readBy is human, or agent-browser-verbatim with the text's sha256; an agent read of a local file or a
-//     second-hand read never passes. The code cannot verify that a read marked human was made by a human;
+//     refusal()), and the text it read is a file of the pinned package with the reading's textSha256
+//     (licenceTextProblems; the CLI fetches the pinned package to compare). Nothing passes while the reading's
+//     lab-owner review is open. With the review cleared, a read passes only when readBy is human, or
+//     agent-browser-verbatim with the text's sha256; an agent read of a local file or a second-hand read never passes.
+//     The code cannot verify that a read marked human was made by a human;
 //   - the page goes through the lab kit's page screen (pageLeaks: restricted names, places, money, emails, paths,
 //     links, credentials, and any hash the record does not hold), the leak gate's own machine patterns
 //     (scripts/leak-gate.mjs scanText, with no term set: the protected-term half needs the repository secret and runs
@@ -22,11 +26,16 @@
 // fixture box: "Fixture, not a result".
 //
 //   node scripts/claim-check-page.mjs --proof <proof.json> --record <record.json> --out <index.html>
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+//     for a real tool it reads the record's runs from the GitHub API and fetches the pinned package (npm pack)
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { box, decode, escape, pageLeaks, recordHashes, shownText } from './lab-kit.mjs';
-import { MONEY_ON_A_PAGE, REPO_ROOT, TERMS_FILE, loadCorpus, loadProof, preregProblems, recordProblems, sha256 } from './claim-check.mjs';
+import {
+  MONEY_ON_A_PAGE, REPO_ROOT, TERMS_FILE, fetchRuns, fetchTool, licenceTextProblems, loadCorpus, loadProof, preregProblems,
+  provenanceProblems, recordProblems, sha256, textFileProblems,
+} from './claim-check.mjs';
 import { scanText } from './leak-gate.mjs';
 import { refusal, validateTerms } from './provider-terms.mjs';
 
@@ -39,12 +48,14 @@ const NO_TERMS = { salt: 'claim-check-page-patterns-only', kinds: new Map(), hea
 
 /**
  * Why the tool may not be named next to its numbers (empty when it may). The reading must be about this tool, package
- * and version: a reading of another version authorises nothing. The fixture is ours and needs no reading.
+ * and version: a reading of another version authorises nothing. It must pass the provider-terms rule, and the text it
+ * read must be a file of the pinned package whose sha256 is the reading's textSha256 (licenceTextProblems, against the
+ * unpacked pinned package `toolDir`): every reason is listed. The fixture is ours and needs no reading.
  */
-export function termsProblems(proof, termsPath = TERMS_FILE) {
+export function termsProblems(proof, termsPath = TERMS_FILE, { toolDir = null } = {}) {
   if (proof.fixture) return [];
   const terms = JSON.parse(readFileSync(termsPath, 'utf8'));
-  const errors = validateTerms({ enums: terms.enums, providers: terms.tools });
+  const errors = [...validateTerms({ enums: terms.enums, providers: terms.tools }), ...Object.entries(terms.tools ?? {}).flatMap(([id, e]) => textFileProblems(e, id))];
   if (errors.length) return errors.map(e => `${termsPath}: ${e}`);
   const entry = Object.hasOwn(terms.tools, proof.tool.termsRef) ? terms.tools[proof.tool.termsRef] : null;
   const t = proof.tool;
@@ -52,7 +63,10 @@ export function termsProblems(proof, termsPath = TERMS_FILE) {
     return [`the tool's terms reading ${t.termsRef} is about ${entry.name} (${entry.package} ${entry.version}), not ${t.name} (${t.package} ${t.version})`];
   }
   const why = refusal(entry);
-  return why ? [`the tool's terms reading does not allow naming ${proof.tool.name} next to a number: ${why}`] : [];
+  return [
+    ...(why ? [`the tool's terms reading does not allow naming ${proof.tool.name} next to a number: ${why}`] : []),
+    ...(entry ? licenceTextProblems(proof, entry, toolDir).map(p => `the tool's licence text is not bound to the pinned package: ${p}`) : []),
+  ];
 }
 
 /** The commands a reader runs, from a clone: exactly what the claim-check workflow runs. */
@@ -177,16 +191,18 @@ export function pageProblems(html, { proofPath, record }) {
 }
 
 /**
- * The screened page for one check: throws, with every reason, when the pre-registration, the record, the terms reading
- * or a screen refuses. `root` is the checkout the corpus, and the runner files at the record's commit, are read from.
+ * The screened page for one check: throws, with every reason, when the pre-registration, the record, its GitHub runs
+ * (`runs`, from fetchRuns; a real tool only), the terms reading and its licence text (`toolDir`, the unpacked pinned
+ * package; a real tool only) or a screen refuses. `root` is the checkout the corpus, and the runner files at the
+ * record's commit, are read from.
  */
-export function buildPage({ proofPath, record, termsPath = TERMS_FILE, root = REPO_ROOT }) {
+export function buildPage({ proofPath, record, termsPath = TERMS_FILE, root = REPO_ROOT, runs = null, toolDir = null }) {
   const { proof, bytes } = loadProof(proofPath);
   const pre = preregProblems(proof, { file: proofPath, root });
   if (pre.length) throw new Error(`claim-check page: the pre-registration is refused:\n  ${pre.join('\n  ')}`);
-  const refused = recordProblems(record, { proofPath, root, counted: true });
+  const refused = [...recordProblems(record, { proofPath, root, counted: true }), ...(proof.fixture ? [] : provenanceProblems(record, runs))];
   if (refused.length) throw new Error(`claim-check page: the record is refused:\n  ${refused.join('\n  ')}`);
-  const terms = termsProblems(proof, termsPath);
+  const terms = termsProblems(proof, termsPath, { toolDir });
   if (terms.length) throw new Error(`claim-check page: ${terms.join('; ')}`);
   const { corpus } = loadCorpus(proof, root);
   const html = renderPage({ proof, proofSha256: sha256(bytes), corpus, record });
@@ -195,18 +211,47 @@ export function buildPage({ proofPath, record, termsPath = TERMS_FILE, root = RE
   return html;
 }
 
+/**
+ * Why a committed receipt page is not the page its record builds (empty when it is, byte for byte): every reason
+ * buildPage refuses, or the difference. The record step of `node scripts/claim-check.mjs record` applies it to every
+ * committed page, so a page that misstates its verdict, or names a tool the licence gate does not allow, is refused.
+ */
+export function committedPageProblems({ proofPath, record, pagePath, runs = null, toolDir = null, root = REPO_ROOT, termsPath = TERMS_FILE }) {
+  if (!existsSync(pagePath)) return ['no committed page'];
+  let html;
+  try { html = buildPage({ proofPath, record, termsPath, root, runs, toolDir }); } catch (e) { return [`the record does not build a page: ${e.message}`]; }
+  const committed = readFileSync(pagePath);
+  if (committed.equals(Buffer.from(html, 'utf8'))) return [];
+  const a = committed.toString('utf8').split('\n'), b = html.split('\n');
+  const line = a.findIndex((l, i) => l !== b[i]);
+  return [`the committed page is not the page its record builds (first difference on line ${line + 1}); rebuild it with node scripts/claim-check-page.mjs`];
+}
+
 if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const flag = name => { const i = args.indexOf(`--${name}`); return i < 0 ? undefined : args[i + 1]; };
   const proofPath = flag('proof'), recordPath = flag('record'), out = flag('out');
   if (!proofPath || !recordPath || !out) { console.error('usage: node scripts/claim-check-page.mjs --proof <proof.json> --record <record.json> --out <index.html>'); process.exit(2); }
+  const work = mkdtempSync(join(tmpdir(), 'claim-check-page-'));
   try {
-    const html = buildPage({ proofPath, record: JSON.parse(readFileSync(recordPath, 'utf8')) });
+    const record = JSON.parse(readFileSync(recordPath, 'utf8'));
+    const { proof } = loadProof(proofPath);
+    let runs = null, toolDir = null;
+    if (!proof.fixture) {
+      const got = await fetchRuns(record);
+      if (got.problems.length) throw new Error(`claim-check page: ${got.problems.join('; ')}`);
+      runs = got.runs;
+      fetchTool(proof, join(work, 'tool'));
+      toolDir = join(work, 'tool');
+    }
+    const html = buildPage({ proofPath, record, runs, toolDir });
     mkdirSync(dirname(resolve(out)), { recursive: true });
     writeFileSync(out, html);
     console.log(`claim-check page written (${html.length} bytes), screened`);
   } catch (e) {
     console.error(e.message);
     process.exitCode = 1;
+  } finally {
+    rmSync(work, { recursive: true, force: true });
   }
 }

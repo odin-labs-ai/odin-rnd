@@ -15,25 +15,38 @@
 //   recordProblems(record, ...)  every way a run record is not an honest odin-claim-check-record v1: it re-checks the
 //                                pre-registration and its corpus, derives every count from the per-case outcomes, checks
 //                                the runner input against the runner files at the record's commit (by the runner file
-//                                list of that commit) and, for a counted run of a real tool, that the record's own
-//                                runner, machine class, image and network fields are the pre-registered ones (what the
-//                                record says, not proof of where it ran)
+//                                list of that commit, read from the commit's own objects, never the working tree) and,
+//                                for a counted run of a real tool, that the record's own runner, machine class, image
+//                                and network fields are the pre-registered ones (what the record says)
+//   provenanceProblems(record, runs)
+//                                for a counted run of a real tool: the GitHub run the record names (and every listed
+//                                repeat) is a successful workflow_dispatch of the claim-check workflow on main in this
+//                                repository, at the record's commit, with ranAt inside it (fetchRuns reads the runs
+//                                from the GitHub API; the bytes of the record are not compared with the run's artifact)
+//   licenceTextProblems(...)     a licence reading authorises naming a tool only when the file it read is a file of the
+//                                pinned package whose sha256 is the reading's textSha256
 //   frozenProblems(baseRef)      every merged check whose pre-registration, pin or corpus changed since baseRef without
-//                                a dated amendment (the merge is the freeze)
+//                                a committed, valid, dated amendment record that names the changed files (the merge is
+//                                the freeze); amendmentProblems says what a valid one is
+//   pageDirProblems(root)        a committed receipt page belongs to a check with a committed record, and is its only file
 //
 // The runner is scripts/claim-check-run.mjs; the receipt page is scripts/claim-check-page.mjs.
 //
-//   node scripts/claim-check.mjs check <proof.json> ...   exit 1 with every reason when a pre-registration is refused
+//   node scripts/claim-check.mjs check <proof.json> ...   exit 1 with every reason when a pre-registration is refused,
+//                                                         or a receipt page under site/claim-checks/ has no record
 //   node scripts/claim-check.mjs pin <proof.json> [--amendment <file>]
 //                                                         write its sha256sum pin. An existing pin is never overwritten,
 //                                                         unless --amendment names a dated amendment record beside it
 //                                                         (amendments/YYYY-MM-DD-<what>.md): the merge is the freeze
 //   node scripts/claim-check.mjs frozen <base ref>        exit 1 when a check merged at <base ref> changed without one
-//   node scripts/claim-check.mjs record <record.json> ... exit 1 when a committed record is not an honest counted run
+//   node scripts/claim-check.mjs record <record.json> ... exit 1 when a committed record is not an honest counted run,
+//                                                         its run is not a claim-check dispatch from main (GitHub API),
+//                                                         or its committed receipt page is not the page it builds
 //   node scripts/claim-check.mjs tree <dir>               print the tool pin of an unpacked package
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validate } from './json-schema-lite.mjs';
@@ -77,6 +90,16 @@ export const TERMS_FILE = 'site/data/claim-checks/tool-terms.json';
 export const AMENDMENT = /^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\.md$/;
 /** The files of a merged check that the merge freezes. */
 export const FROZEN_FILES = ['proof.json', 'proof.json.sha256', 'corpus.json'];
+/** The fields of an amendment record, each on its own line as "<Field>: <value>", each exactly once. */
+export const AMENDMENT_FIELDS = ['Check', 'Date', 'Changes', 'Why'];
+/** The fewest characters an amendment's Why may hold: a reason, not a placeholder. */
+export const AMENDMENT_WHY_MIN = 40;
+/** The public repository a counted run is made in, and the one workflow that makes it. */
+export const REPOSITORY = 'odin-labs-ai/odin-rnd';
+export const WORKFLOW_PATH = '.github/workflows/claim-check.yml';
+/** Where a check's receipt page is committed: site/claim-checks/<slug>/index.html, and nothing else in that folder. */
+export const PAGES_DIR = 'site/claim-checks';
+export const pagePathOf = slug => `${PAGES_DIR}/${slug}/index.html`;
 /** The runner classes a record may name, and the one machine class of each (a class, never a host name). */
 export const CLASS_OF = { 'github-hosted': 'ubuntu-latest', laptop: 'mac', elsewhere: 'other' };
 /** The words every pre-registration's notBefore must hold. */
@@ -221,16 +244,13 @@ const git = (root, args) => spawnSync('git', ['-C', root, ...args], { maxBuffer:
 
 /**
  * The runner role as it was at commit `sha` of the checkout at `root`: the runner file list of that commit and the
- * bytes of the files it names. When `sha` is the checkout's HEAD, both are read from the checkout under `root`; else
- * from that commit, with git show. Never the list of this module: a later change to the list neither invalidates an
- * older record nor validates one. null when the commit, its list or a file cannot be read (a shallow clone, a commit
- * that is not in this repository, or one from before the list existed).
+ * bytes of the files it names, always read from the commit's own objects with git show, also when `sha` is the
+ * checkout's HEAD: an uncommitted change in the working tree is never attributed to a commit. Never the list of this
+ * module: a later change to the list neither invalidates an older record nor validates one. null when the commit, its
+ * list or a file cannot be read (a commit that is not in this clone, or one from before the list existed).
  */
 export function runnerSha256At(sha, root = REPO_ROOT) {
-  const head = git(root, ['rev-parse', 'HEAD']);
-  if (head.status === 0 && head.stdout.toString().trim() === sha) {
-    try { return runnerSha256(root); } catch { return null; }
-  }
+  if (!/^[0-9a-f]{40}$/.test(sha ?? '')) return null;
   const show = path => { const r = git(root, ['show', `${sha}:${path}`]); return r.status === 0 ? r.stdout : null; };
   const list = show(RUNNER_LIST);
   const paths = list && runnerFilesOf(list);
@@ -335,44 +355,297 @@ export function recordProblems(record, { proofPath, root = REPO_ROOT, counted = 
 }
 
 /**
- * Every check merged at `baseRef` (its proof.json.sha256 is there) whose pre-registration, pin or corpus differs in
- * this checkout without a dated amendment record added under experiments/<slug>/amendments/. The merge is the freeze.
+ * The GitHub runs a counted record rests on, as { id, attempt, own }: the record's own run (own: true) and every
+ * listed repeat. Each is checked against the GitHub API (fetchRuns, provenanceProblems).
  */
-export function frozenProblems(baseRef, { root = REPO_ROOT } = {}) {
-  const ls = git(root, ['ls-tree', '-r', '--name-only', baseRef, '--', 'experiments']);
-  if (ls.status !== 0) return [`frozen: ${baseRef} cannot be read (${ls.stderr.toString().trim()}); the check needs the full history`];
+export const runsOf = record => [
+  { id: String(record.run.id), attempt: record.run.attempt, own: true },
+  ...[...record.replicatedOn, ...record.differedOn].map(x => ({ id: String(x.run.id), attempt: x.run.attempt, own: false })),
+];
+const runKeyOf = ({ id, attempt }) => `${id}.${attempt}`;
+
+/**
+ * Reads every run a record rests on from the GitHub REST API (GET /repos/<repository>/actions/runs/<id>/attempts/<n>,
+ * readable without a token for a public repository). Returns { runs: Map("<id>.<attempt>" -> the API's run object),
+ * problems }: a run that cannot be read is a problem, never a pass. `fetch` is injectable so the tests need no network.
+ */
+export async function fetchRuns(record, { fetch: get = globalThis.fetch, api = 'https://api.github.com', repository = REPOSITORY } = {}) {
+  const runs = new Map(), problems = [];
+  for (const run of runsOf(record)) {
+    if (!/^[0-9]{1,20}$/.test(run.id) || !Number.isInteger(run.attempt) || run.attempt < 1) { problems.push(`run ${run.id}.${run.attempt}: not a run id and attempt`); continue; }
+    const url = `${api}/repos/${repository}/actions/runs/${run.id}/attempts/${run.attempt}`;
+    try {
+      const res = await get(url, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'claim-check-provenance' } });
+      if (!res.ok) { problems.push(`run ${runKeyOf(run)}: GitHub answered HTTP ${res.status}; the run cannot be checked`); continue; }
+      runs.set(runKeyOf(run), await res.json());
+    } catch (e) {
+      problems.push(`run ${runKeyOf(run)}: cannot be read from GitHub (${e.message}); the run cannot be checked`);
+    }
+  }
+  return { runs, problems };
+}
+
+const whole = iso => (typeof iso === 'string' ? realInstant(iso.replace(/\.\d+Z$/, 'Z')) : null);
+
+/**
+ * Every way the GitHub runs `runs` (a Map from fetchRuns) fail to show that `record` came out of the claim-check
+ * workflow, dispatched on main of this repository. For the record's own run: the run attempt exists, it is the
+ * workflow at WORKFLOW_PATH, its event is workflow_dispatch, its branch is main, its commit is the record's commit, it
+ * completed with success, and the record's ranAt lies between the run's start and its last update. For every listed
+ * repeat: the same, except the commit and ranAt, which a repeat entry does not carry.
+ *
+ * The trust boundary, exactly: this trusts the GitHub API's answer about the run. It does not compare the record's
+ * bytes with the record the run kept as its artifact (reading an artifact needs a token), and the API does not show
+ * which check the dispatch named; that the record is what such a run computes is what `--reproduce` (anyone's re-run,
+ * compared by recordHash) checks.
+ */
+export function provenanceProblems(record, runs, { repository = REPOSITORY, workflow = WORKFLOW_PATH } = {}) {
+  if (!(runs instanceof Map)) return ['provenance: the GitHub runs were not read, so the record\'s run cannot be checked'];
   const problems = [];
-  for (const pin of ls.stdout.toString().split('\n').filter(p => /^experiments\/[^/]+\/proof\.json\.sha256$/.test(p))) {
-    const dir = dirname(pin);
-    const diff = git(root, ['diff', '--quiet', baseRef, '--', ...FROZEN_FILES.map(f => `${dir}/${f}`)]);
-    if (diff.status === 0) continue;
-    if (diff.status !== 1) { problems.push(`${dir}: cannot be compared with ${baseRef} (${diff.stderr.toString().trim()})`); continue; }
-    const added = git(root, ['diff', '--name-only', '--diff-filter=A', baseRef, '--', `${dir}/amendments`]);
-    const amendments = added.status === 0 ? added.stdout.toString().split('\n').filter(p => dirname(p) === `${dir}/amendments` && AMENDMENT.test(basename(p))) : [];
-    if (!amendments.length) problems.push(`${dir}: ${FROZEN_FILES.join(', ')} changed since ${baseRef}, after the merge froze them; a change after the freeze is a dated amendment record in ${dir}/amendments/ (YYYY-MM-DD-<what>.md), added in the same pull request`);
+  for (const want of runsOf(record)) {
+    const at = `run ${runKeyOf(want)}${want.own ? '' : ' (a listed repeat)'}`;
+    const run = runs.get(runKeyOf(want));
+    if (!run || typeof run !== 'object') { problems.push(`${at}: not read from GitHub`); continue; }
+    if (String(run.id) !== want.id || run.run_attempt !== want.attempt) problems.push(`${at}: GitHub has run ${run.id} attempt ${run.run_attempt}, not this one`);
+    if (run.repository?.full_name !== repository || run.head_repository?.full_name !== repository) problems.push(`${at}: not a run of ${repository}`);
+    if (run.path !== workflow) problems.push(`${at}: a run of ${run.path}, not of ${workflow}`);
+    if (run.event !== 'workflow_dispatch') problems.push(`${at}: started by ${run.event}, not workflow_dispatch`);
+    if (run.head_branch !== 'main') problems.push(`${at}: on ${run.head_branch}, not main`);
+    if (run.status !== 'completed' || run.conclusion !== 'success') problems.push(`${at}: ${run.status}/${run.conclusion}, not completed with success`);
+    if (!want.own) continue;
+    if (run.head_sha !== record.commit.sha) problems.push(`${at}: ran at commit ${run.head_sha}, not the record's commit ${record.commit.sha}`);
+    const started = whole(run.run_started_at), updated = whole(run.updated_at), ran = whole(record.ranAt);
+    if (!started || !updated || !ran || ran < started || ran > updated) problems.push(`${at}: the record's ranAt ${record.ranAt} is not inside the run (${run.run_started_at} to ${run.updated_at})`);
   }
   return problems;
 }
 
-/** Why `pin` may not write the pin of `file` (null when it may): an existing pin is replaced only by a dated amendment. */
-export function pinRefusal(file, amendment) {
+/** The pinned package, fetched with npm pack, its registry integrity checked, unpacked into `dir`. */
+export function fetchTool(proof, dir) {
+  const run = (cmd, args, opts = {}) => {
+    const r = spawnSync(cmd, args, { encoding: 'utf8', ...opts });
+    if (r.status !== 0) throw new Error(`claim-check: ${cmd} ${args[0]} failed (${r.status}): ${(r.stderr || r.error?.message || '').trim().slice(0, 400)}`);
+    return r.stdout;
+  };
+  const packs = mkdtempSync(join(tmpdir(), 'claim-check-pack-'));
+  try {
+    run('npm', ['pack', `${proof.tool.package}@${proof.tool.version}`, '--pack-destination', packs, '--silent', '--ignore-scripts'], { cwd: packs });
+    const [tgz] = readdirSync(packs).filter(f => f.endsWith('.tgz'));
+    if (!tgz) throw new Error('claim-check: npm pack wrote no tarball');
+    const bytes = readFileSync(join(packs, tgz));
+    const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+    if (integrity !== proof.tool.integrity) throw new Error(`claim-check: the tarball is not the pinned package (${integrity})`);
+    mkdirSync(dir, { recursive: true });
+    run('tar', ['-xzf', join(packs, tgz), '-C', dir, '--strip-components=1']);
+    return { tarballSha256: sha256(bytes) };
+  } finally {
+    rmSync(packs, { recursive: true, force: true });
+  }
+}
+
+/** Where a licence reading says its text came from: { in: 'package' | 'repository', path }, or why it does not say. */
+export function textFileProblems(entry, id = 'the reading') {
+  const f = entry?.textFile;
+  if (!f || typeof f !== 'object' || !['package', 'repository'].includes(f.in) || typeof f.path !== 'string' || !SAFE_PATH.test(f.path) || Object.keys(f).length !== 2) {
+    return [`${id}: textFile must say which file was read, as { "in": "package" | "repository", "path": "<a plain relative path>" }`];
+  }
+  if (!/^[0-9a-f]{64}$/.test(entry.textSha256 ?? '')) return [`${id}: textSha256 must be the sha256 of the file that was read`];
+  return [];
+}
+
+/**
+ * Why the licence text a reading rests on is not bound to the pinned package (empty when it is): the reading must say
+ * it read a file of the package (textFile.in "package"), `toolDir` must be the pinned package (its file pin), and that
+ * file's sha256 there must be the reading's textSha256. A reading of another file, of this repository's own record, or
+ * of a page that is not the package's file, authorises nothing.
+ */
+export function licenceTextProblems(proof, entry, toolDir) {
+  const shape = textFileProblems(entry, `the reading ${proof.tool.termsRef}`);
+  if (shape.length) return shape;
+  if (entry.textFile.in !== 'package') return [`the reading ${proof.tool.termsRef} read ${entry.textFile.path} in this repository, not a file of the pinned package`];
+  if (!toolDir) return [`the reading ${proof.tool.termsRef}: the pinned package was not given, so its licence text cannot be compared with the reading`];
+  let tree = null;
+  try { tree = treeSha256(toolDir); } catch (e) { return [`the reading ${proof.tool.termsRef}: ${e.message}`]; }
+  if (tree !== proof.tool.sha256) return [`the reading ${proof.tool.termsRef}: ${toolDir} is not the pinned package (sha256 ${tree})`];
+  let bytes;
+  try { bytes = readFileSync(join(toolDir, ...entry.textFile.path.split('/'))); } catch (e) { return [`the reading ${proof.tool.termsRef}: the pinned package has no ${entry.textFile.path} (${e.code ?? e.message})`]; }
+  return sha256(bytes) === entry.textSha256 ? [] : [`the reading ${proof.tool.termsRef}: ${entry.textFile.path} in the pinned package has sha256 ${sha256(bytes)}, not the reading's textSha256`];
+}
+
+/**
+ * Every committed receipt page that is not where a page may be (empty when all are): each folder under
+ * site/claim-checks/ is the slug of a check with a committed pre-registration and record, and holds index.html and
+ * nothing else (the record step rebuilds that page and compares it byte for byte). A file directly under
+ * site/claim-checks/ is refused in kit v1.
+ */
+export function pageDirProblems(root = REPO_ROOT) {
+  const dir = join(root, PAGES_DIR);
+  if (!existsSync(dir)) return [];
+  const problems = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const at = `${PAGES_DIR}/${e.name}`;
+    if (!e.isDirectory() || e.isSymbolicLink()) { problems.push(`${at}: kit v1 publishes only ${PAGES_DIR}/<slug>/index.html`); continue; }
+    if (!/^[a-z0-9][a-z0-9-]{2,40}$/.test(e.name) || e.name === FIXTURE_SLUG || !existsSync(join(root, 'experiments', e.name, 'proof.json'))) { problems.push(`${at}: not the slug of a check under experiments/`); continue; }
+    if (!existsSync(join(root, 'experiments', e.name, 'record.json'))) problems.push(`${at}: a receipt page without a committed record (experiments/${e.name}/record.json)`);
+    const files = readdirSync(join(dir, e.name));
+    if (files.join('\n') !== 'index.html') problems.push(`${at}: holds ${JSON.stringify(files)}; a receipt folder holds index.html and nothing else`);
+  }
+  return problems;
+}
+
+const DAY = /^(\d{4}-\d{2}-\d{2})-/;
+const utcDay = date => date.toISOString().slice(0, 10);
+
+/**
+ * Every way an amendment record is not a valid one (problems), and the frozen files it says it changes (changes). A
+ * valid amendment record is named YYYY-MM-DD-<what>.md with a real date that is not after `now` and not before
+ * `freezeDay` (the day the check was merged, when it is known), starts with a "# " title, and holds each of these
+ * lines exactly once:
+ *
+ *   Check: <the check's slug>
+ *   Date: <the date in its name>
+ *   Changes: <the frozen files it changes, comma separated: proof.json, proof.json.sha256, corpus.json>
+ *   Why: <why, in at least AMENDMENT_WHY_MIN characters>
+ */
+export function amendmentProblems(text, { name, slug, freezeDay = null, now = new Date() }) {
+  const problems = [], at = reason => problems.push(`${name}: ${reason}`);
+  if (!AMENDMENT.test(name)) { at('not named YYYY-MM-DD-<what>.md'); return { problems, changes: [] }; }
+  const day = DAY.exec(name)[1];
+  if (!realInstant(`${day}T00:00:00Z`)) at(`${day} is not a real date`);
+  else {
+    if (day > utcDay(now)) at(`${day} is after today (${utcDay(now)})`);
+    if (freezeDay && day < freezeDay) at(`${day} is before the check was merged and frozen (${freezeDay})`);
+  }
+  const lines = String(text ?? '').split('\n').map(l => l.trimEnd());
+  if (!lines.find(l => l.trim())?.startsWith('# ')) at('does not start with a "# " title');
+  const fields = {};
+  for (const line of lines) {
+    const m = /^([A-Z][a-z]+):[ \t]+(\S.*)$/.exec(line);
+    if (!m || !AMENDMENT_FIELDS.includes(m[1])) continue;
+    if (m[1] in fields) at(`has ${m[1]} more than once`);
+    fields[m[1]] = m[2].trim();
+  }
+  for (const f of AMENDMENT_FIELDS) if (!(f in fields)) at(`has no "${f}:" line`);
+  if ('Check' in fields && fields.Check !== slug) at(`is for ${fields.Check}, not ${slug}`);
+  if ('Date' in fields && fields.Date !== day) at(`its Date ${fields.Date} is not the date in its name (${day})`);
+  if ('Why' in fields && fields.Why.length < AMENDMENT_WHY_MIN) at(`its Why says too little (${fields.Why.length} characters, at least ${AMENDMENT_WHY_MIN})`);
+  const changes = 'Changes' in fields ? fields.Changes.split(',').map(x => x.trim()) : [];
+  if ('Changes' in fields) {
+    if (!changes.length || changes.some(c => !FROZEN_FILES.includes(c))) at(`Changes must list frozen files only (${FROZEN_FILES.join(', ')}): ${fields.Changes}`);
+    if (new Set(changes).size !== changes.length) at('Changes names a file more than once');
+  }
+  return { problems, changes: problems.length ? [] : changes };
+}
+
+/** The UTC day the pin of the check in `dir` was first committed in the history of `ref` (the freeze), or null. */
+export function freezeDayOf(dir, ref, root = REPO_ROOT) {
+  const log = git(root, ['log', '--diff-filter=A', '--format=%ct', ref, '--', `${dir}/proof.json.sha256`]);
+  if (log.status !== 0) return null;
+  const first = log.stdout.toString().trim().split('\n').filter(Boolean).at(-1);
+  return first ? utcDay(new Date(Number(first) * 1000)) : null;
+}
+
+/**
+ * Every check merged at `baseRef` (its proof.json.sha256 is there) whose pre-registration, pin or corpus differs in
+ * this checkout without a committed, valid amendment record that names the changed file (amendmentProblems): added
+ * under experiments/<slug>/amendments/ between `baseRef` and HEAD, dated no earlier than the day the check's pin was
+ * first committed on `baseRef`, and no later than `now`. Every file added to a merged check's amendments folder must be
+ * a valid amendment record, and a merged amendment record is never changed or removed. The merge is the freeze.
+ */
+export function frozenProblems(baseRef, { root = REPO_ROOT, now = new Date() } = {}) {
+  const ls = git(root, ['ls-tree', '-r', '--name-only', baseRef, '--', 'experiments']);
+  if (ls.status !== 0) return [`frozen: ${baseRef} cannot be read (${ls.stderr.toString().trim()}); the check needs the full history`];
+  const lines = r => r.stdout.toString().split('\n').filter(Boolean);
+  const problems = [];
+  for (const pin of lines(ls).filter(p => /^experiments\/[^/]+\/proof\.json\.sha256$/.test(p))) {
+    const dir = dirname(pin), slug = basename(dir), folder = `${dir}/amendments`;
+    const touched = git(root, ['diff', '--name-only', '--diff-filter=MDRT', baseRef, '--', folder]);
+    if (touched.status !== 0) { problems.push(`${dir}: cannot be compared with ${baseRef} (${touched.stderr.toString().trim()})`); continue; }
+    for (const p of lines(touched)) problems.push(`${p}: a merged amendment record is never changed or removed`);
+    const added = git(root, ['diff', '--name-only', '--diff-filter=A', baseRef, 'HEAD', '--', folder]);
+    if (added.status !== 0) { problems.push(`${dir}: cannot be compared with ${baseRef} (${added.stderr.toString().trim()})`); continue; }
+    const freezeDay = freezeDayOf(dir, baseRef, root);
+    const covered = new Set();
+    for (const p of lines(added)) {
+      if (dirname(p) !== folder) { problems.push(`${p}: an amendment record sits directly in ${folder}/`); continue; }
+      const text = git(root, ['show', `HEAD:${p}`]);
+      const { problems: wrong, changes } = amendmentProblems(text.status === 0 ? text.stdout.toString() : '', { name: basename(p), slug, freezeDay, now });
+      problems.push(...wrong.map(w => `${folder}/${w}`));
+      for (const c of changes) covered.add(c);
+    }
+    const diff = git(root, ['diff', '--name-only', baseRef, '--', ...FROZEN_FILES.map(f => `${dir}/${f}`)]);
+    if (diff.status !== 0) { problems.push(`${dir}: cannot be compared with ${baseRef} (${diff.stderr.toString().trim()})`); continue; }
+    const changed = lines(diff).map(p => basename(p));
+    const uncovered = changed.filter(f => !covered.has(f));
+    if (uncovered.length) problems.push(`${dir}: ${uncovered.join(', ')} changed since ${baseRef}, after the merge froze them, and no valid amendment record committed in ${folder}/ names ${uncovered.length > 1 ? 'them' : 'it'} (YYYY-MM-DD-<what>.md with Check, Date, Changes and Why lines)`);
+  }
+  return problems;
+}
+
+/**
+ * Why `pin` may not write the pin of `file` (null when it may): an existing pin is replaced only by a valid amendment
+ * record (amendmentProblems) beside it, whose Changes names the pin. Its earliest date is the day the pin was first
+ * committed, when the pin is in git history.
+ */
+export function pinRefusal(file, amendment, { now = new Date() } = {}) {
   if (!existsSync(`${file}.sha256`)) return null;
   if (!amendment) return `${basename(file)}.sha256 exists, and a pin is never overwritten. Before the merge, delete it and pin again; after the merge, a change is a dated amendment: pin ${file} --amendment ${join(dirname(file), 'amendments', 'YYYY-MM-DD-<what>.md')}`;
   if (resolve(dirname(amendment)) !== resolve(dirname(file), 'amendments') || !AMENDMENT.test(basename(amendment)) || !existsSync(amendment)) {
     return `--amendment must name an existing dated amendment record in ${join(dirname(file), 'amendments')}/ (YYYY-MM-DD-<what>.md)`;
   }
+  const log = spawnSync('git', ['-C', dirname(resolve(file)), 'log', '--diff-filter=A', '--format=%ct', '--', `${basename(file)}.sha256`]);
+  const first = log.status === 0 ? log.stdout.toString().trim().split('\n').filter(Boolean).at(-1) : null;
+  const { problems, changes } = amendmentProblems(readFileSync(amendment, 'utf8'), { name: basename(amendment), slug: basename(dirname(resolve(file))), freezeDay: first ? utcDay(new Date(Number(first) * 1000)) : null, now });
+  if (problems.length) return `--amendment is not a valid amendment record:\n  ${problems.join('\n  ')}`;
+  if (!changes.includes(`${basename(file)}.sha256`)) return `--amendment does not name ${basename(file)}.sha256 in its Changes line, so it does not amend the pin`;
   return null;
 }
 
 /** The record file a check's counted run is committed as, beside its pre-registration. */
 export const recordPathOf = proofPath => join(dirname(proofPath), 'record.json');
 
+/**
+ * What `node scripts/claim-check.mjs record <record.json> ...` checks, for each committed record of a real check:
+ * recordProblems as a counted run; its runs, read from the GitHub API, by provenanceProblems; and, when its receipt page
+ * is committed (site/claim-checks/<slug>/index.html), that the page is byte for byte the page the record builds, the
+ * pinned package fetched (getTool) so the licence reading can be compared with it. Returns every problem.
+ */
+export async function recordCommand(files, { root = REPO_ROOT, fetch: get = globalThis.fetch, getTool = fetchTool, now = new Date() } = {}) {
+  const { committedPageProblems } = await import('./claim-check-page.mjs');
+  const problems = [];
+  for (const file of files) {
+    try {
+      const record = JSON.parse(readFileSync(file, 'utf8'));
+      const proofPath = join(dirname(file), 'proof.json');
+      const own = recordProblems(record, { proofPath, root, counted: true, now, where: file });
+      if (own.length) { problems.push(...own); continue; }
+      const { proof } = loadProof(proofPath);
+      const { runs, problems: unread } = await fetchRuns(record, { fetch: get });
+      problems.push(...unread.map(p => `${file}: ${p}`), ...provenanceProblems(record, runs).map(p => `${file}: ${p}`));
+      const page = join(root, pagePathOf(proof.slug));
+      if (!existsSync(page)) continue;
+      const work = mkdtempSync(join(tmpdir(), 'claim-check-page-tool-'));
+      try {
+        let toolDir = null;
+        try { getTool(proof, join(work, 'tool')); toolDir = join(work, 'tool'); } catch (e) { problems.push(`${pagePathOf(proof.slug)}: the pinned package cannot be fetched to rebuild the page (${e.message})`); }
+        if (toolDir) problems.push(...committedPageProblems({ proofPath, record, pagePath: page, runs, toolDir, root, termsPath: join(root, TERMS_FILE) }).map(p => `${pagePathOf(proof.slug)}: ${p}`));
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+    } catch (e) {
+      problems.push(`${file}: ${e.message}`);
+    }
+  }
+  return problems;
+}
+
 if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
   const [mode, ...args] = process.argv.slice(2);
   if (mode === 'check' && args.length) {
     const problems = args.flatMap(file => { try { return preregProblems(loadProof(file).proof, { file }); } catch (e) { return [`${file}: ${e.message}`]; } });
+    problems.push(...pageDirProblems());
     if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
-    console.log(`${args.length} pre-registration(s): odin-claim-check v1, pinned and valid`);
+    console.log(`${args.length} pre-registration(s): odin-claim-check v1, pinned and valid; every receipt page under ${PAGES_DIR}/ has a committed record`);
   } else if (mode === 'pin' && (args.length === 1 || (args.length === 3 && args[1] === '--amendment'))) {
     const file = args[0];
     const refused = pinRefusal(file, args[2]);
@@ -384,11 +657,9 @@ if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
     if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
     console.log(`every check merged at ${args[0]} is unchanged, or changed with a dated amendment`);
   } else if (mode === 'record' && args.length) {
-    const problems = args.flatMap(file => {
-      try { return recordProblems(JSON.parse(readFileSync(file, 'utf8')), { proofPath: join(dirname(file), 'proof.json'), counted: true, where: file }); } catch (e) { return [`${file}: ${e.message}`]; }
-    });
+    const problems = await recordCommand(args);
     if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
-    console.log(`${args.length} record(s): honest counted runs of their pre-registrations`);
+    console.log(`${args.length} record(s): honest counted runs of their pre-registrations, made by claim-check dispatches on main; every committed receipt page is the page its record builds`);
   } else if (mode === 'tree' && args.length === 1 && existsSync(args[0]) && lstatSync(args[0]).isDirectory()) {
     console.log(treeSha256(args[0]));
   } else {
