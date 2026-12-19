@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { canonical } from './lab-record.mjs';
@@ -970,4 +970,34 @@ test('the run job makes counted runs of real checks only: a dispatch of the fixt
   assert.match(runJobOutcome(open, 'fixture-stub').ran ?? '', /--reproduce fixture-stub/);
   const header = wf.split('\n').filter(l => l.startsWith('#')).join('\n');
   assert.match(header, /The counted run of one real check, or a repeat of it: the fixture slug is\n#\s+refused here/, 'the header says so');
+});
+
+/**
+ * Why the image the pins job pulls by digest is not the one every pre-registration pins (empty when it is): the pins
+ * job holds exactly one `docker pull <image>` step (jobRuns: its steps, comments dropped), and every proof's
+ * runner.image is that image, byte for byte.
+ */
+function pinnedImageProblems(wf, proofs) {
+  const pulls = (jobRuns(wf, 'pins') ?? []).flatMap(r => r.split('\n')).map(l => /^docker pull (\S+)$/.exec(l)?.[1]).filter(Boolean);
+  if (pulls.length !== 1) return [`the pins job pulls ${pulls.length} images, not one`];
+  return proofs.filter(({ proof }) => proof.runner.image !== pulls[0]).map(({ file, proof }) => `${file} pins ${proof.runner.image}, the workflow pulls ${pulls[0]}`);
+}
+
+test('the image the workflow pulls is the one every pre-registration pins: each experiments/*/proof.json and the fixture', () => {
+  const wf = readFileSync('.github/workflows/claim-check.yml', 'utf8');
+  const files = [FIXTURE_PROOF, ...readdirSync('experiments').map(d => `experiments/${d}/proof.json`).filter(f => existsSync(f))];
+  const proofs = files.map(file => ({ file, proof: loadProof(file).proof }));
+  assert.ok(proofs.some(p => p.file === REAL) && proofs.some(p => p.file === FIXTURE_PROOF), 'the real check and the fixture are among them');
+  assert.deepEqual(pinnedImageProblems(wf, proofs), []);
+  // The negative: one more pre-registration that pins another digest is refused, whichever it is.
+  const other = { file: 'experiments/another/proof.json', proof: { ...proofs[0].proof, runner: { ...proofs[0].proof.runner, image: `node:22-slim@sha256:${'e'.repeat(64)}` } } };
+  assert.deepEqual(pinnedImageProblems(wf, [...proofs, other]), [`experiments/another/proof.json pins node:22-slim@sha256:${'e'.repeat(64)}, the workflow pulls ${proofs[0].proof.runner.image}`]);
+  const tagOnly = { ...other, proof: { ...other.proof, runner: { ...other.proof.runner, image: 'node:22-slim' } } };
+  assert.equal(pinnedImageProblems(wf, [...proofs, tagOnly]).length, 1, 'a tag without the digest');
+  // And a workflow that pulls another digest, or pulls twice, is refused against the proofs as they are.
+  const pull = `docker pull ${proofs[0].proof.runner.image}`;
+  assert.equal(pinnedImageProblems(wf.replace(pull, `docker pull node:22-slim@sha256:${'e'.repeat(64)}`), proofs).length, proofs.length);
+  assert.match(pinnedImageProblems(wf.replace(`        run: ${pull}\n`, `        run: ${pull}\n      - name: again\n        run: docker pull node:22\n`), proofs)[0], /pulls 2 images, not one/);
+  // The header says what this test checks.
+  assert.match(wf, /# The job names its runner literally \(docs\/lab-bar\.md: no matrix expression in runs-on\)\. The image the pins job pulls\n# by digest is the one every pre-registration pins, each experiments\/\*\/proof\.json and the fixture's\n# \(scripts\/claim-check\.test\.mjs checks every one\)\./);
 });

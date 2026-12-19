@@ -16,13 +16,17 @@
 #         that image (docker run --network none), so the container path is proven before any counted run. The fixture
 #         record is kept as an artifact when it exists.
 #   run:  workflow_dispatch from main only. The counted run of one real check, or a repeat of it: the fixture slug is
-#         refused here (the fixture runs only in pins). A check is merged before it runs: the merge is the freeze. The
-#         record names this workflow run's id and attempt, so a repeat through the same workflow is told apart from the
-#         counted run. The record is kept as an artifact, and the job fails if it is missing. This workflow does not
-#         commit it: committing it, in its own pull request, is a separate step.
+#         refused here (the fixture runs only in pins). A check is merged before it runs: the merge is the freeze. On
+#         the runner host, with the network, the run fetches the pinned package again with npm pack (and checks its
+#         registry integrity and file pin), and docker pulls the pinned image if the host does not hold it; only the
+#         cases themselves run without network, in that image (docker run --network none). The record names this
+#         workflow run's id and attempt, so a repeat through the same workflow is told apart from the counted run. The
+#         record is kept as an artifact, and the job fails if it is missing. This workflow does not commit it:
+#         committing it, in its own pull request, is a separate step.
 #
-# The job names its runner literally (docs/lab-bar.md: no matrix expression in runs-on). The image below is the one
-# every pre-registration pins (scripts/claim-check.test.mjs checks that they agree).
+# The job names its runner literally (docs/lab-bar.md: no matrix expression in runs-on). The image the pins job pulls
+# by digest is the one every pre-registration pins, each experiments/*/proof.json and the fixture's
+# (scripts/claim-check.test.mjs checks every one).
 name: claim checks
 on:
   pull_request:
@@ -124,7 +128,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      - name: Run the check in the pinned image with no network
+      - name: Fetch the package and the image on the host (network), then run the cases in the pinned image with no network
         shell: bash
         env:
           CHECK: ${{ inputs.check }}
