@@ -106,7 +106,7 @@ test('missing or mistyped fields, empty results and short runs are refused, neve
   const short = ours(theirs);
   short.results.click.pop();
   assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: short, theirs }).why, /click: 19 runs, not 20/);
-  const entry = entryOf('endpoint-step4-endpointing');
+  const entry = { ...entryOf('endpoint-step4-endpointing'), status: 'candidate' }; // the replay shape, as a candidate
   const blank = replayRaw(30);
   const rows = { ...blank, results: Object.fromEntries(Object.keys(blank.results).map((k) => [k, blank.results[k].map(() => ({}))])) };
   assert.equal(compareRun({ map, entry, manifest: manifestFor(entry, commitOf(entry)), ours: rows, theirs: blank }).verdict, null);
@@ -162,7 +162,7 @@ test('a frames counter on one side only, or on some runs only, is refused', () =
 });
 
 test('end-of-speech tables compare cut-off and no-end counts', () => {
-  const entry = entryOf('endpoint-step4-endpointing');
+  const entry = { ...entryOf('endpoint-step4-endpointing'), status: 'candidate' }; // the replay shape, as a candidate
   const theirs = replayRaw(30);
   const mine = ours(theirs);
   mine.results['scroll+fan'][0].no_end = true;
@@ -183,7 +183,7 @@ test('only the exact offline line passes: loopback alone and a connection out un
   assert.match(OFFLINE_CHECK, /if_nameindex/);
 });
 
-test('the map: fourteen tables, full commit ids, a reason for every verdict, six re-runnable', () => {
+test('the map: fourteen tables, full commit ids, a reason for every verdict, five re-runnable', () => {
   assert.equal(map.tables.length, 14);
   assert.match(map.upstream.pinnedCommit, /^[0-9a-f]{40}$/);
   for (const c of Object.values(map.publishingCommits)) assert.match(c.commit, /^[0-9a-f]{40}$/);
@@ -192,7 +192,7 @@ test('the map: fourteen tables, full commit ids, a reason for every verdict, six
     assert.ok(t.reason.startsWith(t.status === 'candidate' ? 'Candidate: ' : 'Not re-runnable here: '), t.id);
     assert.ok(map.publishingCommits[t.publishedIn], `${t.id}: a known publishing commit`);
   }
-  assert.deepEqual(map.tables.filter((t) => t.status === 'candidate').map((t) => t.id), ['speed-browser-only-shortcuts', 'speed-release-zero-model', 'speed-release-measured-model', 'speed-step9-after-busy', 'speed-step9-after', 'endpoint-step4-endpointing']);
+  assert.deepEqual(map.tables.filter((t) => t.status === 'candidate').map((t) => t.id), ['speed-browser-only-shortcuts', 'speed-release-zero-model', 'speed-release-measured-model', 'speed-step9-after-busy', 'speed-step9-after']);
 });
 
 test('the kit adds only --label and --scratch to the published command', () => {
@@ -482,12 +482,15 @@ test("each end-of-speech table's scroll+fan row is the one its reason states", {
   }
 });
 
-test("each candidate's arguments are ones the bench script at its commit takes, and frames are written only where the script writes them", { skip: needClone }, () => {
+test("each candidate's raw file holds exactly the arguments the bench script at its commit writes, and frames only where the script writes them", { skip: needClone }, () => {
   for (const t of map.tables.filter((x) => x.status === 'candidate')) {
     const script = at(commitOf(t), 'scripts/bench_speed.py');
     const takes = new Set([...script.matchAll(/add_argument\(\s*"--([\w-]+)"/g)].map((m) => m[1].replaceAll('-', '_')));
     const raw = JSON.parse(at(commitOf(t), t.raw));
-    for (const k of Object.keys(raw.args)) assert.ok(takes.has(k), `${t.id}: --${k} at ${t.publishedIn}`);
+    // The raw file holds exactly the arguments that commit's bench script writes (all but --scratch): a missing one
+    // means the file was written by an earlier script than the commit holds.
+    takes.delete('scratch');
+    assert.deepEqual(Object.keys(raw.args).sort(), [...takes].sort(), `${t.id}: the arguments at ${t.publishedIn}`);
     if (t.kind === 'speed') {
       const hasFrames = Object.values(raw.results).flat().some((r) => 'model_frames' in r);
       assert.equal(hasFrames, script.includes('"model_frames"'), `${t.id}: frames counter`);

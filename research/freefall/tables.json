@@ -228,8 +228,8 @@
    "raw": "benchmarks/endpoint-step4-endpointing.json",
    "label": "step4-endpointing",
    "publishedIn": "8189603",
-   "status": "candidate",
-   "reason": "Candidate: the noise escape, the last end-of-speech step published in that commit; its scroll+fan row (no end 0/30) fits it. Re-run there; counts decide."
+   "status": "not-re-runnable",
+   "reason": "Not re-runnable here: its raw file records no planner or codex_start_ms argument, while the bench script at the commit that added it writes both into every raw file, so it was recorded with an earlier bench script; its scroll+fan row (no end 0/30) is the noise escape. The page names no other commit for it."
   }
  ],
  "todaysCode": {

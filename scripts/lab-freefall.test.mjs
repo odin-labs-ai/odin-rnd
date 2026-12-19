@@ -144,6 +144,16 @@ test('the titles and the tile say a re-run happened only when the record holds o
   rmSync(withRun, { recursive: true, force: true });
 });
 
+test('the page claims no more than a candidate commit: counts follow the map, and no sentence says a commit holds the code', { skip: !present && 'no record yet' }, () => {
+  const r = record();
+  const html = renderFreefall(SITE).pages['labs/freefall/index.html'];
+  const notRun = r.tables.filter((t) => t.status !== 'candidate').length;
+  const candidates = r.tables.length - notRun;
+  assert.match(html, new RegExp(`<li>${notRun} of the ${r.tables.length} speed tables were recorded on code states`));
+  assert.match(html, new RegExp(`${r.tables.length} tables, ${candidates} re-runnable`));
+  assert.doesNotMatch(html, /commit that holds their code|can be shown to hold/);
+});
+
 test('the lab is listed in the sitemap', () => {
   assert.match(readFileSync(join(SITE, 'sitemap.xml'), 'utf8'), /\/labs\/freefall\/<\/loc>/);
 });
