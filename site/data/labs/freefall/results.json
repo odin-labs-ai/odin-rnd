@@ -2,7 +2,7 @@
  "format": "odin-lab-freefall",
  "version": 1,
  "readOn": "2026-12-19",
- "upstream": {"name":"Freefall","repository":"github.com/walidboulanouar/freefall","owner":"walidboulanouar","license":"MIT","pinnedCommit":"67d375713405aab12cea4bc5eadab121d822af71","pinnedCommitDate":"2026-12-18","speedMachine":"Apple M1 Pro, Darwin 25.6.0, Python 3.11.11","inputs":{"scoredRunsSha256":"46cd9467ec68dc19d0f28c4ef8ea8be9942978d7eefa339e0afcdf502be484ca","benchmarkPageSha256":"b329178231eee8b4b072e0727a7b85eb1b10f14c903d3bfd5a41c5113803e849","tableMapSha256":"d4976cd941155bc43c82d362174064e17bad03ccafe1049ffa0f7a61ee21b89c"},"publishingCommits":["818960335a6a40b18035f57f6173a510d3bdac7c","b015caacb838178b6cb7855e0b2e413e052725a5","8fc22dd0255aebf05d1aa777dd2920ebdcdd472a"]},
+ "upstream": {"name":"Freefall","repository":"github.com/walidboulanouar/freefall","owner":"walidboulanouar","license":"MIT","pinnedCommit":"67d375713405aab12cea4bc5eadab121d822af71","pinnedCommitDate":"2026-12-18","speedMachine":"Apple M1 Pro, Darwin 25.6.0, Python 3.11.11","inputs":{"scoredRunsSha256":"46cd9467ec68dc19d0f28c4ef8ea8be9942978d7eefa339e0afcdf502be484ca","benchmarkPageSha256":"b329178231eee8b4b072e0727a7b85eb1b10f14c903d3bfd5a41c5113803e849","tableMapSha256":"7b50a45c90007a57610edd5a2427cbb22dab02c2dad9a2478a3caa5152d7285b"},"publishingCommits":["818960335a6a40b18035f57f6173a510d3bdac7c","b015caacb838178b6cb7855e0b2e413e052725a5","8fc22dd0255aebf05d1aa777dd2920ebdcdd472a"]},
  "image": {"name":"python:3.11.11-slim-bookworm","digest":"081075da77b2b55c23c088251026fb69a7b2bf92471e491ff5fd75c192fd38e5"},
  "workflowRun": null,
  "machineClasses": [],
