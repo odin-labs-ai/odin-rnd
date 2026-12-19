@@ -119,9 +119,14 @@ export function manifestProblems(manifest, rawBytes) {
   return problems;
 }
 
-// The scenarios a speed command runs when it names none (upstream's bench script, at every commit the kit uses).
-export const DEFAULT_SCENARIOS = ['search', 'answer', 'scroll', 'find', 'click'];
-/** The command's flags as upstream's raw file records them: `--stt-ms 0` is stt_ms 0, a bare flag is true. */
+// The names a raw file may hold, pinned from upstream's page and bench script: the speed scenarios, and the
+// end-of-speech audios (the five fixture recordings plus pause, trailing, scroll+fan and scroll+cough).
+export const SCENARIOS = ['search', 'answer', 'scroll', 'find', 'click'];
+export const REPLAY_AUDIOS = ['answer', 'click', 'find', 'pause', 'scroll', 'search', 'trailing', 'scroll+cough', 'scroll+fan'];
+// The fields of a raw file's args the kit itself sets (the output label); every other field is compared.
+export const KIT_ADDED_ARGS = ['label'];
+
+/** The command's flags: `--stt-ms 0` is stt_ms "0", a bare flag is true. */
 export function commandArgs(command) {
   const words = command.split(' ').filter(Boolean);
   const at = words.indexOf('scripts/bench_speed.py');
@@ -134,25 +139,39 @@ export function commandArgs(command) {
   }
   return out;
 }
-/** Why a raw file is not a run of this command: each flag's value, the runs, and (for a speed command) the exact set of
- *  scenarios the command selects. An end-of-speech run's audio set is not named by its command; a compared table
- *  checks it against upstream's. */
-export function commandProblems(raw, command, n, kind) {
+
+/** The full effective args a run of `command` records, from pinned defaults: each flag overrides its default, typed
+ *  like the default (a number stays a number); an unknown flag throws. */
+export function effectiveArgs(command, defaults) {
+  const out = { ...defaults };
+  for (const [k, v] of Object.entries(commandArgs(command))) {
+    if (!Object.hasOwn(defaults, k)) throw new Error(`${command}: --${k} is not one of the pinned arguments`);
+    out[k] = v === true ? true : typeof defaults[k] === 'number' ? Number(v) : v;
+  }
+  return out;
+}
+
+const sameSet = (have, want) => have.length === want.length && [...have].sort().every((x, i) => x === [...want].sort()[i]);
+
+/** Why a raw file is not a run with these effective args: every field of args (the kit's own fields aside) deep-equal
+ *  to `expected`, n runs, and exactly the scenarios those args select, each a pinned name (compared as arrays). */
+export function commandProblems(raw, expected, n, kind) {
   const problems = [];
   const args = raw?.args ?? {};
-  for (const [k, v] of Object.entries(commandArgs(command))) {
-    const ok = v === true ? args[k] === true : typeof args[k] === 'number' ? args[k] === Number(v) : String(args[k]) === v;
-    if (!ok) problems.push(`args.${k} is ${JSON.stringify(args[k])}, the command says ${v}`);
-  }
+  const keys = [...new Set([...Object.keys(args), ...Object.keys(expected)])].filter((k) => !KIT_ADDED_ARGS.includes(k)).sort();
+  for (const k of keys) if (JSON.stringify(args[k]) !== JSON.stringify(expected[k])) problems.push(`args.${k} is ${JSON.stringify(args[k])}, expected ${JSON.stringify(expected[k])}`);
   if (args.runs !== n) problems.push(`args.runs is ${JSON.stringify(args.runs)}, not ${n}`);
-  if (kind !== 'replay') {
-    const named = commandArgs(command).scenario;
-    const want = (named === undefined || named === 'all' ? DEFAULT_SCENARIOS : [named]).slice().sort().join(',');
-    const have = Object.keys(raw?.results ?? {}).sort().join(',');
-    if (have !== want) problems.push(`scenarios ${have || 'none'}, the command runs ${want}`);
-  }
+  const names = Object.keys(raw?.results ?? {});
+  const known = kind === 'replay' ? REPLAY_AUDIOS : SCENARIOS;
+  for (const name of names) if (!known.includes(name)) problems.push(`scenario ${JSON.stringify(name)} is not a known name`);
+  const want = kind === 'replay' ? REPLAY_AUDIOS : expected.scenario === 'all' ? SCENARIOS : [expected.scenario];
+  if (!sameSet(names, want)) problems.push(`scenarios ${JSON.stringify(names)}, the args select ${JSON.stringify(want)}`);
   return problems;
 }
+
+/** The effective args a run is held to: upstream's own raw args for a compared table, the pinned defaults plus the
+ *  command's flags for a today's-code run. */
+export const expectedArgsFor = ({ map, entry, today, theirs }) => (entry ? Object.fromEntries(Object.entries(theirs.args).filter(([k]) => !KIT_ADDED_ARGS.includes(k))) : effectiveArgs(today.command, map.todaysCode.defaultArgs));
 
 const argsWithout = (args) => Object.fromEntries(Object.entries(args ?? {}).filter(([k]) => !OUTPUT_ARGS.has(k)).sort(([a], [b]) => a.localeCompare(b)));
 
@@ -178,7 +197,7 @@ export function compareRun({ map, entry, manifest, ours, theirs, evidence }) {
     if (!today || manifest.upstreamCommit !== map.todaysCode.commit || manifest.command !== today.command || manifest.n !== today.n) {
       return { ...base, verdict: null, why: 'not a table of the map and not one of its today\'s-code runs on the pinned commit' };
     }
-    const problems = ours ? [...rawProblems(ours, today.kind, today.n), ...commandProblems(ours, today.command, today.n, today.kind)] : ['no raw file'];
+    const problems = ours ? [...rawProblems(ours, today.kind, today.n), ...commandProblems(ours, expectedArgsFor({ map, today }), today.n, today.kind)] : ['no raw file'];
     if (problems.length || evidence.length) return { ...base, label: "today's code", verdict: null, why: `not a usable run: ${[...evidence, ...problems].slice(0, 5).join('; ')}` };
     return { ...base, label: "today's code", verdict: null, why: "today's code: never compared with a table recorded on another code state" };
   }
@@ -191,12 +210,11 @@ export function compareRun({ map, entry, manifest, ours, theirs, evidence }) {
   if (evidence.length) return { ...base, table: entry.id, verdict: null, why: `not a usable run: ${evidence.join('; ')}` };
   const malformed = [
     ...rawProblems(ours, entry.kind, entry.n).map((p) => `ours ${p}`),
-    ...(ours ? commandProblems(ours, entry.command, entry.n, entry.kind).map((p) => `ours ${p}`) : []),
     ...rawProblems(theirs, entry.kind, entry.n).map((p) => `upstream ${p}`),
+    ...(ours && theirs?.args ? commandProblems(ours, expectedArgsFor({ map, entry, theirs }), entry.n, entry.kind).map((p) => `ours ${p}`) : []),
   ];
   if (malformed.length) return { ...base, table: entry.id, verdict: null, why: `malformed raw file: ${malformed.slice(0, 5).join('; ')}` };
-  const names = (raw) => Object.keys(raw.results).sort().join(',');
-  if (names(ours) !== names(theirs)) return { ...base, table: entry.id, verdict: null, why: `malformed raw file: scenarios ${names(ours)} here, ${names(theirs)} upstream` };
+  if (!sameSet(Object.keys(ours.results), Object.keys(theirs.results))) return { ...base, table: entry.id, verdict: null, why: `malformed raw file: scenarios ${JSON.stringify(Object.keys(ours.results))} here, ${JSON.stringify(Object.keys(theirs.results))} upstream` };
   if (entry.kind !== 'replay' && framesOf(ours) !== framesOf(theirs)) return { ...base, table: entry.id, verdict: null, why: 'malformed raw file: the frames counter is not on the same scenarios on both sides' };
   if (JSON.stringify(argsWithout(ours.args)) !== JSON.stringify(argsWithout(theirs.args))) {
     return { ...base, table: entry.id, verdict: null, why: 'the two raw files were run with different arguments' };

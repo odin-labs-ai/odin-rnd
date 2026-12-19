@@ -278,6 +278,27 @@
     "kind": "replay",
     "n": 30
    }
-  ]
+  ],
+  "defaultArgsSource": "The argument defaults of scripts/bench_speed.py at the pinned commit (its argparse add_argument defaults), --label and --scratch aside; a test reads them from the script with a clone at hand.",
+  "defaultArgs": {
+   "runs": 30,
+   "scenario": "all",
+   "seed": 1,
+   "port": 8793,
+   "endpoint": "vad",
+   "stt_ms": 300,
+   "ttft_ms": 1200,
+   "decide_ms": 400,
+   "jitter": 0.15,
+   "exec_ms": 20,
+   "render_ms": 150,
+   "ax_ms": 100,
+   "timeout": 30,
+   "busy_screen": false,
+   "busy_ms": 250,
+   "planner": "fake",
+   "codex_start_ms": 1500,
+   "replay": false
+  }
  }
 }

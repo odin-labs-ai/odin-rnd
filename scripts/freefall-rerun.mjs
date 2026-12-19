@@ -29,8 +29,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { commandProblems, offlineCheckPasses, rawProblems } from './freefall-compare.mjs';
-import { IMAGE, UPSTREAM, archiveCommit, attributesFiles, upstreamClone } from './freefall-upstream.mjs';
+import { commandProblems, effectiveArgs, offlineCheckPasses, rawProblems } from './freefall-compare.mjs';
+import { IMAGE, UPSTREAM, archiveCommit, attributesFiles, upstreamClone, upstreamFile } from './freefall-upstream.mjs';
 export { IMAGE };
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -50,6 +50,8 @@ export function runsOf(map) {
     n: t.n,
     label: t.label,
     commit: map.publishingCommits[t.publishedIn].commit,
+    // A table's run is held to upstream's own raw args at that commit (the kit's own fields aside).
+    expectedArgs: (clone) => Object.fromEntries(Object.entries(JSON.parse(upstreamFile(clone, map.publishingCommits[t.publishedIn].commit, t.raw)).args).filter(([k]) => k !== 'label')),
   }));
   const today = map.todaysCode.runs.map((r) => ({
     id: r.id,
@@ -60,6 +62,8 @@ export function runsOf(map) {
     n: r.n,
     label: r.id,
     commit: map.todaysCode.commit,
+    // A today's-code run is held to the pinned default args plus its command's flags.
+    expectedArgs: () => effectiveArgs(r.command, map.todaysCode.defaultArgs),
   }));
   return [...tables, ...today];
 }
@@ -136,7 +140,7 @@ export function runOne(run, { clone, out, machineClass }) {
     if (!existsSync(produced)) throw new Error(`${run.id}: no result file\n${log.slice(-2000)}`);
     const bytes = readFileSync(produced);
     const raw = JSON.parse(bytes);
-    const problems = [...rawProblems(raw, run.kind, run.n), ...commandProblems(raw, run.command, run.n, run.kind)];
+    const problems = [...rawProblems(raw, run.kind, run.n), ...commandProblems(raw, run.expectedArgs(clone), run.n, run.kind)];
     if (raw.args?.label !== run.label) problems.push(`label ${raw.args?.label}, not ${run.label}`);
     if (problems.length) throw new Error(`${run.id}: the result is not a full run: ${problems.slice(0, 5).join('; ')}`);
     const manifest = {

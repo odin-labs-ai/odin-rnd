@@ -2,20 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { commandArgs, compareRun, manifestProblems, offlineCheckPasses, percentile, rawProblems } from './freefall-compare.mjs';
+import { REPLAY_AUDIOS, compareRun, effectiveArgs, manifestProblems, offlineCheckPasses, percentile, rawProblems } from './freefall-compare.mjs';
 import { OFFLINE_CHECK, benchArgv, loadMap, runsOf } from './freefall-rerun.mjs';
-import { IMAGE, addedIn, archiveCommit, attributesFiles, upstreamFile } from './freefall-upstream.mjs';
+import { IMAGE, addedIn, archiveCommit, attributesFiles, gitEnv, upstreamFile } from './freefall-upstream.mjs';
 
 const map = loadMap();
 const entryOf = (id) => map.tables.find((t) => t.id === id);
 const zero = entryOf('speed-release-zero-model');
 const commitOf = (entry) => map.publishingCommits[entry.publishedIn].commit;
 
-// The raw file's args for a command, as upstream's script records them (numbers as numbers).
-const argsFor = (command, n, label) => ({ ...Object.fromEntries(Object.entries(commandArgs(command)).map(([k, v]) => [k, v === true || Number.isNaN(Number(v)) ? v : Number(v)])), runs: n, label, seed: 1 });
+// The raw file's args for a command: the pinned defaults plus the command's flags, as upstream's script records them.
+const argsFor = (command, n, label) => ({ ...effectiveArgs(command, map.todaysCode.defaultArgs), runs: n, label });
 
 // A raw file in the shape upstream's bench script writes: { args, machine, date, results: { scenario: [run, ...] } }.
 function speedRaw(n, scenarios = ['search', 'answer', 'scroll', 'find', 'click'], command = zero.command) {
@@ -37,10 +37,10 @@ function speedRaw(n, scenarios = ['search', 'answer', 'scroll', 'find', 'click']
   }
   return { args: argsFor(command, n, 'theirs'), machine: 'Apple M1 Pro, Darwin 25.6.0, Python 3.11.11', date: '2026-12-17', results };
 }
-function replayRaw(n) {
+function replayRaw(n, audios = REPLAY_AUDIOS) {
   const results = {};
-  for (const a of ['answer', 'scroll+fan']) results[a] = Array.from({ length: n }, () => ({ endpoint_ms: a === 'answer' ? 520 : 820, cut_off: false, no_end: false }));
-  return { args: { runs: n, replay: true, label: 'theirs' }, machine: 'Apple M1 Pro, Darwin 25.6.0, Python 3.11.11', date: '2026-12-15', results };
+  for (const a of audios) results[a] = Array.from({ length: n }, () => ({ endpoint_ms: a === 'scroll+fan' ? 820 : 520, cut_off: false, no_end: false }));
+  return { args: argsFor('.venv/bin/python scripts/bench_speed.py --replay', n, 'theirs'), machine: 'Apple M1 Pro, Darwin 25.6.0, Python 3.11.11', date: '2026-12-15', results };
 }
 const ours = (theirs) => ({ ...structuredClone(theirs), args: { ...theirs.args, label: 'ours' }, machine: 'x86_64, Linux, Python 3.11.11' });
 const manifestFor = (entry, commit) => ({
@@ -117,7 +117,7 @@ test('runs with different arguments, or from different upstream commits, get no 
   const theirs = speedRaw(20);
   const other = ours(theirs);
   other.args.seed = 2;
-  assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: other, theirs }).why, /different arguments/);
+  assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: other, theirs }).why, /args\.seed is 2, expected 1|different arguments/);
   const r = compareRun({ map, entry: zero, manifest: manifestFor(zero, map.todaysCode.commit), ours: ours(theirs), theirs });
   assert.equal(r.verdict, null);
   assert.equal(r.scenarios, undefined);
@@ -209,7 +209,8 @@ function tinyRepo() {
   const dir = mkdtempSync(join(tmpdir(), 'freefall-git-'));
   git(dir, 'init', '-q');
   mkdirSync(join(dir, 'dir'));
-  writeFileSync(join(dir, 'dir', 'a.txt'), 'a\n');
+  writeFileSync(join(dir, 'dir', 'a.txt'), 'a\nline two\n');
+  writeFileSync(join(dir, 'fmt.txt'), 'commit $Format:%H$\n');
   git(dir, 'add', '.');
   git(dir, 'commit', '-q', '-m', 'one');
   writeFileSync(join(dir, 'dir', 'b.txt'), 'b\n');
@@ -265,12 +266,79 @@ test('finding 4: a run without the scenarios its command selects is refused, a t
   const wrong = ours(speedRaw(30, ['click'], today.command));
   const r = compareRun({ map, entry: null, manifest: manifestFor({ id: today.id, command: today.command, n: today.n }, map.todaysCode.commit), ours: wrong });
   assert.equal(r.summary, undefined);
-  assert.match(r.why, /not a usable run: .*scenarios click, the command runs find/);
+  assert.match(r.why, /not a usable run: .*scenarios \["click"\], the args select \["find"\]/);
   const right = compareRun({ map, entry: null, manifest: manifestFor({ id: today.id, command: today.command, n: today.n }, map.todaysCode.commit), ours: ours(speedRaw(30, ['find'], today.command)) });
   assert.doesNotMatch(right.why, /not a usable run/);
   const flags = ours(speedRaw(20));
   flags.args.stt_ms = 300;
   assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: flags, theirs: speedRaw(20) }).why, /args\.stt_ms/);
+});
+
+// Finding 1, as a class: the export must equal the pinned tree whatever git environment the caller inherits.
+function archiveEqualsTree(repo, commit) {
+  const out = mkdtempSync(join(tmpdir(), 'freefall-tar-'));
+  spawnSync('tar', ['-x', '-C', out], { input: archiveCommit(repo, commit) });
+  const files = execFileSync('git', ['-C', repo, 'ls-tree', '-r', '-z', '--name-only', commit], { encoding: 'utf8', env: gitEnv() }).split('\0').filter(Boolean);
+  const listed = (function walk(d, pre = '') { return readdirSync(join(out, pre), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(d, `${pre}${e.name}/`) : [`${pre}${e.name}`])); })(out).sort();
+  const same = listed.join() === [...files].sort().join() && files.every((f) => readFileSync(join(out, f)).equals(execFileSync('git', ['-C', repo, 'cat-file', 'blob', `${commit}:${f}`], { env: gitEnv() })));
+  rmSync(out, { recursive: true, force: true });
+  return same;
+}
+function withEnv(vars, fn) {
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  try { return fn(); } finally { for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+}
+test('finding 1 (class): no inherited git variable changes the export: GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT/KEY/VALUE, a user attributes file, GIT_DIR, autocrlf', () => {
+  const repo = tinyRepo();
+  const head = git(repo, 'rev-parse', 'HEAD');
+  const attrs = join(repo, '..', `attrs-${process.pid}`);
+  writeFileSync(attrs, '*.txt export-ignore\nfmt.txt export-subst\n');
+  const home = mkdtempSync(join(tmpdir(), 'freefall-home-'));
+  mkdirSync(join(home, 'git'), { recursive: true });
+  writeFileSync(join(home, 'git', 'attributes'), '*.txt export-ignore\nfmt.txt export-subst\n');
+  const other = tinyRepo();
+  try {
+    assert.ok(archiveEqualsTree(repo, head), 'baseline');
+    // the reviewer's counter-example
+    assert.ok(withEnv({ GIT_CONFIG_PARAMETERS: `'core.attributesfile'='${attrs}'` }, () => archiveEqualsTree(repo, head)), 'GIT_CONFIG_PARAMETERS');
+    assert.ok(withEnv({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.attributesFile', GIT_CONFIG_VALUE_0: attrs }, () => archiveEqualsTree(repo, head)), 'GIT_CONFIG_COUNT/KEY/VALUE');
+    assert.ok(withEnv({ XDG_CONFIG_HOME: home, HOME: home }, () => archiveEqualsTree(repo, head)), 'default user attributes file');
+    // variations: another repository named by GIT_DIR, and an end-of-line conversion set by the environment
+    assert.ok(withEnv({ GIT_DIR: join(other, '.git') }, () => archiveEqualsTree(repo, head)), 'GIT_DIR');
+    assert.ok(withEnv({ GIT_CONFIG_PARAMETERS: "'core.autocrlf'='true' 'core.eol'='crlf'" }, () => archiveEqualsTree(repo, head)), 'autocrlf');
+  } finally {
+    for (const d of [repo, home, other]) rmSync(d, { recursive: true, force: true });
+    rmSync(attrs, { force: true });
+  }
+});
+
+// Finding 4, as a class: scenario names are compared as arrays of known names; the full effective args are compared.
+test('finding 4 (class): a joined scenario name, a scenario arg the command does not set, and a changed default are refused', () => {
+  const today = (id) => map.todaysCode.runs.find((r) => r.id === id);
+  const judge = (run, raw) => compareRun({ map, entry: null, manifest: manifestFor({ id: run.id, command: run.command, n: run.n }, map.todaysCode.commit), ours: raw });
+  const def = today('today-default');
+  assert.doesNotMatch(judge(def, ours(speedRaw(30, undefined, def.command))).why, /not a usable run/, 'a good run passes');
+  // the reviewer's counter-examples
+  const joined = ours(speedRaw(30, ['answer,click,find,scroll,search'], def.command));
+  assert.match(judge(def, joined).why, /not a known name/);
+  const scenarioArg = ours(speedRaw(30, undefined, def.command));
+  scenarioArg.args.scenario = 'find';
+  assert.match(judge(def, scenarioArg).why, /args\.scenario is "find", expected "all"/);
+  // a default-valued argument changed with no flag on the command
+  const seed = ours(speedRaw(30, undefined, def.command));
+  seed.args.seed = 2;
+  assert.match(judge(def, seed).why, /args\.seed is 2, expected 1/);
+  // variations: an extra argument field, a dropped end-of-speech audio, and a table run whose port differs from upstream's
+  const extra = ours(speedRaw(30, undefined, def.command));
+  extra.args.surprise = true;
+  assert.match(judge(def, extra).why, /args\.surprise/);
+  const rep = today('today-replay');
+  assert.match(judge(rep, ours(replayRaw(30, REPLAY_AUDIOS.filter((a) => a !== 'pause')))).why, /the args select/);
+  const theirs = speedRaw(20);
+  const port = ours(theirs);
+  port.args.port = 9999;
+  assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: port, theirs }).why, /args\.port is 9999, expected 8793/);
 });
 
 // finding 6: the exact-pin check, by a real TOML parser (python's tomllib, the pyproject read on stdin, never in code).

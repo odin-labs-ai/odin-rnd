@@ -5,27 +5,35 @@
 //   Without either, the kit clones it into a temporary folder.
 
 import { execFileSync as exec, spawnSync as spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
 
-// Every git call here ignores replace refs (git --no-replace-objects), the system config and the system attributes
-// file, runs with an empty global config, and sets core.attributesFile to /dev/null on the command line's level (above
-// every config file), which also switches off git's default user attributes file ($XDG_CONFIG_HOME/git/attributes or
-// ~/.config/git/attributes). So neither a clone nor the host can swap a commit's content under its id or change what
-// an export holds. The environment is built at each call, from the environment of that moment.
+// Every git call here runs with an environment built from an ALLOWLIST, never from the inherited one: PATH, a private
+// empty HOME and XDG_CONFIG_HOME (so no user config and no default user attributes file), GIT_CONFIG_NOSYSTEM=1,
+// GIT_CONFIG_GLOBAL pointing at an empty file, GIT_ATTR_NOSYSTEM=1, and GIT_NO_REPLACE_OBJECTS=1 (replace refs
+// ignored). No inherited GIT_* variable of any name (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT/KEY/VALUE, GIT_DIR, ...)
+// reaches git, so neither a clone nor the host can change what is read or exported at a commit.
+let privateHome = null;
+function home() {
+  if (!privateHome) {
+    privateHome = mkdtempSync(join(tmpdir(), 'freefall-git-home-'));
+    mkdirSync(join(privateHome, 'xdg'));
+    writeFileSync(join(privateHome, 'empty-gitconfig'), '');
+  }
+  return privateHome;
+}
 export const gitEnv = () => ({
-  ...process.env,
-  GIT_NO_REPLACE_OBJECTS: '1',
+  PATH: process.env.PATH ?? '/usr/bin:/bin',
+  HOME: home(),
+  XDG_CONFIG_HOME: join(home(), 'xdg'),
   GIT_CONFIG_NOSYSTEM: '1',
-  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_GLOBAL: join(home(), 'empty-gitconfig'),
   GIT_ATTR_NOSYSTEM: '1',
-  GIT_CONFIG_COUNT: '1',
-  GIT_CONFIG_KEY_0: 'core.attributesFile',
-  GIT_CONFIG_VALUE_0: '/dev/null',
+  GIT_NO_REPLACE_OBJECTS: '1',
 });
 const execFileSync = (cmd, args, opts = {}) => exec(cmd, args, { env: gitEnv(), ...opts });
 const spawnSync = (cmd, args, opts = {}) => spawn(cmd, args, { env: gitEnv(), ...opts });
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
 
 export const UPSTREAM = 'https://github.com/walidboulanouar/freefall.git';
 export const IMAGE = 'python:3.11.11-slim-bookworm@sha256:081075da77b2b55c23c088251026fb69a7b2bf92471e491ff5fd75c192fd38e5';
