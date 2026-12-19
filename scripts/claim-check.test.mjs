@@ -908,7 +908,7 @@ test('the record command checks a committed record, its GitHub run and its commi
     const fake = (proof, to) => { cpSync(FIXTURE_TOOL, to, { recursive: true }); };
     const problems = await command(fakeFetch({ [runUrl(2001, 1)]: ghRun(record) }), fake);
     assert.ok(problems.some(p => /index\.html: the record does not build a page: .*waiting on the lab owner's review/.test(p)), JSON.stringify(problems));
-    const forged = copy(record); forged.result.verdict = 'held'; rehash(forged);
+    const forged = copy(record); forged.result.verdict = 'refuted'; rehash(forged);
     writeFileSync(file, `${JSON.stringify(forged, null, 2)}\n`);
     assert.ok((await command(fakeFetch({ [runUrl(2001, 1)]: ghRun(record) }))).some(p => /result\/verdict/.test(p)), 'the record itself is checked first');
   } finally {
