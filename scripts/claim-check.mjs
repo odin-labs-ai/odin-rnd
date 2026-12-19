@@ -66,10 +66,11 @@ export const COMMAND = "the claim check's own runner";
 /** The record's inputs, by role, sorted: the frozen corpus, the pre-registration, the runner and the tool. */
 export const ROLES = ['corpus', 'preregistration', 'runner', 'tool'];
 /**
- * The runner file list: the files whose bytes the runner role pins (every module the runner imports, the three
- * claim-check schemas and the list itself). It is a file of the repository, not a constant of this module, so a record
- * is checked against the list as it was at the record's commit. scripts/claim-check.test.mjs checks that the list
- * covers the runner's whole import graph.
+ * The runner file list: the files whose bytes the runner role pins (every module the runner imports, every data file
+ * those modules read as they load, the three claim-check schemas and the list itself). It is a file of the repository,
+ * not a constant of this module, so a record is checked against the list as it was at the record's commit.
+ * scripts/claim-check.test.mjs checks that the list covers the runner's whole import graph, and that the runner runs
+ * from a copy holding only the listed files and the fixture.
  */
 export const RUNNER_LIST = 'scripts/claim-check-runner-files.json';
 const SAFE_PATH = /^(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;

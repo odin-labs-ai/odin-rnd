@@ -410,7 +410,17 @@ test('the runner input is the runner files at the record\'s commit, and the runn
     for (const m of readFileSync(file, 'utf8').matchAll(/^import [^;]*? from '\.\/([^']+)';/gm)) walk(`scripts/${m[1]}`);
   })('scripts/claim-check-run.mjs');
   for (const file of loaded) assert.ok(RUNNER_FILES.includes(file), `${file} is loaded by the runner and pinned by the runner role`);
-  for (const schema of ['odin-claim-check-v1', 'odin-claim-check-corpus-v1', 'odin-claim-check-record-v1']) assert.ok(RUNNER_FILES.includes(`scripts/schemas/${schema}.schema.json`));
+  for (const schema of ['odin-claim-check-v1', 'odin-claim-check-corpus-v1', 'odin-claim-check-record-v1']) assert.ok(RUNNER_FILES.includes(`scripts/schemas/${schema}.schema.json`));  // What the modules read as they load is pinned too: the runner runs the fixture from a copy that holds only the
+  // runner files and the fixture, so a file it reads that the list lacks fails here.
+  const { dir } = runnerRepo('claim-check-runner-closure-');
+  try {
+    const out = join(dir, 'record.json');
+    const r = spawnSync(process.execPath, ['scripts/claim-check-run.mjs', '--proof', FIXTURE_PROOF, '--tool', FIXTURE_TOOL, '--out', out, '--runner', 'laptop', '--commit', HEAD, '--run-id', '1'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(JSON.parse(readFileSync(out, 'utf8')).result.verdict, 'refuted');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('the runner input is hashed over the runner file list as it was at the record\'s commit, read under root', async () => {
@@ -919,9 +929,7 @@ test('the record command checks a committed record, its GitHub run and its commi
 test('the check command, which the workflow runs on every pull request, refuses a receipt page that has no committed record', () => {
   const { dir } = runnerRepo('claim-check-check-command-');
   try {
-    // The kit reads the lab bar at load; everything else the command needs is in the runner files and the fixture.
-    mkdirSync(join(dir, '.ai/blueprints'), { recursive: true });
-    cpSync('.ai/blueprints/rnd-labs-bar.engineering-blueprint.json', join(dir, '.ai/blueprints/rnd-labs-bar.engineering-blueprint.json'));
+    // Everything the command needs is in the runner files and the fixture.
     const check = () => spawnSync(process.execPath, ['scripts/claim-check.mjs', 'check', FIXTURE_PROOF], { cwd: dir, encoding: 'utf8' });
     const clean = check();
     assert.equal(clean.status, 0, clean.stderr);
