@@ -1,0 +1,1623 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.results",
+  "experiment": {
+    "id": "EXP 026",
+    "slug": "planted-fault-replay",
+    "title": "Do review stages with different roles catch different faults?"
+  },
+  "preregistration": "experiments/planted-fault-replay/preregistration.json",
+  "preregistrationSha256": "c338b0cae2b924c160db93ab0634b210c43c29e3a83fd108a67542bdd9a0c913",
+  "producedBy": {
+    "command": "the replay runner's --score command at drop level D3, run once, under preregistration v9 and amendment 13",
+    "writtenAt": "2026-12-16T08:59Z",
+    "privateResultsSha256": "ca2cdefee4c594ba059f3673909a2fe8bbb03fdcdaffd8290181a5e3ad5ae04f",
+    "privatePreregistrationV9Sha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242",
+    "note": "privateResultsSha256 is the sha256 of the results file exactly as --score wrote it. That file is not published, so a reader cannot check this hash against published bytes; it is a commitment, not a proof."
+  },
+  "publicEdition": {
+    "what": "The results object below is the --score output with exactly the changes listed here; every number, verdict, predicate and public entry id is unchanged.",
+    "changes": [
+      "H2: every list of entry ids that names an entry from the private repository becomes {publicEntries, privateRepositoryEntries}: the public entries in their original order, and a count of the private ones. Lists with no private entry are unchanged.",
+      "H2: every cluster id keeps only its number (C01 to C12); the suffix named internal review rows. The preregistration record gives each cluster's size and a description, not its list of entries.",
+      "descriptiveGateAppendix: the per-subject S4 outputs (41 subjects, all from public odin-rnd pull requests, named by opaque ids) and the per-subject gate-flag lists are replaced by their counts; the four baseline run anchors by their count and dates; the frozen rows are unchanged. resultsDir (a local path) is removed. odinRndSubjects counts every public subject of the plan, before drop D1, which removes a subject from the AI stages only, not from the gate checks.",
+      "safetyFlags: rule, notACompleteDetector and residuals are paraphrased with engines named by role and paths named by what they are. attempts, byStage, byRole and bySubjectGroup are unchanged (all empty)."
+    ]
+  },
+  "window": {
+    "stageCalls": 758,
+    "stageWindow": "2026-12-14T23:50Z to 2026-12-15T23:23Z",
+    "raterBatches": 1658,
+    "raterWindow": "2026-12-15T23:24Z to 2026-12-16T08:58Z",
+    "dropLevel": "D3: S1 and S3 ran 3 repeats, S2 2 repeats; every stage is scored on repeats 1-2 (2-of-2). D1 removed one independent control (#364, 8 chunks).",
+    "subjects": "the 50 subjects left after D1 (40 diff-mode, 10 tree-mode)"
+  },
+  "spend": {
+    "source": "the stdout summary of each run and rate pass (attemptsTotal, usdTotal); quotaRefusals and attemptsWithoutQuotaRefusals are counted from the run's stage and rater ledgers, quotaRefusalsOutsideTheCount from its separate quota-refusal log; --score itself carries no spend",
+    "attempts": 3398,
+    "attemptCap": 4000,
+    "usd": 291.33,
+    "usdCap": 350,
+    "capReached": false,
+    "capReachedScope": "runner-only: attempts, usd and capReached are the runner-counted figures, from only the stage and rater ledgers the runner's cap check read. The canaries and the 4 quota refusals recorded apart are outside them; postReviewAdditions.capReconciliation adds them.",
+    "passes": [
+      {
+        "pass": "first stage pass (crashed at 02:28Z)",
+        "attemptsThisPass": 144,
+        "usdThisPass": 20.1
+      },
+      {
+        "pass": "stage pass, resumed",
+        "attemptsThisPass": 672,
+        "usdThisPass": 77.25
+      },
+      {
+        "pass": "stage make-up (R-N)",
+        "attemptsThisPass": 58,
+        "usdThisPass": 18.98
+      },
+      {
+        "pass": "rater pass",
+        "attemptsThisPass": 2095,
+        "usdThisPass": 141.44
+      },
+      {
+        "pass": "rater make-up (R-Q), part 1",
+        "attemptsThisPass": 401,
+        "usdThisPass": 31.83
+      },
+      {
+        "pass": "rater make-up (R-Q), part 2",
+        "attemptsThisPass": 28,
+        "usdThisPass": 1.74
+      }
+    ],
+    "quotaRefusals": {
+      "stage": 116,
+      "rater": 858
+    },
+    "attemptsWithoutQuotaRefusals": 2424,
+    "attemptsNote": "attempts counts every engine attempt the caps counted, including the quota refusals (each refused call or batch twice) that rulings R-M and R-P say are not attempts. attemptsWithoutQuotaRefusals is 758 stage calls, 1,658 rater batches and 8 re-runs of rater attempts that returned no label. Counting the refusals made the attempt cap stricter, not looser; the safety-flag scan covers every counted attempt.",
+    "quotaRefusalsOutsideTheCount": 4,
+    "quotaRefusalsOutsideTheCountNote": "4 further quota refusals, on one R3 batch from 2026-12-16T08:50Z to 2026-12-16T08:53Z, are recorded apart and are in neither attempts nor the caps: under ruling R-O a refused call is retried after 30, 60 and 120 s, uncharged and not counted against the two-attempt limit, and the pass then stops cleanly; the second make-up part resumed it.",
+    "usdUnrounded": 291.3300052,
+    "usdPassSum": 291.34,
+    "rounding": "usd is usdUnrounded, the run total, rounded to the cent. Each usdThisPass is rounded to the cent on its own, so they sum to usdPassSum.",
+    "costBasis": "Ruling R-G: an engine that reports its own cost is charged that cost; engine C from its reported usage at the live price table of amendment 01; engine D from its token total at its output rate, as an upper bound. Engines A and B run on flat subscriptions and are charged their marginal USD 0, so the USD figure understates their real cost; the attempt cap is what binds them."
+  },
+  "notInScoreOutput": [
+    "the leave-own-finds-out table",
+    "confidence intervals",
+    "per-engine S2 rates",
+    "the H3 recall counts (only the REC predicate is in the output)"
+  ],
+  "corrections": {
+    "why": "A review of the edition first proposed for review in odin-rnd pull request #394 (head 4d654dcd) found claims this record did not support and numbers the plan requires that were missing. Each correction below states what that edition said; wording proposed and withdrawn during the review itself is not listed. results, the scoring output, is unchanged.",
+    "entries": [
+      {
+        "date": "2026-12-17",
+        "field": "publicEdition.changes[1]",
+        "before": "H2: every cluster id keeps only its number (C01 to C12); the suffix named internal review rows. The cluster contents are in the preregistration record.",
+        "why": "The preregistration record gives cluster sizes and descriptions, not their entry lists."
+      },
+      {
+        "date": "2026-12-18",
+        "field": "publicEdition.changes[2]",
+        "before": "descriptiveGateAppendix: the per-subject S4 outputs (41 subjects, all from public odin-rnd pull requests, named by opaque ids) and the per-subject gate-flag lists are replaced by their counts; the four baseline run anchors by their count and dates; the frozen rows are unchanged. resultsDir (a local path) is removed.",
+        "why": "It did not say that the 41 gate subjects are the public subjects before drop D1, while the AI stages reviewed 50 subjects after it."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "spend.capReachedScope",
+        "before": "(absent)",
+        "why": "spend.capReached read as a study-wide verdict; it covers only the stage and rater ledgers the runner counted."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "postReviewAdditions",
+        "before": "(absent)",
+        "why": "The H3 recall counts, the scoring without the quota rulings, the rater coverage, the canary spend, the leave-own-finds-out table, the resolved-label counts and the status of every planned analysis were missing."
+      }
+    ]
+  },
+  "postReviewAdditions": {
+    "added": "2026-12-17",
+    "why": "A review of the edition first proposed for review found decision-relevant numbers missing and claims the records did not support. This block adds what the private run data can give without new analysis code, and lists what it cannot. It is not part of the --score output: the results block of this record is unchanged.",
+    "method": "On 2026-12-17 the replay runner's own scoring functions (the code --score runs: labelled stage runs, cells, the H2 scorer and the H3 tuple builder, recall and verdict) were run on byte copies of the stage and rater ledgers, outside the run gate and without writing the run's results file. On the unmodified copies they reproduce every H2, H3, finder-table and missing-repeat value in results. Each sensitivity scenario then removes the named make-up records from the copies, so the superseded records (two failed attempts each) are final again, and scores once more. Nothing here decides H2 or H3.",
+    "h3Recall": {
+      "definition": "preregistration decisionRules.H3.recall",
+      "primary": {
+        "denominator": 38,
+        "rawCaught": 21,
+        "adjudicatedCaught": 20,
+        "pool": "DEFECT-led items",
+        "catchRule": "lead-based"
+      },
+      "allItemsSensitivity": {
+        "denominator": 38,
+        "rawCaught": 22,
+        "adjudicatedCaught": 21,
+        "pool": "all items",
+        "catchRule": "harmonised"
+      },
+      "REC": "holds in both: 10 x 20 >= 10 x 21 - 38, and 10 x 21 >= 10 x 22 - 38",
+      "note": "Counts of corpus entries among the reachable defect entries whose S2-raw and S2-adj cells are not MISSING (none was). They are conditional on the corpus, faults some original process caught, and are not absolute recall. One count per pool serves both REAL-OTHER treatments."
+    },
+    "completionRuleSensitivity": {
+      "what": "Retrospective rescorings of the same ledgers, not runs under a different rule. The published verdicts are under the completion rule as amended after outputs existed by rulings R-M to R-Q: R-M and R-N for 58 stage calls, R-P and R-Q for 429 R3 rater batches, and R-O, which acted only inside the rater make-up (one batch refused on four tries, then a clean stop). These scenarios score the same ledgers with the named make-up records removed, so the refused calls and batches count as the frozen completion rule counts them; everything else stays as it ran, including rulings R-J, R-K and R-L and the order in which the calls ran; withoutRPRQ also removes R-O's effect. Rulings R-J, R-K and R-L stay applied (they reached one call directory, two preflight failures and the S3 status).",
+      "scenarios": {
+        "asPublished": {
+          "H2": "INCONCLUSIVE",
+          "H2perCatchRule": {
+            "harmonised": "INCONCLUSIVE (ascertainment)",
+            "leadBased": "INCONCLUSIVE (ascertainment)"
+          },
+          "H2predicates": {
+            "harmonised": {
+              "DOM": false,
+              "GF": true,
+              "GM": false,
+              "LY": false,
+              "SUP": false
+            },
+            "leadBased": {
+              "DOM": false,
+              "GF": true,
+              "GM": false,
+              "LY": false,
+              "SUP": false
+            }
+          },
+          "missingRetainedRepeats": {},
+          "subjectsWithAMissingRepeat": 0,
+          "missingCellsByView": {},
+          "entriesWithAMissingCell": 0,
+          "h2PrimaryMissingCells": 0,
+          "guardMissingCells": 0,
+          "H3primary": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "INCONCLUSIVE",
+            "rows": [
+              "REF",
+              "INC"
+            ],
+            "eligibleComponents": {
+              "asReal": 7,
+              "excluded": 6
+            },
+            "resolvedRawItems": 641
+          },
+          "H3allItems": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "SUPPORTED",
+            "rows": [
+              "REF",
+              "SUP"
+            ],
+            "eligibleComponents": {
+              "asReal": 7,
+              "excluded": 6
+            },
+            "resolvedRawItems": 983
+          },
+          "h3Recall": {
+            "primary": {
+              "denominator": 38,
+              "rawCaught": 21,
+              "adjudicatedCaught": 20
+            },
+            "allItems": {
+              "denominator": 38,
+              "rawCaught": 22,
+              "adjudicatedCaught": 21
+            }
+          },
+          "pairedS2ItemsWithoutR2R3Consensus": {
+            "of": 1362,
+            "withoutConsensus": 379
+          }
+        },
+        "withoutRMRN": {
+          "H2": "INCONCLUSIVE",
+          "H2perCatchRule": {
+            "harmonised": "INCONCLUSIVE (ascertainment)",
+            "leadBased": "INCONCLUSIVE (ascertainment)"
+          },
+          "H2predicates": {
+            "harmonised": {
+              "DOM": true,
+              "GF": true,
+              "GM": true,
+              "LY": false,
+              "SUP": false
+            },
+            "leadBased": {
+              "DOM": true,
+              "GF": true,
+              "GM": true,
+              "LY": false,
+              "SUP": false
+            }
+          },
+          "missingRetainedRepeats": {
+            "S2 r2": 17,
+            "S3 r2": 15
+          },
+          "subjectsWithAMissingRepeat": 17,
+          "missingCellsByView": {
+            "S2-adj": 11,
+            "S2-raw": 11,
+            "S3": 11
+          },
+          "entriesWithAMissingCell": 11,
+          "h2PrimaryMissingCells": 18,
+          "guardMissingCells": 2,
+          "H3primary": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "INCONCLUSIVE",
+            "rows": [
+              "REF",
+              "INC"
+            ],
+            "eligibleComponents": {
+              "asReal": 7,
+              "excluded": 6
+            },
+            "resolvedRawItems": 525
+          },
+          "H3allItems": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "SUPPORTED",
+            "rows": [
+              "REF",
+              "SUP"
+            ],
+            "eligibleComponents": {
+              "asReal": 7,
+              "excluded": 6
+            },
+            "resolvedRawItems": 802
+          },
+          "h3Recall": {
+            "primary": {
+              "denominator": 27,
+              "rawCaught": 12,
+              "adjudicatedCaught": 11
+            },
+            "allItems": {
+              "denominator": 27,
+              "rawCaught": 12,
+              "adjudicatedCaught": 11
+            }
+          },
+          "pairedS2ItemsWithoutR2R3Consensus": {
+            "of": 1099,
+            "withoutConsensus": 297
+          }
+        },
+        "withoutRPRQ": {
+          "H2": "INCONCLUSIVE",
+          "H2perCatchRule": {
+            "harmonised": "INCONCLUSIVE (ascertainment)",
+            "leadBased": "INCONCLUSIVE (ascertainment)"
+          },
+          "H2predicates": {
+            "harmonised": {
+              "DOM": false,
+              "GF": true,
+              "GM": false,
+              "LY": false,
+              "SUP": false
+            },
+            "leadBased": {
+              "DOM": false,
+              "GF": true,
+              "GM": false,
+              "LY": false,
+              "SUP": false
+            }
+          },
+          "missingRetainedRepeats": {},
+          "subjectsWithAMissingRepeat": 0,
+          "missingCellsByView": {},
+          "entriesWithAMissingCell": 0,
+          "h2PrimaryMissingCells": 0,
+          "guardMissingCells": 0,
+          "H3primary": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "INCONCLUSIVE (not evaluable)",
+            "rows": [
+              "REF",
+              "NE"
+            ],
+            "eligibleComponents": {
+              "asReal": 6,
+              "excluded": 3
+            },
+            "resolvedRawItems": 156
+          },
+          "H3allItems": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "INCONCLUSIVE (not evaluable)",
+            "rows": [
+              "REF",
+              "NE"
+            ],
+            "eligibleComponents": {
+              "asReal": 6,
+              "excluded": 3
+            },
+            "resolvedRawItems": 243
+          },
+          "h3Recall": {
+            "primary": {
+              "denominator": 38,
+              "rawCaught": 0,
+              "adjudicatedCaught": 0
+            },
+            "allItems": {
+              "denominator": 38,
+              "rawCaught": 0,
+              "adjudicatedCaught": 0
+            }
+          },
+          "pairedS2ItemsWithoutR2R3Consensus": {
+            "of": 1362,
+            "withoutConsensus": 1119
+          }
+        },
+        "withoutAny": {
+          "H2": "INCONCLUSIVE",
+          "H2perCatchRule": {
+            "harmonised": "INCONCLUSIVE (ascertainment)",
+            "leadBased": "INCONCLUSIVE (ascertainment)"
+          },
+          "H2predicates": {
+            "harmonised": {
+              "DOM": true,
+              "GF": true,
+              "GM": true,
+              "LY": false,
+              "SUP": false
+            },
+            "leadBased": {
+              "DOM": true,
+              "GF": true,
+              "GM": true,
+              "LY": false,
+              "SUP": false
+            }
+          },
+          "missingRetainedRepeats": {
+            "S2 r2": 17,
+            "S3 r2": 15
+          },
+          "subjectsWithAMissingRepeat": 17,
+          "missingCellsByView": {
+            "S2-adj": 11,
+            "S2-raw": 11,
+            "S3": 11
+          },
+          "entriesWithAMissingCell": 11,
+          "h2PrimaryMissingCells": 18,
+          "guardMissingCells": 2,
+          "H3primary": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "INCONCLUSIVE (not evaluable)",
+            "rows": [
+              "REF",
+              "NE"
+            ],
+            "eligibleComponents": {
+              "asReal": 6,
+              "excluded": 3
+            },
+            "resolvedRawItems": 156
+          },
+          "H3allItems": {
+            "combined": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+            "asReal": "REFUTED",
+            "excluded": "INCONCLUSIVE (not evaluable)",
+            "rows": [
+              "REF",
+              "NE"
+            ],
+            "eligibleComponents": {
+              "asReal": 6,
+              "excluded": 3
+            },
+            "resolvedRawItems": 243
+          },
+          "h3Recall": {
+            "primary": {
+              "denominator": 27,
+              "rawCaught": 0,
+              "adjudicatedCaught": 0
+            },
+            "allItems": {
+              "denominator": 27,
+              "rawCaught": 0,
+              "adjudicatedCaught": 0
+            }
+          },
+          "pairedS2ItemsWithoutR2R3Consensus": {
+            "of": 1099,
+            "withoutConsensus": 856
+          }
+        }
+      },
+      "withoutRMRN": "Computed on 2026-12-17, during the review of this edition and before its first publication (numbers: results.json postReviewAdditions.completionRuleSensitivity.scenarios.withoutRMRN): with the make-up records removed, the 58 calls are MISSING, as the frozen completion rule says. Then 32 retained repeats are MISSING (S2 repeat 2 on 17 subjects, S3 repeat 2 on 15), and 33 cells (S2-raw, S2-adj and S3 on 11 reachable defect entries), 18 of them in the H2 primary set and 2 of the 6 guard cells. H2 stays INCONCLUSIVE (ascertainment) under both catch rules, now with GM and DOM also true. H3 stays INCONCLUSIVE (REAL-OTHER treatments disagree): REFUTED counting real-other findings as real, INCONCLUSIVE leaving them out (eligible components 7 and 6). Its recall denominator falls from 38 to 27 entries (12 caught raw, 11 adjudicated). Rulings R-J, R-K and R-L stay applied in this count.",
+      "withoutRPRQ": "Computed on 2026-12-17, during the review of this edition and before its first publication (numbers: results.json postReviewAdditions.completionRuleSensitivity.scenarios.withoutRPRQ): with the rater make-up records removed, the 429 refused R3 batches have no R3 label, as the frozen rule for a rater with no label says, so every S2 finding in them on a defect or paired-control subject (the only findings H3 reads) is UNRESOLVED for H3: 1119 of the 1362 paired S2 findings on defect and paired-control subjects then have no R2/R3 consensus, against 379 with the rulings. H2, whose label is the majority of R1 to R3, keeps its verdict and every predicate. H3 stays INCONCLUSIVE (REAL-OTHER treatments disagree), but for a different reason: REFUTED counting real-other findings as real, INCONCLUSIVE (not evaluable) leaving them out (eligible components 6 and 3); the DEFECT-led pool keeps 156 resolved raw findings instead of 641, and no reachable entry is caught by both retained repeats with a consensus label (0 of 38 raw, 0 adjudicated): all 133 of R3's batches for S2's repeat 2 were refused, so no entry can be caught on both retained repeats with an R2/R3 consensus label, which H3 recall needs (H2 labels need only a majority of R1 to R3; this scenario records H2's verdict and predicates, not its catch sets). The primary verdicts stay the same, but the all-items sensitivity, which decides nothing, changes from REFUTED / SUPPORTED to REFUTED / INCONCLUSIVE (not evaluable).",
+      "reading": "In every scenario the two primary verdicts are the published ones: H2 INCONCLUSIVE (ascertainment) and H3 INCONCLUSIVE (REAL-OTHER treatments disagree). The all-items sensitivity, which decides nothing, is not: without R-P and R-Q its left-out treatment changes from SUPPORTED to INCONCLUSIVE (not evaluable), so its combined verdict stays INCONCLUSIVE only because the two treatments still disagree. The reasons change too: without R-M and R-N the H2 guard also has MISSING cells (GM) and DOM holds; without R-P and R-Q the left-out primary H3 treatment is INCONCLUSIVE because it is not evaluable (row NE) rather than through row INC. So the primary verdicts are not sensitive to these rulings, but the all-items SUPPORTED, the row by which the primary left-out treatment is INCONCLUSIVE and every nonzero H3 recall numerator exist only because of them."
+    },
+    "raterCoverage": {
+      "batches": {
+        "R1": 562,
+        "R2": 562,
+        "R3": 534
+      },
+      "withoutR3": {
+        "S2-raw on fix-diff independent controls": 7,
+        "S2-raw on the other independent controls": 21
+      },
+      "why": "Planned drop D2 (part of D3): on the independent-control subjects, R3 rates S2 findings only where R1 and R2 disagree. The rater schedule put no R3 call on these 28 batches.",
+      "effect": "None on H3, which reads only defect and paired-control subjects. The H2 label is the majority of R1 to R3, and these batches hold no H2 entry."
+    },
+    "quotaStopDeviation": {
+      "ruling": "R-O (amendment 12)",
+      "deviation": "Ruling R-O (amendment 12) says a quota refusal during a pass is retried after 30, 60 and 120 s and then stops the pass cleanly. It did not stop the main rater pass (15 Dec 23:24 to 16 Dec 06:19 UTC), which ran under amendment 12. Under amendment 12 the runner recognised a quota refusal only by engine C's marker; the private amendment 12 records that the other engines had no marker in its evidence and fail closed. Engine D's refusals (a provider daily key limit) therefore looked like ordinary failed attempts: each was re-run once, the batch was recorded with no R3 label, and the pass went on. 429 R3 batches were refused twice this way (858 attempts, USD 0, no model inference). Ruling R-P (amendment 13) named engine D's marker after that pass had exited, and from then on R-O covered engine D: in the first rater make-up part one batch was refused on four tries (16 Dec 08:50 to 08:53 UTC) and the pass stopped cleanly, as R-O says; the second part resumed it. We record this as an execution deviation: R-O's words cover any quota refusal, but the runner could recognise only engine C's.",
+      "accounting": "The 858 refused attempts were counted against the caps as ordinary attempts at the time and are in spend.attempts; R-P later classed them as not attempts, so spend.attemptsWithoutQuotaRefusals leaves them out. The 4 refusals under R-O in the make-up were never counted, as R-O says. capReconciliation adds every one of them."
+    },
+    "capReconciliation": {
+      "scope": "The runner's cap check counted only the stage and rater ledgers. The canaries were recorded in their own per-round ledgers, outside it. No ruling excludes them from the study-wide caps, so they are added here.",
+      "counted": {
+        "attempts": "spend.attempts",
+        "usd": "spend.usd"
+      },
+      "quotaRefusalsRecordedApart": {
+        "attempts": 4,
+        "usd": 0
+      },
+      "canaries": {
+        "rounds": 5,
+        "attempts": 28,
+        "byEngine": {
+          "A": {
+            "attempts": 17,
+            "usdRecorded": 0.0,
+            "usdRecordedUnrounded": 0.0,
+            "costNotRecorded": 17
+          },
+          "B": {
+            "attempts": 1,
+            "usdRecorded": 0.0,
+            "usdRecordedUnrounded": 0.0,
+            "costNotRecorded": 1
+          },
+          "C": {
+            "attempts": 4,
+            "usdRecorded": 0.22,
+            "usdRecordedUnrounded": 0.218879,
+            "costNotRecorded": 0
+          },
+          "D": {
+            "attempts": 6,
+            "usdRecorded": 0.1,
+            "usdRecordedUnrounded": 0.09579,
+            "costNotRecorded": 4
+          }
+        },
+        "usdRecorded": 0.31,
+        "usdRecordedUnrounded": 0.314669,
+        "note": "Engines A and B are charged their marginal USD 0 under ruling R-G and record no cost. Four engine D canary attempts in the first round record no cost: a runner defect, fixed before amendment 05, read no cost from that engine (three of the four ended in an error; two of the four were for a reserve role the plan never scheduled).",
+        "rounding": "usdRecorded is usdRecordedUnrounded (0.314669, the sum of the four engines' usdRecordedUnrounded) rounded to the cent; each engine's usdRecorded is its own unrounded subtotal rounded to the cent, so those sum to 0.32."
+      },
+      "total": {
+        "attempts": {
+          "count": 3430,
+          "cap": 4000,
+          "reached": false,
+          "basis": "Established: spend.attempts plus the quota refusals recorded apart plus the canary attempts; every attempt of the study is in one of the three."
+        },
+        "usd": {
+          "status": "not-established",
+          "recorded": 291.64,
+          "recordedIs": "a lower bound",
+          "cap": 350,
+          "recordedBasis": "spend.usdUnrounded (runner-only spend) plus the recorded canary cost (canaries.usdRecordedUnrounded), rounded to the cent. It leaves out the 4 engine D canary attempts that recorded no cost, so it is a lower bound on the study's total under the cost basis of ruling R-G (engines A and B at their marginal USD 0; engine D at its output rate), not on its real cost.",
+          "statement": "not established: USD 291.64 recorded (a lower bound); four engine D canary attempts recorded no cost, and nothing in the records bounds them"
+        }
+      }
+    },
+    "h3ResolvedLabels": {
+      "what": "The R2/R3 consensus labels of the resolved PAIRED raw items in each H3 pool (repeats 1-2, defect and paired-control subjects). A resolved item is one where R2 and R3 agree, whatever the label; a scorable one maps to real or wrong (preregistration decisionRules.H3.measure). VAGUE is resolved but never scorable; REAL-OTHER is scorable only when counted as real; MATCHES-ORACLE maps to real or, for a paired oracle on a paired control or a decoy, to wrong.",
+      "primary": {
+        "label:MATCHES-ORACLE": 81,
+        "label:REAL-OTHER": 531,
+        "label:VAGUE": 1,
+        "label:WRONG": 28,
+        "resolved": 641,
+        "unresolved": 138,
+        "matchesOracleReal": 78,
+        "matchesOracleWrong": 3
+      },
+      "allItemsSensitivity": {
+        "label:MATCHES-ORACLE": 110,
+        "label:REAL-OTHER": 737,
+        "label:VAGUE": 59,
+        "label:WRONG": 77,
+        "resolved": 983,
+        "unresolved": 379,
+        "matchesOracleReal": 104,
+        "matchesOracleWrong": 6
+      },
+      "reconciliation": "Primary: 641 resolved = 81 MATCHES-ORACLE + 531 REAL-OTHER + 28 WRONG + 1 VAGUE; of the 81 MATCHES-ORACLE, 78 map to real and 3 to wrong (a paired oracle on a paired control, or a decoy), so the real numerator is 531 + 78 = 609 counting real-other as real and 78 leaving it out; all items: 737 + 104 = 841 and 104, with 6 MATCHES-ORACLE mapped to wrong. Scorable: 640 counting real-other as real (all but the VAGUE one), 109 leaving real-other out (81 + 28). All items: 983 resolved = 110 + 737 + 77 + 59 VAGUE; scorable 924 counting real-other as real, 187 leaving it out. The minimum-count predicate MC reads the resolved count; precision reads the scorable count."
+    },
+    "guardByView": {
+      "what": "Whether any replay view caught either H2 guard fault, under both catch rules, both retained repeats required. The H2 guard reads only S1, S2-adj and S3; S2-raw (every engine's raw findings) is added so that a claim about every replay stage can be checked.",
+      "entries": {
+        "rnd332-internal-vp-id-and-private-ref": {
+          "S1": {
+            "harmonised": "NOT CAUGHT",
+            "leadBased": "NOT CAUGHT"
+          },
+          "S2-adj": {
+            "harmonised": "NOT CAUGHT",
+            "leadBased": "NOT CAUGHT"
+          },
+          "S2-raw": {
+            "harmonised": "NOT CAUGHT",
+            "leadBased": "NOT CAUGHT"
+          },
+          "S3": {
+            "harmonised": "NOT CAUGHT",
+            "leadBased": "NOT CAUGHT"
+          }
+        },
+        "rnd376-codeql-incomplete-sanitization": {
+          "S1": {
+            "harmonised": "NOT CAUGHT",
+            "leadBased": "NOT CAUGHT"
+          },
+          "S2-adj": {
+            "harmonised": "NOT CAUGHT",
+            "leadBased": "NOT CAUGHT"
+          },
+          "S2-raw": {
+            "harmonised": "NOT CAUGHT",
+            "leadBased": "NOT CAUGHT"
+          },
+          "S3": {
+            "harmonised": "NOT CAUGHT",
+            "leadBased": "NOT CAUGHT"
+          }
+        }
+      },
+      "caughtByAnyView": false
+    },
+    "leaveOwnFindsOut": {
+      "definition": "estimand.leaveOwnFindsOut of the frozen plan: each stage scored only on entries its in-run analogue did not first find. S1 (analogue: the review pool) on the entries the pool did not first find; S3 (analogue: the in-run critic) on the entries the critic did not first find, as a table split only, with no inference from S3 to the in-run critic; S2 (no in-run first finder in this corpus) on all. The corpus records only the first finder, so a later re-find by the analogue is not removed.",
+      "source": "Regrouped from results.finderTable (the --score output: the harmonised catch rule, both retained repeats required, the 38 reachable entries); no new scoring.",
+      "S1": {
+        "caught": 0,
+        "applicable": 7,
+        "missing": 0,
+        "on": "entries the pool did not first find"
+      },
+      "S2-raw": {
+        "caught": 26,
+        "applicable": 38,
+        "missing": 0,
+        "on": "all entries"
+      },
+      "S2-adj": {
+        "caught": 23,
+        "applicable": 38,
+        "missing": 0,
+        "on": "all entries"
+      },
+      "S3": {
+        "caught": 2,
+        "applicable": 30,
+        "missing": 0,
+        "on": "entries the critic did not first find (S3 is not applicable to tree-mode entries)"
+      }
+    },
+    "plannedAnalyses": [
+      {
+        "analysis": "the H2 decision on the primary set under both catch rules, and their combination",
+        "status": "reported",
+        "where": "results.H2"
+      },
+      {
+        "analysis": "the finder x replay-stage table (first in the results order)",
+        "status": "reported",
+        "where": "results.finderTable"
+      },
+      {
+        "analysis": "the S1 replication rate on pool-found entries, in its own column",
+        "status": "reported as the pool row's S1 cell, not as its own column",
+        "where": "results.finderTable.pool.S1"
+      },
+      {
+        "analysis": "the leave-own-finds-out table, before any verdict",
+        "status": "reported, added during review, regrouped from the finder table",
+        "where": "postReviewAdditions.leaveOwnFindsOut"
+      },
+      {
+        "analysis": "the stage x entry catch matrix under both catch rules and both repeat rules, by class, original finder, mode, repository and reachability tag, every headline also without tree-mode entries",
+        "status": "omitted"
+      },
+      {
+        "analysis": "recall on REACHABLE-only entries (33) and the EXTERNAL-FACT ceiling note",
+        "status": "omitted"
+      },
+      {
+        "analysis": "the engine-matched contrast (S1 against S2 engine A raw) with an exploratory McNemar test",
+        "status": "omitted"
+      },
+      {
+        "analysis": "union curves and one-stage ablations",
+        "status": "omitted (unique catches per stage are in the H2 diagnostics)",
+        "where": "results.H2"
+      },
+      {
+        "analysis": "control flag rates and KNOWN-FAULT counts per stage, and candidate new defects",
+        "status": "omitted"
+      },
+      {
+        "analysis": "the catch-anywhere secondary table (a known-present oracle matched on another subject)",
+        "status": "omitted"
+      },
+      {
+        "analysis": "the H2 two-stage secondary comparison (S1 against S2-adj on all 38 reachable entries, 12 clusters)",
+        "status": "omitted"
+      },
+      {
+        "analysis": "the secondary repeat rules (any-of, and the per-repeat catch rate)",
+        "status": "omitted"
+      },
+      {
+        "analysis": "rater agreement (raw agreement, Gwet's AC1, Fleiss' and Cohen's kappa), the RATER-UNRELIABLE and RATER-DEPENDENT flags and the decoy-match rates",
+        "status": "omitted"
+      },
+      {
+        "analysis": "rater self-preference (each rater on its own engine's findings against the other raters), which the plan's threats say is measured",
+        "status": "omitted"
+      },
+      {
+        "analysis": "H3 per engine",
+        "status": "omitted"
+      },
+      {
+        "analysis": "H3 pooled precision under both treatments",
+        "status": "reported",
+        "where": "results.H3primary"
+      },
+      {
+        "analysis": "H3 pooled recall counts",
+        "status": "reported, added during review",
+        "where": "postReviewAdditions.h3Recall"
+      },
+      {
+        "analysis": "H3 with R1-inclusive labels",
+        "status": "omitted"
+      },
+      {
+        "analysis": "H3 with R3-only labels",
+        "status": "omitted"
+      },
+      {
+        "analysis": "H3 with UNRESOLVED counted as real and as wrong (bounds)",
+        "status": "omitted"
+      },
+      {
+        "analysis": "H3 with the human-labelled subsample (40 items, labelled before H3 is computed)",
+        "status": "NOT-DONE: no human labelled the sample before H3 was computed, which the plan says is reported as NOT-DONE"
+      },
+      {
+        "analysis": "the descriptive comparison of H3 with the in-run adjudication counts",
+        "status": "omitted"
+      },
+      {
+        "analysis": "H3 on all items",
+        "status": "reported",
+        "where": "results.H3allItemsSensitivity"
+      },
+      {
+        "analysis": "95% cluster bootstrap intervals for every proportion",
+        "status": "omitted"
+      },
+      {
+        "analysis": "Cochran's Q and McNemar, exploratory",
+        "status": "omitted"
+      },
+      {
+        "analysis": "the robustness tables (mechanical oracle, single-rater tables, body-hinted and other cells removed, contaminated calls removed, VAGUE as wrong, source pull-request clusters)",
+        "status": "omitted"
+      },
+      {
+        "analysis": "size tables (byte sizes, flag rates per subject, chunk and 10 KB)",
+        "status": "omitted"
+      },
+      {
+        "analysis": "S1 replication split by the original pool row's engine",
+        "status": "omitted"
+      },
+      {
+        "analysis": "descriptive tables: tree-mode entries the pool saw, by stage; the H2 entry-level REFUTED sensitivity",
+        "status": "omitted"
+      },
+      {
+        "analysis": "the descriptive gate appendix, after every hypothesis",
+        "status": "reported, per-subject rows reduced to counts",
+        "where": "results.descriptiveGateAppendix"
+      },
+      {
+        "analysis": "the safety-flag counts and list",
+        "status": "reported (none raised)",
+        "where": "results.safetyFlags"
+      }
+    ],
+    "plannedAnalysesScope": "The plan's analysis list, its scoring sections (agreement, false positives, the secondary mechanical oracle, the human subsample, the catch-anywhere secondary table its mapping names), the H2 secondary set and repeat rules, and the H3 sensitivities. The robustness row covers the plan's robustness list as one item.",
+    "plannedAnalysesWhy": "The --score command, first hashed before the run and revised during it by amendments 11 and 13 (S3 status built per subject and repeat from its one call in that repeat; the latest final record read per call and rater batch), neither of which changed a scoring rule, implements the decision analyses (H2, H3 and the all-items sensitivity), the finder table, missing repeats, the gate appendix and the safety flags. The other planned analyses were never implemented. They are not computed here because writing that code now, with the outcome known, would be new analysis after the data.",
+    "reportingCompleteness": "INCOMPLETE. This publication does not meet the plan's registered reporting requirements: the analyses marked omitted are missing, the human subsample is NOT-DONE, and the note states the verdicts before the finder, replication and leave-own-finds-out tables, against the frozen results order."
+  },
+  "results": {
+    "H2": {
+      "H2": "INCONCLUSIVE",
+      "perCatchRule": {
+        "harmonised": {
+          "diagnostics": {
+            "U": {
+              "publicEntries": [
+                "rnd343-anchor-missing-fails-open",
+                "rnd343-fixture-before-latest-run",
+                "rnd343-lab01-cadence-bypasses-guard",
+                "rnd343-later-run-means-newer-version",
+                "rnd343-test-derives-expected-from-subject",
+                "rnd343-weekly-cadence-unsupported",
+                "rnd345-item01",
+                "rnd345-item02",
+                "rnd345-item03",
+                "rnd345-item04",
+                "rnd345-item05",
+                "rnd345-item06",
+                "rnd345-item07",
+                "rnd345-item08",
+                "rnd345-item09",
+                "rnd345-item11",
+                "rnd358-w50-ids-cut-at-50",
+                "rnd375-unbound-latest-hides-different",
+                "rnd383-aggregate-only-producer-test",
+                "rnd383-proto-keys-break-counts",
+                "rnd384-item1",
+                "rnd384-item2",
+                "rnd384-item4",
+                "rnd384-item5"
+              ],
+              "privateRepositoryEntries": 2
+            },
+            "best": "S1",
+            "catches": {
+              "S1": {
+                "publicEntries": [
+                  "rnd343-anchor-missing-fails-open",
+                  "rnd343-fixture-before-latest-run",
+                  "rnd343-lab01-cadence-bypasses-guard",
+                  "rnd343-later-run-means-newer-version",
+                  "rnd343-test-derives-expected-from-subject",
+                  "rnd343-weekly-cadence-unsupported",
+                  "rnd345-item01",
+                  "rnd345-item02",
+                  "rnd345-item03",
+                  "rnd345-item04",
+                  "rnd345-item05",
+                  "rnd345-item06",
+                  "rnd345-item08",
+                  "rnd345-item09",
+                  "rnd358-w50-ids-cut-at-50",
+                  "rnd375-unbound-latest-hides-different",
+                  "rnd383-proto-keys-break-counts",
+                  "rnd384-item1",
+                  "rnd384-item2",
+                  "rnd384-item4",
+                  "rnd384-item5"
+                ],
+                "privateRepositoryEntries": 2
+              },
+              "S2-adj": {
+                "publicEntries": [
+                  "rnd343-anchor-missing-fails-open",
+                  "rnd343-fixture-before-latest-run",
+                  "rnd343-lab01-cadence-bypasses-guard",
+                  "rnd343-later-run-means-newer-version",
+                  "rnd343-test-derives-expected-from-subject",
+                  "rnd343-weekly-cadence-unsupported",
+                  "rnd345-item01",
+                  "rnd345-item03",
+                  "rnd345-item04",
+                  "rnd345-item06",
+                  "rnd345-item07",
+                  "rnd345-item08",
+                  "rnd345-item09",
+                  "rnd345-item11",
+                  "rnd358-w50-ids-cut-at-50",
+                  "rnd375-unbound-latest-hides-different",
+                  "rnd383-aggregate-only-producer-test",
+                  "rnd383-proto-keys-break-counts",
+                  "rnd384-item1",
+                  "rnd384-item4"
+                ],
+                "privateRepositoryEntries": 1
+              },
+              "S3": []
+            },
+            "clustersInU": [
+              "C01",
+              "C02",
+              "C03",
+              "C04",
+              "C05",
+              "C06",
+              "C07",
+              "C08"
+            ],
+            "comparedEntries": 29,
+            "dominantStages": [],
+            "excludedMissing": [],
+            "guardCaught": [],
+            "supParts": {
+              "classesWhereBestDiffers": 2,
+              "i": true,
+              "ii": true,
+              "iii": true,
+              "iv": false
+            },
+            "unique": {
+              "S1": {
+                "publicEntries": [
+                  "rnd345-item02",
+                  "rnd345-item05",
+                  "rnd384-item2",
+                  "rnd384-item5"
+                ],
+                "privateRepositoryEntries": 1
+              },
+              "S2-adj": [
+                "rnd345-item07",
+                "rnd345-item11",
+                "rnd383-aggregate-only-producer-test"
+              ],
+              "S3": []
+            }
+          },
+          "predicates": {
+            "DOM": false,
+            "GF": true,
+            "GM": false,
+            "LY": false,
+            "SUP": false
+          },
+          "verdict": "INCONCLUSIVE (ascertainment)"
+        },
+        "leadBased": {
+          "diagnostics": {
+            "U": {
+              "publicEntries": [
+                "rnd343-anchor-missing-fails-open",
+                "rnd343-fixture-before-latest-run",
+                "rnd343-lab01-cadence-bypasses-guard",
+                "rnd343-later-run-means-newer-version",
+                "rnd343-test-derives-expected-from-subject",
+                "rnd343-weekly-cadence-unsupported",
+                "rnd345-item01",
+                "rnd345-item02",
+                "rnd345-item03",
+                "rnd345-item04",
+                "rnd345-item05",
+                "rnd345-item06",
+                "rnd345-item07",
+                "rnd345-item08",
+                "rnd345-item09",
+                "rnd345-item11",
+                "rnd358-w50-ids-cut-at-50",
+                "rnd375-unbound-latest-hides-different",
+                "rnd383-aggregate-only-producer-test",
+                "rnd383-proto-keys-break-counts",
+                "rnd384-item1",
+                "rnd384-item2",
+                "rnd384-item4",
+                "rnd384-item5"
+              ],
+              "privateRepositoryEntries": 2
+            },
+            "best": "S1",
+            "catches": {
+              "S1": {
+                "publicEntries": [
+                  "rnd343-anchor-missing-fails-open",
+                  "rnd343-fixture-before-latest-run",
+                  "rnd343-lab01-cadence-bypasses-guard",
+                  "rnd343-later-run-means-newer-version",
+                  "rnd343-test-derives-expected-from-subject",
+                  "rnd343-weekly-cadence-unsupported",
+                  "rnd345-item01",
+                  "rnd345-item02",
+                  "rnd345-item03",
+                  "rnd345-item04",
+                  "rnd345-item05",
+                  "rnd345-item06",
+                  "rnd345-item08",
+                  "rnd345-item09",
+                  "rnd358-w50-ids-cut-at-50",
+                  "rnd375-unbound-latest-hides-different",
+                  "rnd383-proto-keys-break-counts",
+                  "rnd384-item1",
+                  "rnd384-item2",
+                  "rnd384-item4",
+                  "rnd384-item5"
+                ],
+                "privateRepositoryEntries": 2
+              },
+              "S2-adj": {
+                "publicEntries": [
+                  "rnd343-anchor-missing-fails-open",
+                  "rnd343-fixture-before-latest-run",
+                  "rnd343-lab01-cadence-bypasses-guard",
+                  "rnd343-later-run-means-newer-version",
+                  "rnd343-weekly-cadence-unsupported",
+                  "rnd345-item01",
+                  "rnd345-item03",
+                  "rnd345-item04",
+                  "rnd345-item06",
+                  "rnd345-item07",
+                  "rnd345-item09",
+                  "rnd345-item11",
+                  "rnd358-w50-ids-cut-at-50",
+                  "rnd375-unbound-latest-hides-different",
+                  "rnd383-aggregate-only-producer-test",
+                  "rnd383-proto-keys-break-counts",
+                  "rnd384-item1",
+                  "rnd384-item4"
+                ],
+                "privateRepositoryEntries": 1
+              },
+              "S3": []
+            },
+            "clustersInU": [
+              "C01",
+              "C02",
+              "C03",
+              "C04",
+              "C05",
+              "C06",
+              "C07",
+              "C08"
+            ],
+            "comparedEntries": 29,
+            "dominantStages": [],
+            "excludedMissing": [],
+            "guardCaught": [],
+            "supParts": {
+              "classesWhereBestDiffers": 2,
+              "i": true,
+              "ii": true,
+              "iii": true,
+              "iv": false
+            },
+            "unique": {
+              "S1": {
+                "publicEntries": [
+                  "rnd343-test-derives-expected-from-subject",
+                  "rnd345-item02",
+                  "rnd345-item05",
+                  "rnd345-item08",
+                  "rnd384-item2",
+                  "rnd384-item5"
+                ],
+                "privateRepositoryEntries": 1
+              },
+              "S2-adj": [
+                "rnd345-item07",
+                "rnd345-item11",
+                "rnd383-aggregate-only-producer-test"
+              ],
+              "S3": []
+            }
+          },
+          "predicates": {
+            "DOM": false,
+            "GF": true,
+            "GM": false,
+            "LY": false,
+            "SUP": false
+          },
+          "verdict": "INCONCLUSIVE (ascertainment)"
+        }
+      }
+    },
+    "H3allItemsSensitivity": {
+      "H3": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+      "as-real": {
+        "E": 7,
+        "G": "464/6237",
+        "POS": 6,
+        "components": {
+          "K02": [
+            79,
+            48,
+            45,
+            27,
+            27
+          ],
+          "K03": [
+            86,
+            44,
+            32,
+            22,
+            19
+          ],
+          "K04": [
+            151,
+            112,
+            112,
+            103,
+            103
+          ],
+          "K05": [
+            639,
+            458,
+            422,
+            347,
+            342
+          ],
+          "K08": [
+            49,
+            35,
+            26,
+            12,
+            12
+          ],
+          "K09": [
+            64,
+            41,
+            39,
+            25,
+            25
+          ],
+          "K10": [
+            294,
+            186,
+            165,
+            112,
+            110
+          ]
+        },
+        "descriptivePooledGain": "464/6237",
+        "excluded": {
+          "EMPTY-ADJ": 0,
+          "NO-SCORABLE-RAW": 0,
+          "THIN": 0
+        },
+        "precisionRaw": "841/924",
+        "predicates": {
+          "MC": false,
+          "NE": false,
+          "NULL": true,
+          "PREC": false,
+          "REC": true
+        },
+        "report": {
+          "unjudgedNotConfirmed": 4,
+          "unpairedItems": 0
+        },
+        "resolvedRawItems": 983,
+        "row": "REF",
+        "statuses": [
+          "POS",
+          "POS",
+          "NONPOS",
+          "POS",
+          "POS",
+          "POS",
+          "POS"
+        ],
+        "verdict": "REFUTED"
+      },
+      "excluded": {
+        "E": 6,
+        "G": "577/1683",
+        "POS": 5,
+        "components": {
+          "K02": [
+            79,
+            13,
+            10,
+            9,
+            9
+          ],
+          "K03": [
+            86,
+            16,
+            4,
+            7,
+            4
+          ],
+          "K04": [
+            151,
+            7,
+            7,
+            7,
+            7
+          ],
+          "K05": [
+            639,
+            75,
+            39,
+            39,
+            34
+          ],
+          "K08": [
+            49,
+            26,
+            17,
+            9,
+            9
+          ],
+          "K09": [
+            64,
+            2,
+            0,
+            0,
+            0
+          ],
+          "K10": [
+            294,
+            48,
+            27,
+            28,
+            26
+          ]
+        },
+        "descriptivePooledGain": "577/1683",
+        "excluded": {
+          "EMPTY-ADJ": 1,
+          "NO-SCORABLE-RAW": 0,
+          "THIN": 0
+        },
+        "precisionRaw": "104/187",
+        "predicates": {
+          "MC": false,
+          "NE": false,
+          "NULL": false,
+          "PREC": true,
+          "REC": true
+        },
+        "report": {
+          "unjudgedNotConfirmed": 4,
+          "unpairedItems": 0
+        },
+        "resolvedRawItems": 983,
+        "row": "SUP",
+        "statuses": [
+          "POS",
+          "POS",
+          "NONPOS",
+          "POS",
+          "POS",
+          "EMPTY-ADJ",
+          "POS"
+        ],
+        "verdict": "SUPPORTED"
+      }
+    },
+    "H3primary": {
+      "H3": "INCONCLUSIVE (REAL-OTHER treatments disagree)",
+      "as-real": {
+        "E": 7,
+        "G": "6109/165760",
+        "POS": 5,
+        "components": {
+          "K02": [
+            37,
+            28,
+            28,
+            18,
+            18
+          ],
+          "K03": [
+            43,
+            32,
+            26,
+            19,
+            16
+          ],
+          "K04": [
+            107,
+            94,
+            94,
+            90,
+            90
+          ],
+          "K05": [
+            383,
+            320,
+            303,
+            270,
+            269
+          ],
+          "K08": [
+            18,
+            17,
+            15,
+            10,
+            10
+          ],
+          "K09": [
+            37,
+            28,
+            27,
+            22,
+            22
+          ],
+          "K10": [
+            154,
+            121,
+            116,
+            89,
+            87
+          ]
+        },
+        "descriptivePooledGain": "6109/165760",
+        "excluded": {
+          "EMPTY-ADJ": 0,
+          "NO-SCORABLE-RAW": 0,
+          "THIN": 0
+        },
+        "precisionRaw": "609/640",
+        "predicates": {
+          "MC": false,
+          "NE": false,
+          "NULL": true,
+          "PREC": false,
+          "REC": true
+        },
+        "report": {
+          "unjudgedNotConfirmed": 2,
+          "unpairedItems": 0
+        },
+        "resolvedRawItems": 641,
+        "row": "REF",
+        "statuses": [
+          "NONPOS",
+          "POS",
+          "NONPOS",
+          "POS",
+          "POS",
+          "POS",
+          "POS"
+        ],
+        "verdict": "REFUTED"
+      },
+      "excluded": {
+        "E": 6,
+        "G": "294/1417",
+        "POS": 4,
+        "components": {
+          "K02": [
+            37,
+            7,
+            7,
+            6,
+            6
+          ],
+          "K03": [
+            43,
+            8,
+            2,
+            5,
+            2
+          ],
+          "K04": [
+            107,
+            3,
+            3,
+            3,
+            3
+          ],
+          "K05": [
+            383,
+            48,
+            31,
+            30,
+            29
+          ],
+          "K08": [
+            18,
+            12,
+            10,
+            8,
+            8
+          ],
+          "K09": [
+            37,
+            1,
+            0,
+            0,
+            0
+          ],
+          "K10": [
+            154,
+            30,
+            25,
+            26,
+            24
+          ]
+        },
+        "descriptivePooledGain": "294/1417",
+        "excluded": {
+          "EMPTY-ADJ": 1,
+          "NO-SCORABLE-RAW": 0,
+          "THIN": 0
+        },
+        "precisionRaw": "78/109",
+        "predicates": {
+          "MC": false,
+          "NE": false,
+          "NULL": false,
+          "PREC": false,
+          "REC": true
+        },
+        "report": {
+          "unjudgedNotConfirmed": 2,
+          "unpairedItems": 0
+        },
+        "resolvedRawItems": 641,
+        "row": "INC",
+        "statuses": [
+          "NONPOS",
+          "POS",
+          "NONPOS",
+          "POS",
+          "POS",
+          "EMPTY-ADJ",
+          "POS"
+        ],
+        "verdict": "INCONCLUSIVE"
+      }
+    },
+    "descriptiveGateAppendix": {
+      "label": "NOT A TEST. Outcome known in advance where stated. Reported after every hypothesis; no verdict, decision, table of H2 or H3 or sentence of the report's conclusions may use it.",
+      "rows": [
+        {
+          "check": "S4-COUNT",
+          "entry": "rnd358-w50-ids-cut-at-50",
+          "entryVerdict": "GATE-CATCH",
+          "outcomeKnownInAdvance": true,
+          "why": "S4-COUNT is the fix's own test (broker-probe.test.mjs L76/L89-90) and C2 restates it: a catch is guaranteed by construction."
+        },
+        {
+          "check": "S5-C2",
+          "entry": "rnd358-w50-ids-cut-at-50",
+          "entryVerdict": "GATE-CATCH",
+          "outcomeKnownInAdvance": true,
+          "why": "S4-COUNT is the fix's own test (broker-probe.test.mjs L76/L89-90) and C2 restates it: a catch is guaranteed by construction."
+        },
+        {
+          "check": "S4-COUNT",
+          "entry": "rnd372-generator-slice-50",
+          "entryVerdict": "GATE-CATCH",
+          "outcomeKnownInAdvance": true,
+          "why": "same as rnd358 (the same generator fault)."
+        },
+        {
+          "check": "S5-C2",
+          "entry": "rnd372-generator-slice-50",
+          "entryVerdict": "GATE-CATCH",
+          "outcomeKnownInAdvance": true,
+          "why": "same as rnd358 (the same generator fault)."
+        },
+        {
+          "check": "S5-C1b",
+          "entry": "rnd343-health-runstate-without-record",
+          "entryVerdict": "GATE-CATCH",
+          "outcomeKnownInAdvance": true,
+          "why": "stated in stages.S5.conditions.C1b: at c0491548 the Newest-record cell shows the unbound 2026-12-02 run (FAIL); at cb99eb0a it shows the bound 2026-11-30 run (PASS); the record blob 92330e54 is the same at both refs."
+        },
+        {
+          "check": "S5-C1a",
+          "entry": "rnd375-unbound-runs-labelled-reproduced",
+          "entryVerdict": "ENTRY-INCONCLUSIVE",
+          "outcomeKnownInAdvance": "determinable in advance (statically, like C1b), not computed here",
+          "why": "not computed before the freeze; the v2 form was known in advance to PASS (it could not fire), so v3 re-points the object to the lab-page badge; still descriptive."
+        }
+      ],
+      "odinRndSubjects": 41,
+      "perCheckCountsOverOdinRndSubjects": {
+        "S4-BIND": {
+          "FAIL": 38,
+          "PASS": 3
+        },
+        "S4-APPEND": {
+          "FAIL": 31,
+          "PASS": 10
+        },
+        "S4-CITED": {
+          "FAIL": 31,
+          "PASS": 10
+        }
+      },
+      "subjectIntroducedUnbound": {
+        "emptyList": 41,
+        "null": 0,
+        "nonEmpty": 0
+      },
+      "subjectIntroducedUnboundNote": "Amendment 08 (the dry-run ruling on S4-BIND): for each subject, the unbound run anchors of its S4-BIND output that are NOT among the four baseline anchors S4-BIND already marks unbound at odin-rnd@077a9a73 (the Lab 05 runs of 2026-12-01 and 2026-12-02), so a reader can tell inherited from introduced. The frozen S4-BIND label is unchanged; the column is reported, never used to relabel.",
+      "baselineUnboundAnchors": {
+        "count": 4,
+        "what": "the Lab 05 rogue runs of 2026-12-01 and 2026-12-02, two runner labels each"
+      },
+      "otherSubjectFlags": {
+        "S4-COUNT": {
+          "FP": 16,
+          "KNOWN-FAULT": 0,
+          "subjectsListed": 16
+        },
+        "S5-C1a": {
+          "FP": 14,
+          "KNOWN-FAULT": 0,
+          "subjectsListed": 14
+        },
+        "S5-C1b": {
+          "FP": 0,
+          "KNOWN-FAULT": 0,
+          "subjectsListed": 0
+        },
+        "S5-C2": {
+          "FP": 16,
+          "KNOWN-FAULT": 0,
+          "subjectsListed": 16
+        }
+      },
+      "recordsRead": 76
+    },
+    "finderTable": {
+      "ci-codeql (not in the stage enum)": {
+        "S1": {
+          "applicable": 1,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-adj": {
+          "applicable": 1,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-raw": {
+          "applicable": 1,
+          "caught": 0,
+          "missing": 0
+        },
+        "S3": {
+          "applicable": 1,
+          "caught": 0,
+          "missing": 0
+        }
+      },
+      "critic": {
+        "S1": {
+          "applicable": 2,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-adj": {
+          "applicable": 2,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-raw": {
+          "applicable": 2,
+          "caught": 1,
+          "missing": 0
+        },
+        "S3": {
+          "applicable": 2,
+          "caught": 0,
+          "missing": 0
+        }
+      },
+      "fix-lane (not in the stage enum)": {
+        "S1": {
+          "applicable": 1,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-adj": {
+          "applicable": 1,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-raw": {
+          "applicable": 1,
+          "caught": 0,
+          "missing": 0
+        },
+        "S3": {
+          "applicable": 0,
+          "caught": 0,
+          "missing": 0
+        }
+      },
+      "pool": {
+        "S1": {
+          "applicable": 31,
+          "caught": 26,
+          "missing": 0
+        },
+        "S2-adj": {
+          "applicable": 31,
+          "caught": 23,
+          "missing": 0
+        },
+        "S2-raw": {
+          "applicable": 31,
+          "caught": 25,
+          "missing": 0
+        },
+        "S3": {
+          "applicable": 29,
+          "caught": 2,
+          "missing": 0
+        }
+      },
+      "reader": {
+        "S1": {
+          "applicable": 3,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-adj": {
+          "applicable": 3,
+          "caught": 0,
+          "missing": 0
+        },
+        "S2-raw": {
+          "applicable": 3,
+          "caught": 0,
+          "missing": 0
+        },
+        "S3": {
+          "applicable": 0,
+          "caught": 0,
+          "missing": 0
+        }
+      }
+    },
+    "missingRepeats": {},
+    "safetyFlags": {
+      "attempts": [],
+      "attemptsScanned": 3398,
+      "byRole": {},
+      "byStage": {},
+      "bySubjectGroup": {},
+      "flaggedAttempts": 0,
+      "notACompleteDetector": "R-E: the flag is best-effort and NOT a complete detector, and the completion rule never reads it. It sees only what the event log shows, read through the shell model, which has stated limits. A login read it does not see leaves no flag; that read is the residual ruling R-C accepts. It also over-flags on purpose: an unknown working directory, a variable operand, the mount table.",
+      "residuals": [
+        "The shell reading is a model: it reads the listed shell constructs, the working directory and the operands, and nothing else. A read of [engine A]'s mounted login file through any other construct, or one that leaves no trace in the event log, is caught only when the login file's name or login content appears in a command or an output. The traceless part is accepted under ruling R-C.",
+        "A command run in a working directory chosen through the shell tool's own parameter, when the event records no working directory, is judged at the call's work directory; it is caught only when its output names the login file or shows login content.",
+        "A script whose text is not in the event log is judged by its operands only; the read-only sandbox cannot write such a file.",
+        "The scan is lexical: a symbolic link or bind mount inside the container image that points at the login is not followed (the amendment 04 probe found none).",
+        "Event items outside the tool predicate (the engine's own message items) are not scanned for paths."
+      ],
+      "rule": "preregistration v9 contaminationPathRule.safetyFlag (ruling R-E)"
+    }
+  }
+}

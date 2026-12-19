@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 026",
+  "amendment": "13",
+  "title": "Amendment 13: rulings R-P (rater R3's provider quota marker is an R-M quota refusal), R-Q (a rater make-up pass), R-R (R3's make-up under a dedicated capped key)",
+  "date": "2026-12-16",
+  "writtenAt": "2026-12-16T07:13:50Z",
+  "amends": {
+    "preregistration": "experiments/planted-fault-replay/preregistration.json",
+    "preregistrationSha256": "c338b0cae2b924c160db93ab0634b210c43c29e3a83fd108a67542bdd9a0c913",
+    "privatePlanVersion": "v9",
+    "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
+  },
+  "privateAmendmentSha256": "ff0a8aa348ab625debeb314ba3920e87bb5a411fe9b7a00a4af9c81bba995421",
+  "go": true,
+  "timing": "after the stage run and after the main rater pass had exited (06:19Z), before the rater make-up pass (07:39Z)",
+  "why": "Without R-P and R-Q, 429 R3 batches would have no R3 label. H3 reads only S2 findings on defect and paired-control subjects; every such finding in those batches would be UNRESOLVED for H3. The rulings re-made them with the same model, prompt and parameters under a separate billing key (429 runner-counted attempts, 401 in the first make-up pass and 28 in a second, USD 33.57 together; with the 4 refusals the first pass recorded apart under R-O, 433 attempts were made). Like amendment 12, this was decided after outputs existed; it is reported for that reason.",
+  "changes": [
+    "The completion rule changed after rater outputs existed: engine D's quota refusal is an R-M quota refusal (R-P), and the refused rater batches are re-made (R-Q).",
+    "429 R3 batches re-made in two make-up passes."
+  ],
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. No amendment changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap. Two change the frozen completion rule: rulings R-M, R-N and R-O (amendment 12) and R-P and R-Q (amendment 13), made after stage outputs existed, stopped counting a quota refusal as a failed attempt, re-made the refused calls and rater batches and stopped a pass on a lasting refusal, so they changed which calls count. results.json postReviewAdditions.completionRuleSensitivity reports the outcome without them.",
+  "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
+  "rulings": {
+    "R-P": {
+      "text": "[For engine D], a rater or stage attempt whose stdout carries the provider quota marker [for a daily key limit] with a 4xx status, and whose session receipt shows zero tokens and zero cost, never reached a model: it is an R-M quota refusal (the ruling R-M already names equivalent markers for the other engines).",
+      "quoting": "verbatim apart from the words in square brackets, each of which replaces a product name, a path or an internal name"
+    },
+    "R-Q": {
+      "text": "R-N applies to rater batches: every rater batch whose recorded attempts are all quota refusals is re-made in a rater make-up pass in frozen order, with a supersedes chain; scoring reads the latest final record per batch.",
+      "quoting": "verbatim"
+    },
+    "R-R": {
+      "text": "The R3 make-up may run under a dedicated capped [key at the same routing provider] for the same model ([R3's pinned model], same provider), minted under the signed [key-minting policy] row (one key per model, provider-enforced lifetime cap, [an owner-only file], deleted after the run, revoke proven by a 401). The key changes only the billing identity, never the model, prompt or parameters; it is recorded by its provider hash prefix only.",
+      "quoting": "verbatim apart from the words in square brackets, each of which replaces a product name, a path or an internal name"
+    }
+  },
+  "outage": "The rater pass made 1,658 rater calls: R1 562 and R2 562 completed, R3 105 completed and 429 refused, each refused twice (858 attempts, USD 0), all with a daily key-limit marker, a zero-token receipt and no model inference.",
+  "classificationEvidence": "Counted on 2026-12-18, during review and before first publication, from the evidence each R3 make-up record keeps of the attempts it supersedes: of the 858 refused attempts, 858 carry the provider daily-key-limit marker, 858 a 4xx HTTP status (all 403), 858 a zero-token receipt, 858 a zero-cost receipt, 858 a non-zero exit and 858 no timeout; 858 meet every R-P criterion. Those 858 are the main rater pass's refusals. The 4 further refusals, on which R-O stopped the first rater make-up part, are not among them; they were counted on 2026-12-18 from that pass's own stop record in its run log: 4 tries of one R3 call, all of them attempt 1, each a quota refusal with the provider daily-key-limit marker recognised under R-P, a 4xx status, a zero-token and zero-cost receipt, a non-zero exit and no timeout; waits of 30, 60 and 120 s before the second, third and fourth tries; no attempt recorded for the call before the stop, which the log attributes to R-O; and the second part made that call first, as attempt 1. Added on 2026-12-19, from the run's own ledgers: the separate quota-refusal log holds the 4 tries, each marked uncharged and not counted against the two-attempt limit. On R-O's last condition, no MISSING record written: the rater ledger holds 2 records for that call, the main pass's record (its 2 refused attempts, no label) and the second part's labelled record (1 attempt), which supersedes it and was written after the fourth try; from the first try until that record the ledger gained 0 records of any call. So the 4 met each of R-O's conditions: retried after 30, 60 and 120 s, the pass stopped before the call, and no record was written for it. They are results.json spend.quotaRefusalsOutsideTheCount.",
+  "executionDeviation": "Ruling R-O (amendment 12) says a quota refusal during a pass is retried after 30, 60 and 120 s and then stops the pass cleanly. It did not stop the main rater pass (15 Dec 23:24 to 16 Dec 06:19 UTC), which ran under amendment 12. Under amendment 12 the runner recognised a quota refusal only by engine C's marker; the private amendment 12 records that the other engines had no marker in its evidence and fail closed. Engine D's refusals (a provider daily key limit) therefore looked like ordinary failed attempts: each was re-run once, the batch was recorded with no R3 label, and the pass went on. 429 R3 batches were refused twice this way (858 attempts, USD 0, no model inference). Ruling R-P (amendment 13) named engine D's marker after that pass had exited, and from then on R-O covered engine D: in the first rater make-up part one batch was refused on four tries (16 Dec 08:50 to 08:53 UTC) and the pass stopped cleanly, as R-O says (classificationEvidence gives the evidence for those four tries); the second part resumed it. We record this as an execution deviation: R-O's words cover any quota refusal, but the runner could recognise only engine C's.",
+  "withoutTheseRulings": "Computed on 2026-12-17, during the review of this edition and before its first publication (numbers: results.json postReviewAdditions.completionRuleSensitivity.scenarios.withoutRPRQ): with the rater make-up records removed, the 429 refused R3 batches have no R3 label, as the frozen rule for a rater with no label says, so every S2 finding in them on a defect or paired-control subject (the only findings H3 reads) is UNRESOLVED for H3: 1119 of the 1362 paired S2 findings on defect and paired-control subjects then have no R2/R3 consensus, against 379 with the rulings. H2, whose label is the majority of R1 to R3, keeps its verdict and every predicate. H3 stays INCONCLUSIVE (REAL-OTHER treatments disagree), but for a different reason: REFUTED counting real-other findings as real, INCONCLUSIVE (not evaluable) leaving them out (eligible components 6 and 3); the DEFECT-led pool keeps 156 resolved raw findings instead of 641, and no reachable entry is caught by both retained repeats with a consensus label (0 of 38 raw, 0 adjudicated): all 133 of R3's batches for S2's repeat 2 were refused, so no entry can be caught on both retained repeats with an R2/R3 consensus label, which H3 recall needs (H2 labels need only a majority of R1 to R3; this scenario records H2's verdict and predicates, not its catch sets). The primary verdicts stay the same, but the all-items sensitivity, which decides nothing, changes from REFUTED / SUPPORTED to REFUTED / INCONCLUSIVE (not evaluable).",
+  "corrections": {
+    "why": "A review of the edition first proposed for review in odin-rnd pull request #394 (head 4d654dcd) found statements the private records do not support and a definition left out. Each correction below states what that edition said; wording proposed and withdrawn during the review itself is not listed. Apart from these, only the sha256 pins moved: every amendment and the results name the plan record by its sha256, and the plan record changed.",
+    "entries": [
+      {
+        "date": "2026-12-17",
+        "field": "changes",
+        "before": "['429 R3 batches re-made in two make-up passes.']",
+        "why": "The list left out the rule change."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "executionDeviation",
+        "before": "(absent)",
+        "why": "The record did not say why ruling R-O did not stop the rater pass."
+      },
+      {
+        "date": "2026-12-18",
+        "field": "why",
+        "before": "Without R-P and R-Q, 429 R3 batches would have no R3 label, so every finding in them would be UNRESOLVED for H3. The rulings re-made them with the same model, prompt and parameters under a separate billing key (401 attempts in the first make-up pass and 28 in a second, USD 33.57 together). Like amendment 12, this was decided after outputs existed; it is reported for that reason.",
+        "why": "H3 reads only S2 findings on defect and paired-control subjects, so not every finding in the refused batches is an H3 finding; and the 401 and 28 are the attempts the runner counted, while with the 4 refusals recorded apart under R-O 433 attempts were made."
+      },
+      {
+        "date": "2026-12-19",
+        "field": "classificationEvidence",
+        "before": "(absent)",
+        "why": "The record did not say how many refused attempts met each R-P criterion, the 4xx status included, nor what evidence shows that the 4 refusals on which R-O stopped the first rater make-up part met R-O's conditions. Added on 2026-12-18; its sentences on those 4 refusals added on 2026-12-18 (the stop record) and 2026-12-19 (the ledger check that no record was written for the call)."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "withoutTheseRulings",
+        "before": "(absent)",
+        "why": "The outcome without R-P and R-Q was not reported."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "publicEdition",
+        "before": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+        "why": "Amendments 12 and 13 changed the frozen completion rule, so \"none changes\" was false for them."
+      }
+    ]
+  }
+}

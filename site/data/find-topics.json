@@ -38,7 +38,8 @@
   "EXP 020": ["databases"],
   "EXP 021": ["databases", "infrastructure"],
   "EXP 023": ["infrastructure"],
-  "EXP 025": ["infrastructure"]
+  "EXP 025": ["infrastructure"],
+  "EXP 026": ["reviewers", "evaluation"]
  },
  "labs": {
   "Lab 01": ["agents"],
@@ -55,6 +56,7 @@
   "Lab 14": ["evaluation", "models"]
  },
  "notes": {
+  "planted-fault-replay-results": ["reviewers", "evaluation"],
   "publish-latency-results": ["infrastructure"],
   "a-passing-pipeline": ["infrastructure", "evaluation"],
   "broker-same-model-results": ["cost", "models"],

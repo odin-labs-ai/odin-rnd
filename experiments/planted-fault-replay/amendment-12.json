@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 026",
+  "amendment": "12",
+  "title": "Amendment 12: rulings R-M (a quota refusal is not an attempt), R-N (a make-up pass re-makes the refused calls; scoring reads the latest final record), R-O (a refusal that persists through three retries stops a pass cleanly; it did not stop the main rater pass, see amendment 13)",
+  "date": "2026-12-15",
+  "writtenAt": "2026-12-15T21:39:36Z",
+  "amends": {
+    "preregistration": "experiments/planted-fault-replay/preregistration.json",
+    "preregistrationSha256": "c338b0cae2b924c160db93ab0634b210c43c29e3a83fd108a67542bdd9a0c913",
+    "privatePlanVersion": "v9",
+    "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
+  },
+  "privateAmendmentSha256": "a2786e4f35214f257995d33aa6984bb2e43c7b80d35444ec4a3a41a583f26606",
+  "go": true,
+  "timing": "during the stage run (window to 2026-12-15T23:23Z), after a usage-limit outage of engine C",
+  "why": "R-M and R-N were made after stage outputs existed, and they change the frozen completion rule: that rule counts a refusal as a failed attempt, R-M stops counting a quota refusal as an attempt, and R-N replaces the refused calls, so without them those 58 calls are MISSING. They change no prompt, decision rule or threshold, and not the frozen call schedule. They do change the order in which calls were executed: the 58 refused calls were re-made in a make-up pass after the main pass, in their frozen order relative to one another (58 attempts, USD 18.98). We report this as the most consequential post-data ruling of the study.",
+  "changes": [
+    "The completion rule changed after stage outputs existed: a quota refusal is no longer a failed attempt (R-M), the refused calls are re-made (R-N), and a refusal that lasts stops the pass cleanly (R-O).",
+    "58 calls re-made in a make-up pass."
+  ],
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. No amendment changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap. Two change the frozen completion rule: rulings R-M, R-N and R-O (amendment 12) and R-P and R-Q (amendment 13), made after stage outputs existed, stopped counting a quota refusal as a failed attempt, re-made the refused calls and rater batches and stopped a pass on a lasting refusal, so they changed which calls count. results.json postReviewAdditions.completionRuleSensitivity reports the outcome without them.",
+  "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
+  "rulings": {
+    "R-M": {
+      "text": "An attempt whose engine refused the request because of an account quota or usage limit before any model inference, identified mechanically from the engine's own structured result ([for engine C]: a result record whose text is a usage/weekly/session limit message and whose model usage is empty; equivalent machine-readable markers for the other engines), never reached a model. It is not an attempt: it is not counted against the two-attempt limit, it is recorded with its evidence as a quota-refusal, and it carries no outcome.",
+      "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+    },
+    "R-N": {
+      "text": "Every call whose recorded attempts are all R-M quota refusals is re-made in a make-up pass after the main pass, in frozen order, with the adjudicator of a chunk made after that chunk's engine calls; the make-up record supersedes the earlier record for that callId by an explicit supersedes field, and scoring reads the latest final record per callId. This changes when a call is made, never what it is asked or how it is scored; the measured window and counts are reported.",
+      "quoting": "verbatim"
+    },
+    "R-O": {
+      "text": "From amendment 12 on, a quota refusal during a pass is treated like a preflight failure (R-K): the call is retried after 30, 60 and 120 s, and if the engine still refuses, the run stops cleanly before that call, resumable, with no MISSING record written.",
+      "quoting": "verbatim"
+    }
+  },
+  "outage": "Engine C reached a seven-day usage limit during repeat 2. 58 calls were refused on both attempts with no model inference and zero cost: 21 S2 engine C calls, 22 adjudicator calls and 15 S3 calls, on 17 subjects (the S2 calls on 17, the S3 calls on 15). Under the frozen completion rule a refusal is a failed attempt, so all 58 would have been MISSING, and under drop level D3 (2-of-2) so would S2's repeat 2 on those 17 subjects and S3's on those 15, and with them every S2 and S3 cell on those subjects.",
+  "withoutTheseRulings": "Computed on 2026-12-17, during the review of this edition and before its first publication (numbers: results.json postReviewAdditions.completionRuleSensitivity.scenarios.withoutRMRN): with the make-up records removed, the 58 calls are MISSING, as the frozen completion rule says. Then 32 retained repeats are MISSING (S2 repeat 2 on 17 subjects, S3 repeat 2 on 15), and 33 cells (S2-raw, S2-adj and S3 on 11 reachable defect entries), 18 of them in the H2 primary set and 2 of the 6 guard cells. H2 stays INCONCLUSIVE (ascertainment) under both catch rules, now with GM and DOM also true. H3 stays INCONCLUSIVE (REAL-OTHER treatments disagree): REFUTED counting real-other findings as real, INCONCLUSIVE leaving them out (eligible components 7 and 6). Its recall denominator falls from 38 to 27 entries (12 caught raw, 11 adjudicated). Rulings R-J, R-K and R-L stay applied in this count.",
+  "corrections": {
+    "why": "A review of the edition first proposed for review in odin-rnd pull request #394 (head 4d654dcd) found statements the private records do not support and a definition left out. Each correction below states what that edition said; wording proposed and withdrawn during the review itself is not listed. Apart from these, only the sha256 pins moved: every amendment and the results name the plan record by its sha256, and the plan record changed.",
+    "entries": [
+      {
+        "date": "2026-12-17",
+        "field": "why",
+        "before": "R-M and R-N were made after stage outputs existed, and they change which calls count: without them those 58 calls are MISSING. They change no prompt, order, rule or threshold; the make-up pass re-made the 58 calls in frozen order (58 attempts, USD 18.98). We report this as the most consequential post-data ruling of the study.",
+        "why": "They do change a rule: the frozen completion rule counts a refusal as a failed attempt. And the make-up pass ran the refused calls after the main pass, so the order of execution changed, though the frozen schedule did not."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "changes",
+        "before": "['58 calls re-made in a make-up pass.']",
+        "why": "The list left out the rule change."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "title",
+        "before": "Amendment 12: rulings R-M (a quota refusal is not an attempt), R-N (a make-up pass re-makes the refused calls; scoring reads the latest final record), R-O (a quota refusal stops a pass cleanly)",
+        "why": "R-O stops a pass only after three retries, and it did not stop the main rater pass (amendment 13, executionDeviation)."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "outage",
+        "before": "Engine C reached a seven-day usage limit during repeat 2. 58 calls were refused on both attempts with no model inference and zero cost: 21 S2 engine C calls, 22 adjudicator calls and 15 S3 calls, on 17 subjects. Under the frozen completion rule a refusal is a failed attempt, so all 58 would have been MISSING, and under drop level D3 (2-of-2) every cell on those subjects' repeat 2 for those stages would have been MISSING with them.",
+        "why": "The S3 calls were on 15 of the 17 subjects, not all of them."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "withoutTheseRulings",
+        "before": "(absent)",
+        "why": "The outcome under the completion rule as frozen was not reported."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "publicEdition",
+        "before": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+        "why": "Amendments 12 and 13 changed the frozen completion rule, so \"none changes\" was false for them."
+      }
+    ]
+  }
+}

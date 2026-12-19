@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { PREREG_KIND } from './updates.mjs';
 
 // The methods page (site/methods/index.html) explains how the lab works by citing files in this repository. A cite
 // that no longer exists is a claim the page can no longer back, so every repository path it names must exist, and
@@ -38,6 +39,49 @@ test('the dead-cite check fails closed on a path that does not exist', () => {
 test('the methods page is in the sitemap and linked from the experiment list', () => {
   assert.match(readFileSync('site/sitemap.xml', 'utf8'), /<loc>https:\/\/odin-labs-ai\.github\.io\/odin-rnd\/methods\/<\/loc>/);
   assert.match(readFileSync('scripts/experiment-ledger.mjs', 'utf8'), /href="methods\/"/);
+});
+
+const WORD = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
+/** Throws unless the page's registered-privately paragraph names exactly the experiments PREREG_KIND files as Registered
+ * privately, with a matching count word. Every experiment id is read greedily (EXP, any spacing, every following digit),
+ * so a longer id such as EXP 0260 is read as itself and fails, never as EXP 026. */
+function checkRegisteredPrivately(page) {
+  const m = /<p id="registered-privately">([^]*?)<\/p>/.exec(page);
+  assert.ok(m, 'the page has the registered-privately paragraph');
+  const ids = (m[1].match(/EXP(?:\s|&nbsp;| )*\d+/g) ?? []).map(id => `EXP ${id.match(/\d+$/)[0]}`);
+  const mapped = [...PREREG_KIND].filter(([, kind]) => kind === 'Registered privately').map(([id]) => id).sort();
+  for (const id of ids) assert.ok(mapped.includes(id), `${id} is not filed as Registered privately`);
+  assert.deepEqual([...new Set(ids)].sort(), mapped, 'the paragraph and scripts/updates.mjs PREREG_KIND name the same experiments');
+  const count = WORD[mapped.length];
+  assert.ok(m[1].startsWith(`${count[0].toUpperCase()}${count.slice(1)} experiment${mapped.length === 1 ? ' sits' : 's sit'} between the two`), 'its count matches');
+  return m[1];
+}
+
+test('the paragraph on privately registered plans names exactly the experiments the feed files as Registered privately', () => {
+  assert.doesNotThrow(() => checkRegisteredPrivately(html));
+  assert.doesNotMatch(html, /One experiment sits between the two/);
+  // must fail: a longer id in place of a mapped one, an extra unmapped id, a mapped id left out
+  assert.throws(() => checkRegisteredPrivately(html.replaceAll('EXP 026', 'EXP 0260')), /EXP 0260 is not filed/);
+  assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026’s and EXP 024’s plans')), /EXP 024 is not filed/);
+  const p = /<p id="registered-privately">([^]*?)<\/p>/.exec(html)[0];
+  assert.throws(() => checkRegisteredPrivately(html.replace(p, p.replaceAll('EXP 023', 'it'))), /name the same experiments/);
+});
+
+test('the paragraph\'s EXP 023 times are the ones the EXP 023 note states, and its intervals are computed from them', () => {
+  const text = checkRegisteredPrivately(html);
+  const note = readFileSync('site/journal/record-lander-backlog-results.html', 'utf8');
+  // the EXP 023 note's own times (record-lander-backlog-note.test.mjs pins them to the commit, the capture and the pull request)
+  const [, day, committed] = /committed \(<code>[0-9a-f]+<\/code>, (\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})Z\)/.exec(note);
+  const [, fetched] = /fetched \(\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})Z\)/.exec(note);
+  const [, opened] = /the pull request that opened at (\d{2}:\d{2}:\d{2})Z/.exec(note);
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const [y, mo, d] = day.split('-').map(Number);
+  assert.ok(text.includes(`EXP 023’s plan was committed at ${committed} UTC on ${d} ${MONTHS[mo - 1]} ${y} (the freeze commit’s committer time), its counted capture was fetched at ${fetched} UTC, and the plan was published in a pull request opened at ${opened} UTC`));
+  const sec = t => t.split(':').map(Number).reduce((a, v) => a * 60 + v, 0);
+  const min = (a, b) => Math.round((sec(b) - sec(a)) / 60);
+  assert.ok(text.includes(`about ${WORD[min(fetched, opened)]} minutes after the capture and about ${WORD[min(committed, opened)]} minutes after the commit`));
+  assert.ok(text.includes(`the gap from committing the plan to publishing it was about ${WORD[min(committed, opened)]} minutes for EXP 023`));
+  assert.doesNotMatch(text, /freezing and publishing was minutes/);
 });
 
 test('every section the page promises is present', () => {

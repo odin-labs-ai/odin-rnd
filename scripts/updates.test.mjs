@@ -3,8 +3,20 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FEED_PATH, HOME_LATEST, buildFeed, candidates, firstSentence, renderHome, renderPage, replaceBlock, sortUpdates, stale, titleSentence, refreshDuringBuild } from './updates.mjs';
+import { FEED_PATH, HOME_LATEST, PREREG_KIND, PREREG_TEXT, buildFeed, candidates, firstSentence, renderHome, renderPage, replaceBlock, sortUpdates, stale, titleSentence, refreshDuringBuild } from './updates.mjs';
 import { builtCopy } from './test-build.mjs';
+
+test('every plan published only after its counted run has its own kind, never Pre-registered, in the code and in the feed', () => {
+  // PREREG_TEXT lists exactly the plans published after their counted run; each must map to a kind of its own
+  assert.deepEqual([...PREREG_TEXT.keys()].sort(), [...PREREG_KIND.keys()].sort());
+  const feed = JSON.parse(readFileSync(FEED_PATH, 'utf8'));
+  for (const [id, kind] of PREREG_KIND) {
+    assert.notEqual(kind, 'Pre-registered', id);
+    const plan = feed.updates.filter(u => u.experiment === id && u.source.endsWith('/preregistration.json'));
+    assert.equal(plan.length, 1, `${id}: one plan entry in the feed`);
+    assert.equal(plan[0].kind, kind, `${id}: the feed files the plan as ${kind}`);
+  }
+});
 
 const entry = (key, date, kind = 'Results', extra = {}) => ({ key, date, kind, experiment: 'EXP 005', title: 'T', text: 'X.', href: 'journal/x.html', source: 'data/x/results.json', ...extra });
 

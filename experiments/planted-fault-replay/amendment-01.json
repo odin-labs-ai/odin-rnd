@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 026",
+  "amendment": "01",
+  "title": "Amendment 01: the items v6 delegates to it, the drop level set at D3 on projected cost, and NO-GO because engine A fails its canary",
+  "date": "2026-12-14",
+  "writtenAt": "2026-12-14T12:18:05Z",
+  "amends": {
+    "preregistration": "experiments/planted-fault-replay/preregistration.json",
+    "preregistrationSha256": "c338b0cae2b924c160db93ab0634b210c43c29e3a83fd108a67542bdd9a0c913",
+    "privatePlanVersion": "v6",
+    "privatePlanSha256": "ee1a3e276cc302fc0e199728ad8a7ed42732344a0fa2e7080ac6e60f075d193f"
+  },
+  "privateAmendmentSha256": "43db1dc7cefcf5f9a0e195a18df05118a0e9afe17fb3a961b06e739c20308c29",
+  "go": false,
+  "timing": "before any stage call",
+  "why": "The frozen plan says no stage or rater call may run until Amendment 01 is written and hashed with the runner and scorer hashes, the canary transcripts, the executed model id per role and the live price table. Written with that content, it found the full plan fits USD 350 and 4,000 calls only after drops D1, D2 and D3 (decided on projected cost alone), and it could not open the gate: engine A failed its canary (its environment exposed a host instruction file and a host repository), engine D's output could not yet be parsed, and three more blockers were open.",
+  "changes": [
+    "Drop level D3 set before any subject ran.",
+    "Runner and scorer hashes recorded; the H2 and H3 scorers reproduce every frozen test vector and worked case.",
+    "NO-GO: no stage or rater call may run."
+  ],
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. No amendment changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap. Two change the frozen completion rule: rulings R-M, R-N and R-O (amendment 12) and R-P and R-Q (amendment 13), made after stage outputs existed, stopped counting a quota refusal as a failed attempt, re-made the refused calls and rater batches and stopped a pass on a lasting refusal, so they changed which calls count. results.json postReviewAdditions.completionRuleSensitivity reports the outcome without them.",
+  "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
+  "corrections": {
+    "why": "A review of the edition first proposed for review in odin-rnd pull request #394 (head 4d654dcd) found statements the private records do not support and a definition left out. Each correction below states what that edition said; wording proposed and withdrawn during the review itself is not listed. Apart from these, only the sha256 pins moved: every amendment and the results name the plan record by its sha256, and the plan record changed.",
+    "entries": [
+      {
+        "date": "2026-12-17",
+        "field": "publicEdition",
+        "before": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+        "why": "Amendments 12 and 13 changed the frozen completion rule, so \"none changes\" was false for them."
+      }
+    ]
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 026",
+  "amendment": "06",
+  "title": "Amendment 06: the S4/S5 gate checks and their positive controls supplied, rater cost added to the study-wide caps; NO-GO pending rulings",
+  "date": "2026-12-14",
+  "writtenAt": "2026-12-14T21:13:24Z",
+  "amends": {
+    "preregistration": "experiments/planted-fault-replay/preregistration.json",
+    "preregistrationSha256": "c338b0cae2b924c160db93ab0634b210c43c29e3a83fd108a67542bdd9a0c913",
+    "privatePlanVersion": "v9",
+    "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
+  },
+  "privateAmendmentSha256": "7db7c84553f410d341e84156e6566f013b312a392b295c051887094ff822d465",
+  "go": false,
+  "timing": "before any stage call",
+  "why": "A blind critic of amendment 05 found two gaps: the S4/S5 implementations and positive controls the plan requires before any run were missing, and rater calls were not counted against the caps. Both were supplied. The dry run on the frozen odin-rnd ref did not come out PASS on every check the plan expected to pass, so the gate needed a ruling.",
+  "changes": [
+    "S4/S5 implemented and dry-run; every named positive control FAILs as required.",
+    "Rater attempts counted against the study-wide caps."
+  ],
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. No amendment changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap. Two change the frozen completion rule: rulings R-M, R-N and R-O (amendment 12) and R-P and R-Q (amendment 13), made after stage outputs existed, stopped counting a quota refusal as a failed attempt, re-made the refused calls and rater batches and stopped a pass on a lasting refusal, so they changed which calls count. results.json postReviewAdditions.completionRuleSensitivity reports the outcome without them.",
+  "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
+  "corrections": {
+    "why": "A review of the edition first proposed for review in odin-rnd pull request #394 (head 4d654dcd) found statements the private records do not support and a definition left out. Each correction below states what that edition said; wording proposed and withdrawn during the review itself is not listed. Apart from these, only the sha256 pins moved: every amendment and the results name the plan record by its sha256, and the plan record changed.",
+    "entries": [
+      {
+        "date": "2026-12-17",
+        "field": "publicEdition",
+        "before": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+        "why": "Amendments 12 and 13 changed the frozen completion rule, so \"none changes\" was false for them."
+      }
+    ]
+  }
+}

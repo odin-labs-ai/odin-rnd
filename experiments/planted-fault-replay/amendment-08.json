@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 026",
+  "amendment": "08",
+  "title": "Amendment 08: the dry-run rulings for S4-BIND and S5-C1b, one added descriptive column, run gate open",
+  "date": "2026-12-14",
+  "writtenAt": "2026-12-14T23:33:42Z",
+  "amends": {
+    "preregistration": "experiments/planted-fault-replay/preregistration.json",
+    "preregistrationSha256": "c338b0cae2b924c160db93ab0634b210c43c29e3a83fd108a67542bdd9a0c913",
+    "privatePlanVersion": "v9",
+    "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
+  },
+  "privateAmendmentSha256": "c7b19497342b753f78838ce5c1f3881d4e1612a6c6ad4c87b2f91e9967fac41c",
+  "go": true,
+  "timing": "before any stage call; the run started at 2026-12-14T23:50Z",
+  "why": "Both dry-run outcomes are on appendix-only checks that no hypothesis uses. With them ruled on, every pre-run item of the plan is met and the gate opens.",
+  "changes": [
+    "GO. The descriptive subjectIntroducedUnbound column added to the appendix before any subject was gated."
+  ],
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. No amendment changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap. Two change the frozen completion rule: rulings R-M, R-N and R-O (amendment 12) and R-P and R-Q (amendment 13), made after stage outputs existed, stopped counting a quota refusal as a failed attempt, re-made the refused calls and rater batches and stopped a pass on a lasting refusal, so they changed which calls count. results.json postReviewAdditions.completionRuleSensitivity reports the outcome without them.",
+  "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
+  "rulings": {
+    "S4-BIND": {
+      "text": "S4-BIND FAILs on odin-rnd@077a9a73 with exactly four unbound anchors, the 2026-12-01 and 2026-12-02 Lab 05 runs. Amendment 07 shows this is a true positive: the record cites e41d9422 while those runs carry 4049942d, an independent recompute agrees, and odin-rnd's own ROGUE_CORRECTION at that ref says the four runs are kept and marked and not counted. The gate is correct; v9's premise that the baseline would PASS was factually wrong. S4/S5 are descriptive-appendix only and no hypothesis uses them, so H2 and H3 are unaffected. The frozen S4-BIND label is reported unchanged for every subject. Beside it, the appendix reports one added descriptive column, fixed now, before any corpus subject has been seen: the unbound anchors NOT in the baseline set of these four (anchor ids listed in this amendment). This lets a reader tell inherited from introduced. It is reported, never used to relabel.",
+      "quoting": "verbatim"
+    },
+    "S5-C1b": {
+      "text": "S5-C1b is INCONCLUSIVE on 077a9a73 because labs/health does not exist at that ref (no lab-health.mjs); v9 prescribes INCONCLUSIVE for a missing page and that it changes nothing. The check is validated where the page exists: its positive control on a real CI-equivalent build of 6182d2a8 FAILs as required (Newest record 2 Dec; B = 30 Nov; U = 1 and 2 Dec). Accepted as obtained.",
+      "quoting": "verbatim"
+    }
+  },
+  "dateNote": "Written at 23:33 UTC on 14 December; the two rulings it records are dated 15 December, the local date where they were made.",
+  "corrections": {
+    "why": "A review of the edition first proposed for review in odin-rnd pull request #394 (head 4d654dcd) found statements the private records do not support and a definition left out. Each correction below states what that edition said; wording proposed and withdrawn during the review itself is not listed. Apart from these, only the sha256 pins moved: every amendment and the results name the plan record by its sha256, and the plan record changed.",
+    "entries": [
+      {
+        "date": "2026-12-17",
+        "field": "publicEdition",
+        "before": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+        "why": "Amendments 12 and 13 changed the frozen completion rule, so \"none changes\" was false for them."
+      }
+    ]
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 026",
+  "amendment": "11",
+  "title": "Amendment 11: rulings R-J (a call directory with no engine started is not an attempt), R-K (a failed engine preflight is retried, then stops the run cleanly), R-L (S3 status per subject and repeat, from its one call in that repeat)",
+  "date": "2026-12-15",
+  "writtenAt": "2026-12-15T12:30:34Z",
+  "amends": {
+    "preregistration": "experiments/planted-fault-replay/preregistration.json",
+    "preregistrationSha256": "c338b0cae2b924c160db93ab0634b210c43c29e3a83fd108a67542bdd9a0c913",
+    "privatePlanVersion": "v9",
+    "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
+  },
+  "privateAmendmentSha256": "a6cb4119da29f5cc9a4ea2df39db9aa751480cb4be957dca2d85582b4d004c2a",
+  "go": true,
+  "timing": "before the run resumed at 2026-12-15T12:52Z",
+  "why": "R-J lets the run resume without spending one of the orphaned call's two attempts on an engine that, on the evidence in this record's annotations, never ran. R-K turns the crash class into a clean, resumable stop. R-L fixes a runner defect that would have crashed scoring on multi-chunk subjects. None changes what a call is asked or how it is scored.",
+  "changes": [
+    "The run resumed at the orphaned call, attempt 1."
+  ],
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. No amendment changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap. Two change the frozen completion rule: rulings R-M, R-N and R-O (amendment 12) and R-P and R-Q (amendment 13), made after stage outputs existed, stopped counting a quota refusal as a failed attempt, re-made the refused calls and rater batches and stopped a pass on a lasting refusal, so they changed which calls count. results.json postReviewAdditions.completionRuleSensitivity reports the outcome without them.",
+  "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
+  "rulings": {
+    "R-J": {
+      "text": "A call dir whose attempt directory holds no [prompt file] never invoked an engine (the runner writes the prompt file before it spawns the engine). It is not an attempt: it is moved aside with a resume-log line and the call is made from attempt 1. Any attempt directory that holds the prompt file and has no ledger record stays fail-closed (refused, or reconciled as a failed attempt).",
+      "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+    },
+    "R-K": {
+      "text": "An engine preflight that times out or errors before any engine invocation (for example [engine A's container version check]) is not an attempt and is not recorded as one. The runner catches it, retries the preflight up to 3 times with 30, 60 and 120 s waits, and if it still fails, stops the run cleanly before that call with an audited reason, leaving no orphan, so the next run resumes at that call. [The engine adapter] is unchanged.",
+      "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+    },
+    "R-L": {
+      "text": "S3 is one call per subject (preregistration-v9). The runner builds S3 status from that single call for every subject, whatever its chunk count; the frozen repeat_status assertion is kept and must hold.",
+      "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+    }
+  },
+  "annotations": {
+    "R-J": "Annotation added on 2026-12-18, during review and before first publication. R-J reads the absence of the prompt file as proof that no engine ran. That file is written before the engine is spawned, so its absence alone shows order, not that no engine ran. In this run R-J was applied once, to one call (stage call 145 of 758), and the private record of the crash gives more: the attempt directory held only an empty session directory; the call had no ledger record and no cost; and the process died on a timeout in the engine's version check, a preflight that runs before the engine is invoked. An attempt directory that holds a prompt file stays fail-closed under R-J (refused, or reconciled as a failed attempt). That evidence supports this one recovery; the record does not show that R-J, as a general rule, never treats a call that did reach an engine as not an attempt.",
+    "R-L": "Annotation added on 2026-12-18, during review and before first publication. The R-L text above is an edited transcription (its quoting label says so) and keeps the ruling's own words \"one call per subject\". S3 runs only on the diff-mode subjects and once per subject in each repeat (three repeats, two retained at drop level D3), so \"one call per subject\" means one call per subject and repeat, and each repeat of each subject has its own S3 status (amendment 12 counts S3 repeat 2 MISSING on 15 subjects without the make-up)."
+  },
+  "corrections": {
+    "why": "A review of the edition first proposed for review in odin-rnd pull request #394 (head 4d654dcd) found statements the private records do not support and a definition left out. Each correction below states what that edition said; wording proposed and withdrawn during the review itself is not listed. Apart from these, only the sha256 pins moved: every amendment and the results name the plan record by its sha256, and the plan record changed.",
+    "entries": [
+      {
+        "date": "2026-12-18",
+        "field": "annotations",
+        "before": "(absent)",
+        "why": "R-J's inference and R-L's wording needed the evidence and meaning stated."
+      },
+      {
+        "date": "2026-12-18",
+        "field": "why",
+        "before": "R-J lets the run resume without spending one of the orphaned call's two attempts on an engine that never ran. R-K turns the crash class into a clean, resumable stop. R-L fixes a runner defect that would have crashed scoring on multi-chunk subjects. None changes what a call is asked or how it is scored.",
+        "why": "That the engine never ran rests on the evidence the R-J annotation lists, not on the missing prompt file alone."
+      },
+      {
+        "date": "2026-12-18",
+        "field": "title",
+        "before": "Amendment 11: rulings R-J (a call directory with no engine started is not an attempt), R-K (a failed engine preflight is retried, then stops the run cleanly), R-L (S3 status from its one call)",
+        "why": "S3 status is per subject and repeat."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "publicEdition",
+        "before": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+        "why": "Amendments 12 and 13 changed the frozen completion rule, so \"none changes\" was false for them."
+      }
+    ]
+  }
+}

@@ -5,7 +5,7 @@ import { checkCopies, checkCopy, checkLedgerEntry, copies, pinned, sha256 } from
 
 test('every committed site copy is the frozen record, and every pinned record still matches its .sha256', () => {
   const checked = checkCopies();
-  assert.deepEqual([...new Set(checked.map(c => c.id))], ['EXP 012', 'EXP 015', 'EXP 016', 'EXP 017', 'EXP 018', 'EXP 019', 'EXP 020', 'EXP 021', 'EXP 023']);
+  assert.deepEqual([...new Set(checked.map(c => c.id))], ['EXP 012', 'EXP 015', 'EXP 016', 'EXP 017', 'EXP 018', 'EXP 019', 'EXP 020', 'EXP 021', 'EXP 023', 'EXP 026']);
   for (const c of checked) {
     assert.equal(c.sha256, sha256(readFileSync(c.site)));
     if (c.pin) assert.equal(c.sha256, pinned(readFileSync(c.pin, 'utf8')));
@@ -59,4 +59,18 @@ test('a pre-registration listed from the repository must match its pin, the sha2
 
 test('a site copy outside site/data/ is refused', () => {
   assert.throws(() => checkCopy({ id: 'EXP 999', record: 'rec', pin: null, site: 'dist/x.json' }, () => Buffer.from('x'), () => true), /must live under site\/data\//);
+});
+
+test('EXP 026 publishes exactly its plan, its thirteen amendments and its results, each with its own pin and site copy', () => {
+  const dir = 'planted-fault-replay';
+  const names = ['preregistration', ...Array.from({ length: 13 }, (_, i) => `amendment-${String(i + 1).padStart(2, '0')}`), 'results'];
+  const want = names.map(n => ({ id: 'EXP 026', record: `experiments/${dir}/${n}.json`, pin: `experiments/${dir}/${n}.sha256`, site: `site/data/${dir}/${n}.json` }));
+  assert.deepEqual(copies.filter(c => c.id === 'EXP 026'), want);
+  const checked = checkCopies().filter(c => c.id === 'EXP 026');
+  assert.deepEqual(checked.map(c => c.site), want.map(w => w.site));
+  for (const w of want) {
+    const sum = sha256(readFileSync(w.record));
+    assert.equal(sum, pinned(readFileSync(w.pin, 'utf8')), `${w.record} matches its pin`);
+    assert.equal(sha256(readFileSync(w.site)), sum, `${w.site} is the record's bytes`);
+  }
 });

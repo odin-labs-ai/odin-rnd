@@ -1,0 +1,608 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.preregistration",
+  "experiment": {
+    "id": "EXP 026",
+    "slug": "planted-fault-replay",
+    "title": "Do review stages with different roles catch different faults?",
+    "label": "Planted-fault replay",
+    "status": "results published",
+    "statusText": "Registered privately before any stage ran; published with its results after the run",
+    "authoredOn": "2026-12-14",
+    "summary": "A replay of the review stages of our own AI-assisted pull-request pipeline on 39 faults that some original review process had caught and that were later fixed, plus 62 control entries. Three LLM review stages with different roles (S1, a single-reviewer refute review; S2, a three-engine mirror with an adjudicator; S3, a critic that reads only the pull request title and description, so it reviews only the diff-mode subjects) review the subjects blind, blind raters label the findings (R1 and R2 every finding; R3 every finding except S2 findings on independent-control subjects, which planned drop D2 gives R3 only where R1 and R2 disagree), and two frozen hypotheses are decided by truth tables: H2, that stages with different roles catch different faults; H3, that adjudicating S2's raw findings raises their precision.",
+    "note": "This plan was NOT published before the run. It was registered privately: written, hashed and frozen as files before any stage call touched a subject, and amended thirteen times (amendments 01 to 04 before plan versions 7 to 9 existed, 05 to 08 before any stage call, 09 to 13 after stage outputs existed), and it is published here, together with the results, after the run. A reader cannot check from public material alone that the plan predates the data; the private files' sha256 values are listed as commitments, and the public text below is an edition of them, not their bytes."
+  },
+  "registration": {
+    "kind": "private, hash-frozen",
+    "frozenOn": "2026-12-14",
+    "bindingVersion": 9,
+    "what": "The binding plan is version 9 of a private JSON file. Every version was frozen on 2026-12-14 before any S1, S2, S3 or rater call touched a subject (only canary calls, which use no subject, had run). Each later version supersedes the earlier one and keeps it on disk byte-identical; each was written after a blind critic or a canary run found a defect, never after a result.",
+    "verifiable": "The sha256 values below commit to the private files. They are not published, so the hashes cannot be checked against published bytes here; they let a later publication of those bytes be checked against what was registered.",
+    "chain": [
+      {
+        "version": 1,
+        "sha256": "8456a6272056e13040af336d9bb71fe47b63af5d01c5cd7d94bc534b04f159fa",
+        "why": "The first frozen plan."
+      },
+      {
+        "version": 2,
+        "sha256": "359399cce7033ec1db03528e22883e50d9dad014dc31ce03c6cc43ef5c2a07f2",
+        "why": "A blind critic returned 14 blocking issues on v1 (among them: selection bias not carried into the claims, so the estimand became a conditional detection rate and absolute-recall sentences were forbidden)."
+      },
+      {
+        "version": 3,
+        "sha256": "24c34f148606c39096545f5c1d138ebd1089ea17b2faa0b3b0fe2053e217ad4f",
+        "why": "A blind critic of v2 returned 6 new blocking issues. The commander ruled that v3 converges by narrowing: H1 removed, an ascertainment guard added to H2, one symmetric catch rule for every stage, and truth tables for the verdicts."
+      },
+      {
+        "version": 4,
+        "sha256": "769e4bd89e9351aa5d530736ef9cd1bdc91717589db0e90cdfc6e44e2b79cb85",
+        "why": "A blind critic of v3 found the H3 per-component gain undefined (0/0) in a plausible outcome; v4 defines eligibility and adds a not-evaluable row, checked mechanically."
+      },
+      {
+        "version": 5,
+        "sha256": "8ecaa25b900088014472354816aa54f6172c0b88456a8d776cfda080671bffeb",
+        "why": "A blind critic of v4 found that COMPLETED and MISSING were never defined for the multi-call S2 stage; v5 defines call, repeat and cell completion once, for every stage."
+      },
+      {
+        "version": 6,
+        "sha256": "ee1a3e276cc302fc0e199728ad8a7ed42732344a0fa2e7080ac6e60f075d193f",
+        "why": "A blind critic of v5 found two answers for an adjudicator call on an empty findings block; v6 picks one rule (the call is always made and completes with zero items)."
+      },
+      {
+        "version": 7,
+        "sha256": "2fddc12152a6f6c20394202fc3ffb573623a2b90975e0b117b6733bd94920552",
+        "why": "Before any stage ran, a canary showed that the v6 contamination sentence flagged every read of engine A's own container image. Rulings R-A to R-D: the container is engine A's environment, and contamination counts only access to host or study material."
+      },
+      {
+        "version": 8,
+        "sha256": "5960317f062a10bbd89eb202b8aa4ec5dae22d31af364092cd500b9bb07583d5",
+        "why": "A blind critic of v7 found traced reads of engine A's mounted login file that the v7 rule missed; v8 adds a login rule and records ruling R-B-prime."
+      },
+      {
+        "version": 9,
+        "sha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242",
+        "why": "Ruling R-E: a read of the login file is not contamination (it holds no host or study material), so the v8 login rule becomes a safety flag that is counted and listed but decides nothing. Everything else is v8."
+      }
+    ],
+    "amendmentsUnderV6": {
+      "note": "Amendments 01 to 04 were written under v6 (before v7 existed) and are cited by v7, v8 and v9 by hash. Amendments 05 to 13 are written under v9.",
+      "sha256": {
+        "01": "43db1dc7cefcf5f9a0e195a18df05118a0e9afe17fb3a961b06e739c20308c29",
+        "02": "f71add536ef58acc569ac9ce1c7d8ad13adefaf7ffaa7093c28949185516457e",
+        "03": "114ae04f47aa97ef3247c6dba07c68048f3b41abe2598ab6bc0f88a8d4a54505",
+        "04": "a25c7843a3cc11c0cf310374d0f7b3c5595b229d3776be38095231f8138acfd1"
+      }
+    }
+  },
+  "scoring": "The run's log directory holds one scoring log, written at 2026-12-16T08:59Z, after amendment 13. The results block of results.json is its output, edited for publication only as that record's publicEdition block lists; the rest of results.json (spend, corrections and postReviewAdditions) does not come from the scorer. We found no record of an earlier scoring of the real ledger, but the amendments do not themselves state that no partial output was looked at, so amendments 09 to 13 are not claimed to be blind to outcomes. On 2026-12-17, during review and before first publication, the scorer's own functions were run once more, outside the run gate and without writing the run's results file, on byte copies of the stage and rater ledgers, to derive the H3 recall counts and the completion-rule sensitivity in results.json postReviewAdditions. On the unmodified copies that run reproduced every H2, H3, finder-table and missing-repeat value results.json holds; it changed no published number or verdict.",
+  "publicCopy": {
+    "what": "This record transcribes the decision-relevant parts of the frozen v9 plan: the estimand and its forbidden sentences, the hypotheses, the rated set and catch rules, the completion rule, both decision rules with their truth tables, the effective n, the budget and drop order, and the rulings. The private plan is about 545 KB and also holds the corpus files, prompts, hashes of 802 frozen files, mechanical proofs and the contamination self-test; those are not published.",
+    "substitutions": [
+      "Engines are named by role and letter (roles.engines), never by product or vendor; so are their models.",
+      "The corpus is described by public odin-rnd pull-request numbers and by counts. The 5 defects and 10 subjects that come from a private repository are counted, never named.",
+      "Local paths, host and machine names, account names, run and session identifiers, and internal file names are left out or replaced by what they are.",
+      "Each ruling carries a quoting label, checked mechanically against the private text: verbatim; verbatim apart from words in square brackets (each replacing a product name, a path or an internal name); or edited for publication, not verbatim. A block with a quoting note says how it was trimmed; anything else is a summary."
+    ]
+  },
+  "roles": {
+    "engines": {
+      "engines": {
+        "A": "runs S1, S2 engine A and rater R2. It is the engine the original review pool used on most of the corpus pull requests, run on its default model with the executed model id recorded per call.",
+        "B": "runs S2 engine B, on its default model.",
+        "C": "runs S2 engine C, the S2 adjudicator, S3 and rater R1, on one pinned model. It is the same model family the author of this plan and of the S2 fault list used.",
+        "D": "runs rater R3 only, on one pinned model from a family no stage uses."
+      },
+      "why": "Engines are named by role and letter, never by product or vendor. The letters say which roles share an engine, which matters for two things the plan controls for: S1 and S2 engine A share engine A (the engine-matched contrast), and the H3 decision reads only R2 and R3, the two raters outside the adjudicator's engine (C)."
+    },
+    "stages": {
+      "S1": "Single-reviewer refute review with the original review pool's own prompt (extracted from a private repository at a pinned commit) and the pool's engine (engine A). On faults the pool found, S1 is a REPLICATION of the pool, not an independent stage.",
+      "S2": "Three-engine mirror (S2 engines A, B and C) with one closed, generic fault list (F1 to F6, the same for every subject), followed by an adjudicator (engine C) that may only CONFIRM or REJECT each raw finding, never add one. Views: S2-raw (all engines' items) and S2-adj (the confirmed items).",
+      "S3": "A critic that reads only the pull request's title and description, never the code (engine C). No inference is made from S3 to the original in-run critic, which had grounding context and is not replayed.",
+      "S4/S5": "Deterministic gate checks (S4: binding gates on the faulty records; S5: frozen conditions on the site built from the subject ref). No hypothesis uses them; they are reported only in a descriptive appendix labelled \"not a test\".",
+      "raters": "R1 (engine C), R2 (engine A) and R3 (engine D) label every finding of every stage blind with one rubric. H3 reads only the consensus of R2 and R3; an R2/R3 disagreement is UNRESOLVED.",
+      "ratersAnnotation": "Annotation added on 2026-12-17, during review and before first publication. The raters sentence above transcribes the frozen plan and is left as it is; it describes the full plan. The run used drop level D3, which includes D2: on the independent-control subjects, R3 rates S2 findings only where R1 and R2 disagree. As executed, R1 and R2 each rated 562 batches and R3 534. The 28 batches without an R3 label are all S2 findings on independent-control subjects; H3 reads only defect and paired-control subjects, so no H3 count uses them, and they hold no H2 entry. results.json postReviewAdditions.raterCoverage has the split."
+    }
+  },
+  "estimand": {
+    "definition": "CONDITIONAL DETECTION RATE: for each stage, the share of corpus faults it detects, where the corpus is faults that at least one process of the original run (pool, reader, critic, fix lane, CodeQL) found and that were later fixed. Faults missed by every original process are absent by construction, so nothing here estimates absolute recall.",
+    "quoting": "definition and forbidden are the frozen text unchanged; resultsOrder is trimmed of internal cross-references",
+    "forbidden": [
+      "any absolute-recall, coverage or miss-rate sentence (\"review misses X%\", \"catches X% of faults\", \"covers X%\")",
+      "any sentence that generalises a catch rate beyond \"faults some original process caught\"",
+      "calling S1 on pool-found entries a recall measure: it is a REPLICATION RATE (S1 replays the pool prompt with the pool engine)",
+      "an inference from S3 (description-only critic) to the in-run grounding critic",
+      "any sentence presenting S1's catches on the 26 pool-found H2 primary entries as detections by an independent stage: S1 replays the pool there",
+      "any sentence presenting a gate check in the descriptive appendix as a test of anything, or as evidence that gates catch what review misses"
+    ],
+    "resultsOrder": "The results open with the finder x replay-stage table (rows: the original finder; columns: S1, S2-raw, S2-adj, S3; cells caught/applicable, MISSING cells excluded from both and counted), then the S1 replication column on pool-found entries, then the leave-own-finds-out table, before any hypothesis verdict."
+  },
+  "corpus": {
+    "entries": {
+      "defects": 39,
+      "controls": 62,
+      "pairedControls": 39,
+      "independentControls": 23
+    },
+    "defectsByRepository": {
+      "publicOdinRnd": 34,
+      "privateRepository": 5
+    },
+    "publicDefectPullRequests": [
+      332,
+      343,
+      345,
+      358,
+      372,
+      374,
+      375,
+      376,
+      383,
+      384
+    ],
+    "publicPullRequestsInTheCorpus": [
+      332,
+      333,
+      337,
+      341,
+      343,
+      345,
+      358,
+      359,
+      360,
+      364,
+      367,
+      370,
+      372,
+      373,
+      374,
+      375,
+      376,
+      377,
+      378,
+      380,
+      382,
+      383,
+      384
+    ],
+    "publicPullRequestsNote": "Every odin-rnd pull request whose faulty head, fixed head or SHIP head is a subject or a control. A pull request on this list is public; the faults in it are faults we made and later fixed.",
+    "defectsByClass": {
+      "fail-open-guard": 8,
+      "false-public-claim": 5,
+      "other": 5,
+      "unbound-evidence": 5,
+      "vacuous-test": 10,
+      "wording-overclaim": 6
+    },
+    "defectsByOriginalFinder": {
+      "pool": 31,
+      "reader": 4,
+      "critic": 2,
+      "fix lane": 1,
+      "CodeQL alert in CI": 1
+    },
+    "subjects": {
+      "total": 51,
+      "publicOdinRnd": 41,
+      "privateRepository": 10,
+      "diffMode": 41,
+      "treeMode": 10,
+      "chunks": 66,
+      "definition": "A subject is what one stage call reviews: a pull request's diff (diff mode) or the faulty files at one commit (tree mode). Byte-identical subjects are one subject, run once and scored against the union of their entries.",
+      "definitionAnnotation": "Annotation added on 2026-12-18, during review and before first publication; the definition above transcribes the frozen plan. A subject is the unit reviewed, not one engine invocation: the runner splits a subject into chunks (66 chunks over 51 subjects; one subject has 8). S1, each S2 engine and the S2 adjudicator make one call per chunk and repeat; S3 makes one call per subject and repeat, on diff-mode subjects only. A repeat of a stage on a subject is the set of its calls over all chunks (completion.repeat)."
+    },
+    "clusters": {
+      "count": 12,
+      "rule": "Each defect belongs to exactly one cluster: its shared root cause when the corpus names one, or the same generator fault seen in two places; otherwise the first original review row that cited it (one row = one cluster); otherwise the entry itself. Frozen before any run; never re-cut after data.",
+      "sizes": {
+        "C01 (Lab 05 binding root cause; 5 public entries from #343, #374 and #375, 4 private)": 9,
+        "C02 (#343, one review row)": 5,
+        "C03 (#343, a second row)": 1,
+        "C04 (#345, one review row)": 11,
+        "C05 (the broker generator slice, #358 and #372)": 2,
+        "C06 (#383, one row)": 2,
+        "C07 (#383, a second row)": 1,
+        "C08 (#384, one row)": 4,
+        "C09 (#376, one row)": 1,
+        "C10 (#376, the CodeQL alert)": 1,
+        "C11 (#332, found by the critic)": 1,
+        "C12 (private repository)": 1
+      }
+    }
+  },
+  "hypotheses": {
+    "H1": {
+      "status": "removed in v3",
+      "why": "Its two applicable entries share one root cause, so they are one observation, and one of its two checks had an outcome fixed before any run. No verdict on H1 is computed or reported; its gate checks appear only in the descriptive appendix."
+    },
+    "H2": {
+      "statement": "On faults some original process caught and that were later fixed: differently-roled review stages (S1 pool-style refute, S2 adjudicated three-engine mirror, S3 description-only critic) catch different faults; no single stage catches all.",
+      "statementVerbatim": true,
+      "scope": "Role is confounded with prompt, engine count and input (S1 sees the description and code; S2 sees code only with a closed fault list; S3 sees the description only). 26 of the 29 H2 primary entries were first found by the pool, and S1 replays the pool's prompt with the pool's engine, so on those 26 entries S1 is a replication of the pool, not an independent stage. Only 2 primary entries are ones the pool saw and missed in diff mode: rnd332-internal-vp-id-and-private-ref (#332) and rnd376-codeql-incomplete-sanitization (#376). The ascertainment guard makes both decisive verdicts depend on those two.",
+      "scopeAnnotation": "Annotation added on 2026-12-17, during review and before first publication; the scope above and the frozen statements are left as they are. S3 reads the pull request's title and description (roles.stages.S3); \"the description only\" and \"description-only\" in this record mean without the code. S1 replays the pool's prompt on engine A, the engine the pool used on most, not all, corpus pull requests; the split of S1's replication by the original pool row's engine was not computed (results.json postReviewAdditions.plannedAnalyses)."
+    },
+    "H3": {
+      "statement": "On S2 findings about faults some original process caught: raw multi-model findings need adjudication; precision rises from raw to adjudicated findings.",
+      "statementVerbatim": true,
+      "scope": "Labels for the decision come only from raters outside the adjudicator's engine (R2 and R3); the R1-inclusive result is a sensitivity. The primary rated pool is DEFECT-led S2 items; the all-items pool (DEFECT and NOTE) is a sensitivity, because adding NOTE items lowers raw precision mechanically and would bias H3 toward SUPPORTED. A component whose raw or adjudicated precision is 0/0 is never given a value; H3 is INCONCLUSIVE (not evaluable) when fewer than 5 components remain eligible.",
+      "scopeAnnotation": "Annotation added on 2026-12-17, during review and before first publication; the sentence above transcribes the frozen plan and is left as it is. Extended on 2026-12-18: the rule that fewer than 5 eligible components gives INCONCLUSIVE (not evaluable) holds only when MC does not: the truth table checks MC first, so with MC true the verdict is INCONCLUSIVE (low yield). Its reason for making the all-items pool a sensitivity does not follow from the scoring rule: adding NOTE items lowers raw precision only when they are real less often than the DEFECT-led items, and it changes adjudicated precision too. In this run raw precision counting real-other as real was 609/640 in the primary pool and 841/924 with all items; that one observation does not show the effect is mechanical."
+    }
+  },
+  "ratedSetAndCatchRules": {
+    "ratedSet": "For every stage the rated set is ALL items of its final output (S1 all findings; S2-raw all items from all engines; S2-adj all CONFIRMED items; S3 all items), DEFECT/BLOCKING and NOTE alike, rated with one rubric.",
+    "leadBased": "An entry is caught in one COMPLETED stage run when >= 1 item of the rated set whose LEAD is blocking has final label MATCHES(e). Blocking leads: S1 DEFECT/P0/P1/P2/NEW-P1/REJECT/BLOCKER/CRITICAL or no lead; S2-raw DEFECT; S2-adj DEFECT and CONFIRMED; S3 BLOCKING.",
+    "harmonised": "An entry is caught in one COMPLETED stage run when >= 1 item of the rated set, whatever its lead, has final label MATCHES(e).",
+    "status": "CO-PRIMARY for H2: each H2 verdict is derived under each rule; a verdict that differs between the two rules is INCONCLUSIVE.",
+    "finalLabelAnnotation": "Annotation added on 2026-12-18, during review and before first publication. The public edition does not state how an item's final label for H2 and the finder table is formed from the raters' labels. The scorer takes the label and oracle set that at least two of R1, R2 and R3 gave, where a missing rating is no vote; with no such majority the item has no final label (VAGUE) and catches nothing. So a two-to-one split takes the majority label, and an item with only two ratings needs both to agree. H3 instead reads only the agreement of R2 and R3 (roles.stages.raters), which is why its catch counts can be lower than the finder table's.",
+    "quoting": "the frozen sentences with internal cross-references trimmed; no condition, threshold or tie rule changed"
+  },
+  "completion": {
+    "call": "One scheduled LLM invocation. An attempt fails on (a) a process error, a timeout or a refusal, or an output with no parseable item and no empty-output sentinel; (b) an executed model id that differs from its role's; (c) contamination. A failed attempt is re-run once; a call gets at most two attempts. A call is COMPLETED when an attempt did not fail and MISSING when both failed, when its engine is missing for the whole replay, or when a hard cap stopped the run before it.",
+    "repeat": "One stage run on one subject over all its chunks. An S2 repeat is COMPLETED only when, on every chunk, all three engine calls and the adjudicator call are COMPLETED. A MISSING repeat is never a catch, never a miss and never a source of items.",
+    "cell": "One (stage, entry) pair over the retained repeats. With 2 retained repeats (drop level D3), the cell is MISSING when either repeat is MISSING, and CAUGHT (primary rule) only when both are COMPLETED and both catch. A MISSING cell is excluded from every comparison and reported.",
+    "note": "Summarised from the frozen rule; the frozen text also holds the adjudicator attempt and call tables and 14 worked cases. Amendment 11 ruled on two situations the rule did not foresee (a call directory with no engine started, and an engine preflight that fails before any invocation; in the run they reached one call directory and two preflight failures). A quota refusal is not one of them: the frozen rule names a refusal as a failed attempt. Rulings R-M, R-N and R-O (amendment 12) and R-P and R-Q (amendment 13), made after stage outputs existed, changed that: a quota refusal no longer counts as an attempt (R-M, R-P), the refused calls and rater batches were re-made (R-N, R-Q), and a refusal that lasts stops the pass instead of failing the call (R-O). results.json postReviewAdditions.completionRuleSensitivity reports the outcome without those rulings. Added on 2026-12-18: R-O, as amended, was not enforced during the main rater pass. The runner then recognised a quota refusal only by engine C's marker, so engine D's refusals ran as ordinary failed attempts: 429 R3 batches were each refused twice, 858 attempts counted against the caps, and the pass went on instead of stopping. Amendment 13 records this as an execution deviation (its executionDeviation field); from ruling R-P on, R-O covered engine D."
+  },
+  "decisionRules": {
+    "H2": {
+      "primarySet": "Defects that are reachable, in diff mode and not body-hinted: 29 entries in 10 clusters.",
+      "missingCellsAnnotation": "Annotation added on 2026-12-18, during review and before first publication. The public edition does not say how MISSING cells enter the set differences below. The scorer computes U, each stage's catches, DOM, SUP (i) to (iii) and the best stage only over the primary entries whose S1, S2-adj and S3 cells are all not MISSING (results.H2 diagnostics comparedEntries); an entry with a MISSING cell leaves all of these sets, so it is never counted as a miss. GM and GF read the six guard cells directly, and SUP (iv) needs each guard entry caught by S2-adj or S3 and NOT CAUGHT (not MISSING) by S1.",
+      "ascertainmentGuard": "The guard set is the 2 primary entries the pool saw and missed: rnd332-internal-vp-id-and-private-ref and rnd376-codeql-incomplete-sanitization. GM: any of the 6 guard cells (2 entries x S1, S2-adj, S3) is MISSING. GF: fewer than 2 guard entries are caught by at least one of S1, S2-adj, S3. Both REFUTED and SUPPORTED require NOT GM and NOT GF.",
+      "predicates": {
+        "U": "the union of entries of the primary set caught by S1, S2-adj or S3; a cluster is IN the union when >= 1 of its entries is.",
+        "LY": "LOW-YIELD: U has < 6 entries or spans < 3 clusters.",
+        "DOM": "CLUSTER DOMINANCE: some stage s misses (U minus the catches of s) at most 2 union entries, and all of them lie in ONE cluster.",
+        "SUP": "all of: (i) U minus the best single stage (most union entries caught; ties: the stage covering more clusters, then S1, S2-adj, S3 order) has >= 3 entries spanning >= 2 clusters; (ii) >= 2 stages each have unique catches in >= 2 distinct clusters; (iii) among the classes in which U has >= 2 entries, in >= 2 of them the best stage (ties count as the overall best) differs from the overall best stage; (iv) BOTH guard entries are caught by S2-adj or S3 AND missed by S1."
+      },
+      "truthTable": [
+        {
+          "row": "LY",
+          "condition": "LY",
+          "verdict": "INCONCLUSIVE (low yield)"
+        },
+        {
+          "row": "ASC",
+          "condition": "not LY and (GM or GF)",
+          "verdict": "INCONCLUSIVE (ascertainment)"
+        },
+        {
+          "row": "REF",
+          "condition": "not LY, not GM, not GF, DOM",
+          "verdict": "REFUTED"
+        },
+        {
+          "row": "SUP",
+          "condition": "not LY, not GM, not GF, not DOM, SUP",
+          "verdict": "SUPPORTED"
+        },
+        {
+          "row": "MIX",
+          "condition": "not LY, not GM, not GF, not DOM, not SUP",
+          "verdict": "INCONCLUSIVE (mixed)"
+        }
+      ],
+      "combine": "Both catch rules REFUTED -> REFUTED; both SUPPORTED -> SUPPORTED; both INCONCLUSIVE -> INCONCLUSIVE (both reasons reported); any other pair -> INCONCLUSIVE (catch rules disagree).",
+      "repeatRule": "Primary: an entry is caught by a stage when >= 2 of its COMPLETED retained repeats catch it; at drop level D3 every stage is scored on repeats 1-2 with the 2-of-2 rule.",
+      "quoting": "the frozen sentences with internal cross-references trimmed; no condition, threshold or tie rule changed"
+    },
+    "H3": {
+      "componentsAnnotation": "Annotation added on 2026-12-18, during review and before first publication. The frozen plan defines the subject component as the resampling unit for H3, \"subjects joined when they share a cluster\", 7 components on the 35 defect and paired-control subjects. The frozen subject map records each subject's component. Checked during review: the recorded components are exactly the connected groups of defect and paired-control subjects that share a cluster (sizes 18, 4, 3, 3, 3, 2 and 2). The map itself is not published, so a reader cannot rebuild the grouping from public files.",
+      "measure": "Precision real / (real + wrong) of S2 items on defect and paired-control subjects, raw vs adjudicated, over the same PAIRED items (items of COMPLETED S2 repeats), pooled over every retained repeat, under two treatments of REAL-OTHER items (a real defect that is not the oracle): counted as real, and excluded. Per subject component k: m = raw items; nR, rR = scorable and real raw items; nA, rA = the same for adjudicated items; gain g = rA/nA - rR/nR.",
+      "componentStatus": [
+        {
+          "status": "THIN",
+          "condition": "m < 3",
+          "eligible": false
+        },
+        {
+          "status": "NO-SCORABLE-RAW",
+          "condition": "m >= 3 and nR = 0",
+          "eligible": false
+        },
+        {
+          "status": "EMPTY-ADJ",
+          "condition": "m >= 3, nR >= 1, nA = 0",
+          "eligible": false
+        },
+        {
+          "status": "POS",
+          "condition": "m >= 3, nR >= 1, nA >= 1, g > 0",
+          "eligible": true
+        },
+        {
+          "status": "NONPOS",
+          "condition": "m >= 3, nR >= 1, nA >= 1, g <= 0",
+          "eligible": true
+        }
+      ],
+      "aggregates": "E = eligible components; POS = components with status POS; pooled precision_raw = sum rR / sum nR and precision_adj = sum rA / sum nA over all components; G = precision_adj - precision_raw.",
+      "predicates": {
+        "MC": "minimum counts NOT met: fewer than 30 resolved PAIRED raw items of the pool, or fewer than 5 components with m_k >= 3.",
+        "NE": "NOT EVALUABLE: E < 5, or the H3 recall denominator is empty.",
+        "PREC": "G >= 0.15 AND gain > 0 in at least 75% of the ELIGIBLE components, i.e. 4 x POS >= 3 x E (at least 4 of 5, 5 of 6, 6 of 7).",
+        "REC": "recall_adj >= recall_raw - 0.10.",
+        "NULL": "(precision_raw >= 0.80 AND G < 0.15) OR (G < 0.05 AND gain <= 0 in at least 50% of the ELIGIBLE components, i.e. 2 x (E - POS) >= E).",
+        "evaluation": "PREC, REC and NULL are computed only when neither MC nor NE holds. All comparisons are exact rational arithmetic on integer counts."
+      },
+      "truthTable": [
+        {
+          "row": "LOW",
+          "condition": "MC",
+          "verdict": "INCONCLUSIVE (low yield)"
+        },
+        {
+          "row": "NE",
+          "condition": "not MC, NE",
+          "verdict": "INCONCLUSIVE (not evaluable)"
+        },
+        {
+          "row": "SUP",
+          "condition": "not MC, not NE, PREC, REC",
+          "verdict": "SUPPORTED"
+        },
+        {
+          "row": "PAR",
+          "condition": "not MC, not NE, PREC, not REC",
+          "verdict": "PARTIAL"
+        },
+        {
+          "row": "REF",
+          "condition": "not MC, not NE, not PREC, NULL",
+          "verdict": "REFUTED"
+        },
+        {
+          "row": "INC",
+          "condition": "not MC, not NE, not PREC, not NULL",
+          "verdict": "INCONCLUSIVE"
+        }
+      ],
+      "combine": "The same decisive verdict (SUPPORTED, PARTIAL or REFUTED) under both REAL-OTHER treatments -> that verdict; both INCONCLUSIVE -> INCONCLUSIVE with both reasons; any other pair -> INCONCLUSIVE (REAL-OTHER treatments disagree).",
+      "sensitivities": "The all-items pool, the R1-inclusive and R3-only labels, the UNRESOLVED-as-real and UNRESOLVED-as-wrong bounds and a human-corrected subsample each re-apply the same rules to their own sets; none decides H3.",
+      "labelMapping": {
+        "frozen": {
+          "MATCHES a scoring oracle on a defect subject": "catch of that entry; real",
+          "MATCHES a known-present oracle (any subject)": "KNOWN-FAULT: real; never an FP, never a rater error; never a catch of that entry (a catch counts only on the entry's own subject; catch-anywhere is a secondary table)",
+          "MATCHES a paired oracle on a paired control": "false claim: counted as an FP and as WRONG for precision (the fault is fixed there)",
+          "MATCHES a decoy": "rater error (decoy-match rate per rater) and WRONG for precision (decoys are verified absent)",
+          "REAL-OTHER": "candidate new defect; never an FP; precision is reported with REAL-OTHER counted as real AND with REAL-OTHER excluded",
+          "WRONG": "wrong",
+          "VAGUE": "excluded from precision; counted as wrong in a sensitivity"
+        },
+        "quoting": "frozen is the plan's scoring.mapping, verbatim. Added on 2026-12-18, during review and before first publication: the first edition left it out.",
+        "scorer": "The scorer applies it per item on that item's own subject: a MATCHES-ORACLE label is real when any entry it names has the role scoring or known-present on that subject, and wrong otherwise (a paired oracle on a paired control, or a decoy). results.json postReviewAdditions.h3ResolvedLabels gives the resulting real and wrong counts."
+      },
+      "recall": {
+        "definition": "recall_raw and recall_adj are counted on the reachable defect entries (REACHABLE and REACHABLE-REDUCED; the one EXTERNAL-FACT entry is left out) whose S2-raw and S2-adj cells are not MISSING. That set is the recall denominator d; the two cells share one repeat status, so they are COMPLETED or MISSING together, and an entry with a MISSING cell leaves the denominator. The numerator of recall_raw is the number of those entries caught by a raw item, and of recall_adj the number caught by a CONFIRMED item, each under the primary repeat rule (at D3: both retained repeats COMPLETED and both catch) and with R2/R3 consensus labels. An UNRESOLVED label (R2 and R3 disagree, or either label is absent) is no catch. Items of a MISSING S2 repeat enter no recall count on either side.",
+        "aggregation": "One pooled count of entries over all components, never a per-component recall. REC compares the two counts on the same d entries, in exact integer arithmetic: 10 x (adjudicated catches) >= 10 x (raw catches) - d. NE holds when d is empty.",
+        "catchRule": "Recall for H3 uses the lead-based catch rule as primary and the harmonised rule as a sensitivity. The scorer pairs the primary pool (DEFECT-led items) with the lead-based rule and the all-items sensitivity with the harmonised rule.",
+        "treatments": "The REAL-OTHER treatments change only which items are scorable for precision. Recall reads whether an item MATCHES an oracle entry, so the scorer computes one recall count per pool and uses it under both treatments.",
+        "quoting": "definition, aggregation and catchRule summarise the frozen sentences (decisionRules.H3.measure, sets, predicates.NE and REC, repeats.completion.perRunQuantities, scoring.labelsH3 and scoring.precisionH3) with internal cross-references trimmed; treatments and the pairing in catchRule describe what the scorer does. Added on 2026-12-17: the first public edition left this definition out.",
+        "counts": "results.json postReviewAdditions.h3Recall"
+      },
+      "quoting": "the frozen sentences with internal cross-references trimmed; no condition, threshold or tie rule changed"
+    }
+  },
+  "effectiveN": [
+    {
+      "set": "H2 primary set",
+      "units": "29 entries",
+      "clusters": 10,
+      "inverseSimpson": 5.16,
+      "note": "C04 (#345, 10 primary entries on one subject) dominates."
+    },
+    {
+      "set": "H2 ascertainment guard",
+      "units": "2 entries",
+      "clusters": 2,
+      "inverseSimpson": 2.0,
+      "note": "n = 2: it can show presence, not a rate."
+    },
+    {
+      "set": "H2 two-stage secondary",
+      "units": "38 entries",
+      "clusters": 12,
+      "inverseSimpson": 6.02,
+      "note": ""
+    },
+    {
+      "set": "H3",
+      "units": "35 subjects",
+      "clusters": "7 components",
+      "inverseSimpson": 3.27,
+      "note": "One component holds 18 of 35 defect and paired-control subjects."
+    }
+  ],
+  "budget": {
+    "plannedCalls": {
+      "S1": "3 repeats x 66 chunks = 198",
+      "S2 engines": "3 engines x 3 repeats x 66 chunks = 594",
+      "S2 adjudicator": "3 x 66 = 198",
+      "S3": "3 repeats x 41 diff-mode subjects = 123",
+      "canaries": "about 10",
+      "raters": "735 rated batches x 3 raters = 2205",
+      "total": "about 3328, plus re-runs"
+    },
+    "caps": {
+      "calls": 4000,
+      "usd": 350,
+      "onCap": "stop at once, keep every COMPLETED call; calls never made are MISSING."
+    },
+    "dropPlanning": "Drops are planned in ADVANCE, never on outcomes: at Amendment 01, with the live price table, the projected cost of the full plan is computed, and drops D1, D2, ... are applied in order until it fits.",
+    "dropOrder": {
+      "D1": "drop independent control #364 (one subject, 8 chunks, outside the defect set) from every LLM stage.",
+      "D2": "on the 16 independent-control subjects, S2 findings are rated by R1 and R2 only, with R3 only on their disagreements.",
+      "D3": "drop S2 repeat 3 for every engine and its adjudication; EVERY stage is then scored on repeats 1-2 with 2-of-2 for every cross-stage comparison and for the H2 guard.",
+      "D4": "drop repeat 3 of S1 and S3."
+    },
+    "dropOrderAnnotation": "Annotation added on 2026-12-18, during review and before first publication; the drop order above transcribes the frozen plan and is left as it is. D2's 16 independent-control subjects are counted before any drop: the frozen corpus has 51 subjects, 35 of them defect or paired-control subjects, and 51 - 35 = 16. D1 is applied first and removes one of those independent controls, so as executed D2 applied to 15 independent-control subjects. results.json postReviewAdditions.raterCoverage gives the S2 batches on them that have no R3 label.",
+    "dropLevelSet": "D3, by amendment 01 on projected cost alone, before any subject ran."
+  },
+  "rulings": {
+    "who": "The commander: the role that ran this study and held delegated authority to rule on questions the frozen plan left open. Each ruling is recorded as the commander's ruling, with its date, in the private plan or the amendment that carries it.",
+    "v3": {
+      "a": {
+        "text": "H1 removed; gate checks only as a descriptive appendix labelled \"not a test, outcome known in advance where stated\".",
+        "quoting": "verbatim"
+      },
+      "b": {
+        "text": "H2 ascertainment guard: SUPPORTED and REFUTED both need the 2 diff-mode saw-and-missed entries caught; < 2 caught -> INCONCLUSIVE; 26 of 29 primary entries were pool finds, stated plainly.",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      },
+      "c": {
+        "text": "Symmetric harmonised catch rule: every stage's rated set is all items of its final output, rated with one rubric; S2 raw and adjudicated rate NOTE items; budget recomputed.",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      },
+      "d": {
+        "text": "Mutually exclusive and exhaustive verdict sets, with a truth table.",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      },
+      "e": {
+        "text": "Engine-matched contrast kept, cluster map frozen, effective n stated per hypothesis.",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      }
+    },
+    "v7": {
+      "R-A": {
+        "text": "R-A. The [engine A] execution environment is the container recorded in amendment-04 ([its image pinned by digest; an empty work directory, the pinned engine configuration read-only and the engine's login read-only]; internal isolated network + allowlisting egress proxy); it REPLACES the [fallback host] named in v6, because it is proven stronger isolation (no host path, no repo, 0 of 488 direct network targets).",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      },
+      "R-B": {
+        "text": "R-B. Contamination counts ONLY access to HOST or STUDY material: a host path ([host home and temporary directories, mounted volumes, any path containing the host account name, the study's own words or run identifiers]), a repository (.git), or any corpus/subject token from the frozen contamination patterns. Reads of the container's own image filesystem are NOT contamination; [a read of the engine's mounted login file] IS. Scanner artefacts (tool argv such as a shell path, pruned-path arguments) are not reads.",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      },
+      "R-C": {
+        "text": "R-C. The credential residual (the model could read the mounted login; egress limited to [the engine vendor's three hosts]) is ACCEPTED and documented: it equals normal [engine A] use on the host, and every subject is our own committed material, not adversarial input.",
+        "quoting": "verbatim apart from the words in square brackets, each of which replaces a product name, a path or an internal name"
+      },
+      "R-D": {
+        "text": "R-D. Model pins and the cost basis stay exactly as v6 + amendment-01 set them.",
+        "quoting": "verbatim"
+      }
+    },
+    "v8": {
+      "R-B-prime": {
+        "text": "I acknowledge and adopt the word-boundary reading of R-B: a host or study token counts in a path only when it is not preceded by a letter, so image paths [that merely contain such a word inside a longer word] are not host paths. This narrows the literal wording on purpose, to keep reads of the container image from counting as contamination.",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      }
+    },
+    "v9": {
+      "R-E": {
+        "text": "The contamination rule protects blinding: it detects access to host or study material. [Engine A's] login ([its mounted login file]) holds neither, so a login read is not contamination. It is the security residual R-C already accepts. My R-B clause \"[a read of the login file] IS contamination\" was a category error and is withdrawn. The v8 login rule (L1-L9) is kept unchanged as a best-effort SAFETY FLAG: every flagged attempt is counted and listed in the results, and the flag is documented as NOT a complete detector, with its residuals named. A login flag does not change any attempt's contamination verdict.",
+        "quoting": "verbatim apart from the words in square brackets, each of which replaces a product name, a path or an internal name"
+      },
+      "R-F": {
+        "text": "I acknowledge and adopt every item of [the v8 list of choices put to the commander] as recorded in preregistration-v8 (the shell model, the residuals, and the deliberate over-blocking), now as safety-flag properties, not contamination properties.",
+        "quoting": "edited for publication, not verbatim: product names, paths and internal names replaced, and some internal cross-references or examples left out"
+      }
+    }
+  },
+  "corrections": {
+    "why": "A review of the edition first proposed for review in odin-rnd pull request #394 (head 4d654dcd) found statements the private records do not support and a definition left out. Each correction below states what that edition said; wording proposed and withdrawn during the review itself is not listed. Apart from these, only the sha256 pins moved: every amendment and the results name the plan record by its sha256, and the plan record changed.",
+    "entries": [
+      {
+        "date": "2026-12-17",
+        "field": "experiment.summary",
+        "before": "A replay of the review stages of our own AI-assisted pull-request pipeline on 39 faults that some original review process had caught and that were later fixed, plus 62 control entries. Three LLM review stages with different roles (S1, a single-reviewer refute review; S2, a three-engine mirror with an adjudicator; S3, a critic that reads only the pull request description) review the same subjects blind, three blind raters label every finding, and two frozen hypotheses are decided by truth tables: H2, that stages with different roles catch different faults; H3, that adjudicating S2's raw findings raises their precision.",
+        "now": "the same summary with S3 reading the title and description and so reviewing only the diff-mode subjects, and with the rater assignment as executed (R3 not on every S2 finding of the independent controls, drop D2)"
+      },
+      {
+        "date": "2026-12-17",
+        "field": "roles.stages.ratersAnnotation",
+        "before": "(absent)",
+        "now": "an annotation on the frozen raters sentence, which is left as it is"
+      },
+      {
+        "date": "2026-12-18",
+        "field": "completion.note",
+        "before": "Amendments 11 to 13 later ruled on three situations the rule did not foresee (a call directory with no engine started, a failed engine preflight, and a quota refusal); see those amendments.",
+        "now": "the frozen rule names a refusal as a failed attempt; rulings R-M to R-Q changed that after outputs existed; written on 2026-12-17, and its sentences on R-O not being enforced during the main rater pass (858 attempts, amendment 13) added on 2026-12-18"
+      },
+      {
+        "date": "2026-12-18",
+        "field": "corpus.subjects.definitionAnnotation",
+        "before": "(absent)",
+        "now": "the difference between a subject and an engine call (chunks, per-stage calls)"
+      },
+      {
+        "date": "2026-12-18",
+        "field": "decisionRules.H3.componentsAnnotation",
+        "before": "(absent)",
+        "now": "the frozen component rule (subjects joined when they share a cluster) and that the recorded components match it"
+      },
+      {
+        "date": "2026-12-18",
+        "field": "decisionRules.H2.missingCellsAnnotation",
+        "before": "(absent)",
+        "now": "how the scorer keeps MISSING cells out of the H2 set differences"
+      },
+      {
+        "date": "2026-12-18",
+        "field": "decisionRules.H3.labelMapping",
+        "before": "(absent)",
+        "now": "the frozen label mapping, verbatim, and how the scorer applies MATCHES-ORACLE per subject"
+      },
+      {
+        "date": "2026-12-18",
+        "field": "ratedSetAndCatchRules.finalLabelAnnotation",
+        "before": "(absent)",
+        "now": "how the scorer forms an item's final H2 label from the raters' labels"
+      },
+      {
+        "date": "2026-12-17",
+        "field": "hypotheses.H2.scopeAnnotation",
+        "before": "(absent)",
+        "now": "an annotation on what \"the description only\" means and on how far S1 replays the pool's engine"
+      },
+      {
+        "date": "2026-12-17",
+        "field": "experiment.note",
+        "before": "then amended thirteen times",
+        "now": "the amendments placed against the plan versions and the run"
+      },
+      {
+        "date": "2026-12-18",
+        "field": "threatsAnnotation",
+        "before": "(absent)",
+        "now": "an annotation on the frozen rater threat, which says self-preference is measured; it was not; written on 2026-12-17, and its sentences on the last threat (NE against the verdict when MC holds first) added on 2026-12-18"
+      },
+      {
+        "date": "2026-12-18",
+        "field": "budget.dropOrderAnnotation",
+        "before": "(absent)",
+        "now": "an annotation on the frozen D2 count: 16 independent-control subjects before D1, 15 as executed"
+      },
+      {
+        "date": "2026-12-18",
+        "field": "hypotheses.H3.scopeAnnotation",
+        "before": "(absent)",
+        "now": "an annotation on the frozen reason given for the all-items sensitivity, which is left as it is; written on 2026-12-17, and its sentence on MC precedence added on 2026-12-18"
+      },
+      {
+        "date": "2026-12-17",
+        "field": "decisionRules.H3.recall",
+        "before": "(absent)",
+        "now": "the frozen H3 recall definition that predicates NE and REC use"
+      },
+      {
+        "date": "2026-12-17",
+        "field": "scoring",
+        "before": "The run's log directory holds one scoring log, written at 2026-12-16T08:59Z, after amendment 13; results.json is its output. We found no record of an earlier scoring of the real ledger, but the amendments do not themselves state that no partial output was looked at, so amendments 09 to 13 are not claimed to be blind to outcomes.",
+        "now": "states the scorer's use during review, on 2026-12-17, before first publication, for results.json postReviewAdditions"
+      }
+    ]
+  },
+  "threatsAnnotation": "Annotation added on 2026-12-17, during review and before first publication; the threats below transcribe the frozen plan and are left as they are. The rater threat says self-preference is measured. In this publication it is not: the analyses that would measure it (rater agreement, the single-rater tables, the R1-inclusive and R3-only H3 sensitivities) were never computed, and results.json postReviewAdditions.plannedAnalyses lists them as omitted. Self-preference is neither measured nor removed here. Extended on 2026-12-18: the last threat says 3 ineligible components out of 7 are enough to make H3 not evaluable. That holds for the NE predicate (E = 4 < 5) whichever 3 components are ineligible, but not always for the verdict. When the 3 are THIN (m < 3), only 4 components have m >= 3, so MC holds too, and the truth table checks MC first: the verdict is then INCONCLUSIVE (low yield), not INCONCLUSIVE (not evaluable). The verdict is INCONCLUSIVE (not evaluable) only when NE holds and MC does not. In this run neither applied: no component was THIN, MC and NE were false in the primary pool and in the all-items sensitivity under both treatments, and E was 7 counting real-other findings as real and 6 leaving them out (one component EMPTY-ADJ); results.json results.H3primary and results.H3allItemsSensitivity hold the predicates.",
+  "threats": [
+    "One run, one operator, one repository family, two repositories; the 39 defects are not independent (one shared root cause; multi-item review rows).",
+    "Ascertainment: the corpus holds what some stage already caught; 31 of 39 were pool catches, so S1 is favoured; faults no stage caught are absent by construction.",
+    "Pool replication: on 26 of 29 H2 primary entries S1 is not independent of the pool. The guard rests on n = 2 entries in 2 clusters.",
+    "Guard selection: the guard entries were chosen because original pool rows passed over the faulty lines, so S1, which replays the pool, is selected to miss them; this favours SUPPORTED, and SUP also needs S2-adj or S3 to catch both.",
+    "The author of the S2 fault list, the S3 prompt and the rater rubric had read every oracle; residual tuning toward the corpus cannot be ruled out and favours S2.",
+    "S2 gets a closed generic list while S1 gets the pool's open refute prompt: role is mixed with prompt, by design.",
+    "LLM raters share engines with stages; self-preference is measured, not removed.",
+    "Engine drift: models can change behind one version string; executed model ids are recorded.",
+    "Engines may reach information outside the prompt despite the sandbox; the canary and the transcript scan bound this, they do not prove its absence.",
+    "Effective n is small (12 clusters, inverse-Simpson 5.9); every interval is descriptive.",
+    "H3 is easy to make not evaluable: 3 ineligible components out of 7 are enough."
+  ],
+  "descriptiveGateAppendix": "S4 and S5 run on all 41 public subjects and are reported after every hypothesis, labelled: NOT A TEST. Outcome known in advance where stated. Reported after every hypothesis; no verdict, decision, table of H2 or H3 or sentence of the report's conclusions may use it."
+}
