@@ -244,7 +244,7 @@ test('the corrections: no record still says the amendments changed no rule, and 
     const fields = a.corrections.entries.map(e => e.field);
     assert.ok(fields.includes('publicEdition'));
     assert.ok(a.corrections.entries.find(e => e.field === 'publicEdition').before.includes(NONE), 'the correction quotes the old sentence');
-    for (const e of a.corrections.entries) assert.match(e.date, /^2026-12-1[78]$/);
+    for (const e of a.corrections.entries) assert.match(e.date, /^2026-12-1[789]$/);
   }
   const a12 = json('amendment-12');
   assert.doesNotMatch(a12.why, /change no prompt, order, rule or threshold/);
@@ -257,7 +257,7 @@ test('the corrections: no record still says the amendments changed no rule, and 
   assert.match(plan.roles.stages.ratersAnnotation, /R1 and R2 each rated 562 batches and R3 534/);
   assert.ok(plan.corrections.entries.length >= 4);
   assert.ok(!noteHas('under the rules we froze before the run.</strong>'));
-  assert.ok(noteHas('<h2>Corrections, 17 and 18 December 2026</h2>'));
+  assert.ok(noteHas('<h2>Corrections, 17 to 19 December 2026</h2>'));
   const row = readFileSync('site/index.html', 'utf8');
   assert.doesNotMatch(row, /INCONCLUSIVE under the frozen rules/);
   assert.doesNotMatch(readFileSync('site/data/updates.json', 'utf8'), /INCONCLUSIVE under the frozen rules/);
@@ -393,7 +393,7 @@ test('review 3: invariance is claimed for the primary verdicts only, execution o
   assert.match(a12.why, /not the frozen call schedule\. They do change the order in which calls were executed/);
   assert.doesNotMatch(note, /no prompt, call order/);
   assert.match(results.corrections.entries.map(e => e.field).join(' '), /postReviewAdditions/);
-  for (const e of results.corrections.entries) assert.match(e.date, /^2026-12-1[78]$/);
+  for (const e of results.corrections.entries) assert.match(e.date, /^2026-12-1[789]$/);
   const L = add.h3ResolvedLabels;
   // numerators from the label counts: real = REAL-OTHER (counted as real) + the MATCHES-ORACLE items that map to real
   for (const [key, block] of [['primary', R.H3primary], ['allItemsSensitivity', R.H3allItemsSensitivity]]) reconcileLabels(key, L[key], block);
@@ -709,7 +709,7 @@ function expectedUsdBlocks() {
     `Runner-counted attempts and USD per pass, as each pass printed them (runner-only; the canary calls and the ${s.quotaRefusalsOutsideTheCount} refusals recorded apart are not in it). Each pass's USD figure is rounded to the cent on its own, so the pass rows sum to USD ${s.usdPassSum.toFixed(2)}; the total row is the unrounded run total, ${s.usdUnrounded}, rounded to the cent.`,
     'USD',
     `Raters share engines with stages; engine A and B costs are recorded at USD ${B.usdRecorded}.`,
-    `Registered privately as hash-frozen files on 14 December 2026, before any stage call; published with the results after the run. Records: the plan, ${WORD[amendments]} amendments and the results. Runner-counted spend USD ${s.usd.toFixed(2)} of a USD ${s.usdCap} cap; with the canary calls, compliance with the USD cap is not established. Measured 16 December 2026; corrected 17 and 18 December 2026.`,
+    `Registered privately as hash-frozen files on 14 December 2026, before any stage call; published with the results after the run. Records: the plan, ${WORD[amendments]} amendments and the results. Runner-counted spend USD ${s.usd.toFixed(2)} of a USD ${s.usdCap} cap; with the canary calls, compliance with the USD cap is not established. Measured 16 December 2026; corrected 17, 18 and 19 December 2026.`,
   ];
 }
 /** Throws unless the page's article passes articleOf and its USD blocks are exactly expectedUsdBlocks(), in order, and
