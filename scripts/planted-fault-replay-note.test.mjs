@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { KIND_ORDER, PREREG_KIND } from './updates.mjs';
 import { KINDS } from './rnd-weekly.mjs';
 import { STAGE_LABELS } from '../site/assets/find.mjs';
-import { AMENDMENTS, NOTE_PATH, TEMPLATE_DIGITS, TEMPLATE_PATH, assertNoteCurrent, checkTemplateDigits, loadRecords, renderNote, tables } from './planted-fault-replay-note.mjs';
+import { NOTE_PATH, TEMPLATE_DIGITS, TEMPLATE_PATH, assertNoteCurrent, checkNote, checkTemplate, checkTemplateDigits, loadRecords, renderNote, tables } from './planted-fault-replay-note.mjs';
 
 const DIR = 'experiments/planted-fault-replay';
 const NOTE = 'site/journal/planted-fault-replay-results.html';
@@ -699,12 +699,36 @@ test('the label reconciliation refuses a label moved between classes, and the ma
 
 test('the committed note is the generator\'s render of the template and the records, byte for byte', () => {
   assert.doesNotThrow(() => assertNoteCurrent());
-  assert.equal(note, renderNote(template, loadRecords()));
-  // any edit to the page itself fails, whatever its characters: a digit, an invisible joiner, a control character, markup
-  for (const edit of [p => p.replace('USD 0.</li>', 'USD 0.50.</li>'), p => p.replace('USD 0.</li>', 'US\u034fD 999. USD 0.</li>'), p => p.replace('</article>', '<p>Spend US\u0000D 999.</p></article>'), p => p.replace('</article>', '</article><!-- USD 999 -->')]) {
-    const edited = edit(note);
-    assert.notEqual(edited, note);
-    assert.notEqual(edited, renderNote(template, loadRecords()), 'an edited page is not the render');
+  const recs = loadRecords();
+  assert.doesNotThrow(() => checkNote(note, template, recs));
+  // any edit to the page itself fails checkNote, whatever its characters: a digit, an invisible joiner, a control
+  // character, a comment, markup outside the article
+  for (const [name, edited] of [
+    ['an amount changed', note.replace('USD 0.</li>', 'USD 0.50.</li>')],
+    ['U+034F inside USD', note.replace('USD 0.</li>', 'US\u034fD 999. USD 0.</li>')],
+    ['NUL inside USD', note.replace('</article>', '<p>Spend US\u0000D 999.</p></article>')],
+    ['a comment after the article', note.replace('</article>', '</article><!-- USD 999 -->')],
+    ['a cell outside a table', note.replace('</article>', '<p>Spend US<td></td>D 999.</p></article>')],
+  ]) {
+    assert.notEqual(edited, note, name);
+    assert.throws(() => checkNote(edited, template, recs), e => e instanceof assert.AssertionError, `must fail: ${name}`);
+  }
+});
+
+test('the template passes its own checks: characters, entities, USD binding', () => {
+  assert.doesNotThrow(() => checkTemplate(template));
+  const prose = 'engine A and B costs are recorded at USD {{usdA}}.';
+  for (const [name, edited, why] of [
+    ['an invisible joiner inside USD', template.replace(prose, 'engine A and B costs are recorded at US\u034fD {{defects}}.'), /a character outside the template's set/],
+    ['a no-break space', template.replace(prose, 'engine A and B costs are recorded at USD\u00a0{{usdA}}.'), /a character outside the template's set/],
+    ['a control character', template.replace(prose, 'engine A and B costs are recorded at US\u0000D {{usdA}}.'), /a character outside the template's set/],
+    ['a named entity outside the list', template.replace(prose, 'engine A and B costs are recorded at USD&nbsp;{{usdA}}.'), /an entity outside/],
+    ['USD before a count', template.replace(prose, 'engine A and B costs are recorded at USD {{defects}}.'), /not a USD amount/],
+    ['USD before a count, through a tag', template.replace(prose, 'engine A and B costs are recorded at usd <em>{{defects}}</em>.'), /not a USD amount/],
+  ]) {
+    assert.ok(template.includes(prose) && edited !== template, name);
+    assert.throws(() => checkTemplate(edited), why, `must fail: ${name}`);
+    assert.throws(() => checkNote(note, edited, loadRecords()), e => e instanceof assert.AssertionError, `checkNote fails too: ${name}`);
   }
 });
 
@@ -719,13 +743,14 @@ test('the template states no number of its own: outside its placeholders every d
     ['a count in an attribute', template.replace('aria-label="Safety flags"', 'aria-label="Safety flags (39)"')],
     ['a digit in another script', template.replace(prose, 'engine A and B costs are recorded at USD \u0669.')],
     ['a superscript digit', template.replace(prose, 'engine A and B costs are recorded at USD \u00b9.')],
-    ['a numeric character reference', template.replace(prose, 'engine A and B costs are recorded at USD &#57;.')],
     ['an allowlisted id with a digit attached', template.replace('EXP 026', 'EXP 0260')],
     ['a role id with a digit attached', template.replace(' S1,', ' S12,')],
   ]) {
     assert.notEqual(edited, template, name);
     assert.throws(() => checkTemplateDigits(edited), e => e instanceof assert.AssertionError, `must fail: ${name}`);
+    assert.throws(() => checkTemplate(edited), e => e instanceof assert.AssertionError, `checkTemplate fails too: ${name}`);
   }
+  assert.throws(() => checkTemplate(template.replace(prose, 'engine A and B costs are recorded at USD &#57;.')), /an entity outside/, 'a numeric character reference');
   // each allowlist entry matches its identifier and nothing longer
   for (const [ok, bad] of [['EXP 026', 'EXP 0261'], ['S1', 'S10'], ['R3', 'R30'], ['H2', 'H23'], ['D1', 'D12'], ['<h2>', '<h22>'], ['t-h3', 't-h30'], ['tabindex="0"', 'tabindex="00"'], ['RESEARCH NOTE / 015', 'RESEARCH NOTE / 0150'], ['0/0', '10/0']]) {
     assert.doesNotThrow(() => checkTemplateDigits(ok), ok);
@@ -740,6 +765,6 @@ test('the generator fails closed: an unknown or unused placeholder, or a missing
   assert.throws(() => renderNote(template.replaceAll('{{usdA}}', 'nothing'), recs), /never used/);
   assert.throws(() => renderNote(template.replace('{{table:t-safety}}', ''), recs), /never placed/);
   assert.throws(() => renderNote(template.replace('{{defects}} faults some', '{{ defects }} faults some'), recs), /well-formed placeholder/);
-  assert.equal(Object.keys(recs.am).length, AMENDMENTS);
+  assert.deepEqual(Object.keys(recs.am).map(Number), Array.from({ length: readdirSync(DIR).filter(f => /^amendment-\d{2}\.json$/.test(f)).length }, (_, i) => i + 1), 'every amendment file is read, 01 to N');
   assert.equal(NOTE_PATH, NOTE);
 });

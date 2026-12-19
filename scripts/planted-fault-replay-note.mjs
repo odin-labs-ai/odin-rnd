@@ -1,26 +1,28 @@
 // EXP 026 (planted-fault replay): the research note site/journal/planted-fault-replay-results.html is generated, never
 // hand-written. renderNote() fills the committed template (TEMPLATE_PATH: the prose and markup, with named
-// placeholders) from the pinned records: every number, USD amount, count, date of the run and table cell on the page
-// comes from experiments/planted-fault-replay/{preregistration,amendment-NN,results}.json through values() and
-// tables() below. scripts/planted-fault-replay-note.test.mjs checks that the committed page is this render byte for
-// byte, so no edit to the page itself (markup, characters, numbers) can survive, and that the template states no number
-// of its own: outside its placeholders it holds no digit but the allowlisted identifiers of TEMPLATE_DIGITS.
+// placeholders) from the pinned records: every number written in digits on the page (counts, USD amounts, dates and
+// times of the run, table cells) comes from experiments/planted-fault-replay/{preregistration,amendment-NN,results}.json
+// through values() and tables() below. Counts written as words ("thirteen amendments") are template text, not
+// placeholders. scripts/planted-fault-replay-note.test.mjs checks, through checkNote(), that the committed page is this
+// render byte for byte, so no edit to the page itself (markup, characters, numbers) can survive, and that the template
+// passes checkTemplate(): no digit outside its placeholders but the allowlisted identifiers of TEMPLATE_DIGITS, only
+// the characters and entities listed below, and "USD" only before a USD-valued placeholder.
 //   node scripts/planted-fault-replay-note.mjs --write   rewrites the page from the template and the records
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const DIR = 'experiments/planted-fault-replay';
 export const NOTE_PATH = 'site/journal/planted-fault-replay-results.html';
 export const TEMPLATE_PATH = 'scripts/planted-fault-replay-note.template.html';
-export const AMENDMENTS = 13;
 
-/** The pinned records the page is built from. */
+/** The pinned records the page is built from: the plan, the results and every amendment-NN.json, numbered 01 to N. */
 export function loadRecords(root = '.') {
   const read = name => JSON.parse(readFileSync(join(root, DIR, `${name}.json`), 'utf8'));
+  const files = readdirSync(join(root, DIR)).filter(f => /^amendment-\d{2}\.json$/.test(f)).sort();
   const am = {};
-  for (let n = 1; n <= AMENDMENTS; n++) am[n] = read(`amendment-${String(n).padStart(2, '0')}`);
+  files.forEach((f, i) => { assert.equal(f, `amendment-${String(i + 1).padStart(2, '0')}.json`, 'the amendments are numbered from 01 with no gap'); am[i + 1] = read(f.slice(0, -5)); });
   return { plan: read('preregistration'), results: read('results'), am };
 }
 
@@ -98,7 +100,7 @@ export function values({ plan, results, am }) {
     v6First: pad2(v6[0]), v6Last: pad2(v6[v6.length - 1]),
     versionFrom: ver(v6[0]) + 1, versionTo: ver(v9[0]),
     v9BeforeFirst: pad2(v9[0]), v9BeforeLast: pad2(beforeStages[beforeStages.length - 1]),
-    afterFirst: pad2(beforeStages[beforeStages.length - 1] + 1), lastAmendment: pad2(AMENDMENTS), amendmentCount: AMENDMENTS,
+    afterFirst: pad2(beforeStages[beforeStages.length - 1] + 1), lastAmendment: pad2(Object.keys(am).length), amendmentCount: Object.keys(am).length,
     defectsPublic: plan.corpus.defectsByRepository.publicOdinRnd, defectsPrivate: plan.corpus.defectsByRepository.privateRepository,
     defectPrLinks: andList(plan.corpus.publicDefectPullRequests.map(prLink)),
     clusters: plan.corpus.clusters.count,
@@ -205,7 +207,7 @@ export function tables({ plan, results, am }) {
     ...Object.fromEntries(Object.entries(A.otherSubjectFlags).map(([k, v]) => [`${k} flags on other subjects`, { Count: `FP ${v.FP}, KNOWN-FAULT ${v['KNOWN-FAULT']}` }])) } };
   const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   out['t-amendments'] = { cols: ['No.', 'Written', 'Gate', "What it did (the record's title)"], rows: [], links: {} };
-  for (let n = 1; n <= AMENDMENTS; n++) {
+  for (let n = 1; n <= Object.keys(am).length; n++) {
     const id = pad2(n), a = am[n];
     const [, month, d, t] = /^\d{4}-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(a.writtenAt);
     assert.match(a.title, new RegExp(`^Amendment ${id}: `));
@@ -264,25 +266,44 @@ export const TEMPLATE_DIGITS = [
   T('charset="utf-8"'), T('initial-scale=1'), T('content="#102b22"'), T('width="36"'), T('height="40"'), T('tabindex="0"'),
   T('RESEARCH NOTE / 015'), T('REV 0.2.0 · 2026'),
 ];
-/** Throws unless the template holds no numeric character outside its placeholders and the allowlisted tokens, and no
- * character reference (&#...;) that could spell one. */
+/** Throws unless the template holds no numeric character outside its placeholders and the allowlisted tokens. */
 export function checkTemplateDigits(template) {
-  assert.doesNotMatch(template, /&#/, 'the template writes no numeric character reference');
   let rest = template.replace(PLACEHOLDER, ' ');
   for (const re of TEMPLATE_DIGITS) rest = rest.replace(re, ' ');
   const m = /\p{N}/u.exec(rest);
   assert.ok(!m, `a number outside a placeholder in the template: ${JSON.stringify(rest.slice(Math.max(0, (m?.index ?? 0) - 40), (m?.index ?? 0) + 20))}`);
 }
-
-/** Throws unless the committed page is the render of the committed template and records, byte for byte. */
-export function assertNoteCurrent(root = '.') {
-  const template = readFileSync(join(root, TEMPLATE_PATH), 'utf8');
+// The template's characters: newline, printable ASCII and the few typographic characters the note uses. Nothing
+// invisible (a joiner, a control, a space other than U+0020) can join or split a word, and no other script can spell a
+// digit. Entities: only &amp; &lt; &gt; &quot;, so no character reference can spell anything.
+export const TEMPLATE_EXTRA_CHARS = ['·', '“', '”', '—', '↗', '←'];
+// A USD amount in the template is always "USD {{name}}" with name one of these USD-valued placeholders; "USD" before
+// any other placeholder (a count, say), with only spaces, punctuation or tags between, fails.
+export const USD_VALUES = ['usd', 'usdCap', 'usdRecorded', 'canaryC', 'canaryD', 'marginal', 'passSum', 'usdA'];
+/** Throws unless the template passes every check above: characters, entities, digits and USD binding. */
+export function checkTemplate(template) {
+  for (const [i, c] of [...template].entries()) {
+    assert.ok(c === '\n' || (c >= ' ' && c <= '~') || TEMPLATE_EXTRA_CHARS.includes(c), `a character outside the template's set at ${i}: U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+  }
+  for (const m of template.matchAll(/&[^;\s]*;?/g)) assert.ok(['&amp;', '&lt;', '&gt;', '&quot;'].includes(m[0]), `an entity outside &amp; &lt; &gt; &quot;: ${m[0]}`);
   checkTemplateDigits(template);
-  assert.equal(readFileSync(join(root, NOTE_PATH), 'utf8'), renderNote(template, loadRecords(root)), `${NOTE_PATH} is not the render of ${TEMPLATE_PATH} and the records; run node scripts/planted-fault-replay-note.mjs --write`);
+  for (const m of template.replace(/<[^>]*>/g, '').matchAll(/usd[^A-Za-z0-9{]*\{\{([^}]*)\}\}/gi)) {
+    assert.ok(USD_VALUES.includes(m[1]), `"USD" before the placeholder {{${m[1]}}}, which is not a USD amount`);
+  }
+}
+
+/** Throws unless page is the render of template and records, byte for byte, and the template passes checkTemplate. */
+export function checkNote(page, template, records) {
+  checkTemplate(template);
+  assert.equal(page, renderNote(template, records), `${NOTE_PATH} is not the render of ${TEMPLATE_PATH} and the records; run node scripts/planted-fault-replay-note.mjs --write`);
+}
+/** checkNote on the committed page, template and records. */
+export function assertNoteCurrent(root = '.') {
+  checkNote(readFileSync(join(root, NOTE_PATH), 'utf8'), readFileSync(join(root, TEMPLATE_PATH), 'utf8'), loadRecords(root));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes('--write')) {
   const template = readFileSync(TEMPLATE_PATH, 'utf8');
-  checkTemplateDigits(template);
+  checkTemplate(template);
   writeFileSync(NOTE_PATH, renderNote(template, loadRecords()));
 }
