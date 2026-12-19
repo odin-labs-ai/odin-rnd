@@ -1,16 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
-import { compareRun, manifestProblems, offlineCheckPasses, percentile, rawProblems } from './freefall-compare.mjs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { commandArgs, compareRun, manifestProblems, offlineCheckPasses, percentile, rawProblems } from './freefall-compare.mjs';
 import { OFFLINE_CHECK, benchArgv, loadMap, runsOf } from './freefall-rerun.mjs';
-import { addedIn, attributesFiles, upstreamFile } from './freefall-upstream.mjs';
+import { IMAGE, addedIn, archiveCommit, attributesFiles, upstreamFile } from './freefall-upstream.mjs';
 
 const map = loadMap();
 const entryOf = (id) => map.tables.find((t) => t.id === id);
+const zero = entryOf('speed-release-zero-model');
 const commitOf = (entry) => map.publishingCommits[entry.publishedIn].commit;
 
+// The raw file's args for a command, as upstream's script records them (numbers as numbers).
+const argsFor = (command, n, label) => ({ ...Object.fromEntries(Object.entries(commandArgs(command)).map(([k, v]) => [k, v === true || Number.isNaN(Number(v)) ? v : Number(v)])), runs: n, label, seed: 1 });
+
 // A raw file in the shape upstream's bench script writes: { args, machine, date, results: { scenario: [run, ...] } }.
-function speedRaw(n, scenarios = ['search', 'answer', 'scroll', 'find', 'click']) {
+function speedRaw(n, scenarios = ['search', 'answer', 'scroll', 'find', 'click'], command = zero.command) {
   const results = {};
   for (const s of scenarios) {
     results[s] = Array.from({ length: n }, (_, i) => ({
@@ -27,7 +35,7 @@ function speedRaw(n, scenarios = ['search', 'answer', 'scroll', 'find', 'click']
       run: i + 1,
     }));
   }
-  return { args: { runs: n, label: 'theirs', seed: 1 }, machine: 'Apple M1 Pro, Darwin 25.6.0, Python 3.11.11', date: '2026-12-17', results };
+  return { args: argsFor(command, n, 'theirs'), machine: 'Apple M1 Pro, Darwin 25.6.0, Python 3.11.11', date: '2026-12-17', results };
 }
 function replayRaw(n) {
   const results = {};
@@ -42,12 +50,11 @@ const manifestFor = (entry, commit) => ({
   n: entry.n,
   machineClass: 'test class',
   platform: 'x86_64, Linux, Python 3.11.11',
-  image: 'python:3.11.11-slim-bookworm@sha256:test',
+  image: IMAGE,
   startedAt: '2026-12-19T00:00:00Z',
   endedAt: '2026-12-19T00:10:00Z',
   network: { install: 'on', bench: 'none', offlineCheck: 'offline-check: interfaces lo; connect out ENETUNREACH' },
 });
-const zero = entryOf('speed-release-zero-model');
 
 test('identical runs on the candidate commit: SAME, the output label aside, with n and both machines on every timing', () => {
   const theirs = speedRaw(20);
@@ -73,7 +80,7 @@ test('a different success count is UNRESOLVED (never DIFFERENT) and names the ta
 
 test('a different planner-call count is UNRESOLVED; timings alone never change the verdict', () => {
   const entry = entryOf('speed-step9-after');
-  const theirs = speedRaw(30);
+  const theirs = speedRaw(30, undefined, entry.command);
   const slower = ours(theirs);
   for (const runs of Object.values(slower.results)) for (const run of runs) run.done_ms += 500;
   const slow = compareRun({ map, entry, manifest: manifestFor(entry, commitOf(entry)), ours: slower, theirs });
@@ -90,7 +97,7 @@ test('missing or mistyped fields, empty results and short runs are refused, neve
   const theirs = speedRaw(20);
   const lost = ours(theirs);
   delete lost.results.click;
-  assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: lost, theirs }).why, /malformed raw file: scenarios/);
+  assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: lost, theirs }).why, /malformed raw file: .*scenarios/);
   const noTurns = ours(theirs);
   for (const run of noTurns.results.scroll) delete run.planner_turns;
   assert.equal(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: noTurns, theirs }).verdict, null);
@@ -119,15 +126,15 @@ test('runs with different arguments, or from different upstream commits, get no 
 
 test("today's code gets no verdict, and only a run on the pinned commit with a listed id is labelled today's code", () => {
   const today = map.todaysCode.runs.find((r) => r.id === 'today-release-zero-model');
-  const t = compareRun({ map, entry: null, manifest: manifestFor({ id: today.id, command: today.command, n: today.n }, map.todaysCode.commit), ours: speedRaw(20) });
+  const t = compareRun({ map, entry: null, manifest: manifestFor({ id: today.id, command: today.command, n: today.n }, map.todaysCode.commit), ours: ours(speedRaw(20)) });
   assert.equal(t.verdict, null);
   assert.equal(t.label, "today's code");
   const wrong = compareRun({ map, entry: null, manifest: manifestFor({ id: today.id, command: today.command, n: today.n }, commitOf(zero)), ours: speedRaw(20) });
   assert.equal(wrong.label, undefined);
   const typo = compareRun({ map, entry: null, manifest: manifestFor({ id: 'speed-release-zero-modle', command: zero.command, n: 20 }, commitOf(zero)), ours: speedRaw(20) });
   assert.equal(typo.label, undefined);
-  const theirs = speedRaw(30);
   const shut = entryOf('speed-baseline');
+  const theirs = speedRaw(30, undefined, shut.command);
   assert.equal(compareRun({ map, entry: shut, manifest: manifestFor(shut, commitOf(shut)), ours: ours(theirs), theirs }).verdict, null);
 });
 
@@ -194,6 +201,92 @@ test('the kit adds only --label and --scratch to the published command', () => {
   assert.deepEqual(benchArgv(z), ['/src/.venv/bin/python', 'scripts/bench_speed.py', '--runs', '20', '--stt-ms', '0', '--ttft-ms', '0', '--decide-ms', '0', '--jitter', '0', '--endpoint', 'release:0', '--label', 'zero-model', '--scratch', '/out']);
   assert.equal(z.commit, '8fc22dd0255aebf05d1aa777dd2920ebdcdd472a');
   assert.ok(runs.filter((r) => r.group === 'today').every((r) => r.commit === map.upstream.pinnedCommit));
+});
+
+// Regression tests for the independent review of the kit (findings 1-6).
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
+function tinyRepo() {
+  const dir = mkdtempSync(join(tmpdir(), 'freefall-git-'));
+  git(dir, 'init', '-q');
+  mkdirSync(join(dir, 'dir'));
+  writeFileSync(join(dir, 'dir', 'a.txt'), 'a\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'one');
+  writeFileSync(join(dir, 'dir', 'b.txt'), 'b\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'two');
+  return dir;
+}
+
+test("finding 1: a default user attributes file with export-ignore does not change the kit's export", () => {
+  const repo = tinyRepo();
+  const home = mkdtempSync(join(tmpdir(), 'freefall-home-'));
+  mkdirSync(join(home, 'git'), { recursive: true });
+  writeFileSync(join(home, 'git', 'attributes'), '*.txt export-ignore\n');
+  const saved = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, HOME: process.env.HOME };
+  process.env.XDG_CONFIG_HOME = home;
+  process.env.HOME = home;
+  try {
+    const tar = archiveCommit(repo, git(repo, 'rev-parse', 'HEAD'));
+    const listed = spawnSync('tar', ['-t'], { input: tar, encoding: 'utf8' }).stdout.split('\n');
+    assert.ok(listed.includes('dir/a.txt') && listed.includes('dir/b.txt'), listed.join(' '));
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    rmSync(repo, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('finding 2: a parent tree that cannot be read never proves that a commit added a file', () => {
+  const repo = tinyRepo();
+  const head = git(repo, 'rev-parse', 'HEAD');
+  assert.equal(addedIn(repo, head, 'dir/b.txt'), true);
+  assert.equal(addedIn(repo, head, 'dir/a.txt'), false);
+  const tree = git(repo, 'rev-parse', `${head}^:dir`);
+  unlinkSync(join(repo, '.git', 'objects', tree.slice(0, 2), tree.slice(2)));
+  assert.throws(() => addedIn(repo, head, 'dir/b.txt'), /ls-tree/);
+  rmSync(repo, { recursive: true, force: true });
+});
+
+test('finding 3: an unrelated image, or a platform the raw file does not record, gets no verdict', () => {
+  const theirs = speedRaw(20);
+  const good = manifestFor(zero, commitOf(zero));
+  assert.equal(compareRun({ map, entry: zero, manifest: good, ours: ours(theirs), theirs }).verdict, 'SAME');
+  const otherImage = compareRun({ map, entry: zero, manifest: { ...good, image: 'python:3.12-slim@sha256:0000' }, ours: ours(theirs), theirs });
+  assert.equal(otherImage.verdict, null);
+  assert.match(otherImage.why, /pinned image/);
+  const otherMachine = compareRun({ map, entry: zero, manifest: { ...good, platform: 'aarch64, Linux, Python 3.11.11' }, ours: ours(theirs), theirs });
+  assert.equal(otherMachine.verdict, null);
+  assert.match(otherMachine.why, /platform/);
+});
+
+test('finding 4: a run without the scenarios its command selects is refused, a today\'s-code run included', () => {
+  const today = map.todaysCode.runs.find((r) => r.id === 'today-find-only');
+  const wrong = ours(speedRaw(30, ['click'], today.command));
+  const r = compareRun({ map, entry: null, manifest: manifestFor({ id: today.id, command: today.command, n: today.n }, map.todaysCode.commit), ours: wrong });
+  assert.equal(r.summary, undefined);
+  assert.match(r.why, /not a usable run: .*scenarios click, the command runs find/);
+  const right = compareRun({ map, entry: null, manifest: manifestFor({ id: today.id, command: today.command, n: today.n }, map.todaysCode.commit), ours: ours(speedRaw(30, ['find'], today.command)) });
+  assert.doesNotMatch(right.why, /not a usable run/);
+  const flags = ours(speedRaw(20));
+  flags.args.stt_ms = 300;
+  assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: flags, theirs: speedRaw(20) }).why, /args\.stt_ms/);
+});
+
+// finding 6: the exact-pin check, by a real TOML parser (python's tomllib, the pyproject read on stdin, never in code).
+const PIN = /^[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9._,-]+\])?==[0-9][A-Za-z0-9.+!-]*(\s*;\s*\S.*)?$/;
+function pinProblems(pyproject) {
+  const read = spawnSync('python3', ['-c', 'import json, sys, tomllib\nd = tomllib.loads(sys.stdin.read())\np = d.get("project", {})\nprint(json.dumps({"deps": p.get("dependencies"), "dev": p.get("optional-dependencies", {}).get("dev")}))'], { input: pyproject, encoding: 'utf8' });
+  if (read.status !== 0) return [`pyproject: ${read.stderr.trim()}`];
+  const { deps, dev } = JSON.parse(read.stdout);
+  if (!Array.isArray(deps) || !Array.isArray(dev)) return ['pyproject: no dependencies or no dev extra'];
+  return [...deps, ...dev].filter((d) => typeof d !== 'string' || !PIN.test(d) || d.includes('*')).map((d) => `not an exact pin: ${d}`);
+}
+
+test('finding 6: the pin check reads the TOML itself: single quotes, extras with brackets and wildcards', () => {
+  assert.deepEqual(pinProblems('[project]\ndependencies = ["a==1.0", \'b==2.0; sys_platform == "darwin"\', "c[x]==3.0"]\n[project.optional-dependencies]\ndev = ["d==4.0"]\n'), []);
+  assert.deepEqual(pinProblems('[project]\ndependencies = [\'a>=1.0\']\n[project.optional-dependencies]\ndev = []\n'), ['not an exact pin: a>=1.0']);
+  assert.deepEqual(pinProblems('[project]\ndependencies = ["websockets[asyncio]==15.0.1", "e==1.*"]\n[project.optional-dependencies]\ndev = ["f"]\n'), ['not an exact pin: e==1.*', 'not an exact pin: f']);
 });
 
 // Against upstream itself, when a full clone is at hand (FREEFALL_UPSTREAM): the map's commands, raw files, stated rows
@@ -274,15 +367,7 @@ test('in upstream\'s script every line that uses --label or --scratch builds a p
 });
 
 test('at each exported commit every dependency the pyproject lists is pinned with ==', { skip: needClone }, () => {
-  for (const commit of commits()) {
-    const py = at(commit, 'pyproject.toml');
-    // What `pip install -e ".[dev]"` reads: the project's dependencies and its dev extra.
-    const lists = [/^dependencies = \[([\s\S]*?)^\]/m.exec(py)?.[1], /^dev = \[([\s\S]*?)\]/m.exec(py)?.[1]];
-    assert.ok(lists.every(Boolean), commit);
-    const deps = lists.flatMap((l) => l.split('\n').map((line) => line.replace(/#.*$/, '')).flatMap((line) => [...line.matchAll(/"([^"]+)"/g)].map((m) => m[1])));
-    assert.ok(deps.length > 10, commit);
-    for (const d of deps) assert.match(d, /^[A-Za-z0-9_.\[\]-]+==[^,;\s]+(;.*)?$/, `${commit.slice(0, 7)}: ${d}`);
-  }
+  for (const commit of commits()) assert.deepEqual(pinProblems(at(commit, 'pyproject.toml')), [], commit);
 });
 
 test('no attributes file the kit can see (tree, info/attributes, the clone\'s core.attributesFile) applies at any of its commits', { skip: needClone }, () => {

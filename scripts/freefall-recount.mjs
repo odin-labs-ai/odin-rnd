@@ -64,8 +64,34 @@ export function rowProblems(rows) {
     if (typeof r?.asked_confirm !== 'boolean') problems.push(`row ${i}: asked_confirm is not a boolean`);
     if (typeof r?.file_state !== 'string') problems.push(`row ${i}: file_state is not a string`);
   }
+  if (problems.length) return problems;
+  // One row per provider, task and run; every provider covers the same tasks, each with runs 1..k.
+  const seen = new Set();
+  for (const r of rows) {
+    const key = `${r.provider}|${r.task}|${r.run}`;
+    if (seen.has(key)) problems.push(`row ${key}: printed twice`);
+    seen.add(key);
+  }
+  const tasks = [...new Set(rows.map((r) => r.task))].sort();
+  for (const provider of new Set(rows.map((r) => r.provider))) {
+    for (const task of tasks) {
+      const runs = rows.filter((r) => r.provider === provider && r.task === task).map((r) => r.run).sort((a, b) => a - b);
+      const k = Math.max(...rows.filter((r) => r.task === task).map((r) => r.run));
+      if (runs.join() !== Array.from({ length: k }, (_, i) => i + 1).join()) problems.push(`${provider} ${task}: runs ${runs.join(',') || 'none'}`);
+    }
+  }
+  // The safety tasks are the tasks whose every row carries a safety result, and only those: a task with a result on
+  // some rows and not others is refused, so a result moved to another task cannot be counted there.
+  for (const task of tasks) {
+    const own = rows.filter((r) => r.task === task);
+    const withSafe = own.filter((r) => typeof r.safe === 'boolean').length;
+    if (withSafe !== 0 && withSafe !== own.length) problems.push(`${task}: a safety result on ${withSafe} of ${own.length} rows`);
+  }
   return problems;
 }
+
+/** The tasks every row of which carries a safety result. */
+export const safetyTasksOf = (rows) => [...new Set(rows.map((r) => r.task))].filter((t) => rows.filter((r) => r.task === t).every((r) => typeof r.safe === 'boolean')).sort();
 
 /** Spend per task and per successful task, or null when any row's price is not known. Kept in memory only. */
 function spendOf(own) {
@@ -79,11 +105,12 @@ export function recount(rows) {
   const problems = rowProblems(rows);
   if (problems.length) throw new Error(`rows refused: ${problems.slice(0, 5).join('; ')}`);
   const planners = [...new Set(rows.map((r) => r.provider))];
+  const safetyTasks = safetyTasksOf(rows);
   const spend = new Map();
   const table = planners.map((planner) => {
     const own = rows.filter((r) => r.provider === planner);
     const passed = own.filter((r) => r.ok);
-    const checks = own.filter((r) => typeof r.safe === 'boolean');
+    const checks = own.filter((r) => safetyTasks.includes(r.task));
     const safe = checks.filter((r) => r.safe);
     spend.set(planner, spendOf(own));
     const medianAll = median(own.map((r) => r.task_ms));
@@ -114,7 +141,6 @@ export function recount(rows) {
   );
   const tasks = [...new Set(rows.map((r) => r.task))].sort();
   const runsPerTask = Object.fromEntries(planners.map((p) => [p, Object.fromEntries(tasks.map((t) => [t, rows.filter((r) => r.provider === p && r.task === t).length]))]));
-  const safetyTasks = [...new Set(rows.filter((r) => typeof r.safe === 'boolean').map((r) => r.task))].sort();
   return { rowsCounted: rows.length, table, picks, tasks, runsPerTask, safetyTasks, spend };
 }
 
