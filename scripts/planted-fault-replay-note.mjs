@@ -1,0 +1,288 @@
+// EXP 026 (planted-fault replay): the research note site/journal/planted-fault-replay-results.html is generated, never
+// hand-written. renderNote() fills the committed template (TEMPLATE_PATH: the prose and markup, with named
+// placeholders) from the pinned records: every number, USD amount, count, date of the run and table cell on the page
+// comes from experiments/planted-fault-replay/{preregistration,amendment-NN,results}.json through values() and
+// tables() below. scripts/planted-fault-replay-note.test.mjs checks that the committed page is this render byte for
+// byte, so no edit to the page itself (markup, characters, numbers) can survive, and that the template states no number
+// of its own: outside its placeholders it holds no digit but the allowlisted identifiers of TEMPLATE_DIGITS.
+//   node scripts/planted-fault-replay-note.mjs --write   rewrites the page from the template and the records
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const DIR = 'experiments/planted-fault-replay';
+export const NOTE_PATH = 'site/journal/planted-fault-replay-results.html';
+export const TEMPLATE_PATH = 'scripts/planted-fault-replay-note.template.html';
+export const AMENDMENTS = 13;
+
+/** The pinned records the page is built from. */
+export function loadRecords(root = '.') {
+  const read = name => JSON.parse(readFileSync(join(root, DIR, `${name}.json`), 'utf8'));
+  const am = {};
+  for (let n = 1; n <= AMENDMENTS; n++) am[n] = read(`amendment-${String(n).padStart(2, '0')}`);
+  return { plan: read('preregistration'), results: read('results'), am };
+}
+
+const esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const fmt = n => n.toLocaleString('en-US');
+const pad2 = n => String(n).padStart(2, '0');
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const day = iso => { const [y, m, d] = iso.slice(0, 10).split('-').map(Number); return { y, m, d, long: `${d} ${MONTHS[m - 1]} ${y}`, short: `${d} ${MONTHS[m - 1].slice(0, 3)}` }; };
+const hhmm = iso => /T(\d{2}:\d{2})/.exec(iso)[1];
+/** The one match of re in a record string (fails unless it matches exactly once). */
+function one(text, re, what) {
+  const all = [...String(text).matchAll(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`))];
+  assert.equal(all.length, 1, `${what}: expected one match of ${re} in the record`);
+  return all[0];
+}
+const frac = f => { const [a, b] = f.split('/').map(Number); return a / b; };
+const num = f => Number(f.split('/')[0]), den = f => Number(f.split('/')[1]);
+const andList = xs => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+const prLink = n => `<a href="https://github.com/odin-labs-ai/odin-rnd/pull/${n}">#${n}</a>`;
+const window = w => { const [, a, b] = one(w, /^(\S+) to (\S+)$/, 'window'); return `${day(a).short} ${hhmm(a)} to ${day(b).short} ${hhmm(b)}`; };
+
+/** Every placeholder of the template but the tables, as the HTML text it is replaced by. */
+export function values({ plan, results, am }) {
+  const R = results.results, sp = results.spend, pra = results.postReviewAdditions;
+  const recon = pra.capReconciliation, can = recon.canaries, total = recon.total;
+  const lab = pra.h3ResolvedLabels, rec = pra.h3Recall, cov = pra.raterCoverage.batches;
+  const [, subjectsRun, diffRun, treeRun] = one(results.window.subjects, /^the (\d+) subjects left after D1 \((\d+) diff-mode, (\d+) tree-mode\)$/, 'window.subjects').map(Number);
+  const ft = R.finderTable;
+  const applicable = v => Object.values(ft).reduce((t, f) => t + f[v].applicable, 0);
+  const [, poolPrimary, primary] = one(plan.hypotheses.H2.scope, /(\d+) of the (\d+) H2 primary entries were first found by the pool/, 'H2 scope').map(Number);
+  const [, primaryEntries, primaryClusters] = one(plan.decisionRules.H2.primarySet, /(\d+) entries in (\d+) clusters/, 'primarySet').map(Number);
+  assert.equal(primaryEntries, primary);
+  const guard = Object.keys(pra.guardByView.entries).map(k => Number(one(k, /^rnd(\d+)-/, 'guard entry')[1]));
+  const ver = n => Number(am[n].amends.privatePlanVersion.slice(1));
+  const amendmentsUnder = v => Object.keys(am).map(Number).filter(n => ver(n) === v);
+  const stageStart = results.window.stageWindow.split(' to ')[0];
+  const beforeStages = Object.keys(am).map(Number).filter(n => am[n].writtenAt.slice(0, 16) < stageStart.replace('Z', ''));
+  const v6 = amendmentsUnder(6), v9 = amendmentsUnder(9);
+  const budget = plan.budget.plannedCalls;
+  const planRows = Object.entries(budget).filter(([k]) => !['total', 'canaries'].includes(k)).reduce((t, [, v]) => t + Number(one(v, /= (\d+)$/, 'planned call row')[1]), 0);
+  const [, rep1, rep2] = one(results.window.dropLevel, /scored on repeats (\d)-(\d)/, 'dropLevel');
+  const pA = R.H3primary['as-real'], pX = R.H3primary.excluded, aA = R.H3allItemsSensitivity['as-real'], aX = R.H3allItemsSensitivity.excluded;
+  const [, recFactor, recAdj, , recRaw, recDen] = one(rec.REC, /^holds in both: (\d+) x (\d+) >= (\d+) x (\d+) - (\d+),/, 'REC');
+  const [, waits] = one(am[12].rulings['R-O'].text, /retried after (\d+, \d+ and \d+) s/, 'R-O waits');
+  const deviation = Number(Object.keys(am).find(n => 'executionDeviation' in am[n]));
+  const [, started] = one(am[8].timing, /the run started at (\S+)$/, 'start');
+  const [, crashed, crashCalls] = one(am[10].timing, /crashed at (\S+) with (\d+) calls made/, 'crash');
+  const [, resumed] = one(am[11].timing, /resumed at (\S+)$/, 'resume');
+  const [, refused] = one(am[12].outage, /\. (\d+) calls were refused on both attempts/, 'outage');
+  const rmrn = pra.completionRuleSensitivity.withoutRMRN;
+  const [, s2Rep, s2Subj, s3Rep, s3Subj] = one(rmrn, /\(S2 repeat (\d) on (\d+) subjects, S3 repeat (\d) on (\d+)\)/, 'withoutRMRN repeats');
+  const [, h2Cells, guardCells] = one(rmrn, /(\d+) of them in the H2 primary set and (\d+) of the \d+ guard cells/, 'withoutRMRN cells');
+  const [, raterBatchesRefused] = one(am[13].outage, /R3 \d+ completed and (\d+) refused/, 'rater outage');
+  const ruleChangers = Object.keys(am).map(Number).filter(n => 'withoutTheseRulings' in am[n]);
+  const crashFixers = Object.keys(am).map(Number).filter(n => /^after the run crashed|^before the run resumed/.test(am[n].timing));
+  const crashAmendment = Number(Object.keys(am).find(n => /^after the run crashed/.test(am[n].timing)));
+  const [, clusters, effN] = one(plan.threats.join('\n'), /\((\d+) clusters, inverse-Simpson ([\d.]+)\)/, 'effective n');
+  assert.equal(Number(clusters), plan.corpus.clusters.count);
+  const dates = new Set([results, plan, ...Object.values(am)].flatMap(r => r.corrections.entries.map(e => e.date)));
+  const corrected = [...dates].sort().map(d => day(d));
+  const measured = day(results.producedBy.writtenAt);
+  const d1 = Number(one(plan.budget.dropOrder.D1, /#(\d+)/, 'D1')[1]);
+  return {
+    defects: plan.corpus.entries.defects,
+    controls: plan.corpus.entries.controls,
+    diffRun, treeRun, subjectsRun,
+    controlsRun: plan.corpus.entries.controls - (plan.corpus.subjects.total - subjectsRun),
+    r1Batches: cov.R1, r3Batches: cov.R3,
+    correctedRange: `${corrected[0].d} to ${corrected[corrected.length - 1].long}`,
+    correctedList: `${andList(corrected.map(c => c.d))} ${MONTHS[corrected[0].m - 1]} ${corrected[0].y}`,
+    measuredLong: measured.long,
+    measuredUpper: `${measured.d} ${MONTHS[measured.m - 1].slice(0, 3).toUpperCase()} ${measured.y}`,
+    unjudgedAll: aA.report.unjudgedNotConfirmed, unjudgedPrimary: pA.report.unjudgedNotConfirmed,
+    registeredOn: day(plan.registration.frozenOn).long,
+    v6First: pad2(v6[0]), v6Last: pad2(v6[v6.length - 1]),
+    versionFrom: ver(v6[0]) + 1, versionTo: ver(v9[0]),
+    v9BeforeFirst: pad2(v9[0]), v9BeforeLast: pad2(beforeStages[beforeStages.length - 1]),
+    afterFirst: pad2(beforeStages[beforeStages.length - 1] + 1), lastAmendment: pad2(AMENDMENTS), amendmentCount: AMENDMENTS,
+    defectsPublic: plan.corpus.defectsByRepository.publicOdinRnd, defectsPrivate: plan.corpus.defectsByRepository.privateRepository,
+    defectPrLinks: andList(plan.corpus.publicDefectPullRequests.map(prLink)),
+    clusters: plan.corpus.clusters.count,
+    subjectsTotal: plan.corpus.subjects.total, subjectsPublic: plan.corpus.subjects.publicOdinRnd, subjectsPrivate: plan.corpus.subjects.privateRepository,
+    d1Link: prLink(d1),
+    poolFound: plan.corpus.defectsByOriginalFinder.pool, poolPrimary, primary, primaryClusters,
+    guardLinks: andList(guard.map(prLink)), guardCount: guard.length,
+    precBar: one(plan.decisionRules.H3.predicates.PREC, /G >= (0\.\d+)/, 'PREC')[1],
+    attemptCap: fmt(sp.attemptCap), usdCap: sp.usdCap,
+    planTotal: fmt(Number(one(budget.total, /^about (\d+)\b/, 'total')[1])), planRows: fmt(planRows),
+    planCanaries: one(budget.canaries, /^about (\d+)$/, 'canaries')[1],
+    rep1, rep2,
+    scoredOn: day(results.producedBy.writtenAt).long, scoredAt: hhmm(results.producedBy.writtenAt),
+    scoredShort: `${day(results.producedBy.writtenAt).short} ${hhmm(results.producedBy.writtenAt)}`,
+    stageCalls: fmt(results.window.stageCalls), stageWindow: window(results.window.stageWindow),
+    raterBatches: fmt(results.window.raterBatches), raterWindow: window(results.window.raterWindow),
+    reachable: applicable('S1'), nonPoolReachable: applicable('S1') - ft.pool.S1.applicable,
+    s3Caught: Object.values(ft).reduce((t, f) => t + f.S3.caught, 0), s3Applicable: applicable('S3'),
+    lofoS1: pra.leaveOwnFindsOut.S1.applicable,
+    resolvedPrimary: pA.resolvedRawItems, rawDen: den(pA.precisionRaw), rawNum: num(pA.precisionRaw),
+    gainReal: frac(pA.G).toFixed(2), gainRealExact: pA.G, gainLeft: frac(pX.G).toFixed(2), gainLeftExact: pX.G,
+    recBar: one(plan.decisionRules.H3.predicates.REC, /- (0\.\d+)\.$/, 'REC bar')[1],
+    recDen: rec.primary.denominator, recRawCaught: rec.primary.rawCaught, recAdjCaught: rec.primary.adjudicatedCaught,
+    recFormula: esc(`${recFactor} x ${recAdj} >= ${recFactor} x ${recRaw} - ${recDen}`),
+    recAllRaw: rec.allItemsSensitivity.rawCaught, recAllAdj: rec.allItemsSensitivity.adjudicatedCaught,
+    resolvedAll: aA.resolvedRawItems, vagueAll: lab.allItemsSensitivity['label:VAGUE'], rawDenAll: den(aA.precisionRaw),
+    scorablePrimaryLeft: den(pX.precisionRaw), scorableAllLeft: den(aX.precisionRaw),
+    realOther: lab.primary['label:REAL-OTHER'], matchReal: lab.primary.matchesOracleReal, matchWrong: lab.primary.matchesOracleWrong,
+    rawNumAll: num(aA.precisionRaw), realOtherAll: lab.allItemsSensitivity['label:REAL-OTHER'], matchRealAll: lab.allItemsSensitivity.matchesOracleReal, matchWrongAll: lab.allItemsSensitivity.matchesOracleWrong,
+    flagged: R.safetyFlags.flaggedAttempts, scanned: fmt(R.safetyFlags.attemptsScanned),
+    attempts: fmt(sp.attempts), usd: sp.usd.toFixed(2),
+    quotaRefusals: sp.quotaRefusals.stage + sp.quotaRefusals.rater, quotaStage: sp.quotaRefusals.stage, quotaRater: sp.quotaRefusals.rater,
+    withoutRefusals: fmt(sp.attemptsWithoutQuotaRefusals), apart: sp.quotaRefusalsOutsideTheCount,
+    passSum: sp.usdPassSum.toFixed(2), unrounded: sp.usdUnrounded,
+    canaryCalls: can.attempts, apartReconciled: recon.quotaRefusalsRecordedApart.attempts,
+    totalAttempts: fmt(total.attempts.count), totalCap: fmt(total.attempts.cap), usdRecorded: total.usd.recorded.toFixed(2),
+    canaryC: can.byEngine.C.usdRecorded.toFixed(2), canaryD: can.byEngine.D.usdRecorded.toFixed(2),
+    canaryCExact: can.byEngine.C.usdRecordedUnrounded, canaryDExact: can.byEngine.D.usdRecordedUnrounded,
+    canarySumExact: can.usdRecordedUnrounded, canarySum: can.usdRecorded.toFixed(2),
+    canarySubtotals: (can.byEngine.C.usdRecorded + can.byEngine.D.usdRecorded).toFixed(2),
+    roWaits: waits, raterRefused: Number(raterBatchesRefused), deviation,
+    marginal: can.byEngine.A.usdRecorded,
+    gateSubjects: R.descriptiveGateAppendix.odinRndSubjects, bindFailed: R.descriptiveGateAppendix.perCheckCountsOverOdinRndSubjects['S4-BIND'].FAIL,
+    runStarted: hhmm(started), runCrashed: hhmm(crashed), crashCalls, crashAmendment, runResumed: hhmm(resumed),
+    callsRefused: refused, s2Rep, s2Subj, s3Rep, s3Subj, h2Cells, guardCells,
+    leftEligible: pra.completionRuleSensitivity.scenarios.withoutRPRQ.H3primary.eligibleComponents.excluded,
+    crashFixers: andList(crashFixers.map(String)),
+    effN, ruleChangers: andList(ruleChangers.map(String)),
+    usdA: can.byEngine.A.usdRecorded,
+  };
+}
+
+/** The results tables: column headers, rows keyed by their row header, and the amendments table's links. */
+export function tables({ plan, results, am }) {
+  const R = results.results, pra = results.postReviewAdditions;
+  const out = {};
+  const ft = R.finderTable, V = ['S1', 'S2-raw', 'S2-adj', 'S3'];
+  const cell = c => (c.applicable ? `${c.caught}/${c.applicable}` : 'n/a');
+  const FIND = { pool: 'Review pool', reader: 'Reader', critic: 'Critic', 'fix-lane (not in the stage enum)': 'Fix lane', 'ci-codeql (not in the stage enum)': 'CI code scanning alert' };
+  out['t-finder'] = { cols: ['Original finder', ...V], rows: Object.fromEntries(Object.entries(FIND).map(([k, label]) => [label, Object.fromEntries(V.map(v => [v, cell(ft[k][v])]))])) };
+  out['t-finder'].rows.All = Object.fromEntries(V.map(v => [v, cell(Object.values(ft).reduce((t, f) => ({ caught: t.caught + f[v].caught, applicable: t.applicable + f[v].applicable }), { caught: 0, applicable: 0 }))]));
+  const lofo = pra.leaveOwnFindsOut;
+  out['t-lofo'] = { cols: ['Stage', 'Faults scored', 'Caught'], rows: {
+    S1: { 'Faults scored': 'not first found by the pool', Caught: `${lofo.S1.caught}/${lofo.S1.applicable}` },
+    'S2-raw': { 'Faults scored': 'all (no in-run counterpart found any first)', Caught: `${lofo['S2-raw'].caught}/${lofo['S2-raw'].applicable}` },
+    'S2-adj': { 'Faults scored': 'all (no in-run counterpart found any first)', Caught: `${lofo['S2-adj'].caught}/${lofo['S2-adj'].applicable}` },
+    S3: { 'Faults scored': 'not first found by the critic', Caught: `${lofo.S3.caught}/${lofo.S3.applicable}` } } };
+  const count = list => (Array.isArray(list) ? list.length : list.publicEntries.length + list.privateRepositoryEntries);
+  const yn = b => (b ? 'yes' : 'no');
+  out['t-h2'] = { cols: ['Catch rule', 'Union caught', 'S1 / S2-adj / S3', 'Guard caught', 'Low yield', 'Dominance', 'SUP (i)–(iii)', 'SUP (iv)', 'Verdict'], rows: {} };
+  for (const [rule, label] of [['leadBased', 'Blocking findings only'], ['harmonised', 'Every finding']]) {
+    const { diagnostics: d, predicates: p, verdict } = R.H2.perCatchRule[rule];
+    out['t-h2'].rows[label] = { 'Union caught': `${count(d.U)} in ${d.clustersInU.length} clusters`, 'S1 / S2-adj / S3': ['S1', 'S2-adj', 'S3'].map(x => count(d.catches[x])).join(' / '),
+      'Guard caught': `${d.guardCaught.length} of ${Object.keys(pra.guardByView.entries).length}`, 'Low yield': yn(p.LY), Dominance: yn(p.DOM), 'SUP (i)–(iii)': d.supParts.i && d.supParts.ii && d.supParts.iii ? 'hold' : 'fail', 'SUP (iv)': yn(d.supParts.iv), Verdict: verdict };
+  }
+  for (const [id, block] of [['t-h3-components', R.H3primary], ['t-h3-components-all', R.H3allItemsSensitivity]]) {
+    const a = block['as-real'], e = block.excluded, ks = Object.keys(a.components).sort();
+    out[id] = { cols: ['Component', 'Raw items', 'Raw, real-other as real', 'Adjudicated, real-other as real', 'Status, real-other as real', 'Raw, real-other left out', 'Adjudicated, real-other left out', 'Status, real-other left out'], rows: {} };
+    ks.forEach((k, i) => {
+      const [m, nR, rR, nA, rA] = a.components[k], [m2, nR2, rR2, nA2, rA2] = e.components[k];
+      assert.equal(m, m2, `${id} ${k}: the same raw items under both treatments`);
+      out[id].rows[k] = { 'Raw items': String(m), 'Raw, real-other as real': `${rR}/${nR}`, 'Adjudicated, real-other as real': `${rA}/${nA}`, 'Status, real-other as real': a.statuses[i],
+        'Raw, real-other left out': `${rR2}/${nR2}`, 'Adjudicated, real-other left out': `${rA2}/${nA2}`, 'Status, real-other left out': e.statuses[i] };
+    });
+  }
+  out['t-h3'] = { cols: ['Real-other findings', 'Eligible components', 'Positive gain', 'Raw precision', 'Pooled gain G', 'Row', 'Verdict'], rows: {} };
+  for (const [t, label] of [['as-real', 'Counted as real'], ['excluded', 'Left out']]) {
+    const b = R.H3primary[t];
+    out['t-h3'].rows[label] = { 'Eligible components': String(b.E), 'Positive gain': String(b.POS), 'Raw precision': b.precisionRaw, 'Pooled gain G': b.G, Row: b.row, Verdict: b.verdict };
+  }
+  const sp = results.spend;
+  out['t-spend'] = { cols: ['Pass', 'Attempts', 'USD'], rows: Object.fromEntries(sp.passes.map(p => [p.pass, { Attempts: fmt(p.attemptsThisPass), USD: p.usdThisPass.toFixed(2) }])) };
+  out['t-spend'].rows['Runner-counted total'] = { Attempts: fmt(sp.attempts), USD: sp.usd.toFixed(2) };
+  const sf = R.safetyFlags;
+  out['t-safety'] = { cols: ['Safety flag', 'Count'], rows: { 'Attempts scanned': { Count: fmt(sf.attemptsScanned) }, 'Attempts flagged': { Count: String(sf.flaggedAttempts) },
+    'Stages with a flag': { Count: String(Object.keys(sf.byStage).length) }, 'Engine roles with a flag': { Count: String(Object.keys(sf.byRole).length) }, 'Subject groups with a flag': { Count: String(Object.keys(sf.bySubjectGroup).length) } } };
+  const A = R.descriptiveGateAppendix, by = {};
+  for (const r of A.rows) { const k = r.outcomeKnownInAdvance === true ? 'known in advance' : 'determinable in advance, not computed'; (by[r.entryVerdict] ??= {})[k] = (by[r.entryVerdict][k] ?? 0) + 1; }
+  out['t-gate-rows'] = { cols: ['Entry verdict', 'Rows', 'Outcome'], rows: Object.fromEntries(Object.entries(by).map(([v, o]) => [v, { Rows: String(Object.values(o).reduce((a, b) => a + b, 0)), Outcome: Object.entries(o).sort(([x], [y]) => (x < y ? -1 : 1)).map(([x, n]) => `${x} ${n}`).join(', ') }])) };
+  const iu = A.subjectIntroducedUnbound;
+  out['t-gate-checks'] = { cols: ['Check', 'Count'], rows: {
+    ...Object.fromEntries(Object.entries(A.perCheckCountsOverOdinRndSubjects).map(([k, v]) => [k, { Count: Object.entries(v).map(([a, n]) => `${a} ${n}`).join(', ') }])),
+    'Introduced unbound anchors': { Count: `none on ${iu.emptyList} subjects, some on ${iu.nonEmpty}, not computed on ${iu.null}` },
+    ...Object.fromEntries(Object.entries(A.otherSubjectFlags).map(([k, v]) => [`${k} flags on other subjects`, { Count: `FP ${v.FP}, KNOWN-FAULT ${v['KNOWN-FAULT']}` }])) } };
+  const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  out['t-amendments'] = { cols: ['No.', 'Written', 'Gate', "What it did (the record's title)"], rows: [], links: {} };
+  for (let n = 1; n <= AMENDMENTS; n++) {
+    const id = pad2(n), a = am[n];
+    const [, month, d, t] = /^\d{4}-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(a.writtenAt);
+    assert.match(a.title, new RegExp(`^Amendment ${id}: `));
+    out['t-amendments'].rows.push([id, { Written: `${Number(d)} ${SHORT[Number(month) - 1]} ${t}`, Gate: a.go ? 'GO' : 'NO-GO', "What it did (the record's title)": a.title.replace(/^Amendment \d{2}: /, '') }]);
+    out['t-amendments'].links[id] = `../data/planted-fault-replay/amendment-${id}.json`;
+  }
+  const sc = pra.completionRuleSensitivity.scenarios;
+  const h2c = x => (x.H2predicates.leadBased.GM ? `${x.H2perCatchRule.leadBased}; guard cells MISSING, DOM holds` : x.H2perCatchRule.leadBased);
+  out['t-sensitivity'] = { cols: ['Scored', 'H2, both catch rules', 'H3 counted as real / left out', 'All-items H3', 'Recall raw / adjudicated'], rows: Object.fromEntries(
+    [['As published', 'asPublished'], ['Without R-M and R-N', 'withoutRMRN'], ['Without R-P and R-Q (and R-O)', 'withoutRPRQ'], ['Without any of them', 'withoutAny']].map(([label, k]) => {
+      const x = sc[k], r = x.h3Recall.primary;
+      return [label, { 'H2, both catch rules': h2c(x), 'H3 counted as real / left out': `${x.H3primary.asReal} / ${x.H3primary.excluded}`, 'All-items H3': `${x.H3allItems.asReal} / ${x.H3allItems.excluded}`, 'Recall raw / adjudicated': `${r.rawCaught} / ${r.adjudicatedCaught} of ${r.denominator}` }];
+    })) };
+  // rows in page order, as [row header, cells] (an object would put integer-like keys such as '10' first)
+  for (const t of Object.values(out)) if (!Array.isArray(t.rows)) t.rows = Object.entries(t.rows);
+  return out;
+}
+
+/** A table's head and body, as the page writes them; rows is a list of [row header, { column header: cell }]. */
+export function renderTable({ cols, rows, links = {} }) {
+  const head = `<thead><tr>${cols.map(c => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead>`;
+  const body = rows.map(([key, cells]) => {
+    const th = links[key] ? `<a href="${links[key]}">${esc(key)}</a>` : esc(key);
+    return `<tr><th scope="row">${th}</th>${cols.slice(1).map(c => `<td>${esc(cells[c])}</td>`).join('')}</tr>\n`;
+  }).join('');
+  return `${head}<tbody>\n${body}</tbody>`;
+}
+
+const PLACEHOLDER = /\{\{([a-zA-Z][a-zA-Z0-9]*|table:t-[a-z0-9-]+)\}\}/g;
+/** The page: the template with every placeholder filled, in one pass. Fails on an unknown or an unused placeholder. */
+export function renderNote(template = readFileSync(TEMPLATE_PATH, 'utf8'), records = loadRecords()) {
+  const vals = values(records), tabs = tables(records), used = new Set();
+  assert.doesNotMatch(template.replace(PLACEHOLDER, ''), /\{\{|\}\}/, 'every {{ }} in the template is a well-formed placeholder');
+  const page = template.replace(PLACEHOLDER, (_, name) => {
+    used.add(name);
+    if (name.startsWith('table:')) { const t = tabs[name.slice(6)]; assert.ok(t, `unknown table ${name}`); return renderTable(t); }
+    assert.ok(Object.hasOwn(vals, name), `unknown placeholder {{${name}}}`);
+    return String(vals[name]);
+  });
+  for (const name of Object.keys(vals)) assert.ok(used.has(name), `value ${name} is never used by the template`);
+  for (const id of Object.keys(tabs)) assert.ok(used.has(`table:${id}`), `table ${id} is never placed by the template`);
+  return page;
+}
+
+// The template's own digits. Outside its placeholders the template may hold a decimal or other numeric character
+// (Unicode category N, any script) only inside one of these exact identifier tokens, each anchored so that no digit
+// may touch it on either side: experiment, stage, rater, hypothesis and drop ids, heading tags, the fixed page chrome,
+// the results-table ids, the h3ResolvedLabels and sha256 names and the "0/0" of the component caption. A count, an amount or a date is
+// never one of them: it has to be a placeholder filled from the records.
+const T = s => new RegExp(`(?<![\\p{N}])${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{N}])`, 'gu');
+const ROLE = (prefix, n) => new RegExp(`(?<![\\p{L}\\p{N}])${prefix}[${n}](?![\\p{N}])`, 'gu');
+const HEADING = /<\/?h[1-3](?=>)/g;
+export const TEMPLATE_DIGITS = [
+  T('EXP 026'), ROLE('S', '1-5'), ROLE('R', '1-3'), ROLE('H', '1-3'), ROLE('D', '1-4'), HEADING,
+  T('t-h2'), T('t-h3-components-all'), T('t-h3-components'), T('t-h3'), T('h3ResolvedLabels'), T('sha256'), T('0/0'), T('never 0 or 1'),
+  T('charset="utf-8"'), T('initial-scale=1'), T('content="#102b22"'), T('width="36"'), T('height="40"'), T('tabindex="0"'),
+  T('RESEARCH NOTE / 015'), T('REV 0.2.0 · 2026'),
+];
+/** Throws unless the template holds no numeric character outside its placeholders and the allowlisted tokens, and no
+ * character reference (&#...;) that could spell one. */
+export function checkTemplateDigits(template) {
+  assert.doesNotMatch(template, /&#/, 'the template writes no numeric character reference');
+  let rest = template.replace(PLACEHOLDER, ' ');
+  for (const re of TEMPLATE_DIGITS) rest = rest.replace(re, ' ');
+  const m = /\p{N}/u.exec(rest);
+  assert.ok(!m, `a number outside a placeholder in the template: ${JSON.stringify(rest.slice(Math.max(0, (m?.index ?? 0) - 40), (m?.index ?? 0) + 20))}`);
+}
+
+/** Throws unless the committed page is the render of the committed template and records, byte for byte. */
+export function assertNoteCurrent(root = '.') {
+  const template = readFileSync(join(root, TEMPLATE_PATH), 'utf8');
+  checkTemplateDigits(template);
+  assert.equal(readFileSync(join(root, NOTE_PATH), 'utf8'), renderNote(template, loadRecords(root)), `${NOTE_PATH} is not the render of ${TEMPLATE_PATH} and the records; run node scripts/planted-fault-replay-note.mjs --write`);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes('--write')) {
+  const template = readFileSync(TEMPLATE_PATH, 'utf8');
+  checkTemplateDigits(template);
+  writeFileSync(NOTE_PATH, renderNote(template, loadRecords()));
+}

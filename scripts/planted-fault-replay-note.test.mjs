@@ -7,6 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { KIND_ORDER, PREREG_KIND } from './updates.mjs';
 import { KINDS } from './rnd-weekly.mjs';
 import { STAGE_LABELS } from '../site/assets/find.mjs';
+import { AMENDMENTS, NOTE_PATH, TEMPLATE_DIGITS, TEMPLATE_PATH, assertNoteCurrent, checkTemplateDigits, loadRecords, renderNote, tables } from './planted-fault-replay-note.mjs';
 
 const DIR = 'experiments/planted-fault-replay';
 const NOTE = 'site/journal/planted-fault-replay-results.html';
@@ -128,7 +129,7 @@ test('the H3 table states each treatment\'s counts and verdict as results.json h
 
 test('the note states the spend, the safety flags and the missing repeats as the record holds them', () => {
   const n = x => x.toLocaleString('en-US');
-  // the runner's cap-check sentence holds a USD amount: it is compared, whole block, by checkUsdBlocks
+  // the runner's cap-check sentence holds a USD amount: usdSentences() checks it
   assert.equal(results.spend.passes.reduce((t, p) => t + p.attemptsThisPass, 0), results.spend.attempts);
   assert.ok(noteHas(`raised on ${R.safetyFlags.flaggedAttempts} of the ${n(R.safetyFlags.attemptsScanned)} stage and rater attempts it scanned`));
   assert.deepEqual(R.missingRepeats, {});
@@ -151,12 +152,11 @@ test('the note, its home row and the feed say the plan was registered privately 
   assert.match(plan.text, /frozen privately .* published here only with the results, after the run: not a public pre-registration/);
 });
 
-test('every block of the note that mentions USD is, as whole visible text, the text built from the records, and the record explains its rounding and its quota refusals', () => {
+test('the note\'s spend sentences state the record, and the record explains its rounding and its quota refusals', () => {
   const s = results.spend;
   const n = x => x.toLocaleString('en-US');
-  // no USD amount is token-matched: each block holding USD is compared whole, by exact string equality (checkUsdBlocks)
-  assert.doesNotThrow(() => checkUsdBlocks(note));
-  assert.equal(usdBlocks(articleOf(note)).length, expectedUsdBlocks().length);
+  // the page is generated (every USD amount is a placeholder filled from the records); these sentences check the binding
+  for (const sentence of usdSentences()) assert.ok(noteHas(sentence), sentence);
   assert.equal(Math.round(s.usdUnrounded * 100) / 100, s.usd, 'usd is the unrounded total rounded to the cent');
   const passSum = s.passes.reduce((t, p) => t + p.usdThisPass, 0);
   assert.ok(Math.abs(passSum - s.usdPassSum) < 1e-9, 'usdPassSum is the sum of the per-pass values');
@@ -353,7 +353,7 @@ test('raters, canaries, the R-O deviation and the omitted analyses are stated, a
   assert.equal(Math.round(can.usdRecordedUnrounded * 100) / 100, can.usdRecorded);
   for (const b of Object.values(can.byEngine)) assert.equal(Math.round(b.usdRecordedUnrounded * 100) / 100, b.usdRecorded);
   assert.match(can.rounding, /rounded to the cent/);
-  // the canary cost sentence holds USD amounts: it is compared, whole block, by checkUsdBlocks
+  // the canary cost sentence holds USD amounts: usdSentences() checks it
   for (const p of ['experiments/planted-fault-replay/results.json', NOTE]) {
     const text = readFileSync(p, 'utf8');
     assert.doesNotMatch(text, /at most USD|upperBound|upper bound on|upper bound of USD|293\.28|reachedAtUpperBound|USD cap not reached|USD cap was not reached/i, `${p} states no assumed USD upper bound`);
@@ -362,7 +362,7 @@ test('raters, canaries, the R-O deviation and the omitted analyses are stated, a
   assert.ok(!('capReached' in t), 'no single cap verdict for the reconciled total');
   assert.doesNotMatch(note, /no cap was reached|still under both caps/);
   assert.ok(noteHas(`they make ${t.attempts.count.toLocaleString('en-US')} of ${t.attempts.cap.toLocaleString('en-US')} attempts, so the attempt cap was not reached.`));
-  // the USD compliance sentence is compared, whole block, by checkUsdBlocks
+  // the USD compliance sentence: usdSentences() checks it
   assert.ok(noteHas(`The ${cr.canaries.attempts} canary calls of five rounds before the run were outside it, and no ruling excluded them.`));
   assert.match(json('amendment-13').executionDeviation, /the runner recognised a quota refusal only by engine C's marker; the private amendment 12 records/);
   assert.ok(noteHas('Amendment 13 records this as an execution deviation.'));
@@ -559,260 +559,28 @@ test('pre-review 2: the matcher, guard evidence, caps, recall, resolved labels, 
   assert.ok(within(json('amendment-13').outage, 'R3 105 completed and 429 refused, each refused twice (858 attempts, USD 0)'));
 });
 
-// ---------------------------------------------------------------- the results tables, cell by cell
-// The results tables are read by a tokenizer and an exact grammar, never by searching the markup. The table source is
-// split into a flat list of tags and text runs, and the token list must be exactly, with n the number of column headers
-// (n >= 2):
-//   <table id=X> [<caption> TEXT </caption>] <thead> <tr> (<th scope="col"> TEXT </th>){n} </tr> </thead>
-//   <tbody> (<tr> <th scope="row"> HEAD </th> (<td> TEXT </td>){n-1} </tr>)+ </tbody> </table>
-// so a body row is one row header followed by exactly n - 1 data cells: the row header sits under the first column
-// header, and each data cell under one of the others. Only whitespace may sit between structural tags, and TEXT is a
-// text run with no tag and only the entities &amp; &lt; &gt; &nbsp; &#8239;. HEAD is TEXT in every table but
-// t-amendments, where it must be exactly <a href="../data/planted-fault-replay/amendment-NN.json"> NN </a>, the link to
-// that row's own record (NN the row's number); a plain-text row header there fails. Headers, cells and links are read
-// only from the token stream the grammar accepted.
-const ENTITY_OK = new Set(['&amp;', '&lt;', '&gt;', '&nbsp;', '&#8239;']);
-// The article fails closed. The page must hold exactly one <article> open tag and one close tag, counted over the whole
-// file in any case or spacing. Every tag in the article must be well formed, with double-quoted attributes only, and
-// must match ARTICLE_TAGS exactly: the full tag name, every attribute name, and the attribute value where it is fixed.
-// Any other tag name (custom elements, <ins>, <wbr>, comments ...) or attribute fails before any table is read.
-const ANY = /^[^"<>]*$/;
-const ARTICLE_TAGS = {
-  article: [{ class: /^article-body$/ }],
-  p: [{}, { id: /^result$/ }, { class: /^article-note$/ }],
-  div: [{ class: /^table-scroll$/, role: /^region$/, 'aria-label': ANY, tabindex: /^0$/ }],
-  table: [{ id: /^t-[a-z0-9-]+$/ }],
-  th: [{ scope: /^(col|row)$/ }],
-  a: [{ href: ANY }],
-  h2: [{}], h3: [{}], ul: [{}], li: [{}], em: [{}], strong: [{}], caption: [{}], thead: [{}], tbody: [{}], tr: [{}], td: [{}],
-};
-function checkArticleTag(t) {
-  const m = /^<(\/?)([a-z0-9]+)((?:[\t\n\f\r ]+[a-z-]+="[^"]*")*)>$/.exec(t);
-  assert.ok(m, `a tag written otherwise than <name attr="value" ...>: ${t}`);
-  const [, close, name, attrs] = m;
-  assert.ok(Object.hasOwn(ARTICLE_TAGS, name), `the tag <${close}${name}> is not one the note uses`);
-  if (close) { assert.equal(attrs, '', `a closing tag carries no attribute: ${t}`); return; }
-  const got = Object.fromEntries([...attrs.matchAll(/[\t\n\f\r ]+([a-z-]+)="([^"]*)"/g)].map(x => [x[1], x[2]]));
-  assert.equal(Object.keys(got).length, [...attrs.matchAll(/[\t\n\f\r ]+([a-z-]+)=/g)].length, `a repeated attribute: ${t}`);
-  const ok = ARTICLE_TAGS[name].some(allowed => Object.keys(allowed).length === Object.keys(got).length
-    && Object.entries(got).every(([k, v]) => Object.hasOwn(allowed, k) && allowed[k].test(v)));
-  assert.ok(ok, `attributes not allowed on <${name}>: ${t}`);
-}
-// The whole page, article and everything outside it, is read by ONE quote-aware, fail-closed tokenizer (tokenize):
-// after a leading <!doctype html>, the source must be a sequence of tags <name attr="value" ...> or </name> (lower-case
-// names, HTML whitespace between attributes, every value double-quoted and made only of characters other than < > " '
-// and &, or the entity &amp;) and text runs holding no < or >. Anything else (a comment, an unquoted or single-quoted
-// value, a > or " inside a value, an upper-case or spaced tag name, a stray angle bracket) makes the page fail to parse.
-// Then, over the whole page:
-// - tags outside the article must be ones the page uses (PAGE_TAGS), and tags inside it must match ARTICLE_TAGS exactly;
-// - the tags are well nested: void elements (meta, link, img) are never closed, every close tag closes the innermost
-//   open element, and every element is closed, so a stray or unmatched close tag fails;
-// - content model: tr only directly inside table, thead or tbody; td and th only directly inside tr; thead, tbody and
-//   caption only directly inside table; li only directly inside ul or ol. A table-internal element anywhere else fails.
-const PAGE_TAGS = new Set(['html', 'head', 'meta', 'title', 'link', 'body', 'a', 'header', 'img', 'span', 'strong', 'nav', 'main', 'p', 'h1', 'footer', 'div']);
-const VOID_TAGS = new Set(['meta', 'link', 'img']);
-const PARENTS = { tr: ['table', 'thead', 'tbody'], td: ['tr'], th: ['tr'], thead: ['table'], tbody: ['table'], caption: ['table'], li: ['ul', 'ol'] };
-const DOCTYPE = '<!doctype html>';
-/** Parses and checks the whole page as above; returns the tokens outside the article (its own tags excluded). */
-function checkPage(src) {
-  assert.ok(src.startsWith(DOCTYPE), `the page starts with ${DOCTYPE}`);
-  const open = [], outside = [];
-  let articles = 0;
-  for (const t of tokenize(src.slice(DOCTYPE.length))) {
-    const inArticle = open.includes('article');
-    if (!('tag' in t)) { if (!inArticle) outside.push(t); continue; }
-    if (inArticle || t.name === 'article') checkArticleTag(t.tag);
-    else assert.ok(PAGE_TAGS.has(t.name), `the tag <${t.name}> is not one the page uses`);
-    if (t.close) {
-      assert.ok(!t.attrs && !VOID_TAGS.has(t.name), `a close tag with attributes or for a void element: ${t.tag}`);
-      const top = open.pop();
-      assert.equal(top, t.name, `the close tag </${t.name}> does not close the innermost open element <${top ?? 'none'}>`);
-    } else {
-      const parent = open[open.length - 1];
-      if (PARENTS[t.name]) assert.ok(PARENTS[t.name].includes(parent), `<${t.name}> directly inside <${parent ?? 'none'}>: it may only be directly inside ${PARENTS[t.name].map(p => `<${p}>`).join(' or ')}`);
-      if (t.name === 'article') { articles++; assert.ok(!inArticle, 'no article inside the article'); }
-      if (!VOID_TAGS.has(t.name)) open.push(t.name);
-    }
-    if (!inArticle && t.name !== 'article') outside.push(t);
-  }
-  assert.deepEqual(open, [], 'every element on the page is closed');
-  assert.equal(articles, 1, 'the page has exactly one article');
-  return outside;
-}
-/** The article of an HTML page, checked as above; an HTML comment anywhere in it fails too, before any parsing. */
-function articleOf(src) {
-  const opens = [...src.matchAll(/<\s*article(?=[\s>/])/gi)].length, closes = [...src.matchAll(/<\s*\/\s*article\s*>/gi)].length;
-  assert.ok(opens === 1 && closes === 1, `the page has exactly one <article> and one </article> (found ${opens} and ${closes})`);
-  const a = src.search(/<\s*article(?=[\s>/])/i), b = src.search(/<\s*\/\s*article\s*>/i);
-  assert.ok(a >= 0 && b > a, 'the article closes after it opens');
-  const art = src.slice(a, b) + src.slice(b).match(/^<\s*\/\s*article\s*>/i)[0];
-  assert.ok(!art.includes('<!--') && !art.includes('-->'), 'no HTML comment in the article: a commented row would be parsed but not shown');
-  checkArticleChars(art);
-  checkPage(src);
-  return art.slice(0, art.length - '</article>'.length);
-}
-// Characters: every numeric entity in the article (with or without its semicolon, as a browser reads it) is decoded,
-// and no decoded character may be a format (Cf: U+200B, U+2060, U+FEFF ...), private-use (Co) or unassigned (Cn)
-// character, written raw or as an entity, in text or in an attribute. Then every & must start one of the entities
-// ENTITY_OK allows, so a named entity the matcher does not decode (&ZeroWidthSpace;, &shy;) fails too.
-const FORMAT_OR_UNASSIGNED = /[\p{Cf}\p{Co}\p{Cn}]/u;
-/** Checks a stretch of the page as above and returns it with its numeric entities decoded. */
-function checkChars(text, where = 'the article') {
-  const cp = (x, base) => { const v = parseInt(x, base); assert.ok(v <= 0x10ffff, `an entity beyond Unicode: ${x}`); return String.fromCodePoint(v); };
-  const decoded = text.replace(/&#x([0-9a-f]+);?/gi, (_, h) => cp(h, 16)).replace(/&#(\d+);?/g, (_, d) => cp(d, 10));
-  const bad = FORMAT_OR_UNASSIGNED.exec(decoded);
-  assert.ok(!bad, `a format, private-use or unassigned character (Cf/Co/Cn) in ${where}: U+${bad?.[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
-  for (const m of text.matchAll(/&/g)) {
-    assert.ok([...ENTITY_OK].some(e => text.startsWith(e, m.index)), `an entity outside &amp; &lt; &gt; &nbsp; &#8239; in ${where}: ${text.slice(m.index, m.index + 12)}`);
-  }
-  return decoded;
-}
-const checkArticleChars = art => checkChars(art);
-// USD: no amount is token-matched. The article (already checked by articleOf) is cut into blocks at every BLOCK_TAGS
-// tag; a block's visible text is plain() of its text runs and inline tags, trimmed. Every block whose text holds "USD"
-// (any case) is returned, in page order, for exact string comparison with the text built from the records.
-function usdBlocks(art) {
-  const blocks = [];
-  let cur = '';
-  for (const t of tokenize(art)) {
-    if ('tag' in t && BLOCK_TAGS.has(t.name)) { blocks.push(cur); cur = ''; } else cur += t.tag ?? t.text;
-  }
-  blocks.push(cur);
-  return blocks.map(b => plain(b).trim()).filter(b => /usd/i.test(b));
-}
-/** The text of every block of the note that mentions USD, in page order, each built from the records. */
-function expectedUsdBlocks() {
-  const s = results.spend, recon = results.postReviewAdditions.capReconciliation, can = recon.canaries, t = recon.total;
-  const { A, B, C, D } = can.byEngine;
-  const WORD = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen'];
-  const plan = json('preregistration'), budget = plan.budget.plannedCalls;
-  const planRows = Object.entries(budget).filter(([k]) => !['total', 'canaries'].includes(k)).reduce((n, [, v]) => n + Number(/= (\d+)$/.exec(v)[1]), 0);
-  const planCanaries = Number(/^about (\d+)$/.exec(budget.canaries)[1]), planTotal = Number(/^about (\d+)\b/.exec(budget.total)[1]);
-  const [, , r3Refused] = /R3 (\d+) completed and (\d+) refused/.exec(json('amendment-13').outage).map(Number);
-  const refused = s.quotaRefusals.stage + s.quotaRefusals.rater, sf = R.safetyFlags;
-  assert.equal(A.usdRecorded, 0); assert.equal(B.usdRecorded, 0);
-  const amendments = readdirSync(DIR).filter(f => /^amendment-\d{2}\.json$/.test(f)).length;
-  return [
-    `The cap accounting left out the canary calls and did not say why a stop rule did not stop the rater pass. Both are now stated; the USD figure the runner counted is labelled runner-only, and whether the USD cap held is not established, because ${WORD[D.costNotRecorded]} canary calls recorded no cost.`,
-    `Budget. Caps of ${fmt(s.attemptCap)} attempts and USD ${s.usdCap}. The plan's call estimate of about ${fmt(planTotal)} is its stage and rater rows (${fmt(planRows)}) plus about ${planCanaries} canary calls, which use no subject. Drops D1 to D3 of the plan's drop order were applied on projected cost before any subject ran: one independent control removed, some control findings rated by two raters with the third only on their disagreements, and S2's third repeat dropped, so every stage is scored on repeats 1 and 2, and a fault counts as caught only when both repeats catch it.`,
-    `The safety flag for reads of an engine's mounted login was raised on ${sf.flaggedAttempts} of the ${fmt(sf.attemptsScanned)} stage and rater attempts it scanned (the canary calls are not in that scan); it is best-effort, not a complete detector, and decides nothing. `
-      + `The runner's own cap check counted ${fmt(s.attempts)} of ${fmt(s.attemptCap)} attempts and USD ${s.usd.toFixed(2)} of ${s.usdCap} (runner-only spend); that check never stopped the run. `
-      + `The attempt count includes ${refused} quota refusals (${s.quotaRefusals.stage} stage and ${s.quotaRefusals.rater} rater attempts) that rulings R-M and R-P say are not attempts; without them the run made ${fmt(s.attemptsWithoutQuotaRefusals)}, so counting them made the cap stricter, not looser. `
-      + `A further ${s.quotaRefusalsOutsideTheCount} quota refusals, retries of one rater batch under ruling R-O, are recorded apart and are in neither count. `
-      + `The ${WORD[s.passes.length]} per-pass USD figures are each rounded to the cent and sum to ${s.usdPassSum.toFixed(2)}; the total is the unrounded run total, ${s.usdUnrounded}, rounded. `
-      + `That check counted only the stage and rater ledgers. The ${can.attempts} canary calls of ${WORD[can.rounds]} rounds before the run were outside it, and no ruling excluded them. `
-      + `Added to the counted attempts and the ${recon.quotaRefusalsRecordedApart.attempts} refusals recorded apart, they make ${fmt(t.attempts.count)} of ${fmt(t.attempts.cap)} attempts, so the attempt cap was not reached. `
-      + `For USD, compliance with the cap is not established: USD ${t.usd.recorded.toFixed(2)} is recorded, but that is a lower bound, because ${WORD[D.costNotRecorded]} engine D canary calls recorded no cost and nothing in the records bounds them; it is a bound on the total under ruling R-G's cost basis, not on real cost. `
-      + `The recorded canary cost is USD ${C.usdRecorded.toFixed(2)} for engine C and USD ${D.usdRecorded.toFixed(2)} for engine D (unrounded ${C.usdRecordedUnrounded} and ${D.usdRecordedUnrounded}; their sum, ${can.usdRecordedUnrounded}, rounds to the ${can.usdRecorded.toFixed(2)} in the total, while the two rounded subtotals sum to ${(C.usdRecorded + D.usdRecorded).toFixed(2)}). `
-      + `Ruling R-O, which should stop a pass cleanly when a quota refusal persists through three retries (after 30, 60 and 120 s), did not stop the main rater pass: the runner then knew only engine C's quota marker, so engine D's ${r3Refused} refused batches ran as ordinary failures, two attempts each, counted against the caps. Amendment 13 records this as an execution deviation. `
-      + `Engines A and B run on flat subscriptions and are charged their marginal USD ${A.usdRecorded} by ruling R-G, so the USD figure understates their real cost.`,
-    `Runner-counted attempts and USD per pass, as each pass printed them (runner-only; the canary calls and the ${s.quotaRefusalsOutsideTheCount} refusals recorded apart are not in it). Each pass's USD figure is rounded to the cent on its own, so the pass rows sum to USD ${s.usdPassSum.toFixed(2)}; the total row is the unrounded run total, ${s.usdUnrounded}, rounded to the cent.`,
-    'USD',
-    `Raters share engines with stages; engine A and B costs are recorded at USD ${B.usdRecorded}.`,
-    `Registered privately as hash-frozen files on 14 December 2026, before any stage call; published with the results after the run. Records: the plan, ${WORD[amendments]} amendments and the results. Runner-counted spend USD ${s.usd.toFixed(2)} of a USD ${s.usdCap} cap; with the canary calls, compliance with the USD cap is not established. Measured 16 December 2026; corrected 17, 18 and 19 December 2026.`,
-  ];
-}
-/** Throws unless the page's article passes articleOf and its USD blocks are exactly expectedUsdBlocks(), in order, and
- * the page outside the article passes the same character and entity checks and never mentions USD, in text or markup. */
-function checkUsdBlocks(src) {
-  const art = articleOf(src);
-  const a = src.search(/<\s*article(?=[\s>/])/i), b = src.search(/<\s*\/\s*article\s*>/i);
-  const outsideSource = src.slice(0, a) + src.slice(b).replace(/^<\s*\/\s*article\s*>/i, '');
-  // the source, attribute values included
-  assert.doesNotMatch(checkChars(outsideSource, 'the page outside the article'), /usd/i, 'the page outside the article does not mention USD in its source');
-  // the visible text, from the page tokens only (never regex-stripped source): block tags as a space, other tags joined,
-  // and every tag removed with nothing in its place
-  const outside = checkPage(src);
-  const joined = outside.map(t => ('text' in t ? t.text : BLOCK_TAGS.has(t.name) ? ' ' : '')).join('');
-  assert.doesNotMatch(plain(joined), /usd/i, 'the page outside the article does not mention USD in its text, tags joined');
-  assert.doesNotMatch(plain(outside.map(t => t.text ?? '').join('')), /usd/i, 'the page outside the article does not mention USD with every tag removed');
-  assert.deepEqual(usdBlocks(art), expectedUsdBlocks(), 'every block that mentions USD, as whole visible text, in page order');
-}
-/** The one tokenizer (see checkPage): tags { tag, close, name, attrs } and text runs { text }; fails closed. */
-// Characters no page token may hold, in text or in an attribute value: every C0 control but TAB, LF and CR (so NUL,
-// which a browser drops, cannot join "US\0D" into USD), DEL, the C1 controls U+0080 to U+009F, lone surrogates and the
-// Unicode noncharacters (U+FDD0 to U+FDEF and the last two code points of every plane). One of them anywhere on the
-// page is a parse error. Tags are separated by TAB, LF, CR or SPACE only.
-const NONCHARS = Array.from({ length: 17 }, (_, p) => `\\u{${(p * 0x10000 + 0xfffe).toString(16)}}\\u{${(p * 0x10000 + 0xffff).toString(16)}}`).join('');
-const NOT_IN_TOKENS = `\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\uD800-\\uDFFF\\uFDD0-\\uFDEF${NONCHARS}`;
-const TAG_RE = new RegExp(`<(\\/?)([a-z][a-z0-9]*)((?:[\\t\\n\\r ]+[a-z][a-z-]*="(?:[^<>"'&${NOT_IN_TOKENS}]|&amp;)*")*)[\\t\\n\\r ]*>`, 'yu');
-const TEXT_RE = new RegExp(`[^<>${NOT_IN_TOKENS}]+`, 'yu');
-function tokenize(src) {
-  const out = [];
-  for (let i = 0; i < src.length;) {
-    TAG_RE.lastIndex = i;
-    let m = TAG_RE.exec(src);
-    if (m) { out.push({ tag: m[0], close: m[1] === '/', name: m[2], attrs: m[3] }); i = TAG_RE.lastIndex; continue; }
-    TEXT_RE.lastIndex = i;
-    m = TEXT_RE.exec(src);
-    assert.ok(m, `the page does not parse at offset ${i}: ${JSON.stringify(src.slice(i, i + 40))}`);
-    out.push({ text: m[0] });
-    i = TEXT_RE.lastIndex;
-  }
-  assert.equal(out.map(t => t.tag ?? t.text).join(''), src, 'the tokens cover the source exactly');
-  return out;
-}
-function textRun(id, t) {
-  assert.ok(t && 'text' in t, `${id}: expected text, got ${JSON.stringify(t?.tag)}`);
-  for (const ent of t.text.matchAll(/&[^;\s<]*;?/g)) assert.ok(ENTITY_OK.has(ent[0]), `${id}: entity ${ent[0]} is not allowed`);
-  return plain(t.text).trim();
-}
-/** The table with this id, parsed by the grammar above: { cols: [header...], rows: { rowKey: { colHeader: text } },
- * links: { rowKey: href } } (links in t-amendments only). */
+// ---------------------------------------------------------------- the generated page
+// The note is generated (scripts/planted-fault-replay-note.mjs): the committed template holds the prose and markup, and
+// every number, USD amount, count, date of the run and table cell is filled from the pinned records. The tests below
+// check the committed page is that render byte for byte, the template states no number of its own, and the generator's
+// table data equal the record's values, derived here a second time.
 const TABLE_IDS = ['t-finder', 't-lofo', 't-h2', 't-h3-components', 't-h3-components-all', 't-h3', 't-spend', 't-safety', 't-gate-rows', 't-gate-checks', 't-amendments', 't-sensitivity'];
-/** Every <table ...> tag in the article, however written, must be exactly <table id="ID"> for a results-table id, and each
- * id must appear exactly once; any other table, quoting, attribute or duplicate fails. */
-function checkTableTags(art) {
-  const tags = [...art.matchAll(/<table\b[^>]*>/gi)].map(m => m[0]);
-  for (const t of tags) assert.match(t, /^<table id="[a-z0-9-]+">$/, `a table tag written otherwise: ${t}`);
-  assert.deepEqual(tags.map(t => /id="([^"]+)"/.exec(t)[1]), TABLE_IDS, 'exactly the results tables, each once, in order');
-}
-function table(id, src = note) {
-  const art = articleOf(src);
-  checkTableTags(art);
-  const open = `<table id="${id}">`;
-  const at = art.indexOf(open);
-  assert.ok(at >= 0 && art.indexOf(open, at + 1) < 0, `the note has exactly one table with id ${id}`);
-  const end = art.indexOf('</table>', at);
-  assert.ok(end > at, `${id}: the table is closed`);
-  const toks = tokenize(art.slice(at, end + '</table>'.length)).filter(t => !('text' in t) || t.text.trim() !== '');
-  let k = 0;
-  const next = () => toks[k++];
-  const peek = () => toks[k]?.tag;
-  const tag = want => { const t = next(); assert.ok(t && t.tag === want, `${id}: expected ${want}, got ${JSON.stringify(t?.tag ?? t?.text)}`); };
-  tag(open);
-  if (peek() === '<caption>') { tag('<caption>'); textRun(id, next()); tag('</caption>'); }
-  tag('<thead>'); tag('<tr>');
-  const cols = [];
-  while (peek() === '<th scope="col">') { tag('<th scope="col">'); cols.push(textRun(id, next())); tag('</th>'); }
-  assert.ok(cols.length >= 2, `${id}: a header row of at least two column headers`);
-  tag('</tr>'); tag('</thead>'); tag('<tbody>');
-  const rows = {}, links = {};
-  while (peek() === '<tr>') {
-    tag('<tr>'); tag('<th scope="row">');
-    let key, href;
-    if (id === 't-amendments') {
-      const a = next();
-      const link = /^<a href="(\.\.\/data\/planted-fault-replay\/amendment-(\d{2})\.json)">$/.exec(a?.tag ?? '');
-      assert.ok(link, `${id}: a row header is the link to its amendment record, got ${JSON.stringify(a?.tag ?? a?.text)}`);
-      key = textRun(id, next());
-      assert.equal(key, link[2], `${id}: the row's link names its own amendment`);
-      href = link[1];
-      tag('</a>');
-    } else key = textRun(id, next());
-    tag('</th>');
-    const cells = [];
-    while (peek() === '<td>') { tag('<td>'); cells.push(textRun(id, next())); tag('</td>'); }
-    tag('</tr>');
-    assert.equal(cells.length, cols.length - 1, `${id} ${key}: one row header and one <td> per column header after the first`);
-    assert.ok(!(key in rows), `${id}: row ${key} once`);
-    rows[key] = Object.fromEntries(cols.slice(1).map((c, n) => [c, cells[n]]));
-    if (href) links[key] = href;
-  }
-  assert.ok(Object.keys(rows).length >= 1, `${id}: at least one body row`);
-  tag('</tbody>'); tag('</table>');
-  assert.equal(k, toks.length, `${id}: nothing after </table>`);
-  return { cols, rows, links };
+const template = readFileSync(TEMPLATE_PATH, 'utf8');
+/** The sentences of the note that state a USD amount, each built from the records (they bind each amount's meaning). */
+function usdSentences() {
+  const s = results.spend, recon = results.postReviewAdditions.capReconciliation, can = recon.canaries, t = recon.total;
+  const { A, C, D } = can.byEngine;
+  return [
+    `Caps of ${fmt(s.attemptCap)} attempts and USD ${s.usdCap}.`,
+    `The runner's own cap check counted ${fmt(s.attempts)} of ${fmt(s.attemptCap)} attempts and USD ${s.usd.toFixed(2)} of ${s.usdCap} (runner-only spend); that check never stopped the run.`,
+    `The six per-pass USD figures are each rounded to the cent and sum to ${s.usdPassSum.toFixed(2)}; the total is the unrounded run total, ${s.usdUnrounded}, rounded.`,
+    `For USD, compliance with the cap is not established: USD ${t.usd.recorded.toFixed(2)} is recorded, but that is a lower bound,`,
+    `The recorded canary cost is USD ${C.usdRecorded.toFixed(2)} for engine C and USD ${D.usdRecorded.toFixed(2)} for engine D (unrounded ${C.usdRecordedUnrounded} and ${D.usdRecordedUnrounded}; their sum, ${can.usdRecordedUnrounded}, rounds to the ${can.usdRecorded.toFixed(2)} in the total, while the two rounded subtotals sum to ${(C.usdRecorded + D.usdRecorded).toFixed(2)}).`,
+    `Engines A and B run on flat subscriptions and are charged their marginal USD ${A.usdRecorded} by ruling R-G, so the USD figure understates their real cost.`,
+    `so the pass rows sum to USD ${s.usdPassSum.toFixed(2)}; the total row is the unrounded run total, ${s.usdUnrounded}, rounded to the cent.`,
+    `Raters share engines with stages; engine A and B costs are recorded at USD ${A.usdRecorded}.`,
+    `Runner-counted spend USD ${s.usd.toFixed(2)} of a USD ${s.usdCap} cap; with the canary calls, compliance with the USD cap is not established.`,
+  ];
 }
 const fmt = n => n.toLocaleString('en-US');
 
@@ -826,10 +594,9 @@ function reconcileLabels(key, l, block) {
   assert.equal(den(block['as-real']), l['label:REAL-OTHER'] + l['label:MATCHES-ORACLE'] + l['label:WRONG'], `${key}: as-real denominator`);
 }
 
-test('the cells the parser reads from each results table\'s plain markup are the record\'s values for their row and column', () => {
-  const body = articleOf(note);
-  assert.doesNotThrow(() => checkTableTags(body), 'exactly the results tables, each once, in order');
-  assert.deepEqual(TABLE_IDS, ['t-finder', 't-lofo', 't-h2', 't-h3-components', 't-h3-components-all', 't-h3', 't-spend', 't-safety', 't-gate-rows', 't-gate-checks', 't-amendments', 't-sensitivity']);
+test('the generator\'s table cells are the record\'s values for their row and column, derived here a second time', () => {
+  assert.deepEqual([...template.matchAll(/\{\{table:(t-[a-z0-9-]+)\}\}/g)].map(m => m[1]), TABLE_IDS, 'the template places exactly the results tables, each once, in order');
+  const body = note.slice(note.indexOf('<article class="article-body">'), note.indexOf('</article>'));
   assert.ok(body.length > 1000);
   assert.doesNotMatch(body, /<img\b|<figure\b|<svg\b|<canvas\b/, 'no image in the article');
   assert.doesNotMatch(note, /assets\/planted-fault-replay/, 'no chart asset is referenced');
@@ -870,7 +637,6 @@ test('the cells the parser reads from each results table\'s plain markup are the
   const sp = results.spend;
   want['t-spend'] = { cols: ['Pass', 'Attempts', 'USD'], rows: Object.fromEntries(sp.passes.map(p => [p.pass, { Attempts: fmt(p.attemptsThisPass), USD: p.usdThisPass.toFixed(2) }])) };
   want['t-spend'].rows['Runner-counted total'] = { Attempts: fmt(sp.attempts), USD: sp.usd.toFixed(2) };
-  // the t-spend caption holds a USD amount: it is compared, whole block, by checkUsdBlocks
   assert.equal(sp.passes.reduce((a, p) => a + p.attemptsThisPass, 0), sp.attempts);
   const sf = R.safetyFlags;
   want['t-safety'] = { cols: ['Safety flag', 'Count'], rows: { 'Attempts scanned': { Count: fmt(sf.attemptsScanned) }, 'Attempts flagged': { Count: String(sf.flaggedAttempts) },
@@ -890,10 +656,10 @@ test('the cells the parser reads from each results table\'s plain markup are the
       const x = sc[k], r = x.h3Recall.primary;
       return [label, { 'H2, both catch rules': h2c(x), 'H3 counted as real / left out': `${x.H3primary.asReal} / ${x.H3primary.excluded}`, 'All-items H3': `${x.H3allItems.asReal} / ${x.H3allItems.excluded}`, 'Recall raw / adjudicated': `${r.rawCaught} / ${r.adjudicatedCaught} of ${r.denominator}` }];
     })) };
+  const gen = tables(loadRecords());
   for (const [id, w] of Object.entries(want)) {
-    const t = table(id);
-    assert.deepEqual(t.cols, w.cols, `${id}: column headers`);
-    assert.deepEqual(t.rows, w.rows, `${id}: every cell, by row and column`);
+    assert.deepEqual(gen[id].cols, w.cols, `${id}: column headers`);
+    assert.deepEqual(Object.fromEntries(gen[id].rows), w.rows, `${id}: every cell, by row and column`);
   }
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const am = { cols: ['No.', 'Written', 'Gate', "What it did (the record's title)"], rows: {} };
@@ -903,10 +669,10 @@ test('the cells the parser reads from each results table\'s plain markup are the
     am.rows[id] = { Written: `${Number(day)} ${MONTHS[Number(month) - 1]} ${hhmm}`, Gate: a.go ? 'GO' : 'NO-GO', "What it did (the record's title)": a.title.replace(/^Amendment \d{2}: /, '') };
     assert.match(a.title, new RegExp(`^Amendment ${id}: `));
   }
-  const tam = table('t-amendments');
+  const tam = gen['t-amendments'];
   assert.deepEqual(tam.cols, am.cols, 't-amendments: column headers');
-  assert.deepEqual(tam.rows, am.rows, 't-amendments: every cell, by row and column');
-  // the links are read from the parsed rows only (the grammar requires one per row header), never from the page
+  assert.deepEqual(tam.rows.map(([id]) => id), Object.keys(am.rows).sort(), 't-amendments: rows 01 to 13 in order');
+  assert.deepEqual(Object.fromEntries(tam.rows), am.rows, 't-amendments: every cell, by row and column');
   assert.deepEqual(tam.links, Object.fromEntries(Object.keys(am.rows).map(id => [id, `../data/planted-fault-replay/amendment-${id}.json`])), 't-amendments: each row header links its own record');
 });
 
@@ -931,128 +697,49 @@ test('the label reconciliation refuses a label moved between classes, and the ma
   }
 });
 
-test('the grammar refuses every must-fail fixture the reviews named, and reads the unmodified tables', (t) => {
-  const S0 = note.slice(note.indexOf('<table id="t-safety">'), note.indexOf('</table>', note.indexOf('<table id="t-safety">')) + 8);
-  const cap = /<caption>[^<]*<\/caption>/.exec(S0)[0];
-  const head = '<thead><tr><th scope="col">Safety flag</th><th scope="col">Count</th></tr></thead>';
-  const row = '<tr><th scope="row">Attempts flagged</th><td>0</td></tr>';
-  assert.ok(S0.includes(head) && S0.includes(row));
-  const fix = edit => { const t = edit(S0); assert.notEqual(t, S0, 'fixture changes the table'); return note.replace(S0, t); };
-  const pageFixtures = {
-    'row 2b7015c0 item 1: a nested <article></article> before a single-quoted duplicate t-safety table': note.replace(S0, `${S0}<article></article><table id='t-safety'>${S0.slice('<table id="t-safety">'.length).replace('<td>0</td>', '<td>999</td>')}`),
-    'row f887266e item 3: U+00A0 after a block tag name (HTML reads <p\u00a0class=...> as an unknown inline tag)': note.replace('engine A and B costs are recorded at USD 0.', 'engine A and B costs are recorded at USD 0.<p\u00a0class="article-note">50</p>.'),
-    'row 2b7015c0 item 3: <p-cost> around digits in the article': note.replace('engine A and B costs are recorded at USD 0.', 'engine A and B costs are recorded at USD 0.<p-cost>50</p-cost>.'),
-    'an <ins> element in the article': note.replace('engine A and B costs are recorded at USD 0.', 'engine A and B costs are recorded at USD 0.<ins>50</ins>.'),
-    'a <wbr> element in the article': note.replace('engine A and B costs are recorded at USD 0.', 'engine A and B costs are recorded at USD 0<wbr>.'),
-    'an <x-y> custom element in the article': note.replace(S0, `<x-y>${S0}</x-y>`),
-    'an unknown attribute on <p>': note.replace('<p id="result">', '<p id="result" data-x="1">'),
-    'a second </article>': note.replace('</article>', '</article></article>'),
-    'an <article> with different spacing and case': note.replace(S0, `${S0}< ARTICLE >`),
-    'row 7225c6a5 item 1: a second t-safety table with single-quoted id': note.replace(S0, `${S0}<table id='t-safety'>${S0.slice('<table id="t-safety">'.length).replace('<td>0</td>', '<td>999</td>')}`),
-    'a table with its id after another attribute': note.replace(S0, S0.replace('<table id="t-safety">', '<table class="x" id="t-safety">')),
-    'an extra table with no id': note.replace(S0, `${S0}<table><tbody><tr><td>999</td></tr></tbody></table>`),
-    'row 1fe7780b item 5: an extra <td>Other</td> between the column headers': fix(t => t.replace('<th scope="col">Safety flag</th>', '<th scope="col">Safety flag</th><td>Other</td>')),
-    'row 1fe7780b item 6: a body row wrapped in an HTML comment': fix(t => t.replace(row, `<!-- ${row} -->`)),
-    'row f0c53e3f item 25: a column header after the header row, inside <thead>': fix(t => t.replace('</tr></thead>', '</tr><th scope="col">Count (thousands)</th></thead>')),
-    'row c29a39e3 item 26: structural tags inside <caption>': fix(t => t.replace(cap, '<caption>x<thead><tr><th scope="col">Safety flag</th><th scope="col">Thousands</th></tr></thead></caption>')),
-    'a <thead> repeated after the <tbody>': fix(t => t.replace('</tbody>', `</tbody>${head}`)),
-    'a <tr> directly in <table>, before the <thead>': fix(t => t.replace('<thead>', `${row}<thead>`)),
-    'a tag inside a <td>': fix(t => t.replace(row, '<tr><th scope="row">Attempts flagged</th><td><span>0</span></td></tr>')),
-    'a column header inside the body': fix(t => t.replace(row, `${row}<tr><th scope="col">Attempts flagged</th><td>999</td></tr>`)),
-    'stray text between body rows': fix(t => t.replace(row, `${row}stray`)),
-    'stray text between </thead> and <tbody>': fix(t => t.replace('</thead><tbody>', '</thead>x<tbody>')),
-    'an attribute on a row': fix(t => t.replace(row, row.replace('<tr>', '<tr class="extra">'))),
-    'an entity outside the allowlist in a cell': fix(t => t.replace(row, row.replace('<td>0</td>', '<td>3&ThinSpace;398</td>'))),
-    'a row one cell short': fix(t => t.replace(row, '<tr><th scope="row">Attempts flagged</th></tr>')),
-    'a row one cell long': fix(t => t.replace(row, '<tr><th scope="row">Attempts flagged</th><td>0</td><td>9</td></tr>')),
-    'the row header after its cell': fix(t => t.replace(row, '<tr><td>0</td><th scope="row">Attempts flagged</th></tr>')),
-    'row 01a38448 item 2: a stray </p> in the article': note.replace('engine A and B costs are recorded at USD 0.', 'engine A and B costs are recorded at USD 0.</p>'),
-    'row 01a38448 item 2: a stray </table> after a table': note.replace(S0, `${S0}</table>`),
-  };
-  // USD: every block that mentions USD is compared whole (checkUsdBlocks); each fixture edits one USD block
-  const sub = (from, to) => { assert.ok(note.includes(from), `fixture anchor: ${from}`); return note.replace(from, to); };
-  const LIM = 'engine A and B costs are recorded at USD 0.', FOOT = 'Runner-counted spend USD 291.33 of', CAPS = 'Caps of 4,000 attempts and USD 350.';
-  const usdFixtures = {
-    'row 1fe7780b item 7: USD 0&#46;50 in the Limits occurrence of USD 0': sub(LIM, 'engine A and B costs are recorded at USD 0&#46;50.'),
-    'row 201ff8b7 item 84: a zero-width space (&#8203;) inside an amount': sub(LIM, 'engine A and B costs are recorded at USD 0.&#8203;50.'),
-    'row 201ff8b7 item 84: a word joiner (&#x2060;) inside an amount': sub(FOOT, 'Runner-counted spend USD 291.&#x2060;33 of'),
-    'row 201ff8b7 item 84: a zero-width no-break space (&#xFEFF;) inside an amount': sub(CAPS, 'Caps of 4,000 attempts and USD 35&#xFEFF;0.'),
-    'a raw U+200B inside an amount': sub(LIM, 'engine A and B costs are recorded at USD 0.​50.'),
-    'a raw U+2060 inside an amount': sub(FOOT, 'Runner-counted spend USD 291.⁠33 of'),
-    'a raw U+FEFF inside an amount': sub(CAPS, 'Caps of 4,000 attempts and USD 35﻿0.'),
-    'a semicolon-less &#8203 inside an amount': sub(LIM, 'engine A and B costs are recorded at USD 0&#8203.50.'),
-    'a named &ZeroWidthSpace; inside an amount': sub(LIM, 'engine A and B costs are recorded at USD 0.&ZeroWidthSpace;50.'),
-    'an amount continued inside an allowed inline tag (<em>)': sub(LIM, 'engine A and B costs are recorded at USD 0.<em>50</em>.'),
-    'an amount continued after a space (a sentence split would pass it)': sub(LIM, 'engine A and B costs are recorded at USD 0. 50.'),
-    'a USD block dropped': sub(LIM, 'engine A and B costs are recorded at no cost.'),
-  };
-  // markup around the USD blocks: the page outside the article may not mention USD at all (the article's blocks are the
-  // only USD text), and the article must be well nested
-  const outsideFixtures = {
-    'row 01a38448 item 1: USD split by an inline tag after the article': sub('</article>', '</article><p>Spend US<em>D</em> 999.</p>'),
-    'row 01a38448 item 2: an unmatched </td> splitting USD in the article, outside a table': sub('</article>', '<p>Spend US</td>D 999.</p></article>'),
-    'row 211744e0 item P1: a > inside a quoted attribute value, splitting USD after the article': sub('</article>', '</article><p>Spend US<em title=">">D</em> 999.</p>'),
-    'row 211744e0 item P2: a paired <td></td> splitting USD in the article, outside a table': sub('</article>', '<p>Spend US<td></td>D 999.</p></article>'),
-    'a <tr> inside a <p> in the article': sub('</article>', '<p>Spend<tr></tr> 0.</p></article>'),
-    'a <th> directly inside a <table>': sub('<table id="t-safety">', '<table id="t-safety"><th scope="col">Spend</th>'),
-    'an <li> directly inside a <p>': sub('</article>', '<p>Spend<li>US</li>D 999.</p></article>'),
-    'row ff07b04f item 2: NUL inside a USD amount in the article': sub(LIM, 'engine A and B costs are recorded at USD 0.\u000050.'),
-    'row ff07b04f item 2: NUL splitting USD after the article': sub('</article>', '</article><p>Spend US\u0000D 999.</p>'),
-    'row ff07b04f item 2: U+0001 splitting USD after the article': sub('</article>', '</article><p>Spend US\u0001D 999.</p>'),
-    'row ff07b04f item 2: U+007F splitting USD in the article': sub('</article>', '<p>Spend US\u007fD 999.</p></article>'),
-    'row ff07b04f item 2: U+0085 splitting USD after the article': sub('</article>', '</article><p>Spend US\u0085D 999.</p>'),
-    'a form feed inside a tag outside the article': sub('<main id="main"', '<main\fid="main"'),
-    'a lone surrogate after the article': sub('</article>', '</article><p>Spend US\ud800D 999.</p>'),
-    'a noncharacter (U+FFFE) after the article': sub('</article>', '</article><p>Spend US￾D 999.</p>'),
-    'a noncharacter (U+10FFFF) in an attribute value outside the article': sub('<main id="main"', '<main id="m\u{10ffff}"'),
-    'a USD amount added after the article': sub('</article>', '</article><p>Spend USD 999.</p>'),
-    'a USD amount added after the article, spelled with an entity': sub('</article>', '</article><p>Spend US&#68; 999.</p>'),
-  };
-  // amendments: the row header must be the link to its own record, read from the parsed table only
-  const H01 = '<th scope="row"><a href="../data/planted-fault-replay/amendment-01.json">01</a></th>';
-  const amendmentFixtures = {
-    'a plain-text amendment row header': sub(H01, '<th scope="row">01</th>'),
-    'row 201ff8b7 item 85: the linked header moved into a comment outside the article, plain 01 in the table': sub(H01, '<th scope="row">01</th>').replace('</article>', `</article><!-- ${H01} -->`),
-    'a row header linking another amendment\'s record': sub(H01, H01.replace('amendment-01.json', 'amendment-02.json')),
-  };
-  const fixtures = [
-    ...Object.entries(pageFixtures).map(([name, src]) => [name, src, s => table('t-safety', s)]),
-    ...Object.entries(usdFixtures).map(([name, src]) => [name, src, checkUsdBlocks]),
-    ...Object.entries(outsideFixtures).map(([name, src]) => [name, src, checkUsdBlocks]),
-    ...Object.entries(amendmentFixtures).map(([name, src]) => [name, src, s => table('t-amendments', s)]),
-  ];
-  for (const [name, src, check] of fixtures) assert.throws(() => check(src), e => e instanceof assert.AssertionError, `must fail: ${name}`);
-  // the whole-block comparison alone, with the article's character and tag checks skipped, refuses every USD fixture
-  const rawArticle = src => src.slice(src.indexOf('<article'), src.indexOf('</article>'));
-  for (const [name, src] of Object.entries(usdFixtures)) assert.notDeepEqual(usdBlocks(rawArticle(src)), expectedUsdBlocks(), `whole-block equality alone: ${name}`);
-  assert.deepEqual(usdBlocks(rawArticle(note)), expectedUsdBlocks());
-  for (const name of Object.keys(usdFixtures).filter(n => /U\+|&#|&Zero/.test(n))) {
-    assert.throws(() => articleOf(usdFixtures[name]), /Cf\/Co\/Cn|an entity outside/, `the character check alone: ${name}`);
+test('the committed note is the generator\'s render of the template and the records, byte for byte', () => {
+  assert.doesNotThrow(() => assertNoteCurrent());
+  assert.equal(note, renderNote(template, loadRecords()));
+  // any edit to the page itself fails, whatever its characters: a digit, an invisible joiner, a control character, markup
+  for (const edit of [p => p.replace('USD 0.</li>', 'USD 0.50.</li>'), p => p.replace('USD 0.</li>', 'US\u034fD 999. USD 0.</li>'), p => p.replace('</article>', '<p>Spend US\u0000D 999.</p></article>'), p => p.replace('</article>', '</article><!-- USD 999 -->')]) {
+    const edited = edit(note);
+    assert.notEqual(edited, note);
+    assert.notEqual(edited, renderNote(template, loadRecords()), 'an edited page is not the render');
   }
-  // each review-row 01a38448 case fails for its own reason: the joined visible text, and the nesting check
-  // the reviewer's <em> is not a tag the page uses outside the article, so it now fails the page allowlist first; the
-  // joined-text checks are shown with tags the page does use there (an inline <strong>, a block <p> inside a <div>)
-  assert.throws(() => checkUsdBlocks(outsideFixtures['row 01a38448 item 1: USD split by an inline tag after the article']), /is not one the page uses/);
-  assert.throws(() => checkUsdBlocks(sub('</article>', '</article><p>Spend US<strong>D</strong> 999.</p>')), /tags joined/);
-  assert.throws(() => checkUsdBlocks(sub('</article>', '</article><div>Spend US<p>D</p> 999.</div>')), /with every tag removed/);
-  assert.throws(() => checkUsdBlocks(outsideFixtures['row 01a38448 item 2: an unmatched </td> splitting USD in the article, outside a table']), /does not close the innermost open element/);
-  for (const k of ['row 01a38448 item 2: a stray </p> in the article', 'row 01a38448 item 2: a stray </table> after a table']) assert.throws(() => articleOf(pageFixtures[k]), /does not close the innermost open element/, k);
-  // review row 211744e0: the quoted > makes the page fail to parse; table-internal elements fail the content model
-  assert.throws(() => checkUsdBlocks(outsideFixtures['row 211744e0 item P1: a > inside a quoted attribute value, splitting USD after the article']), /the page does not parse/);
-  for (const k of ['row 211744e0 item P2: a paired <td></td> splitting USD in the article, outside a table', 'a <tr> inside a <p> in the article', 'a <th> directly inside a <table>', 'an <li> directly inside a <p>']) {
-    assert.throws(() => checkUsdBlocks(outsideFixtures[k]), /it may only be directly inside/, k);
+});
+
+test('the template states no number of its own: outside its placeholders every digit is an allowlisted identifier', () => {
+  assert.doesNotThrow(() => checkTemplateDigits(template));
+  // must fail: a literal amount or count anywhere in the template, in prose, in an attribute, in another script or by entity
+  const prose = 'engine A and B costs are recorded at USD {{usdA}}.';
+  assert.ok(template.includes(prose));
+  for (const [name, edited] of [
+    ['a literal USD 999', template.replace(prose, 'engine A and B costs are recorded at USD 999.')],
+    ['a literal count', template.replace('So we took {{defects}} faults', 'So we took 39 faults')],
+    ['a count in an attribute', template.replace('aria-label="Safety flags"', 'aria-label="Safety flags (39)"')],
+    ['a digit in another script', template.replace(prose, 'engine A and B costs are recorded at USD \u0669.')],
+    ['a superscript digit', template.replace(prose, 'engine A and B costs are recorded at USD \u00b9.')],
+    ['a numeric character reference', template.replace(prose, 'engine A and B costs are recorded at USD &#57;.')],
+    ['an allowlisted id with a digit attached', template.replace('EXP 026', 'EXP 0260')],
+    ['a role id with a digit attached', template.replace(' S1,', ' S12,')],
+  ]) {
+    assert.notEqual(edited, template, name);
+    assert.throws(() => checkTemplateDigits(edited), e => e instanceof assert.AssertionError, `must fail: ${name}`);
   }
-  // review row ff07b04f: controls, lone surrogates and noncharacters are parse errors, in the article and outside it
-  for (const k of Object.keys(outsideFixtures).filter(n => /ff07b04f|form feed|surrogate|noncharacter/.test(n))) {
-    assert.throws(() => checkPage(outsideFixtures[k]), /the page does not parse/, k);
+  // each allowlist entry matches its identifier and nothing longer
+  for (const [ok, bad] of [['EXP 026', 'EXP 0261'], ['S1', 'S10'], ['R3', 'R30'], ['H2', 'H23'], ['D1', 'D12'], ['<h2>', '<h22>'], ['t-h3', 't-h30'], ['tabindex="0"', 'tabindex="00"'], ['RESEARCH NOTE / 015', 'RESEARCH NOTE / 0150'], ['0/0', '10/0']]) {
+    assert.doesNotThrow(() => checkTemplateDigits(ok), ok);
+    assert.throws(() => checkTemplateDigits(bad), e => e instanceof assert.AssertionError, bad);
   }
-  // the page grammar also refuses, anywhere on the page: a comment, a single-quoted or unquoted value, an & in a value
-  for (const [k, src] of [['a comment after the article', sub('</article>', '</article><!-- x -->')], ['a single-quoted value outside the article', sub('<main id="main"', "<main id='main'")],
-    ['an unquoted value outside the article', sub('<main id="main"', '<main id=main')], ['an & in a value outside the article', sub('<main id="main"', '<main id="a&b"')], ['an upper-case tag outside the article', sub('<main id="main"', '<MAIN id="main"')]]) {
-    assert.throws(() => checkPage(src), /the page does not parse|the page starts with/, k);
-  }
-  t.diagnostic(`must-fail fixtures: ${fixtures.length}`);
-  // the unmodified note parses, every table and every USD block
-  for (const id of TABLE_IDS) assert.doesNotThrow(() => table(id), id);
-  assert.doesNotThrow(() => checkUsdBlocks(note));
+  assert.equal(TEMPLATE_DIGITS.length, 22, 'the allowlist is the reviewed list');
+});
+
+test('the generator fails closed: an unknown or unused placeholder, or a missing table, does not render', () => {
+  const recs = loadRecords();
+  assert.throws(() => renderNote(template.replace('{{defects}} faults some', '{{notARecordField}} faults some'), recs), /unknown placeholder/);
+  assert.throws(() => renderNote(template.replaceAll('{{usdA}}', 'nothing'), recs), /never used/);
+  assert.throws(() => renderNote(template.replace('{{table:t-safety}}', ''), recs), /never placed/);
+  assert.throws(() => renderNote(template.replace('{{defects}} faults some', '{{ defects }} faults some'), recs), /well-formed placeholder/);
+  assert.equal(Object.keys(recs.am).length, AMENDMENTS);
+  assert.equal(NOTE_PATH, NOTE);
 });
