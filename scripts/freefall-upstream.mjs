@@ -4,10 +4,17 @@
 //   --upstream <dir>    a full clone of the upstream repository (git clone, not shallow); or FREEFALL_UPSTREAM.
 //   Without either, the kit clones it into a temporary folder.
 
-import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { execFileSync as exec, spawnSync as spawn } from 'node:child_process';
+
+// Every git call here ignores replace refs (git --no-replace-objects), so a clone cannot swap a commit's content
+// under its id.
+const NO_REPLACE = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' };
+const execFileSync = (cmd, args, opts = {}) => exec(cmd, args, { env: NO_REPLACE, ...opts });
+const spawnSync = (cmd, args, opts = {}) => spawn(cmd, args, { env: NO_REPLACE, ...opts });
+export const gitEnv = NO_REPLACE;
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
 export const UPSTREAM = 'https://github.com/walidboulanouar/freefall.git';
 
@@ -20,9 +27,10 @@ export function upstreamClone(given = process.env.FREEFALL_UPSTREAM) {
   return dir;
 }
 
-/** The exact commit, refused unless the clone holds it under that full id. */
+/** The exact commit, refused unless the clone holds it under that full id and the clone is not shallow. */
 export function checkCommit(clone, commit) {
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error(`not a full commit id: ${commit}`);
+  if (execFileSync('git', ['-C', clone, 'rev-parse', '--is-shallow-repository'], { encoding: 'utf8' }).trim() !== 'false') throw new Error(`${clone}: a shallow clone; the kit needs a full one`);
   const resolved = execFileSync('git', ['-C', clone, 'rev-parse', '--verify', `${commit}^{commit}`], { encoding: 'utf8' }).trim();
   if (resolved !== commit) throw new Error(`commit ${commit} resolved to ${resolved}`);
   return commit;
@@ -34,10 +42,23 @@ export function upstreamFile(clone, commit, path) {
   return execFileSync('git', ['-C', clone, 'cat-file', '-p', `${commit}:${path}`], { encoding: 'utf8', maxBuffer: 1 << 28 });
 }
 
-/** True when `path` exists at `commit` and not at its first parent: the commit added it. */
+/** True when `path` exists at `commit` and not at its first parent, which must be readable: the commit added it. */
 export function addedIn(clone, commit, path) {
   checkCommit(clone, commit);
+  if (spawnSync('git', ['-C', clone, 'cat-file', '-e', `${commit}^`]).status !== 0) throw new Error(`${commit}: its parent is not in the clone`);
   const at = spawnSync('git', ['-C', clone, 'cat-file', '-e', `${commit}:${path}`]).status === 0;
   const before = spawnSync('git', ['-C', clone, 'cat-file', '-e', `${commit}^:${path}`]).status === 0;
   return at && !before;
+}
+
+/** Every attributes file that could change what `git archive` exports at `commit`: any .gitattributes in its tree, and
+ *  the clone's own info/attributes. Empty when there is none. */
+export function attributesFiles(clone, commit) {
+  checkCommit(clone, commit);
+  const tree = execFileSync('git', ['-C', clone, 'ls-tree', '-r', '--name-only', commit], { encoding: 'utf8', maxBuffer: 1 << 28 }).split('\n');
+  const found = tree.filter((f) => /(^|\/)\.gitattributes$/.test(f));
+  const info = execFileSync('git', ['-C', clone, 'rev-parse', '--git-path', 'info/attributes'], { encoding: 'utf8' }).trim();
+  const infoPath = isAbsolute(info) ? info : join(clone, info);
+  if (existsSync(infoPath) && readFileSync(infoPath, 'utf8').trim()) found.push(infoPath);
+  return found;
 }

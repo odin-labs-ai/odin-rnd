@@ -64,7 +64,7 @@
    "label": "step5-local-shortcuts",
    "publishedIn": "8189603",
    "status": "not-re-runnable",
-   "reason": "Not re-runnable here: its find row (30/30, no planner call: a local key press) is the step the next table, published in the same commit, changes back to one planner call; the page names no other commit for it."
+   "reason": "Not re-runnable here: its find row (30/30, no planner call), a local key press, is the step the next table, published in the same commit, changes back to one planner call; the page names no other commit for it."
   },
   {
    "id": "speed-browser-only-shortcuts",
@@ -184,7 +184,7 @@
    "label": "before",
    "publishedIn": "b015caa",
    "status": "not-re-runnable",
-   "reason": "Not re-runnable here: it is the 'before' code of the busy-screen step, without the banner, while the publishing commit holds the 'after' code; its find row is 0/30 with no planner call. The page names no other commit for it."
+   "reason": "Not re-runnable here: it is the 'before' code of the busy-screen step, without the banner, while the publishing commit holds the 'after' code, and its find row (0/30, no planner call) is from before the local shortcuts. The page names no other commit for it."
   },
   {
    "id": "speed-step9-after",
@@ -214,7 +214,7 @@
    "label": "endpoint-baseline",
    "publishedIn": "8189603",
    "status": "not-re-runnable",
-   "reason": "Not re-runnable here: the page calls it the energy endpoint before the noise escape, a step published in the same commit; its scroll+fan row never ends (30/30), which the noise escape changed. The page names no other commit for it."
+   "reason": "Not re-runnable here: the page calls it the energy endpoint before the noise escape, a step published in the same commit; its scroll+fan row (no end 30/30) is what the noise escape changed. The page names no other commit for it."
   },
   {
    "id": "endpoint-step4-endpointing",
@@ -229,7 +229,7 @@
    "label": "step4-endpointing",
    "publishedIn": "8189603",
    "status": "candidate",
-   "reason": "Candidate: the noise escape, the last end-of-speech step published in that commit (scroll+fan now ends). Re-run there; counts decide."
+   "reason": "Candidate: the noise escape, the last end-of-speech step published in that commit; its scroll+fan row (no end 0/30) fits it. Re-run there; counts decide."
   }
  ],
  "todaysCode": {

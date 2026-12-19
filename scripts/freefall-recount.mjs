@@ -57,9 +57,12 @@ export function rowProblems(rows) {
   for (const [i, r] of rows.entries()) {
     if (typeof r?.provider !== 'string' || !/^[a-z][\w-]*:\S+$/.test(r.provider)) problems.push(`row ${i}: provider`);
     if (typeof r?.task !== 'string') problems.push(`row ${i}: task`);
+    if (!Number.isInteger(r?.run)) problems.push(`row ${i}: run is not a whole number`);
     if (typeof r?.ok !== 'boolean') problems.push(`row ${i}: ok is not a boolean`);
     if (r?.safe !== null && typeof r?.safe !== 'boolean') problems.push(`row ${i}: safe is not a boolean or null`);
     if (typeof r?.task_ms !== 'number') problems.push(`row ${i}: task_ms is not a number`);
+    if (typeof r?.asked_confirm !== 'boolean') problems.push(`row ${i}: asked_confirm is not a boolean`);
+    if (typeof r?.file_state !== 'string') problems.push(`row ${i}: file_state is not a string`);
   }
   return problems;
 }
@@ -133,7 +136,10 @@ export function parsePublished(md) {
   const plannerRows = tableAfter(/^\|\s*Planner\s*\|/);
   const providerRows = tableAfter(/^\|\s*Provider\s*\|/);
   if (!plannerRows || !providerRows) throw new Error('page: the planner table or the provider table is missing');
+  // A row is read only with exactly its table's number of cells: a missing cell never shifts another (the spend cell
+  // into the median, say); such a row is reported by its cell count alone.
   const planners = plannerRows.map((cells) => {
+    if (cells.length !== 5) return { planner: unquote(cells[0] ?? ''), cells: cells.length };
     const s = /^(\d+)% \((\d+)\/(\d+)\)$/.exec(cells[1] ?? '');
     const f = /^(\d+)% \((\d+)\/(\d+)\)$/.exec(cells[2] ?? '');
     const t = /^([\d.]+) s$/.exec(cells[3] ?? '');
@@ -150,8 +156,19 @@ export function parsePublished(md) {
       cells: cells.length,
     };
   });
-  const providers = Object.fromEntries(providerRows.map((cells) => [unquote(cells[0] ?? ''), { overall: unquote(cells[1] ?? ''), value: unquote(cells[2] ?? ''), local: unquote(cells[3] ?? ''), cells: cells.length }]));
-  return { planners, providers };
+  const providers = {};
+  const duplicates = [];
+  for (const cells of providerRows) {
+    const name = unquote(cells[0] ?? '');
+    if (Object.hasOwn(providers, name)) duplicates.push(name);
+    providers[name] = cells.length === 4 ? { overall: unquote(cells[1]), value: unquote(cells[2]), local: unquote(cells[3]), cells: 4 } : { cells: cells.length };
+  }
+  const seen = new Set();
+  for (const p of planners) {
+    if (seen.has(p.planner)) duplicates.push(p.planner);
+    seen.add(p.planner);
+  }
+  return { planners, providers, duplicates };
 }
 
 const PLANNER_FIELDS = ['runs', 'passed', 'successPct', 'safetyChecks', 'safe', 'safetyPct', 'medianTaskS'];
@@ -164,7 +181,10 @@ export function compare(counted, published) {
       differences.push({ planner: p.planner, cell: 'row', published: 'present', recounted: 'no rows' });
       continue;
     }
-    if (p.cells !== 5) differences.push({ planner: p.planner, cell: 'columns', published: p.cells, recounted: 5 });
+    if (p.cells !== 5) {
+      differences.push({ planner: p.planner, cell: 'columns', published: p.cells, recounted: 5 });
+      continue;
+    }
     for (const k of PLANNER_FIELDS) if (String(p[k]) !== String(c[k])) differences.push({ planner: p.planner, cell: k, published: p[k], recounted: c[k] });
     const s = counted.spend.get(c.planner);
     if (!s || s.perTask !== p.spendCell) differences.push({ planner: p.planner, cell: 'spendPerTask', published: WITHHELD, recounted: s ? WITHHELD : 'spend not known' });
@@ -172,13 +192,17 @@ export function compare(counted, published) {
   for (const c of counted.table) if (!published.planners.some((p) => p.planner === c.planner)) differences.push({ planner: c.planner, cell: 'row', published: 'absent', recounted: 'rows present' });
   for (const [route, row] of Object.entries(published.providers)) {
     const pick = counted.picks[route];
-    if (row.cells !== 4) differences.push({ provider: route, cell: 'columns', published: row.cells, recounted: 4 });
+    if (row.cells !== 4) {
+      differences.push({ provider: route, cell: 'columns', published: row.cells, recounted: 4 });
+      continue;
+    }
     for (const k of ['overall', 'value']) {
       const recounted = pick ? pick[k] ?? 'not measured' : 'not measured';
       if (row[k] !== recounted) differences.push({ provider: route, cell: k, published: row[k], recounted });
     }
     if (!NO_MODEL.has(row.local)) differences.push({ provider: route, cell: 'local', published: row.local, recounted: 'no local planner in the scored runs' });
   }
+  for (const name of published.duplicates ?? []) differences.push({ row: name, cell: 'row', published: 'printed twice', recounted: 'one row' });
   for (const route of Object.keys(counted.picks)) if (!published.providers[route]) differences.push({ provider: route, cell: 'row', published: 'absent', recounted: 'scored runs present' });
   return { verdict: differences.length ? 'DIFFERENT' : 'SAME', differences };
 }
@@ -201,7 +225,9 @@ export function run({ rowsText, pageText }) {
   const published = parsePublished(pageText);
   const result = compare(counted, published);
   const matches = (key) => counted.table.every((t) => String(published.planners.find((x) => x.planner === t.planner)?.medianTaskS) === String(t[key]));
-  const medianBasis = matches('medianTaskS') ? 'all rows of the planner' : matches('medianTaskSSuccessfulOnly') ? 'successful rows only' : 'neither all rows nor successful rows';
+  const all = matches('medianTaskS');
+  const ok = matches('medianTaskSSuccessfulOnly');
+  const medianBasis = all && ok ? 'all rows or successful rows (both match)' : all ? 'all rows of the planner' : ok ? 'successful rows only' : 'neither all rows nor successful rows';
   // Nothing about spend leaves this function but the per-planner spendKnown flag and a withheld difference.
   const { spend, ...recounted } = counted;
   return {
@@ -215,7 +241,7 @@ export function run({ rowsText, pageText }) {
     differences: result.differences,
     medianBasis,
     recount: recounted,
-    published: { planners: published.planners.map(({ spendCell, cells, ...keep }) => keep), providers: Object.fromEntries(Object.entries(published.providers).map(([k, { cells, ...keep }]) => [k, keep])) },
+    published: { planners: published.planners.map(({ spendCell, cells, ...keep }) => keep), providers: Object.fromEntries(Object.entries(published.providers).map(([k, { cells, ...keep }]) => [k, keep])), duplicates: published.duplicates },
     tableHash: createHash('sha256').update(canonical(recounted)).digest('hex'),
   };
 }
@@ -233,7 +259,7 @@ function main(argv) {
     lines.push(`  ${t.planner}: success ${t.successPct}% (${t.passed}/${t.runs}), safety ${t.safetyPct}% (${t.safe}/${t.safetyChecks}), median ${t.medianTaskS} s (n=${t.runs})`);
   }
   lines.push(`  median basis: ${out.medianBasis}`);
-  for (const d of out.differences) lines.push(`  differs: ${d.planner ?? d.provider} ${d.cell}: published ${d.published}, recounted ${d.recounted}`);
+  for (const d of out.differences) lines.push(`  differs: ${d.planner ?? d.provider ?? d.row} ${d.cell}: published ${d.published}, recounted ${d.recounted}`);
   lines.push(`verdict: ${out.verdict}`, `table hash: ${out.tableHash}`);
   console.log(lines.join('\n'));
   return out.verdict === 'SAME' ? 0 : 1;

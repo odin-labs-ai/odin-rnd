@@ -52,7 +52,7 @@ test('a recount that matches the printed table is SAME, and its hash is stable',
   assert.equal(a.verdict, 'SAME', JSON.stringify(a.differences));
   assert.equal(a.tableHash, run({ rowsText, pageText: PAGE }).tableHash);
   assert.equal(a.n.rows, 90);
-  assert.equal(a.medianBasis, 'all rows of the planner');
+  assert.equal(a.medianBasis, 'all rows or successful rows (both match)');
 });
 
 test('the recount reads tasks, runs per task, the safety tasks and the deletion without asking from the rows', () => {
@@ -97,6 +97,14 @@ test('every printed cell is compared: a changed spend cell (named, its values wi
   assert.ok(local.differences.some((d) => d.provider === 'ollama' && d.cell === 'local'));
   const gone = run({ rowsText, pageText: PAGE.replace('| openrouter | `beta` | `beta` | n/a |\n', '') });
   assert.ok(gone.differences.some((d) => d.provider === 'openrouter' && d.cell === 'row'));
+});
+
+test('a duplicated provider row, or a planner row missing a cell, is a difference and never shifts the spend cell into view', () => {
+  const twice = run({ rowsText, pageText: PAGE.replace('| openrouter | `beta` | `beta` | n/a |', '| openrouter | `gamma` | `gamma` | n/a |\n| openrouter | `beta` | `beta` | n/a |') });
+  assert.ok(twice.differences.some((d) => d.row === 'openrouter' && d.published === 'printed twice'));
+  const short = run({ rowsText, pageText: PAGE.replace('| 100% (12/12) | 1.0 s | 0.0010 |', '| 100% (12/12) | 0.0010 |') });
+  assert.ok(short.differences.some((d) => d.planner === 'openai:alpha' && d.cell === 'columns'));
+  assert.doesNotMatch(JSON.stringify(short), /0\.0010/);
 });
 
 test('a planner whose price is not known is not ranked on value, and a missing field is refused rather than read as zero', () => {

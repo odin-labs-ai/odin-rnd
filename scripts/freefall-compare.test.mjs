@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { compareRun, percentile, rawProblems } from './freefall-compare.mjs';
-import { OFFLINE_CHECK, benchArgv, loadMap, offlineCheckPasses, runsOf } from './freefall-rerun.mjs';
-import { addedIn, upstreamFile } from './freefall-upstream.mjs';
+import { createHash } from 'node:crypto';
+import { compareRun, manifestProblems, offlineCheckPasses, percentile, rawProblems } from './freefall-compare.mjs';
+import { OFFLINE_CHECK, benchArgv, loadMap, runsOf } from './freefall-rerun.mjs';
+import { addedIn, attributesFiles, upstreamFile } from './freefall-upstream.mjs';
 
 const map = loadMap();
 const entryOf = (id) => map.tables.find((t) => t.id === id);
@@ -86,6 +86,9 @@ test('a different planner-call count is UNRESOLVED; timings alone never change t
 
 test('missing or mistyped fields, empty results and short runs are refused, never counted as zero', () => {
   const theirs = speedRaw(20);
+  const lost = ours(theirs);
+  delete lost.results.click;
+  assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: lost, theirs }).why, /malformed raw file: scenarios/);
   const noTurns = ours(theirs);
   for (const run of noTurns.results.scroll) delete run.planner_turns;
   assert.equal(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: noTurns, theirs }).verdict, null);
@@ -124,6 +127,29 @@ test("today's code gets no verdict, and only a run on the pinned commit with a l
   const theirs = speedRaw(30);
   const shut = entryOf('speed-baseline');
   assert.equal(compareRun({ map, entry: shut, manifest: manifestFor(shut, commitOf(shut)), ours: ours(theirs), theirs }).verdict, null);
+});
+
+test("a manifest without a passing offline check, or a raw file that is not the one it names, gets no verdict", () => {
+  const theirs = speedRaw(20);
+  const bytes = Buffer.from(JSON.stringify(ours(theirs)));
+  const good = { ...manifestFor(zero, commitOf(zero)), network: { bench: 'none', offlineCheck: 'offline-check: interfaces lo; connect out ENETUNREACH' }, rawSha256: createHash('sha256').update(bytes).digest('hex') };
+  assert.deepEqual(manifestProblems(good, bytes), []);
+  assert.ok(manifestProblems({ ...good, network: { bench: 'on', offlineCheck: good.network.offlineCheck } }, bytes).length);
+  assert.ok(manifestProblems({ ...good, network: undefined }, bytes).length);
+  assert.ok(manifestProblems(good, Buffer.from(JSON.stringify(speedRaw(20)))).some((p) => /sha256/.test(p)));
+  const r = compareRun({ map, entry: zero, manifest: good, ours: ours(theirs), theirs, evidence: manifestProblems({ ...good, network: undefined }, bytes) });
+  assert.equal(r.verdict, null);
+  assert.match(r.why, /offline check/);
+});
+
+test('a frames counter on one side only, or on some runs only, is refused', () => {
+  const theirs = speedRaw(20);
+  const noFrames = ours(theirs);
+  for (const runs of Object.values(noFrames.results)) for (const run of runs) delete run.model_frames;
+  assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: noFrames, theirs }).why, /frames counter/);
+  const some = ours(theirs);
+  delete some.results.search[0].model_frames;
+  assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: some, theirs }).why, /model_frames on some runs only/);
 });
 
 test('end-of-speech tables compare cut-off and no-end counts', () => {
@@ -190,13 +216,25 @@ test('each raw file was added by its publishing commit and is byte-identical at 
 });
 
 test("each table's find row is the one its reason states", { skip: needClone }, () => {
-  for (const t of map.tables) {
+  const stating = map.tables.filter((t) => /find row/.test(t.reason));
+  assert.ok(stating.length >= 10);
+  for (const t of stating) {
     const find = JSON.parse(at(commitOf(t), t.raw)).results.find;
-    const stated = /find row \((\d+)\/(\d+), (no planner call|one planner call)/.exec(t.reason);
-    if (!find || !stated) continue;
+    const stated = /find row \((\d+)\/(\d+), (no planner call|one planner call)\)/.exec(t.reason);
+    assert.ok(find, `${t.id}: a find scenario`);
+    assert.ok(stated, `${t.id}: the find row stated as "find row (a/n, no|one planner call)"`);
     const calls = find.reduce((a, r) => a + r.planner_turns, 0);
     assert.equal(`${find.filter((r) => r.ok).length}/${find.length}`, `${stated[1]}/${stated[2]}`, t.id);
     assert.equal(stated[3] === 'no planner call' ? 0 : find.length, calls, t.id);
+  }
+});
+
+test("each end-of-speech table's scroll+fan row is the one its reason states", { skip: needClone }, () => {
+  for (const t of map.tables.filter((x) => x.kind === 'replay')) {
+    const fan = JSON.parse(at(commitOf(t), t.raw)).results['scroll+fan'];
+    const stated = /scroll\+fan row \(no end (\d+)\/(\d+)\)/.exec(t.reason);
+    assert.ok(stated, `${t.id}: the scroll+fan row stated`);
+    assert.equal(`${fan.filter((r) => r.no_end).length}/${fan.length}`, `${stated[1]}/${stated[2]}`, t.id);
   }
 });
 
@@ -227,9 +265,23 @@ test('in upstream\'s script --label and --scratch only name the output files and
     const lines = at(commit, 'scripts/bench_speed.py').split('\n').map((l) => l.trim()).filter((l) => /args\.(label|scratch)/.test(l));
     assert.ok(lines.length >= 7, commit);
     for (const l of lines) assert.ok(allowed.some((re) => re.test(l)), `${commit.slice(0, 7)}: ${l}`);
+    // The raw file keeps every argument but --scratch, so the label reaches its args and the output folder never does.
+    assert.match(at(commit, 'scripts/bench_speed.py'), /saved = \{k: v for k, v in vars\(args\)\.items\(\) if k != "scratch"\}/, commit);
   }
 });
 
-test('none of the commits the kit exports carries a .gitattributes', { skip: needClone }, () => {
-  for (const commit of commits()) assert.notEqual(spawnSync('git', ['-C', clone, 'cat-file', '-e', `${commit}:.gitattributes`]).status, 0, commit);
+test('at each exported commit every dependency the pyproject lists is pinned with ==', { skip: needClone }, () => {
+  for (const commit of commits()) {
+    const py = at(commit, 'pyproject.toml');
+    // What `pip install -e ".[dev]"` reads: the project's dependencies and its dev extra.
+    const lists = [/^dependencies = \[([\s\S]*?)^\]/m.exec(py)?.[1], /^dev = \[([\s\S]*?)\]/m.exec(py)?.[1]];
+    assert.ok(lists.every(Boolean), commit);
+    const deps = lists.flatMap((l) => l.split('\n').map((line) => line.replace(/#.*$/, '')).flatMap((line) => [...line.matchAll(/"([^"]+)"/g)].map((m) => m[1])));
+    assert.ok(deps.length > 10, commit);
+    for (const d of deps) assert.match(d, /^[A-Za-z0-9_.\[\]-]+==[^,;\s]+(;.*)?$/, `${commit.slice(0, 7)}: ${d}`);
+  }
+});
+
+test('no attributes file can change what the kit exports at any of its commits', { skip: needClone }, () => {
+  for (const commit of commits()) assert.deepEqual(attributesFiles(clone, commit), [], commit);
 });

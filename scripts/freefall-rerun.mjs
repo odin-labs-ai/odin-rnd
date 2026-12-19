@@ -9,13 +9,15 @@
 //   1. exports the run's upstream commit from a full clone (git archive; the commit id is checked, so the code is exactly
 //      that commit),
 //   2. installs it into a virtual environment inside the pinned image, with network: `pip install -e ".[dev]"` against
-//      the commit's own pyproject (at these commits every listed dependency is pinned with ==; nothing locks their
-//      hashes, so the manifest records every installed version, `pip freeze`),
+//      the commit's own pyproject (at these commits every listed dependency is pinned with ==, which a test reads;
+//      nothing locks their hashes). The manifest records what `pip freeze --all` lists in that environment; the
+//      build backend pip fetches for the editable install is pinned in the pyproject's build-system but not recorded,
 //   3. starts a second container from the same image with networking disabled. In that one container it first checks
 //      that loopback is the only interface and that a connection out fails with "network unreachable" (anything else
 //      stops the run), then runs the table's published command with only two flags added: --label (the raw file's own
-//      label) and --scratch (the output folder). In upstream's script those two only name the output files and folder
-//      and appear in the printed summary line (a test reads every use of them at each commit, with a clone at hand).
+//      label) and --scratch (the output folder). In upstream's script every line that uses them builds an output or
+//      working path or prints the summary line, and the raw file keeps every argument but --scratch (a test reads
+//      those lines at each commit, with a clone at hand).
 //   4. checks the raw result (every scenario holds n runs with the fields the compare tool counts) and only then writes
 //      it, as upstream's script wrote it, with a manifest beside it: upstream commit, image digest, machine class,
 //      command, n, start and end time, the offline check, the installed versions and the raw file's sha256.
@@ -27,8 +29,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { rawProblems } from './freefall-compare.mjs';
-import { UPSTREAM, checkCommit, upstreamClone } from './freefall-upstream.mjs';
+import { offlineCheckPasses, rawProblems } from './freefall-compare.mjs';
+import { UPSTREAM, attributesFiles, checkCommit, gitEnv, upstreamClone } from './freefall-upstream.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const MAP_FILE = join(ROOT, 'research/freefall/tables.json');
@@ -73,9 +75,6 @@ export function benchArgv(run) {
 
 export const resultName = (run) => `${run.kind === 'replay' ? 'endpoint' : 'speed'}-result-${run.label}.json`;
 
-/** The only offline-check line that lets a run count: loopback alone, and a connection out unreachable. */
-export const offlineCheckPasses = (line) => /^offline-check: interfaces lo; connect out ENETUNREACH$/.test(line);
-
 // Runs first in the offline container. Exit 0 only when loopback is the sole interface and a connection out fails with
 // ENETUNREACH; a timeout, a refusal or a success all stop the run. Its one output line goes into the manifest.
 export const OFFLINE_CHECK = [
@@ -101,10 +100,11 @@ function sh(cmd, args, opts = {}) {
 
 function exportCommit(clone, commit, into) {
   checkCommit(clone, commit);
-  // git archive honours export-ignore and export-subst from .gitattributes; none of the pinned commits has one, and a
-  // commit that does is refused rather than exported with files left out or rewritten.
-  if (spawnSync('git', ['-C', clone, 'cat-file', '-e', `${commit}:.gitattributes`]).status === 0) throw new Error(`${commit}: has a .gitattributes; refusing an export that could differ from the commit`);
-  const tar = execFileSync('git', ['-C', clone, 'archive', '--format=tar', commit], { maxBuffer: 1 << 30 });
+  // git archive honours export-ignore and export-subst from any .gitattributes in the tree and from the clone's
+  // info/attributes; none of the pinned commits has one, and an export where one exists is refused.
+  const attributes = attributesFiles(clone, commit);
+  if (attributes.length) throw new Error(`${commit}: attributes that could change the export (${attributes.join(', ')}); refusing`);
+  const tar = execFileSync('git', ['-C', clone, 'archive', '--format=tar', commit], { maxBuffer: 1 << 30, env: gitEnv });
   sh('tar', ['-x', '-C', into], { input: tar, encoding: undefined });
 }
 
@@ -122,7 +122,7 @@ export function runOne(run, { clone, out, machineClass }) {
     sh('docker', ['pull', '--quiet', IMAGE]);
     const installed = sh('docker', [
       'run', '--rm', ...asUser(), '-v', `${src}:/src`, '-w', '/src', IMAGE,
-      'sh', '-c', 'python -m venv /src/.venv && /src/.venv/bin/pip install --quiet --disable-pip-version-check -e ".[dev]" && /src/.venv/bin/pip freeze --disable-pip-version-check --exclude-editable',
+      'sh', '-c', 'python -m venv /src/.venv && /src/.venv/bin/pip install --quiet --disable-pip-version-check -e ".[dev]" && /src/.venv/bin/pip freeze --all --disable-pip-version-check',
     ]).split('\n').map((l) => l.trim()).filter(Boolean).sort();
     // One offline container: the check runs first and the bench only if it passed ("$@" is the bench's argv).
     const startedAt = new Date().toISOString();
@@ -193,7 +193,7 @@ function main(argv) {
   const unknown = ids.filter((id) => !runs.some((r) => r.id === id));
   if (unknown.length) throw new Error(`unknown run id: ${unknown.join(', ')} (see --list)`);
   const refused = chosen.filter((r) => r.status === 'not-re-runnable');
-  if (refused.length) throw new Error(`not re-runnable on a public commit: ${refused.map((r) => r.id).join(', ')} (see the map's reason)`);
+  if (refused.length) throw new Error(`the map does not re-run these: ${refused.map((r) => r.id).join(', ')} (see the map's reason)`);
   if (!chosen.length) throw new Error('nothing to run: pass --run <id>, --candidates or --today');
   const given = value('--upstream') ?? process.env.FREEFALL_UPSTREAM;
   const clone = upstreamClone(given);

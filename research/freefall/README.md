@@ -4,7 +4,7 @@
 
 `tables.json` is the table map: every offline speed table on upstream's page at the pinned commit, its exact command, n, raw file, the commit that added the raw file, and whether it is re-run, with the reason.
 
-Nothing from upstream is copied here. The scripts read upstream's `BENCHMARKS.md`, its raw runs (`benchmarks/`) and its scored planner runs out of a full clone, at exact commits: the pinned commit `67d375713405aab12cea4bc5eadab121d822af71` (2026-12-18) for the page and the scored runs, and, for each table, the commit that added its raw file, both for upstream's raw file and for the re-run. A commit id names its content, so that is the pin.
+No upstream file is copied here (the map quotes upstream's commands, headings and machine strings, and a test quotes the lines of its bench script it checks). The scripts read upstream's `BENCHMARKS.md`, its raw runs (`benchmarks/`) and its scored planner runs out of a full clone, at exact commits: the pinned commit `67d375713405aab12cea4bc5eadab121d822af71` (2026-12-18) for the page and the scored runs, and, for each table, the commit that added its raw file, both for upstream's raw file and for the re-run. A commit id names its content, so that is the pin.
 
 ## Like for like, or not at all
 
@@ -31,22 +31,25 @@ node scripts/freefall-compare.mjs --runs research/freefall/runs/local
 node scripts/freefall-recount.mjs
 ```
 
-Each run exports its upstream commit from a full clone (`git archive`; the commit id is checked, and a commit with a `.gitattributes` that could change the export is refused). It installs it with network into `python:3.11.11-slim-bookworm` pinned by digest, with `pip install -e ".[dev]"` against the commit's own pyproject. At these commits every listed dependency is pinned with `==`; nothing locks their hashes, so the manifest records every installed version.
+Each run exports its upstream commit from a full clone (`git archive`; the commit id is checked, and a commit with a `.gitattributes` that could change the export is refused). It installs it with network into `python:3.11.11-slim-bookworm` pinned by digest, with `pip install -e ".[dev]"` against the commit's own pyproject. At these commits every dependency and dev dependency is pinned with `==` (a test reads each pyproject); nothing locks their hashes. The manifest records what `pip freeze --all` lists in the environment; the build backend pip fetches for the editable install is pinned in the pyproject's build-system but not recorded.
 
-It then starts one container with networking disabled. That container first checks that loopback is its only interface and that a connection out fails with "network unreachable", and only then runs the published command. The kit adds two flags, `--label` (the raw file's own label) and `--scratch` (the output folder). In upstream's script these only name the output files and folder and appear in the printed summary line; a test reads every use of them at each commit.
+It then starts one container with networking disabled. That container first checks that loopback is its only interface and that a connection out fails with "network unreachable", and only then runs the published command. The kit adds two flags, `--label` (the raw file's own label) and `--scratch` (the output folder). In upstream's script every line that uses them builds an output or working path or prints the summary line, and the raw file keeps every argument except `--scratch`; a test reads those lines at each commit.
 
 The raw result is checked (every scenario holds n runs with the fields that are counted) before it is written, under its run id, with a manifest beside it. The manifest holds the upstream commit, image digest, machine class, command, n, start and end, the offline check, the installed versions and the raw file's sha256.
 
 The recount reads the 90 published scored runs and recomputes success, safety, the median task time, the estimated spend per task and the per-route picks from the row fields, with the definitions in the page's own text. It then compares every cell of the printed planner table and provider table. A differing spend cell is named without its values, because the site shows no money figures. It does not use upstream's renderer. The planner tasks themselves cannot be re-run: the harness that ran them is not in the public tree.
 
-With `FREEFALL_UPSTREAM` set, `node --test scripts/freefall-compare.test.mjs scripts/freefall-recount.test.mjs` also checks every fact the map states against upstream:
+With `FREEFALL_UPSTREAM` set, `node --test scripts/freefall-compare.test.mjs scripts/freefall-recount.test.mjs` also checks these facts against upstream:
 
 - the commands, n and raw files on the page;
 - that each raw file was added by its candidate commit and is unchanged at the pin;
 - each stated `find` row;
 - each candidate's arguments against the bench script at its commit;
-- every use of `--label` and `--scratch`;
-- the absence of `.gitattributes`.
+- every line that uses `--label` or `--scratch`;
+- the `==` pins in each pyproject;
+- that no attributes file can change an export.
+
+The map's other words (sections, headings, dates, machines, and the page's own statements its reasons quote) are read off upstream's page by hand and are not tested.
 
 It also recounts the real table.
 

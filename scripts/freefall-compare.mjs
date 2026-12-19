@@ -7,7 +7,7 @@
 //   counted   success count and planner calls (end-of-speech tables: cut-off and no-end counts). These decide the
 //             verdict: SAME when every count equals upstream's, UNRESOLVED otherwise. A count that differs between our
 //             Linux run and upstream's macOS run cannot tell a code difference from an operating-system difference, so
-//             it is never called DIFFERENT; the table and scenario are named and the question goes to the maintainer.
+//             it is never called DIFFERENT; the table and scenario are named as a question for the maintainer.
 //   measured  p50 and p95 of each clock, frames to model, with the delta. Timings depend on the machine; they are
 //             reported with n and both machines, never folded into the verdict.
 // Upstream's raw file is read at the table's candidate commit (the commit that added it). A run is compared only when
@@ -16,6 +16,7 @@
 // sides. A field that is missing or of the wrong type is refused, never read as zero. Any other pairing gets no
 // verdict; a today's-code run gets none either, and only when its commit and id are the map's.
 
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,8 +25,8 @@ import { addedIn, upstreamClone, upstreamFile } from './freefall-upstream.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const COMMAND = 'node scripts/freefall-compare.mjs';
 export const CLOCKS = ['endpoint', 'feedback', 'pointer', 'action', 'answer', 'done'];
-// The raw file's arguments that may differ between two runs of the same command: the output label only (the output
-// folder is never written into the raw file by upstream's script).
+// The raw file's arguments that may differ between two runs of the same command: the output label only. Upstream's
+// script leaves --scratch out of the raw file (a test reads that line at each commit, with a clone at hand).
 const OUTPUT_ARGS = new Set(['label']);
 
 /** Nearest-rank percentile of the numbers (null entries skipped); null when there are none. Same method on both sides. */
@@ -51,6 +52,8 @@ export function rawProblems(raw, kind, n) {
       continue;
     }
     if (n !== undefined && runs.length !== n) problems.push(`${name}: ${runs.length} runs, not ${n}`);
+    // The frames counter is on every run of a scenario or on none (older bench scripts write none).
+    if (kind !== 'replay' && runs.some((r) => 'model_frames' in (r ?? {})) && !runs.every((r) => 'model_frames' in (r ?? {}))) problems.push(`${name}: model_frames on some runs only`);
     for (const [i, r] of runs.entries()) {
       const bad = (field, want) => problems.push(`${name}[${i}].${field}: not ${want}`);
       if (kind === 'replay') {
@@ -59,6 +62,7 @@ export function rawProblems(raw, kind, n) {
         if (r?.endpoint_ms !== null && typeof r?.endpoint_ms !== 'number') bad('endpoint_ms', 'a number or null');
       } else {
         if (typeof r?.ok !== 'boolean') bad('ok', 'a boolean');
+        if ('model_frames' in (r ?? {}) && typeof r.model_frames !== 'number') bad('model_frames', 'a number');
         if (!Number.isInteger(r?.planner_turns) || r.planner_turns < 0) bad('planner_turns', 'a count');
         for (const c of CLOCKS) if (r?.[`${c}_ms`] !== null && typeof r?.[`${c}_ms`] !== 'number') bad(`${c}_ms`, 'a number or null');
       }
@@ -91,13 +95,24 @@ export function summarise(raw, kind) {
   return out;
 }
 
+const hasFrames = (raw) => Object.values(raw.results).some((runs) => runs.some((r) => 'model_frames' in r));
+/** The only offline-check line that lets a run count: loopback alone, and a connection out unreachable. */
+export const offlineCheckPasses = (line) => /^offline-check: interfaces lo; connect out ENETUNREACH$/.test(line);
+/** Why a manifest's own evidence does not hold: the offline check, and the raw file's sha256 when its bytes are given. */
+export function manifestProblems(manifest, rawBytes) {
+  const problems = [];
+  if (manifest?.network?.bench !== 'none' || !offlineCheckPasses(manifest?.network?.offlineCheck ?? '')) problems.push('the manifest records no passing offline check');
+  if (rawBytes !== undefined && createHash('sha256').update(rawBytes).digest('hex') !== manifest?.rawSha256) problems.push('the raw file is not the one the manifest names (sha256)');
+  return problems;
+}
+
 const argsWithout = (args) => Object.fromEntries(Object.entries(args ?? {}).filter(([k]) => !OUTPUT_ARGS.has(k)).sort(([a], [b]) => a.localeCompare(b)));
 
 /**
  * One comparison. `entry` is the map's table, or null for a run the map does not list as a table.
  * Returns { verdict: 'SAME' | 'UNRESOLVED' | null, why, scenarios? }.
  */
-export function compareRun({ map, entry, manifest, ours, theirs }) {
+export function compareRun({ map, entry, manifest, ours, theirs, evidence = [] }) {
   const base = {
     id: manifest.id,
     upstreamCommit: manifest.upstreamCommit,
@@ -112,7 +127,7 @@ export function compareRun({ map, entry, manifest, ours, theirs }) {
       return { ...base, verdict: null, why: 'not a table of the map and not one of its today\'s-code runs on the pinned commit' };
     }
     const problems = ours ? rawProblems(ours, today.kind, today.n) : ['no raw file'];
-    if (problems.length) return { ...base, label: "today's code", verdict: null, why: `malformed run: ${problems.slice(0, 5).join('; ')}` };
+    if (problems.length || evidence.length) return { ...base, label: "today's code", verdict: null, why: `not a usable run: ${[...evidence, ...problems].slice(0, 5).join('; ')}` };
     return { ...base, label: "today's code", verdict: null, why: "today's code: never compared with a table recorded on another code state" };
   }
   const expected = map.publishingCommits[entry.publishedIn]?.commit;
@@ -121,8 +136,12 @@ export function compareRun({ map, entry, manifest, ours, theirs }) {
     return { ...base, table: entry.id, verdict: null, why: `different code states: our run is on ${String(manifest.upstreamCommit).slice(0, 7)}, the table's candidate commit is ${String(expected).slice(0, 7)}` };
   }
   if (manifest.command !== entry.command || manifest.n !== entry.n) return { ...base, table: entry.id, verdict: null, why: 'not the published command or not the published n' };
+  if (evidence.length) return { ...base, table: entry.id, verdict: null, why: `not a usable run: ${evidence.join('; ')}` };
   const malformed = [...rawProblems(ours, entry.kind, entry.n).map((p) => `ours ${p}`), ...rawProblems(theirs, entry.kind, entry.n).map((p) => `upstream ${p}`)];
   if (malformed.length) return { ...base, table: entry.id, verdict: null, why: `malformed raw file: ${malformed.slice(0, 5).join('; ')}` };
+  const names = (raw) => Object.keys(raw.results).sort().join(',');
+  if (names(ours) !== names(theirs)) return { ...base, table: entry.id, verdict: null, why: `malformed raw file: scenarios ${names(ours)} here, ${names(theirs)} upstream` };
+  if (entry.kind !== 'replay' && hasFrames(ours) !== hasFrames(theirs)) return { ...base, table: entry.id, verdict: null, why: 'malformed raw file: the frames counter is on one side only' };
   if (JSON.stringify(argsWithout(ours.args)) !== JSON.stringify(argsWithout(theirs.args))) {
     return { ...base, table: entry.id, verdict: null, why: 'the two raw files were run with different arguments' };
   }
@@ -156,7 +175,7 @@ export function compareRun({ map, entry, manifest, ours, theirs }) {
     table: entry.id,
     upstreamMachine: theirs.machine,
     verdict: unresolved.length ? 'UNRESOLVED' : 'SAME',
-    why: unresolved.length ? `counts differ (code state or operating system; asked of the maintainer): ${unresolved.join('; ')}` : "every counted value equals upstream's",
+    why: unresolved.length ? `counts differ (code state or operating system; a question for the maintainer): ${unresolved.join('; ')}` : "every counted value equals upstream's",
     scenarios,
   };
 }
@@ -169,11 +188,13 @@ export function compareDirs(dirs, { map, readRaw }) {
     if (!manifests.length) throw new Error(`${dir}: no run manifests`);
     for (const f of manifests) {
       const manifest = JSON.parse(readFileSync(join(dir, f), 'utf8'));
-      const ours = JSON.parse(readFileSync(join(dir, `${manifest.id}.json`), 'utf8'));
+      const bytes = readFileSync(join(dir, `${manifest.id}.json`));
+      const ours = JSON.parse(bytes);
+      const evidence = manifestProblems(manifest, bytes);
       const entry = map.tables.find((t) => t.id === manifest.id) ?? null;
       const theirs = entry ? JSON.parse(readRaw(entry)) : null;
-      const result = compareRun({ map, entry, manifest, ours, theirs });
-      if (result.label === "today's code" && !/^malformed/.test(result.why)) result.summary = summarise(ours, manifest.command.includes('--replay') ? 'replay' : 'speed');
+      const result = compareRun({ map, entry, manifest, ours, theirs, evidence });
+      if (result.label === "today's code" && !/^not a usable run/.test(result.why)) result.summary = summarise(ours, manifest.command.includes('--replay') ? 'replay' : 'speed');
       out.push(result);
     }
   }
