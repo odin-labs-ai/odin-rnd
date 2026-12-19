@@ -915,3 +915,22 @@ test('the record command checks a committed record, its GitHub run and its commi
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the check command, which the workflow runs on every pull request, refuses a receipt page that has no committed record', () => {
+  const { dir } = runnerRepo('claim-check-check-command-');
+  try {
+    // The kit reads the lab bar at load; everything else the command needs is in the runner files and the fixture.
+    mkdirSync(join(dir, '.ai/blueprints'), { recursive: true });
+    cpSync('.ai/blueprints/rnd-labs-bar.engineering-blueprint.json', join(dir, '.ai/blueprints/rnd-labs-bar.engineering-blueprint.json'));
+    const check = () => spawnSync(process.execPath, ['scripts/claim-check.mjs', 'check', FIXTURE_PROOF], { cwd: dir, encoding: 'utf8' });
+    const clean = check();
+    assert.equal(clean.status, 0, clean.stderr);
+    mkdirSync(join(dir, 'site/claim-checks/jsonrepair-fixes'), { recursive: true });
+    writeFileSync(join(dir, 'site/claim-checks/jsonrepair-fixes/index.html'), '<p>Held</p>\n');
+    const planted = check();
+    assert.equal(planted.status, 1);
+    assert.match(planted.stderr, /site\/claim-checks\/jsonrepair-fixes: not the slug of a check under experiments\//);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
