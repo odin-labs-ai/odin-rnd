@@ -1,8 +1,8 @@
 {
  "schemaVersion": 1,
  "kind": "odin-rnd.claim-check-tool-terms",
- "$comment": "What each candidate tool's licence or terms say about benchmarking it and naming it next to a measured number, read before a claim check is chosen, and recorded the way site/data/provider-terms.json records the brokers. scripts/claim-check-page.mjs applies the provider-terms rule (scripts/provider-terms.mjs refusal()) to the checked tool's entry, and only to an entry whose name, package and version are the checked tool's. It refuses to build a receipt page that names a real tool unless that rule allows it: benchmarking 'allowed', a name use of 'plain-text' or 'plain-text-only', no open founder review, and an accepted read ('human', or 'agent-browser-verbatim' with the sha256 of the text). An agent's read of a local file is recorded honestly as 'agent-file-verbatim', and a read of someone else's record as 'agent-second-hand'. That rule accepts neither, even with the review cleared. The code cannot verify that a read marked 'human' was made by a human. This is a record of what the texts say, not legal advice.",
- "readMethod": "Read on 2026-12-06 by an agent, from copies already on the reading machine, with no web fetch (the session allowed none). For each candidate the agent read the licence file inside an installed copy of the published npm package; or, when the package ships no licence text, the package's own package.json; or this repository's own record of an earlier read. textSha256 is the sha256 of the file that was read. A quote that is not the whole text starts with \"Excerpt (not the full text):\" (or \"Excerpts\", for more than one) and then gives each excerpt in double quotes. The label is ours; the words inside the double quotes are verbatim from that file (a markdown file without its link markup). What the reader made of the text is in 'reading', apart from the quote. A licence with no benchmarking or naming clause is recorded as 'allowed', with 'no clause found' in its reading. Whether a factual mention of a maker's name next to a number needs anything more is left to the lab owner (founderReview).",
+ "$comment": "What each candidate tool's licence or terms say about benchmarking it and naming it next to a measured number, read before a claim check is chosen, and recorded the way site/data/provider-terms.json records the brokers. scripts/claim-check-page.mjs applies the provider-terms rule (scripts/provider-terms.mjs refusal()) to the checked tool's entry, and only to an entry whose name, package and version are the checked tool's. It refuses to build a receipt page that names a real tool unless that rule allows it: benchmarking 'allowed', a name use of 'plain-text' or 'plain-text-only', no open founder review, and an accepted read ('human', or 'agent-browser-verbatim' with the sha256 of the text); and the text that was read must be a file of the pinned package (textFile in 'package') whose sha256 in the package, fetched by its registry integrity, is textSha256. An agent's read of a local file is recorded honestly as 'agent-file-verbatim', and a read of someone else's record as 'agent-second-hand'. That rule accepts neither, even with the review cleared. The code cannot verify that a read marked 'human' was made by a human. This is a record of what the texts say, not legal advice.",
+ "readMethod": "Read on 2026-12-06 by an agent, from copies already on the reading machine, with no web fetch (the session allowed none). For each candidate the agent read the licence file inside an installed copy of the published npm package; or, when the package ships no licence text, the package's own package.json; or this repository's own record of an earlier read. textSha256 is the sha256 of the file that was read, and textFile says which file: in 'package', a path inside the published package (the claim-check CI fetches the pinned package and compares that file's sha256 with textSha256); in 'repository', a path in this repository. A quote that is not the whole text starts with \"Excerpt (not the full text):\" (or \"Excerpts\", for more than one) and then gives each excerpt in double quotes. The label is ours; the words inside the double quotes are verbatim from that file (a markdown file without its link markup). What the reader made of the text is in 'reading', apart from the quote. A licence with no benchmarking or naming clause is recorded as 'allowed', with 'no clause found' in its reading. Whether a factual mention of a maker's name next to a number needs anything more is left to the lab owner (founderReview).",
  "staleAfterDays": 90,
  "enums": {
   "readBy": ["human", "agent-browser-verbatim", "agent-file-verbatim", "agent-second-hand"],
@@ -20,6 +20,7 @@
    "readOn": "2026-12-06",
    "readBy": "agent-file-verbatim",
    "textSha256": "fd50f5abb7eeb614c8d1293b9f239a5238d7536e3a9a9a8929a082c82d12b3fd",
+   "textFile": { "in": "package", "path": "LICENSE.md" },
    "licence": "ISC",
    "benchmarking": "allowed",
    "nameUse": "plain-text",
@@ -49,6 +50,7 @@
    "readOn": "2026-12-06",
    "readBy": "agent-file-verbatim",
    "textSha256": "5040ae37366971233fd53ef33360bc8d94159fa55c0c541f5663980b53b6b3b3",
+   "textFile": { "in": "package", "path": "package.json" },
    "licence": "MIT, declared in package.json; the package ships no licence text",
    "benchmarking": "unknown",
    "nameUse": "unclear",
@@ -66,7 +68,7 @@
     "rule3Refutable": "weak: apart from being a port, the readme makes no listed claim that can be counted",
     "rule4NotMongoDB": "pass",
     "rule5Buyers": "pass: token counting matters to people who build on language models",
-    "deterministic": "pass"
+    "deterministic": "expected (a prediction, not observed: js-tiktoken was not run): a tokenizer is meant to be a pure function of its input, so a check's counted core should repeat across machines; only a pre-registered repeat run would test this"
    }
   },
   "laya": {
@@ -78,6 +80,7 @@
    "readOn": "2026-12-06",
    "readBy": "agent-second-hand",
    "textSha256": "df651eb7694f02938e844c4899e7f3fb99b25548dab8e507680ba055acf30805",
+   "textFile": { "in": "repository", "path": "experiments/laya-vs-jev/README.md" },
    "licence": "Apache-2.0, as this repository's EXP 004 readme records it",
    "benchmarking": "allowed",
    "nameUse": "plain-text",

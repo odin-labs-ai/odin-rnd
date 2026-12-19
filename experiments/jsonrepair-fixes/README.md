@@ -25,13 +25,13 @@ The candidates were read against the kit's selection rules, in order. The readin
 
 | Candidate | Licence read | Outcome |
 |---|---|---|
-| jsonrepair 3.15.0 | The ISC licence file in the package. It has no clause against benchmarking or naming. | **Chosen.** It is permissive and needs no secret. It runs offline, its readme lists claims that can be counted and refuted, and it is deterministic. People who build agents repair language-model JSON every day. |
+| jsonrepair 3.15.0 | The ISC licence file in the package. It has no clause against benchmarking or naming. | **Chosen.** It is permissive and needs no secret. It runs offline, and its readme lists claims that can be counted and refuted. We expect it to be deterministic, as a pure function of its input, so that the repeat run gives the same recordHash: a prediction, not yet observed, which the pre-registered repeat run tests. People who build agents repair language-model JSON every day. |
 | js-tiktoken 1.0.21 | Only the `"license": "MIT"` field; the package ships no licence text. | Not chosen. The full licence was not read. Its one claim ("a port of tiktoken") can only be checked against a reference library that downloads its encodings at run time. |
 | Laya (EXP 004) | Second-hand: Apache-2.0, as EXP 004's readme records it. | Not chosen. Each run downloads about 0.8 GB of weights, and floating-point output may differ between machines, so the repeat may not reproduce the hash. |
 
 ## Before the page goes live
 
-The receipt page names jsonrepair next to its verdict. The page builder refuses to do that until the licence reading passes the provider-terms rule. Today the reading is an agent's read, with a founder review still open, so the rule refuses. Two things come first:
+The receipt page names jsonrepair next to its verdict. The page builder refuses to do that until the licence reading passes the provider-terms rule, and until the licence text the reading hashed is the `LICENSE.md` of the pinned package (the builder fetches the package and compares the sha256). Today the reading is an agent's read, with a founder review still open, so the rule refuses. Two things come first:
 
 1. A human reads the licence.
 2. The lab owner decides whether a refuted or inconclusive verdict goes live before the maker has been told. Telling the maker is the lab owner's act.
