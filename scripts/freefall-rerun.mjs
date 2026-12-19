@@ -6,8 +6,8 @@
 //   node scripts/freefall-rerun.mjs --today --machine-class "<class>"          each distinct command on the pinned commit
 //
 // The table map is research/freefall/tables.json. For each run the kit:
-//   1. exports the run's upstream commit from a full clone (git archive; the commit id is checked, so the code is exactly
-//      that commit),
+//   1. exports the run's upstream commit from a full clone (git archive; the commit id is checked) and proves the
+//      exported files are that commit's tree, blob by blob, before anything runs (the manifest records the check),
 //   2. installs it into a virtual environment inside the pinned image, with network: `pip install -e ".[dev]"` against
 //      the commit's own pyproject (at these commits every listed dependency is pinned with ==, which a test reads;
 //      nothing locks their hashes). The manifest records what `pip freeze --all` lists in that environment; the
@@ -30,7 +30,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { commandProblems, effectiveArgs, offlineCheckPasses, rawProblems } from './freefall-compare.mjs';
-import { IMAGE, UPSTREAM, archiveCommit, attributesFiles, upstreamClone, upstreamFile } from './freefall-upstream.mjs';
+import { IMAGE, UPSTREAM, archiveCommit, attributesFiles, upstreamClone, upstreamFile, verifyExport } from './freefall-upstream.mjs';
 export { IMAGE };
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -109,6 +109,8 @@ function exportCommit(clone, commit, into) {
   if (attributes.length) throw new Error(`${commit}: attributes that could change the export (${attributes.join(', ')}); refusing`);
   const tar = archiveCommit(clone, commit);
   sh('tar', ['-x', '-C', into], { input: tar, encoding: undefined });
+  // The proof: the exported files are the commit's tree, blob by blob (throws on the first differing path).
+  return verifyExport(clone, commit, into);
 }
 
 // Run as the calling user, so the files the containers write can be removed afterwards without root.
@@ -121,7 +123,7 @@ export function runOne(run, { clone, out, machineClass }) {
   mkdirSync(src);
   mkdirSync(scratch);
   try {
-    exportCommit(clone, run.commit, src);
+    const exportVerified = exportCommit(clone, run.commit, src);
     sh('docker', ['pull', '--quiet', IMAGE]);
     const installed = sh('docker', [
       'run', '--rm', ...asUser(), '-v', `${src}:/src`, '-w', '/src', IMAGE,
@@ -161,6 +163,8 @@ export function runOne(run, { clone, out, machineClass }) {
       network: { install: 'on', bench: 'none', offlineCheck },
       installed,
       rawSha256: createHash('sha256').update(bytes).digest('hex'),
+      // The source the run used was verified equal to the pinned commit's tree before the install.
+      exportVerified,
     };
     // Written beside the output under temporary names, then renamed over the old pair. A run that stops between the two
     // renames leaves a new raw file beside the old manifest, which the compare tool refuses by the manifest's sha256.

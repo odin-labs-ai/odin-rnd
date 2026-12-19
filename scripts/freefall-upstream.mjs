@@ -5,7 +5,8 @@
 //   Without either, the kit clones it into a temporary folder.
 
 import { execFileSync as exec, spawnSync as spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
@@ -79,7 +80,55 @@ export function addedIn(clone, commit, path) {
 /** The commit's files as a tar archive (under the environment above, so no attributes file changes it). */
 export function archiveCommit(clone, commit) {
   checkCommit(clone, commit);
-  return execFileSync('git', ['-C', clone, 'archive', '--format=tar', commit], { maxBuffer: 1 << 30 });
+  // A command-line setting outranks every config scope (local, worktree, ...), so no configured attributes file
+  // applies in the common case. It is not the proof: verifyExport below checks the exported files themselves.
+  return execFileSync('git', ['-c', `core.attributesFile=${join(home(), 'empty-gitconfig')}`, '-C', clone, 'archive', '--format=tar', commit], { maxBuffer: 1 << 30 });
+}
+
+/** The git blob id of some bytes: sha1 of "blob <length>\0" and the bytes, computed here, not by git. */
+export const blobId = (bytes) => createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), bytes])).digest('hex');
+
+/**
+ * Prove an exported directory is exactly the pinned commit's tree, trusting no git configuration: the entries git
+ * lists for the commit (path, mode, blob id) against the files on disk, with every blob id computed here. The same
+ * path set (nothing missing, nothing extra), the same blob id per path, the executable bit matching the mode, a
+ * symlink where the tree has one. A submodule entry is refused by name. Throws, naming the first differing path;
+ * returns { entries, tree } when the export holds.
+ */
+export function verifyExport(clone, commit, dir) {
+  checkCommit(clone, commit);
+  const listing = execFileSync('git', ['-C', clone, 'ls-tree', '-r', '-z', '--full-tree', commit], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const expected = new Map();
+  for (const line of listing.split('\0').filter(Boolean)) {
+    const [meta, path] = [line.slice(0, line.indexOf('\t')), line.slice(line.indexOf('\t') + 1)];
+    const [mode, type, oid] = meta.split(' ');
+    if (mode === '160000' || type === 'commit') throw new Error(`export of ${commit}: ${path} is a submodule; refusing`);
+    expected.set(path, { mode, oid });
+  }
+  const found = new Map();
+  (function walk(rel) {
+    for (const name of readdirSync(join(dir, rel)).sort()) {
+      const path = rel ? `${rel}/${name}` : name;
+      const st = lstatSync(join(dir, path));
+      if (st.isDirectory()) walk(path);
+      else found.set(path, st);
+    }
+  })('');
+  for (const path of [...new Set([...expected.keys(), ...found.keys()])].sort()) {
+    const want = expected.get(path);
+    const st = found.get(path);
+    if (!want) throw new Error(`export of ${commit}: ${path} is not in the commit's tree`);
+    if (!st) throw new Error(`export of ${commit}: ${path} is missing from the export`);
+    if (want.mode === '120000') {
+      if (!st.isSymbolicLink() || blobId(readlinkSync(join(dir, path), { encoding: 'buffer' })) !== want.oid) throw new Error(`export of ${commit}: ${path} is not the commit's symlink`);
+      continue;
+    }
+    if (!st.isFile()) throw new Error(`export of ${commit}: ${path} is not a regular file`);
+    if (blobId(readFileSync(join(dir, path))) !== want.oid) throw new Error(`export of ${commit}: ${path} differs from the commit's blob`);
+    if ((want.mode === '100755') !== ((st.mode & 0o100) !== 0)) throw new Error(`export of ${commit}: ${path} has the wrong executable bit for mode ${want.mode}`);
+  }
+  const tree = execFileSync('git', ['-C', clone, 'rev-parse', `${commit}^{tree}`], { encoding: 'utf8' }).trim();
+  return { entries: expected.size, tree };
 }
 
 /** Every attributes file that could change what `git archive` exports at `commit` under the environment above: any

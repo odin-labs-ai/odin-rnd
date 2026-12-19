@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REPLAY_AUDIOS, compareRun, effectiveArgs, manifestProblems, offlineCheckPasses, percentile, rawProblems } from './freefall-compare.mjs';
 import { OFFLINE_CHECK, benchArgv, loadMap, runsOf } from './freefall-rerun.mjs';
-import { IMAGE, addedIn, archiveCommit, attributesFiles, gitEnv, upstreamFile } from './freefall-upstream.mjs';
+import { IMAGE, addedIn, archiveCommit, attributesFiles, gitEnv, upstreamFile, verifyExport } from './freefall-upstream.mjs';
 
 const map = loadMap();
 const entryOf = (id) => map.tables.find((t) => t.id === id);
@@ -211,6 +211,8 @@ function tinyRepo() {
   mkdirSync(join(dir, 'dir'));
   writeFileSync(join(dir, 'dir', 'a.txt'), 'a\nline two\n');
   writeFileSync(join(dir, 'fmt.txt'), 'commit $Format:%H$\n');
+  writeFileSync(join(dir, 'run.sh'), '#!/bin/sh\necho ok\n');
+  chmodSync(join(dir, 'run.sh'), 0o755);
   git(dir, 'add', '.');
   git(dir, 'commit', '-q', '-m', 'one');
   writeFileSync(join(dir, 'dir', 'b.txt'), 'b\n');
@@ -312,6 +314,57 @@ test('finding 1 (class): no inherited git variable changes the export: GIT_CONFI
     rmSync(attrs, { force: true });
   }
 });
+
+// Finding 8: whatever can alter an export, the exported tree is verified blob by blob against the pinned commit.
+function exportTo(repo, commit, tamper = () => {}) {
+  const out = mkdtempSync(join(tmpdir(), 'freefall-export-'));
+  try {
+    spawnSync('tar', ['-x', '-C', out], { input: archiveCommit(repo, commit) });
+    tamper(out);
+    return verifyExport(repo, commit, out);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+}
+function withTinyRepo(fn) {
+  const repo = tinyRepo();
+  try {
+    return fn(repo, git(repo, 'rev-parse', 'HEAD'));
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+}
+test('finding 8: an untouched export verifies, with its entry count and tree id', () => withTinyRepo((repo, head) => {
+  const ok = exportTo(repo, head);
+  assert.equal(ok.entries, 4);
+  assert.equal(ok.tree, git(repo, 'rev-parse', `${head}^{tree}`));
+}));
+test('finding 8: worktree configuration naming an export-ignore attributes file leaves the export identical', () => withTinyRepo((repo, head) => {
+  const attrs = join(repo, '.git', 'wt-attrs');
+  writeFileSync(attrs, '*.txt export-ignore\n');
+  git(repo, 'config', 'extensions.worktreeConfig', 'true');
+  git(repo, 'config', '--worktree', 'core.attributesFile', attrs);
+  assert.equal(exportTo(repo, head).entries, 4);
+}));
+test('finding 8: $GIT_DIR/info/attributes with export-ignore is refused, naming the missing path', () => withTinyRepo((repo, head) => {
+  mkdirSync(join(repo, '.git', 'info'), { recursive: true });
+  writeFileSync(join(repo, '.git', 'info', 'attributes'), 'dir/a.txt export-ignore\n');
+  assert.throws(() => exportTo(repo, head), /dir\/a\.txt is missing from the export/);
+}));
+test('finding 8: $GIT_DIR/info/attributes with export-subst on a $Format$ file is refused, naming it', () => withTinyRepo((repo, head) => {
+  mkdirSync(join(repo, '.git', 'info'), { recursive: true });
+  writeFileSync(join(repo, '.git', 'info', 'attributes'), 'fmt.txt export-subst\n');
+  assert.throws(() => exportTo(repo, head), /fmt\.txt differs from the commit's blob/);
+}));
+test('finding 8: a file planted in the export directory is refused', () => withTinyRepo((repo, head) => {
+  assert.throws(() => exportTo(repo, head, (d) => writeFileSync(join(d, 'planted.py'), 'x')), /planted\.py is not in the commit's tree/);
+}));
+test('finding 8: a changed byte in an exported file is refused', () => withTinyRepo((repo, head) => {
+  assert.throws(() => exportTo(repo, head, (d) => writeFileSync(join(d, 'dir', 'b.txt'), 'c\n')), /dir\/b\.txt differs from the commit's blob/);
+}));
+test('finding 8: a lost executable bit is refused', () => withTinyRepo((repo, head) => {
+  assert.throws(() => exportTo(repo, head, (d) => chmodSync(join(d, 'run.sh'), 0o644)), /run\.sh has the wrong executable bit/);
+}));
 
 // Finding 4, as a class: scenario names are compared as arrays of known names; the full effective args are compared.
 test('finding 4 (class): a joined scenario name, a scenario arg the command does not set, and a changed default are refused', () => {
@@ -436,6 +489,18 @@ test('in upstream\'s script every line that uses --label or --scratch builds a p
 
 test('at each exported commit every dependency the pyproject lists is pinned with ==', { skip: needClone }, () => {
   for (const commit of commits()) assert.deepEqual(pinProblems(at(commit, 'pyproject.toml')), [], commit);
+});
+
+test('each commit the kit exports from upstream verifies against its own tree', { skip: needClone }, () => {
+  for (const commit of commits()) {
+    const out = mkdtempSync(join(tmpdir(), 'freefall-export-'));
+    try {
+      spawnSync('tar', ['-x', '-C', out], { input: archiveCommit(clone, commit) });
+      assert.ok(verifyExport(clone, commit, out).entries > 100, commit);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }
 });
 
 test('no attributes file the kit can see (tree, info/attributes, the clone\'s core.attributesFile) applies at any of its commits', { skip: needClone }, () => {
