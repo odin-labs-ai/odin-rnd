@@ -6,9 +6,10 @@
 
 import { execFileSync as exec, spawnSync as spawn } from 'node:child_process';
 
-// Every git call here ignores replace refs (git --no-replace-objects), so a clone cannot swap a commit's content
-// under its id.
-const NO_REPLACE = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' };
+// Every git call here ignores replace refs (git --no-replace-objects), the system config and the system attributes
+// file, and runs with an empty global config, so neither a clone nor the host can swap a commit's content under its id
+// or change what an export holds (core.attributesFile lives in those configs).
+const NO_REPLACE = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1' };
 const execFileSync = (cmd, args, opts = {}) => exec(cmd, args, { env: NO_REPLACE, ...opts });
 const spawnSync = (cmd, args, opts = {}) => spawn(cmd, args, { env: NO_REPLACE, ...opts });
 export const gitEnv = NO_REPLACE;
@@ -45,14 +46,15 @@ export function upstreamFile(clone, commit, path) {
 /** True when `path` exists at `commit` and not at its first parent, which must be readable: the commit added it. */
 export function addedIn(clone, commit, path) {
   checkCommit(clone, commit);
-  if (spawnSync('git', ['-C', clone, 'cat-file', '-e', `${commit}^`]).status !== 0) throw new Error(`${commit}: its parent is not in the clone`);
+  if (spawnSync('git', ['-C', clone, 'cat-file', '-e', `${commit}^^{tree}`]).status !== 0) throw new Error(`${commit}: its parent's tree is not in the clone`);
   const at = spawnSync('git', ['-C', clone, 'cat-file', '-e', `${commit}:${path}`]).status === 0;
   const before = spawnSync('git', ['-C', clone, 'cat-file', '-e', `${commit}^:${path}`]).status === 0;
   return at && !before;
 }
 
-/** Every attributes file that could change what `git archive` exports at `commit`: any .gitattributes in its tree, and
- *  the clone's own info/attributes. Empty when there is none. */
+/** Every attributes file that could change what `git archive` exports at `commit` under the environment above: any
+ *  .gitattributes in its tree, the clone's own info/attributes, and a core.attributesFile set in the clone's config.
+ *  (The system and global files are switched off for every call.) Empty when there is none. */
 export function attributesFiles(clone, commit) {
   checkCommit(clone, commit);
   const tree = execFileSync('git', ['-C', clone, 'ls-tree', '-r', '--name-only', commit], { encoding: 'utf8', maxBuffer: 1 << 28 }).split('\n');
@@ -60,5 +62,7 @@ export function attributesFiles(clone, commit) {
   const info = execFileSync('git', ['-C', clone, 'rev-parse', '--git-path', 'info/attributes'], { encoding: 'utf8' }).trim();
   const infoPath = isAbsolute(info) ? info : join(clone, info);
   if (existsSync(infoPath) && readFileSync(infoPath, 'utf8').trim()) found.push(infoPath);
+  const configured = spawnSync('git', ['-C', clone, 'config', '--get', 'core.attributesFile'], { encoding: 'utf8' }).stdout.trim();
+  if (configured) found.push(`core.attributesFile=${configured}`);
   return found;
 }
