@@ -1,17 +1,25 @@
 # Claim checks (docs/claim-checks.md). Two jobs, both on a GitHub-hosted ubuntu-latest runner, neither with a secret.
 #
 #   pins: on a pull request (and on any dispatch). NO counted run. Every pre-registration must hold its schema, its pin
-#         and its frozen corpus. On a pull request, a check already merged into the base branch must not change its
-#         pre-registration, pin or corpus without a dated amendment record (the merge is the freeze). Every committed
-#         record must be an honest counted run of its pre-registration. Each real check's pinned package is fetched
-#         with npm pack, and its registry integrity, its file pin, its name and version and the quoted claim in its
-#         source file are checked. The pinned image is pulled by digest. Then the kit's own fixture (an authored stub,
-#         never a real tool) runs end to end in that image (docker run --network none), so the container path is proven
-#         before any counted run. The fixture record is kept as an artifact when it exists.
-#   run:  workflow_dispatch from main only. The counted run of one check, or a repeat of it. A check is merged before
-#         it runs: the merge is the freeze. The record names this workflow run's id and attempt, so a repeat through the
-#         same workflow is told apart from the counted run. The record is kept as an artifact, and the job fails if
-#         it is missing. This workflow does not commit it: committing it, in its own pull request, is a separate step.
+#         and its frozen corpus, and every folder under site/claim-checks/ must belong to a check with a committed
+#         record. On a pull request, a check already merged into the base branch must not change its pre-registration,
+#         pin or corpus without a valid amendment record naming the change (the merge is the freeze). The record step
+#         does nothing until an experiments/*/record.json exists; then, for each record, it checks it as an honest
+#         counted run of its pre-registration, reads the record's run and every listed repeat from the public GitHub
+#         REST API with no token (GET /repos/odin-labs-ai/odin-rnd/actions/runs/<id>/attempts/<n>) and requires each to
+#         be a successful workflow_dispatch of this workflow on main (the record's own run at the record's commit), and,
+#         when the check's receipt page is committed (site/claim-checks/<slug>/index.html), fetches the pinned package
+#         with npm pack, rebuilds the page and compares it byte for byte. Each real check's pinned package is fetched
+#         with npm pack, and its registry integrity, its file pin, its name and version, the quoted claim in its source
+#         file and, when its licence reading read a file of the package, that file's sha256 are checked. The pinned
+#         image is pulled by digest. Then the kit's own fixture (an authored stub, never a real tool) runs end to end in
+#         that image (docker run --network none), so the container path is proven before any counted run. The fixture
+#         record is kept as an artifact when it exists.
+#   run:  workflow_dispatch from main only. The counted run of one real check, or a repeat of it: the fixture slug is
+#         refused here (the fixture runs only in pins). A check is merged before it runs: the merge is the freeze. The
+#         record names this workflow run's id and attempt, so a repeat through the same workflow is told apart from the
+#         counted run. The record is kept as an artifact, and the job fails if it is missing. This workflow does not
+#         commit it: committing it, in its own pull request, is a separate step.
 #
 # The job names its runner literally (docs/lab-bar.md: no matrix expression in runs-on). The image below is the one
 # every pre-registration pins (scripts/claim-check.test.mjs checks that they agree).
@@ -124,6 +132,7 @@ jobs:
           set -euo pipefail
           case "$CHECK" in
             ''|*[!a-z0-9-]*) echo 'not a check slug' >&2; exit 2 ;;
+            fixture-stub) echo 'the fixture is never a counted run: it runs in the pins job' >&2; exit 2 ;;
           esac
           node scripts/claim-check-run.mjs --reproduce "$CHECK" --out "$RUNNER_TEMP/record.json" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
       - name: Keep the record

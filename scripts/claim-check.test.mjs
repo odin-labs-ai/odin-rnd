@@ -942,3 +942,32 @@ test('the check command, which the workflow runs on every pull request, refuses 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/**
+ * What the run job's counted-run step does for a dispatched `check`: the step's own script, taken from the workflow's
+ * run job (jobRuns: the job's steps, comments dropped), run by bash with `node` stubbed, so nothing is fetched or run.
+ * Returns { status, ran }: ran is the runner command the step would start, or null when it starts none.
+ */
+function runJobOutcome(wf, check) {
+  const step = (jobRuns(wf, 'run') ?? []).find(r => r.includes('claim-check-run.mjs --reproduce'));
+  assert.ok(step, 'the run job has a --reproduce step');
+  const r = spawnSync('bash', ['-c', `node() { printf 'RAN %s\\n' "$*"; }\n${step}`], {
+    encoding: 'utf8', env: { PATH: process.env.PATH, CHECK: check, RUNNER_TEMP: '/nonexistent', GITHUB_RUN_ID: '7', GITHUB_RUN_ATTEMPT: '1' },
+  });
+  return { status: r.status, ran: /^RAN (.*)$/m.exec(r.stdout)?.[1] ?? null };
+}
+
+test('the run job makes counted runs of real checks only: a dispatch of the fixture slug, or of no slug, starts nothing', () => {
+  const wf = readFileSync('.github/workflows/claim-check.yml', 'utf8');
+  assert.deepEqual(runJobOutcome(wf, 'jsonrepair-fixes'), { status: 0, ran: 'scripts/claim-check-run.mjs --reproduce jsonrepair-fixes --out /nonexistent/record.json --run-id 7 --run-attempt 1' });
+  for (const check of ['fixture-stub', '', '../x', 'Jsonrepair-fixes', 'a b']) {
+    assert.deepEqual(runJobOutcome(wf, check), { status: 2, ran: null }, JSON.stringify(check));
+  }
+  // The negative: without the fixture refusal, a main dispatch of the fixture would make a fixture record under the
+  // counted run's artifact name.
+  const open = wf.replace(/^ +fixture-stub\) .*\n/m, '');
+  assert.notEqual(open, wf);
+  assert.match(runJobOutcome(open, 'fixture-stub').ran ?? '', /--reproduce fixture-stub/);
+  const header = wf.split('\n').filter(l => l.startsWith('#')).join('\n');
+  assert.match(header, /The counted run of one real check, or a repeat of it: the fixture slug is\n#\s+refused here/, 'the header says so');
+});
