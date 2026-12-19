@@ -30,7 +30,8 @@ const REPO_SITE = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'site')
 export const CADENCE = {
   rogue: 'daily', review: 'daily', 'red-build': 'daily', 'measured-blind': 'daily',
   'brain-bench': 'one-shot', failover: 'one-shot', 'link-safety': 'one-shot', 'talk-leak': 'one-shot',
-  'same-model-harness': 'one-shot', strangers: 'one-shot', 'ai-jury': 'one-shot', 'agent-space': 'on-demand',
+  'same-model-harness': 'one-shot', strangers: 'one-shot', 'ai-jury': 'one-shot', freefall: 'one-shot',
+  'agent-space': 'on-demand',
 };
 
 // Where a one-shot lab's own recorded date lives in its published, pinned record (readTiles already checked the pin).
@@ -45,6 +46,8 @@ const ONE_SHOT_DATE = {
   // The day the jury sat (its latest round), never a later check of where its cited commits live: re-running that
   // check must not move the experiment's date.
   'ai-jury': record => [...(record.rounds ?? [])].map(r => r.on).filter(Boolean).sort().at(-1),
+  // The day upstream was read (this version of the lab records the map and the recount, no runs).
+  freefall: record => record.readOn,
 };
 
 /** The cadence classes this page renders a health reading for; anything else is refused, never shown as one of these. */

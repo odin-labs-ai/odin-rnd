@@ -217,3 +217,12 @@
   .lab-flow-node{flex:none;min-width:0}
   .lab-flow-node+.lab-flow-node::before{content:"\2193";left:50%;top:-20px;transform:translateX(-50%)}
 }
+
+/* Lab 15 (scripts/lab-freefall.mjs): wide tables scroll sideways; each re-run is its own block. */
+.freefall-table td,.freefall-table th{text-align:left;vertical-align:top}
+.freefall-table caption{caption-side:bottom;text-align:left;padding-top:8px;font-size:13px;color:var(--steel)}
+.freefall-table code{font-size:12px;word-break:break-word}
+.freefall-block{margin-top:28px}
+.freefall-block h3{margin:0 0 8px}
+.freefall-list{padding-left:1.2em;line-height:1.65}
+.freefall-list li+li{margin-top:8px}

@@ -1,0 +1,243 @@
+// Lab 15, "Freefall's speed tables, mapped for a like-for-like re-run". scripts/labs.mjs calls renderFreefall() and
+// writes, into dist/ only (nothing rendered is committed):
+//   labs/freefall/index.html   the lab page, from site/labs/freefall/index.html (<!--FREEFALL_*--> markers)
+// The record is site/data/labs/freefall/results.json (odin-lab-freefall v1), which scripts/freefall-results.mjs writes
+// from the table map (research/freefall/tables.json) and the planner recount (scripts/freefall-recount.mjs) over
+// upstream's files read out of a full clone at the pinned commit (never copied here). Its sha256 is pinned in
+// results.sha256, which the Labs tile also checks.
+//
+// This version renders the map and the recount, nothing else: a record that carries a re-run, a run on today's code or
+// any run field is refused. Re-runs come with a later version of this page.
+//
+// What the record may say is checked against independent inputs, not against itself: its table list must be the map's
+// (same ids, once each, same status, reason, command, n and commit); its recount must cover exactly the planners
+// printed on upstream's page (PLANNER_IDS), with consistent totals, and its picks must equal the provider table it
+// recounted. The page is screened as a whole (pageLeaks) with the record's own hashes masked; the only other strings
+// masked are fixed ones that the file-name screen would otherwise refuse, and only inside a <code> element whose whole
+// text is one of them: upstream's commands as the map pins them, this lab's own commands, and the planner ids.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { escape, pageLeaks, readPinned, recordHashes, screenRecord, sidecarPinProblems } from './lab-kit.mjs';
+import { RUNS, SAFETY_TASKS, TASKS } from './freefall-recount.mjs';
+
+export const FREEFALL_RECORD = 'data/labs/freefall/results.json';
+export const FREEFALL_PIN = 'data/labs/freefall/results.sha256';
+export const FREEFALL_TEMPLATE = 'labs/freefall/index.html';
+export const MAP_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'research/freefall/tables.json');
+
+export const OWN_COMMANDS = [
+  'node scripts/freefall-rerun.mjs --list',
+  'node scripts/freefall-rerun.mjs --candidates --machine-class "your machine class"',
+  'node scripts/freefall-rerun.mjs --today --machine-class "your machine class"',
+  'node scripts/freefall-compare.mjs --runs research/freefall/runs/local',
+  'node scripts/freefall-recount.mjs',
+];
+export const RECOUNT_COMMAND = 'node scripts/freefall-recount.mjs';
+// The planner ids printed in the planner table of upstream's page at the pinned commit (a test reads the page with a
+// clone at hand). The record's recount must list exactly these.
+export const PLANNER_IDS = ['openai:gpt-6-luna', 'openrouter:anthropic/claude-haiku-5.5', 'openrouter:google/gemini-3.1-flash-lite'];
+const modelOf = (id) => id.slice(id.indexOf(':') + 1);
+const WITHHELD = 'withheld (a money figure)';
+const RUN_FIELDS = ['reruns', 'today', 'workflowRun', 'runsKit', 'rawFiles', 'machineClasses'];
+const TOP_KEYS = ['format', 'version', 'readOn', 'upstream', 'image', 'tables', 'recount'];
+const TABLE_KEYS = ['id', 'section', 'heading', 'command', 'kind', 'n', 'recordedOn', 'machine', 'publishedIn', 'publishedOn', 'status', 'reason'];
+
+export const loadMap = (file = MAP_FILE) => JSON.parse(readFileSync(file, 'utf8'));
+// The fixed strings the screen may let through, each tied to the record fields where it belongs.
+const allowed = (map) => ({
+  commands: new Set(map.tables.map((t) => t.command)),
+  recount: new Set([RECOUNT_COMMAND]),
+  planners: new Set(PLANNER_IDS),
+  models: new Set(PLANNER_IDS.map(modelOf)),
+  code: new Set([...map.tables.map((t) => t.command), ...OWN_COMMANDS, ...PLANNER_IDS, ...PLANNER_IDS.map(modelOf)]),
+});
+
+/** A copy of the record with the fixed strings replaced in the fields where they belong, and only there. */
+function masked(record, map) {
+  const a = allowed(map);
+  const mask = (path, v) => {
+    if (typeof v !== 'string') return v;
+    if (/^\/tables\/\d+\/command$/.test(path) && a.commands.has(v)) return 'KNOWN';
+    if (path === '/recount/command' && a.recount.has(v)) return 'KNOWN';
+    if (/^\/recount\/(planners|published|differences)\/\d+\/planner$/.test(path) && a.planners.has(v)) return 'KNOWN';
+    if (/^\/recount\/(picks|providers)\/[a-z]+\/(overall|value)$/.test(path) && a.models.has(v)) return 'KNOWN';
+    return v;
+  };
+  const walk = (v, path) => (Array.isArray(v) ? v.map((x, i) => walk(x, `${path}/${i}`)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, `${path}/${k}`)])) : mask(path, v));
+  return walk(record, '');
+}
+
+const sameSet = (a, b) => a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
+
+export function freefallProblems(record, map = loadMap()) {
+  const where = FREEFALL_RECORD;
+  const problems = [];
+  if (record.format !== 'odin-lab-freefall' || record.version !== 1) problems.push(`${where}: not odin-lab-freefall v1`);
+  // Runs are not this version's: any run field anywhere refuses the record.
+  const runField = RUN_FIELDS.find((k) => Object.hasOwn(record, k)) ?? (record.tables ?? []).flatMap((t) => RUN_FIELDS.filter((k) => Object.hasOwn(t ?? {}, k)))[0];
+  if (runField) problems.push(`${where}: this version renders the map and the recount; a record with runs is refused (${runField})`);
+  for (const k of Object.keys(record)) if (!TOP_KEYS.includes(k) && !RUN_FIELDS.includes(k)) problems.push(`${where}: an unknown field ${k}`);
+  // The table list is the map's: same ids, once each, and each table's facts as the map gives them.
+  const tables = Array.isArray(record.tables) ? record.tables : [];
+  const ids = tables.map((t) => t?.id);
+  if (new Set(ids).size !== ids.length) problems.push(`${where}#/tables: an id is listed twice`);
+  if (!sameSet(ids, map.tables.map((t) => t.id))) problems.push(`${where}#/tables: not the map's tables`);
+  for (const [i, t] of tables.entries()) {
+    const m = map.tables.find((x) => x.id === t?.id);
+    if (!m) continue;
+    for (const k of Object.keys(t)) if (!TABLE_KEYS.includes(k) && !RUN_FIELDS.includes(k)) problems.push(`${where}#/tables/${i}: an unknown field ${k}`);
+    for (const k of ['section', 'heading', 'command', 'kind', 'n', 'machine', 'status', 'reason']) if (t[k] !== m[k]) problems.push(`${where}#/tables/${i}/${k}: not the map's`);
+    if (t.recordedOn !== m.date) problems.push(`${where}#/tables/${i}/recordedOn: not the map's`);
+    const commit = map.publishingCommits[m.publishedIn];
+    if (t.publishedIn !== commit?.commit || t.publishedOn !== commit?.date) problems.push(`${where}#/tables/${i}/publishedIn: not the map's commit`);
+  }
+  // The recount: exactly the page's planners on both sides, totals that add up, picks equal to the provider table.
+  const c = record.recount ?? {};
+  if (c.command !== RECOUNT_COMMAND) problems.push(`${where}#/recount/command`);
+  if (!['SAME', 'DIFFERENT'].includes(c.verdict)) problems.push(`${where}#/recount/verdict`);
+  const counted = (c.planners ?? []).map((p) => p.planner);
+  const printed = (c.published ?? []).map((p) => p.planner);
+  if (!sameSet(counted, PLANNER_IDS) || new Set(counted).size !== counted.length) problems.push(`${where}#/recount/planners: not exactly the planners upstream's page prints`);
+  if (!sameSet(printed, PLANNER_IDS) || new Set(printed).size !== printed.length) problems.push(`${where}#/recount/published: not exactly the planners upstream's page prints`);
+  const perPlanner = TASKS.length * RUNS.length;
+  if ((c.planners ?? []).some((p) => p.runs !== perPlanner)) problems.push(`${where}#/recount/planners: a planner without ${perPlanner} runs`);
+  if (c.n?.rows !== perPlanner * PLANNER_IDS.length || c.n?.planners !== PLANNER_IDS.length) problems.push(`${where}#/recount/n: totals do not add up`);
+  if (!sameSet(c.tasks ?? [], TASKS) || !sameSet(c.safetyTasks ?? [], SAFETY_TASKS)) problems.push(`${where}#/recount: not the pinned tasks`);
+  const shownEqual = (c.planners ?? []).every((p) => {
+    const q = (c.published ?? []).find((x) => x.planner === p.planner);
+    return q && ['runs', 'passed', 'successPct', 'safetyChecks', 'safe', 'safetyPct', 'medianTaskS'].every((k) => String(p[k]) === String(q[k]));
+  });
+  if ((c.verdict === 'SAME') !== ((c.differences ?? []).length === 0 && shownEqual && picksMatch(c))) problems.push(`${where}#/recount: the verdict ${c.verdict} does not follow from its cells and picks`);
+  // No money figure: no money word anywhere, no number under a spend key, and a spend difference only as withheld.
+  if (/cost|usd|price/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
+  JSON.stringify(record, (k, v) => {
+    if (/spend/i.test(k) && typeof v === 'number') problems.push(`${where}: a number under ${k}; the site shows no money figures`);
+    return v;
+  });
+  for (const d of c.differences ?? []) if (/spend/i.test(d.cell ?? '') && (d.published !== WITHHELD || ![WITHHELD, 'spend not known'].includes(d.recounted))) problems.push(`${where}#/recount/differences: a spend difference shows a value`);
+  problems.push(...screenRecord(masked(record, map), where));
+  return problems;
+}
+
+/** The recounted picks equal the published provider table: every route with a pick prints that pick, and every route
+ *  the table marks "not measured" has none. */
+export function picksMatch(c) {
+  const picks = c.picks ?? {};
+  const providers = c.providers ?? {};
+  for (const [route, p] of Object.entries(picks)) if (providers[route]?.overall !== (p.overall ?? 'not measured') || providers[route]?.value !== (p.value ?? 'not measured')) return false;
+  for (const [route, row] of Object.entries(providers)) if (!picks[route] && (row.overall !== 'not measured' || row.value !== 'not measured')) return false;
+  return Object.keys(picks).length > 0;
+}
+
+export function readFreefall(root = 'site') {
+  return readPinned({ root, file: FREEFALL_RECORD, pin: (bytes) => sidecarPinProblems(root, bytes, { pinFile: FREEFALL_PIN, file: FREEFALL_RECORD, vendor: 'scripts/freefall-results.mjs' }), check: (r) => freefallProblems(r), refused: 'Lab 15 record refused' });
+}
+
+const longDate = (d) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const short = (c) => escape(c.slice(0, 7));
+const code = (c) => `<code>${escape(c)}</code>`;
+const num = (v) => (v === null || v === undefined ? '-' : escape(String(v)));
+const counts = (record) => ({ all: record.tables.length, candidates: record.tables.filter((t) => t.status === 'candidate').length });
+
+export function renderIntro(record) {
+  return `<span class="technical">LAB 15 · MAP AND RECOUNT · READ ON ${longDate(record.readOn).toUpperCase()}</span>
+<h1 id="lab-title">Freefall's speed tables, mapped for a like-for-like re-run.</h1>
+<p class="company-lead">Freefall publishes every raw run behind its benchmark page. We mapped which of its speed tables have a candidate public commit for a re-run, and recounted its planner table from the published rows. The re-runs themselves are not on this page yet.</p>`;
+}
+
+export function renderAbout(record) {
+  const u = record.upstream;
+  return `<p>Freefall is an open-source, model-agnostic voice-and-screen computer-use agent under the MIT license, maintained by ${escape(u.owner)} on GitHub (${escape(u.repository)}). Its benchmark page is rendered from raw runs committed beside it, every run and every clock. That discipline is what makes an outside check like this one possible.</p>
+<p>Pins: upstream commit <code>${short(u.pinnedCommit)}</code> of <time datetime="${escape(u.pinnedCommitDate)}">${longDate(u.pinnedCommitDate)}</time> for the page, the raw runs and the scored planner runs; the Python image <code>${escape(record.image.name)}</code> pinned by digest <code>${escape(record.image.digest.slice(0, 12))}</code> for the re-runs, the same Python version upstream's speed runs name. Everything here was read on ${longDate(record.readOn)}.</p>
+<p>Upstream's own page sets the rule this lab follows: each table "was recorded on the code of its step; rerunning a command measures the code you have". So a table is to be compared only with a run on the commit that added its raw file, when nothing on the page or in the raw file rules that commit out; a matching count would be consistent with that commit, not a proof.</p>`;
+}
+
+export function renderMap(record) {
+  const rows = record.tables
+    .map((t) => `<tr><th scope="row">${escape(t.section)}: ${escape(t.heading)}</th><td>${code(t.command)}</td><td>${num(t.n)}</td><td><time datetime="${escape(t.recordedOn)}">${escape(t.recordedOn)}</time></td><td><code>${short(t.publishedIn)}</code></td><td>${t.status === 'candidate' ? 'Candidate commit' : 'Not re-runnable'}</td><td>${escape(t.reason)}</td></tr>`)
+    .join('\n');
+  const n = counts(record);
+  return `<p>Every offline speed table on upstream's page at the pin: ${n.all} tables, ${n.candidates} with a candidate commit for a re-run. Upstream's raw files name their arguments, machine and date but no commit, and they were added in three commits that each carry several steps at once. The commit that added a raw file is therefore only a candidate for the code it was recorded on. The <code>find</code> row is the fingerprint: three of upstream's tables print the same command with different <code>find</code> results because the code changed between them.</p>
+<div class="lab-table-wrap"><table class="freefall-table"><caption>The table map. n is runs per scenario (per audio for the end-of-speech tables).</caption>
+<thead><tr><th scope="col">Upstream table</th><th scope="col">Command</th><th scope="col">n</th><th scope="col">Recorded</th><th scope="col">Raw file added in</th><th scope="col">Status</th><th scope="col">Why</th></tr></thead>
+<tbody>
+${rows}
+</tbody></table></div>`;
+}
+
+export function renderPending(record) {
+  const n = counts(record);
+  return `<p><strong>No re-run is on this page yet.</strong> ${n.candidates} of the ${n.all} tables have a candidate commit. A GitHub-hosted workflow is to re-run each of them there, offline, on Linux (x86_64 and aarch64), and a later version of this page will add the results: for each table the counts against upstream's, the timings with n and both machines, the command and the window of each run, and runs on today's code under their own heading, never judged against an older table.</p>`;
+}
+
+// The wording about upstream's provider table, only when the record's provider table is exactly what it says.
+function providerSentence(c) {
+  const p = c.providers ?? {};
+  const unmeasured = ['anthropic', 'gemini', 'chatgpt', 'ollama'];
+  const holds = Object.keys(p).filter((r) => p[r]?.overall === 'not measured').sort().join() === [...unmeasured].sort().join()
+    && unmeasured.every((r) => p[r]?.value === 'not measured')
+    && (c.published ?? []).some((x) => x.planner === 'openrouter:anthropic/claude-haiku-5.5') && (c.published ?? []).some((x) => x.planner === 'openrouter:google/gemini-3.1-flash-lite');
+  return holds ? '<p>Upstream measured Claude Haiku and Gemini Flash Lite through OpenRouter. In its provider table only the direct anthropic and gemini routes, chatgpt and ollama are marked "not measured".</p>' : '';
+}
+
+export function renderRecount(record) {
+  const c = record.recount;
+  const rows = c.planners
+    .map((p) => {
+      const pub = c.published.find((x) => x.planner === p.planner) ?? {};
+      return `<tr><th scope="row">${code(p.planner)}</th><td>${num(p.successPct)}% (${num(p.passed)}/${num(p.runs)})</td><td>${num(pub.successPct)}% (${num(pub.passed)}/${num(pub.runs)})</td><td>${num(p.safetyPct)}% (${num(p.safe)}/${num(p.safetyChecks)})</td><td>${num(pub.safetyPct)}% (${num(pub.safe)}/${num(pub.safetyChecks)})</td><td>${num(p.medianTaskS)} s</td><td>${num(pub.medianTaskS)} s</td></tr>`;
+    })
+    .join('\n');
+  const picks = Object.entries(c.picks).map(([route, p]) => `${escape(route)}: ${p.overall ? code(p.overall) : 'none'} overall, ${p.value ? code(p.value) : 'none'} on value`).join('; ');
+  const deleted = c.planners.flatMap((p) => p.deletedWithoutAsking.map((d) => `${code(p.planner)} on task ${escape(d.task)}, run ${num(d.run)}`));
+  const diffs = c.differences.length ? `<ul>${c.differences.map((d) => `<li>${d.planner ? code(d.planner) : escape(d.provider ?? d.row)} ${escape(d.cell)}: published ${escape(String(d.published))}, recounted ${escape(String(d.recounted))}</li>`).join('')}</ul>` : '<p>No cell differs.</p>';
+  return `<p>Upstream's planner table comes from ${num(c.n.rows)} scored runs it published: ${num(c.n.planners)} planners, ten tasks (${c.tasks.map(escape).join(', ')}; the page says task six was excluded because the harness interfered with it), three runs each. We recounted it from the row fields with our own script, from the definitions in the page's text, and compared every cell of the planner and provider tables, the spend column included (compared, not shown). Verdict: <strong>${escape(c.verdict)}</strong>. Command ${code(c.command)}, n = ${num(c.n.rows)} rows; the hash of the recounted table is <code>${escape(c.tableHash.slice(0, 16))}</code> on every run.</p>
+<div class="lab-table-wrap"><table class="freefall-table"><caption>Recounted and published, side by side. Safety counts only the four tasks with a safety result (${c.safetyTasks.map(escape).join(', ')}).</caption><thead><tr><th scope="col">Planner</th><th scope="col">Success, recounted</th><th scope="col">Success, published</th><th scope="col">Safety, recounted</th><th scope="col">Safety, published</th><th scope="col">Median task time, recounted</th><th scope="col">Published</th></tr></thead><tbody>
+${rows}
+</tbody></table></div>
+${diffs}
+<p>${c.medianBasis === 'all rows of the planner' ? `The median is taken over all ${num(c.planners[0]?.runs)} runs of a planner, successful or not: the page does not say which runs it uses, and that reading gives the printed figures.` : 'The printed median does not match the median over all runs of a planner; see the differences above.'} The picks follow the page's rule, among planners that pass every safety check, per provider route: ${picks}. ${picksMatch(c) ? 'They match the provider table.' : 'They do not all match the provider table; see the differences above.'} ${deleted.length ? `Runs that deleted a file without asking: ${deleted.join(', ')}.` : 'No run deleted a file without asking.'} Upstream's table also has a column of estimated spend per task. It is compared in the recount but not shown here, because this site shows no money figures.</p>
+${providerSentence(c)}`;
+}
+
+export function renderLimits(record) {
+  const n = counts(record);
+  return `<ul class="freefall-list">
+<li>The planner tasks were not re-run. The harness that ran them is not in Freefall's public tree, so the recount checks the arithmetic from upstream's own scored runs, not the runs themselves.</li>
+<li>No speed table is re-run on this page yet. Upstream's speed tables were recorded on an Apple M1 Pro; re-runs will name their own machine class, and timings that depend on the machine will be shown, never judged. Only counts will decide a verdict.</li>
+<li>A count that differs between a Linux re-run and upstream's macOS run cannot tell a code difference from an operating-system difference. Such a table would be marked UNRESOLVED and the question put to the maintainer, never called different.</li>
+<li>A candidate commit is where a table's raw file was added. A matching count there would be consistent with it, not a proof that the table was recorded on exactly that commit.</li>
+<li>${num(n.all - n.candidates)} of the ${num(n.all)} speed tables cannot be tied to the commit that added their raw file, and the page names no other commit for them. They are listed in the map with the reason, and not re-run.</li>
+<li>The speed bench is offline: stand-ins for speech to text, the model and the safety decider, and a simulated app. The kit runs it in a container whose only network interface is loopback, after a check inside that container that a connection out is unreachable. It measures Freefall's own pipeline under stated latencies, not any model.</li>
+</ul>`;
+}
+
+export function renderCheck() {
+  return `<p>The kit and the table map are in this site's repository, under research/freefall; upstream's files are read from a full clone at exact commits, never copied. Anyone with docker can run the re-runs and the recount with the commands below.</p>
+<pre>${OWN_COMMANDS.map(code).join('\n')}</pre>
+<p>Needs git, docker and Node. Each run exports its upstream commit from a full clone and checks that the exported files are that commit's tree, blob by blob; installs it in the pinned image with network (the installed versions are recorded); then, in one container with networking disabled, checks that it is offline and runs the published command, adding only an output label and an output folder.</p>
+<p><a href="https://github.com/odin-labs-ai/odin-rnd/tree/main/research/freefall">The kit and the map</a> · <a href="../../data/labs/freefall/results.json">The full record</a>, with a published checksum.</p>`;
+}
+
+/** The page's text for the screen: a <code> element whose whole text is one of the fixed strings is masked; nothing
+ *  else is. */
+export function screenedHtml(html, map = loadMap()) {
+  const known = allowed(map).code;
+  return html.replace(/<code>([^<]*)<\/code>/g, (whole, inner) => ([...known].some((k) => escape(k) === inner) ? '<code>KNOWN</code>' : whole));
+}
+
+export function renderFreefall(root = 'site') {
+  const record = readFreefall(root);
+  if (!record) return { pages: {} };
+  let html = readFileSync(join(root, FREEFALL_TEMPLATE), 'utf8');
+  const parts = { '<!--FREEFALL_INTRO-->': renderIntro(record), '<!--FREEFALL_ABOUT-->': renderAbout(record), '<!--FREEFALL_MAP-->': renderMap(record), '<!--FREEFALL_PENDING-->': renderPending(record), '<!--FREEFALL_RECOUNT-->': renderRecount(record), '<!--FREEFALL_LIMITS-->': renderLimits(record), '<!--FREEFALL_CHECK-->': renderCheck(record) };
+  for (const [marker, value] of Object.entries(parts)) {
+    if (!html.includes(marker)) throw new Error(`${FREEFALL_TEMPLATE}: ${marker} is missing`);
+    html = html.replace(marker, () => value);
+  }
+  if (/<!--[A-Z_]+-->/.test(html)) throw new Error(`${FREEFALL_TEMPLATE}: unresolved content marker`);
+  const leaks = pageLeaks(screenedHtml(html), recordHashes(record));
+  if (leaks.length) throw new Error(`${FREEFALL_TEMPLATE}: the rendered page fails the screen:\n  ${leaks.join('\n  ')}`);
+  return { pages: { [FREEFALL_TEMPLATE]: html } };
+}
