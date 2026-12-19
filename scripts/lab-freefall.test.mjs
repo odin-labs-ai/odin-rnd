@@ -26,7 +26,6 @@ function withRecord(mutate) {
 test('the committed record renders, passes its checks and the page screen', { skip: !present && 'no record yet' }, () => {
   assert.deepEqual(freefallProblems(record()), []);
   const html = renderFreefall(SITE).pages['labs/freefall/index.html'];
-  assert.match(html, /re-run like for like/);
   assert.match(html, /Apple M1 Pro/);
   assert.match(html, /harness that ran them is not in Freefall's public tree/);
   assert.match(html, /only the direct anthropic and gemini routes, chatgpt and ollama are marked "not measured"/);
@@ -117,6 +116,32 @@ test('the page refuses text the screen does not pass, such as an outside link', 
   });
   assert.throws(() => renderFreefall(root), /a link to somewhere other than this lab/);
   rmSync(root, { recursive: true, force: true });
+});
+
+test('the titles and the tile say a re-run happened only when the record holds one', { skip: !present && 'no record yet' }, () => {
+  const r = record();
+  const runs = r.tables.some((t) => t.reruns.length) || r.today.length > 0;
+  const html = renderFreefall(SITE).pages['labs/freefall/index.html'];
+  const titles = [/<title>([^<]*)<\/title>/.exec(html)[1], /property="og:title" content="([^"]*)"/.exec(html)[1], /<h1[^>]*>([^<]*)<\/h1>/.exec(html)[1]];
+  const tile = JSON.parse(readFileSync(join(SITE, 'data/labs/freefall-tile.json'), 'utf8'));
+  const tileText = [tile.title, tile.how, tile.status].join(' ');
+  const claimsRun = /re-run like for like|are re-run there|only those are re-run\b/i;
+  const saysPending = /mapped for a|to be re-run|re-run pending/i;
+  for (const text of [...titles, tileText]) {
+    if (runs) assert.doesNotMatch(text, saysPending, text);
+    else assert.doesNotMatch(text, claimsRun, text);
+  }
+  if (!runs) for (const t of titles) assert.match(t, /mapped for a like-for-like re-run/);
+  // With a run recorded, the builder switches the page titles (the tile switches in the pull request adding the run).
+  const withRun = withRecord((x) => {
+    const c = x.tables.find((t) => t.status === 'candidate');
+    c.reruns = [{ id: c.id, table: c.id, upstreamCommit: c.publishedIn, verdict: 'SAME', why: 'x', window: { start: '2026-12-19T00:00:00Z', end: '2026-12-19T00:10:00Z' }, ourMachine: 'm', scenarios: [{ scenario: 'find', n: [30, 30], counted: { success: [30, 30], plannerCalls: [30, 30] }, measured: { feedback: { p50: [1, 1] }, action: { p50: [1, 1] }, answer: { p50: [null, null] }, done: { p50: [1, 1], p95: [1, 1] }, framesToModel: [null, null] } }] }];
+    x.workflowRun = 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/1';
+  });
+  const runHtml = renderFreefall(withRun).pages['labs/freefall/index.html'];
+  assert.match(/<title>([^<]*)<\/title>/.exec(runHtml)[1], /re-run like for like/);
+  assert.doesNotMatch(runHtml.split('</head>')[0], /mapped for a/);
+  rmSync(withRun, { recursive: true, force: true });
 });
 
 test('the lab is listed in the sitemap', () => {

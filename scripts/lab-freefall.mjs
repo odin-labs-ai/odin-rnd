@@ -1,4 +1,5 @@
-// Lab 15, "Freefall's speed tables, re-run like for like". scripts/labs.mjs calls renderFreefall() and writes, into
+// Lab 15, "Freefall's speed tables, mapped for a like-for-like re-run" (once a re-run is recorded: "re-run like for
+// like"; the titles follow the record, see TITLE_NO_RUN). scripts/labs.mjs calls renderFreefall() and writes, into
 // dist/ only (nothing rendered is committed):
 //   labs/freefall/index.html   the lab page, from site/labs/freefall/index.html (<!--FREEFALL_*--> markers)
 // The record is site/data/labs/freefall/results.json (odin-lab-freefall v1), which scripts/freefall-results.mjs writes
@@ -23,6 +24,11 @@ import { escape, pageLeaks, readPinned, recordHashes, screenRecord, sidecarPinPr
 export const FREEFALL_RECORD = 'data/labs/freefall/results.json';
 export const FREEFALL_PIN = 'data/labs/freefall/results.sha256';
 export const FREEFALL_TEMPLATE = 'labs/freefall/index.html';
+// The title words follow the record: the template carries the no-run words; with a re-run recorded the builder puts
+// the run words in the page's <title>, og:title and heading. The tile (site/data/labs/freefall-tile.json) is static and
+// carries the no-run words until the pull request that adds the first run; a test ties it to the record.
+export const TITLE_NO_RUN = 'mapped for a like-for-like re-run';
+export const TITLE_RUN = 're-run like for like';
 
 export const OWN_COMMANDS = [
   'node scripts/freefall-rerun.mjs --list',
@@ -113,7 +119,7 @@ const machineOf = (r) => escape(r.ourMachine);
 
 export function renderIntro(record) {
   return `<span class="technical">LAB 15 · RE-RUN AND RECOUNT · READ ON ${longDate(record.readOn).toUpperCase()}</span>
-<h1 id="lab-title">Freefall's speed tables, re-run like for like.</h1>
+<h1 id="lab-title">Freefall's speed tables, ${hasRuns(record) ? TITLE_RUN : TITLE_NO_RUN}.</h1>
 <p class="company-lead">${hasRuns(record) ? `Freefall publishes every raw run behind its benchmark page. We re-ran ${escape(String(record.tables.filter((t) => t.reruns.length).length))} of the ${escape(String(record.tables.filter((t) => t.status === 'candidate').length))} speed tables that can be tied to a public commit, on that commit, on ${escape(record.machineClasses.length === 1 ? 'one GitHub-hosted machine class' : `${record.machineClasses.length} GitHub-hosted machine classes`)}, and recounted its planner table from the published rows. Where something could not be re-run, the page says why.` : 'Freefall publishes every raw run behind its benchmark page. We mapped which of its speed tables can be re-run on the public commit that holds their code, and recounted its planner table from the published rows. The re-runs themselves are not recorded on this page yet.'}</p>`;
 }
 
@@ -250,6 +256,9 @@ export function renderFreefall(root = 'site') {
     html = html.replace(marker, () => value);
   }
   if (/<!--[A-Z_]+-->/.test(html)) throw new Error(`${FREEFALL_TEMPLATE}: unresolved content marker`);
+  const head = html.split('</head>')[0];
+  if ((head.match(new RegExp(TITLE_NO_RUN, 'g')) ?? []).length !== 2) throw new Error(`${FREEFALL_TEMPLATE}: the <title> and og:title must carry "${TITLE_NO_RUN}"`);
+  if (hasRuns(record)) html = html.replace(head, () => head.replaceAll(TITLE_NO_RUN, TITLE_RUN));
   let screened = html;
   for (const c of knownOf(record)) screened = screened.replaceAll(escape(c), 'KNOWN');
   const leaks = pageLeaks(screened, recordHashes(record));
