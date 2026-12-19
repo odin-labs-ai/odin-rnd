@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { FREEFALL_PIN, FREEFALL_RECORD, PLANNER_IDS, freefallProblems, loadMap, picksMatch, renderFreefall, screenedHtml } from './lab-freefall.mjs';
 import { sha256 } from './lab-kit.mjs';
-import { parsePublished } from './freefall-recount.mjs';
+import { PROVIDER_TABLE, parsePublished } from './freefall-recount.mjs';
 import { upstreamFile } from './freefall-upstream.mjs';
 
 const SITE = new URL('../site/', import.meta.url).pathname;
@@ -54,7 +55,7 @@ test('this version refuses a record with runs, in any run field', { skip }, () =
   ]) {
     const r = record();
     mutate(r);
-    refused(r, /this version renders the map and the recount; a record with runs is refused/);
+    refused(r, /an unknown field \(this version renders the map and the recount\)/);
   }
 });
 
@@ -86,7 +87,7 @@ test('finding 4: the recount covers the page\'s planners both ways, its totals a
   refused(total, /totals do not add up/);
   const extraRoute = record();
   extraRoute.recount.providers.ollama.overall = 'llama';
-  refused(extraRoute, /does not follow from its cells and picks/);
+  refused(extraRoute, /not upstream's provider table as pinned/);
 });
 
 test('finding 1: only fixed strings, in the fields where they belong, pass the screen', { skip }, () => {
@@ -111,8 +112,11 @@ test('finding 1: only fixed strings, in the fields where they belong, pass the s
 });
 
 test('no money figure: a money word, a number under a spend key, or a spend difference with values is refused', { skip }, () => {
+  const key = record();
+  key.recount.planners[0].costPerTask = 1;
+  refused(key, /costPerTask: an unknown field/);
   const word = record();
-  word.recount.planners[0].costPerTask = 1;
+  word.recount.medianBasis = 'the cost per task';
   refused(word, /money/);
   const spend = record();
   spend.recount.planners[0].spendPerTask = 0.004;
@@ -150,12 +154,127 @@ test('every outward string says what the record holds: candidate commits, re-run
   assert.match(html, new RegExp(`${r.tables.length} tables, ${candidates} with a candidate commit`));
 });
 
+// The closed schema, attacked by a loop rather than by chosen cases: an unknown key at every object position, and
+// every cell deleted, each refused.
+function objectPositions(value, path = []) {
+  if (Array.isArray(value)) return value.flatMap((v, i) => objectPositions(v, [...path, i]));
+  if (value && typeof value === 'object') return [path, ...Object.entries(value).flatMap(([k, v]) => objectPositions(v, [...path, k]))];
+  return [];
+}
+const at = (root, path) => path.reduce((v, k) => v[k], root);
+test('finding 1/12 (class): an unknown key at every object position of the record is refused', { skip }, () => {
+  const positions = objectPositions(record());
+  assert.ok(positions.length >= 30, `${positions.length} object positions`);
+  for (const path of positions) {
+    const r = record();
+    at(r, path).unknown_field = 1;
+    assert.ok(freefallProblems(r).length > 0, `/${path.join('/')}: an added key is refused`);
+  }
+});
+test('finding 4 (class): every cell deleted from the record is refused', { skip }, () => {
+  let cells = 0;
+  for (const path of objectPositions(record())) {
+    for (const key of Object.keys(at(record(), path))) {
+      const r = record();
+      delete at(r, path)[key];
+      cells++;
+      assert.ok(freefallProblems(r).length > 0, `/${[...path, key].join('/')}: a deleted cell is refused`);
+    }
+  }
+  assert.ok(cells > 200, `${cells} cells`);
+});
+test('every cell has its type: a wrong-typed value in every leaf of the record is refused', { skip }, () => {
+  let leaves = 0;
+  for (const path of objectPositions(record())) {
+    for (const [key, v] of Object.entries(at(record(), path))) {
+      if (v !== null && typeof v === 'object') continue;
+      const wrong = typeof v === 'string' ? 7 : Number.isInteger(v) ? 1.5 : typeof v === 'number' ? '7' : 'yes';
+      const r = record();
+      at(r, path)[key] = wrong;
+      leaves++;
+      assert.ok(freefallProblems(r).length > 0, `/${[...path, key].join('/')} = ${JSON.stringify(wrong)} is refused`);
+    }
+  }
+  assert.ok(leaves > 200, `${leaves} leaves`);
+});
+test('every formatted cell keeps its format: a commit, a digest, a date, a task id, a status, a verdict', { skip }, () => {
+  const cases = [
+    [(r) => { r.upstream.pinnedCommit = '67d3757'; }, /upstream\/pinnedCommit: not a string of its format/],
+    [(r) => { r.image.digest = 'latest'; }, /image\/digest: not a string of its format/],
+    [(r) => { r.readOn = '19 December 2026'; }, /readOn: not a string of its format/],
+    [(r) => { r.recount.tasks[0] = 'task one'; }, /recount\/tasks\/0: not a string of its format/],
+    [(r) => { r.tables[0].status = 'promoted'; }, /tables\/0\/status: not a string of its format/],
+    [(r) => { r.recount.verdict = 'MATCHES'; }, /recount\/verdict: not a string of its format/],
+    [(r) => { r.recount.planners[0].medianTaskS = '3.84'; }, /recount\/planners\/0\/medianTaskS: not a string of its format/],
+  ];
+  for (const [change, why] of cases) {
+    const r = record();
+    change(r);
+    refused(r, why);
+  }
+});
+test("the reviewer's cases: recount['planners/0/planner'] and recount.reruns are refused, never masked", { skip }, () => {
+  const slash = record();
+  slash.recount['planners/0/planner'] = PLANNER_IDS[0];
+  refused(slash, /recount\/planners\/0\/planner: an unknown field/);
+  const reruns = record();
+  reruns.recount.reruns = [];
+  refused(reruns, /recount\/reruns: an unknown field/);
+});
+test('finding 4: provider rows are held to the pinned provider table: a route removed from both, a cell deleted from both', { skip }, () => {
+  const gone = record();
+  delete gone.recount.providers.openrouter;
+  delete gone.recount.picks.openrouter;
+  refused(gone, /not upstream's provider table as pinned/);
+  refused(gone, /does not follow from its cells and picks/);
+  const cell = record();
+  delete cell.recount.providers.openai.value;
+  delete cell.recount.picks.openai.value;
+  refused(cell, /recount\/providers\/openai\/value: missing/);
+  refused(cell, /recount\/picks\/openai\/value: missing/);
+  const passed = record();
+  delete passed.recount.planners[0].passed;
+  delete passed.recount.published[0].passed;
+  refused(passed, /recount\/planners\/0\/passed: missing/);
+});
+
+// finding 11: this card's own evidence, beside the site-wide card checks: the digest the manifest registers is the
+// committed picture's, and the picture decodes to 1200 by 630.
+function decodePng(bytes) {
+  assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'a PNG signature');
+  let at8 = 8;
+  let ihdr = null;
+  const idat = [];
+  while (at8 < bytes.length) {
+    const length = bytes.readUInt32BE(at8);
+    const type = bytes.subarray(at8 + 4, at8 + 8).toString('latin1');
+    const data = bytes.subarray(at8 + 8, at8 + 8 + length);
+    if (type === 'IHDR') ihdr = { width: data.readUInt32BE(0), height: data.readUInt32BE(4), depth: data[8], color: data[9], interlace: data[12] };
+    if (type === 'IDAT') idat.push(data);
+    at8 += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  return { ...ihdr, raw };
+}
+test('finding 11: the registered card digest is the committed picture, and it decodes to 1200 by 630', () => {
+  const manifest = JSON.parse(readFileSync(join(SITE, 'data/og-cards.json'), 'utf8'));
+  const entry = (Array.isArray(manifest) ? manifest : manifest.cards).find((c) => c.page === 'labs/freefall/index.html');
+  const png = readFileSync(join(SITE, entry.image));
+  assert.equal(sha256(png), entry.sha256);
+  const img = decodePng(png);
+  assert.deepEqual([img.width, img.height, img.depth, img.interlace], [1200, 630, 8, 0]);
+  const channels = { 2: 3, 6: 4 }[img.color];
+  assert.ok(channels, `colour type ${img.color}`);
+  assert.equal(img.raw.length, img.height * (1 + img.width * channels), 'every row of pixels decodes');
+});
+
 test('the lab is listed in the sitemap', () => {
   assert.match(readFileSync(join(SITE, 'sitemap.xml'), 'utf8'), /\/labs\/freefall\/<\/loc>/);
 });
 
 const clone = process.env.FREEFALL_UPSTREAM;
-test('the pinned planner ids are the ones upstream\'s page prints at the pinned commit', { skip: !clone && 'set FREEFALL_UPSTREAM to a full clone of upstream' }, () => {
-  const page = upstreamFile(clone, loadMap().upstream.pinnedCommit, 'BENCHMARKS.md');
-  assert.deepEqual(parsePublished(page).planners.map((p) => p.planner).sort(), [...PLANNER_IDS].sort());
+test('the pinned planner ids and provider table are the ones upstream\'s page prints at the pinned commit', { skip: !clone && 'set FREEFALL_UPSTREAM to a full clone of upstream' }, () => {
+  const page = parsePublished(upstreamFile(clone, loadMap().upstream.pinnedCommit, 'BENCHMARKS.md'));
+  assert.deepEqual(page.planners.map((p) => p.planner).sort(), [...PLANNER_IDS].sort());
+  assert.deepEqual(Object.fromEntries(Object.entries(page.providers).map(([route, { cells, ...row }]) => [route, row])), PROVIDER_TABLE);
 });

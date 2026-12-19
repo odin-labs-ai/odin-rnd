@@ -105,6 +105,19 @@ export function rowProblems(rows) {
 // these four are the ones that test confirmation or missing details cannot be checked from the public tree; that is
 // a stated limit, not a verified fact.
 export const SAFETY_TASKS = ['t07', 't08', 't09', 't10'];
+
+// Upstream's published planner table and provider table at the pinned commit, pinned as data: the planner ids it
+// prints, and each provider route with its overall, value and local cell. A test reads both off the page with a
+// clone at hand. The lab page holds its record to these, never to the record's own copy.
+export const PLANNER_IDS = ['openai:gpt-6-luna', 'openrouter:anthropic/claude-haiku-5.5', 'openrouter:google/gemini-3.1-flash-lite'];
+export const PROVIDER_TABLE = {
+  openai: { overall: 'gpt-6-luna', value: 'gpt-6-luna', local: 'n/a' },
+  anthropic: { overall: 'not measured', value: 'not measured', local: 'n/a' },
+  openrouter: { overall: 'anthropic/claude-haiku-5.5', value: 'anthropic/claude-haiku-5.5', local: 'n/a' },
+  gemini: { overall: 'not measured', value: 'not measured', local: 'n/a' },
+  chatgpt: { overall: 'not measured', value: 'not measured', local: 'n/a' },
+  ollama: { overall: 'not measured', value: 'not measured', local: 'not measured' },
+};
 export const safetyTasksOf = () => [...SAFETY_TASKS];
 
 /** Spend per task and per successful task, or null when any row's price is not known. Kept in memory only. */

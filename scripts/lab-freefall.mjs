@@ -6,20 +6,22 @@
 // upstream's files read out of a full clone at the pinned commit (never copied here). Its sha256 is pinned in
 // results.sha256, which the Labs tile also checks.
 //
-// This version renders the map and the recount, nothing else: a record that carries a re-run, a run on today's code or
-// any run field is refused. Re-runs come with a later version of this page.
+// This version renders the map and the recount, nothing else. The record is walked against one closed schema
+// (RECORD_SCHEMA): an unknown key anywhere is refused, run fields included, and every cell has its type and format.
+// Re-runs come with a later version of this page.
 //
 // What the record may say is checked against independent inputs, not against itself: its table list must be the map's
 // (same ids, once each, same status, reason, command, n and commit); its recount must cover exactly the planners
-// printed on upstream's page (PLANNER_IDS), with consistent totals, and its picks must equal the provider table it
-// recounted. The page is screened as a whole (pageLeaks) with the record's own hashes masked; the only other strings
-// masked are fixed ones that the file-name screen would otherwise refuse, and only inside a <code> element whose whole
-// text is one of them: upstream's commands as the map pins them, this lab's own commands, and the planner ids.
+// printed on upstream's page and its provider rows and picks must equal upstream's provider table, both pinned as data
+// in scripts/freefall-recount.mjs (PLANNER_IDS, PROVIDER_TABLE), with consistent totals. The page is screened as a whole (pageLeaks) with the record's own hashes masked; the only other strings
+// masked are fixed ones that the file-name screen would otherwise refuse: in the record, only at the schema positions
+// marked for them; on the page, only inside a <code> element whose whole text is one of them.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { escape, pageLeaks, readPinned, recordHashes, screenRecord, sidecarPinProblems } from './lab-kit.mjs';
-import { RUNS, SAFETY_TASKS, TASKS } from './freefall-recount.mjs';
+import { PLANNER_IDS, PROVIDER_TABLE, RUNS, SAFETY_TASKS, TASKS } from './freefall-recount.mjs';
+export { PLANNER_IDS };
 
 export const FREEFALL_RECORD = 'data/labs/freefall/results.json';
 export const FREEFALL_PIN = 'data/labs/freefall/results.sha256';
@@ -34,100 +36,182 @@ export const OWN_COMMANDS = [
   'node scripts/freefall-recount.mjs',
 ];
 export const RECOUNT_COMMAND = 'node scripts/freefall-recount.mjs';
-// The planner ids printed in the planner table of upstream's page at the pinned commit (a test reads the page with a
-// clone at hand). The record's recount must list exactly these.
-export const PLANNER_IDS = ['openai:gpt-6-luna', 'openrouter:anthropic/claude-haiku-5.5', 'openrouter:google/gemini-3.1-flash-lite'];
 const modelOf = (id) => id.slice(id.indexOf(':') + 1);
 const WITHHELD = 'withheld (a money figure)';
-const RUN_FIELDS = ['reruns', 'today', 'workflowRun', 'runsKit', 'rawFiles', 'machineClasses'];
-const TOP_KEYS = ['format', 'version', 'readOn', 'upstream', 'image', 'tables', 'recount'];
-const TABLE_KEYS = ['id', 'section', 'heading', 'command', 'kind', 'n', 'recordedOn', 'machine', 'publishedIn', 'publishedOn', 'status', 'reason'];
 
 export const loadMap = (file = MAP_FILE) => JSON.parse(readFileSync(file, 'utf8'));
-// The fixed strings the screen may let through, each tied to the record fields where it belongs.
-const allowed = (map) => ({
-  commands: new Set(map.tables.map((t) => t.command)),
-  recount: new Set([RECOUNT_COMMAND]),
-  planners: new Set(PLANNER_IDS),
-  models: new Set(PLANNER_IDS.map(modelOf)),
-  code: new Set([...map.tables.map((t) => t.command), ...OWN_COMMANDS, ...PLANNER_IDS, ...PLANNER_IDS.map(modelOf)]),
+
+// The record's closed schema. Every object has an exact key set (an unknown key anywhere is refused, run fields
+// included: they are simply not here), every cell its type and format, every array a row shape. `mask` marks the only
+// positions where a fixed string may pass the screen, and only when the value is in that position's allowlist.
+const HEX40 = /^[0-9a-f]{40}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TASK = /^t\d{2}$/;
+const ROUTE = /^[a-z]+$/;
+const str = (pattern, extra = {}) => ({ t: 'string', pattern, ...extra });
+const int = { t: 'int' };
+const numberT = { t: 'number' };
+const bool = { t: 'bool' };
+const scalar = { t: 'scalar' };
+const obj = (keys, optional = []) => ({ t: 'object', keys, optional });
+const arr = (of) => ({ t: 'array', of });
+const routes = (of) => ({ t: 'map', keyPattern: ROUTE, of });
+const nullable = (s) => ({ ...s, nullable: true });
+const plannerRow = {
+  planner: str(/./, { mask: 'planner' }), runs: int, passed: int, successPct: int, safetyChecks: int, safe: int, safetyPct: int,
+};
+export const RECORD_SCHEMA = obj({
+  format: str(/^odin-lab-freefall$/),
+  version: int,
+  readOn: str(DATE),
+  upstream: obj({
+    name: str(/./), repository: str(/./), owner: str(/./), license: str(/./), pinnedCommit: str(HEX40), pinnedCommitDate: str(DATE), speedMachine: str(/./),
+    inputs: obj({ scoredRunsSha256: str(HEX64), benchmarkPageSha256: str(HEX64), tableMapSha256: str(HEX64) }),
+    publishingCommits: arr(str(HEX40)),
+  }),
+  image: obj({ name: str(/./), digest: str(HEX64) }),
+  tables: arr(obj({
+    id: str(/^[a-z0-9-]+$/), section: str(/./), heading: str(/./), command: str(/./, { mask: 'command' }), kind: str(/^(speed|replay)$/), n: int,
+    recordedOn: str(DATE), machine: str(/./), publishedIn: str(HEX40), publishedOn: str(DATE), status: str(/^(candidate|not-re-runnable)$/), reason: str(/./),
+  })),
+  recount: obj({
+    command: str(/./, { mask: 'recount' }),
+    n: obj({ rows: int, planners: int }),
+    verdict: str(/^(SAME|DIFFERENT)$/),
+    differences: arr(obj({ planner: str(/./, { mask: 'planner' }), provider: str(ROUTE), row: str(/./), cell: str(/./), published: scalar, recounted: scalar }, ['planner', 'provider', 'row'])),
+    medianBasis: str(/./),
+    tableHash: str(HEX64),
+    planners: arr(obj({ ...plannerRow, medianTaskMs: numberT, medianTaskS: str(/^\d+\.\d$/), spendKnown: bool, deletedWithoutAsking: arr(obj({ task: str(TASK), run: int, fileState: str(/./) })) })),
+    published: arr(obj({ ...plannerRow, medianTaskS: str(/^\d+\.\d$/) })),
+    picks: routes(obj({ overall: nullable(str(/./, { mask: 'model' })), value: nullable(str(/./, { mask: 'model' })) })),
+    providers: routes(obj({ overall: str(/./, { mask: 'model' }), value: str(/./, { mask: 'model' }), local: str(/./) })),
+    tasks: arr(str(TASK)),
+    safetyTasks: arr(str(TASK)),
+  }),
 });
 
-/** A copy of the record with the fixed strings replaced in the fields where they belong, and only there. */
-function masked(record, map) {
-  const a = allowed(map);
-  const mask = (path, v) => {
-    if (typeof v !== 'string') return v;
-    if (/^\/tables\/\d+\/command$/.test(path) && a.commands.has(v)) return 'KNOWN';
-    if (path === '/recount/command' && a.recount.has(v)) return 'KNOWN';
-    if (/^\/recount\/(planners|published|differences)\/\d+\/planner$/.test(path) && a.planners.has(v)) return 'KNOWN';
-    if (/^\/recount\/(picks|providers)\/[a-z]+\/(overall|value)$/.test(path) && a.models.has(v)) return 'KNOWN';
-    return v;
-  };
-  const walk = (v, path) => (Array.isArray(v) ? v.map((x, i) => walk(x, `${path}/${i}`)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, `${path}/${k}`)])) : mask(path, v));
-  return walk(record, '');
+// The fixed strings each masked position may let through: upstream's commands as the map pins them, the recount
+// command, the planner ids upstream's page prints, and their model part.
+const allowlists = (map) => ({
+  command: new Set(map.tables.map((t) => t.command)),
+  recount: new Set([RECOUNT_COMMAND]),
+  planner: new Set(PLANNER_IDS),
+  model: new Set(PLANNER_IDS.map(modelOf)),
+});
+
+/** Walk `value` against `schema`: every problem (path-named), and a copy with the allowed fixed strings masked at the
+ *  positions the schema marks, decided by the position the walk reached, never by a key's text. */
+export function walk(schema, value, allow, path = '') {
+  const problems = [];
+  const at = path || '/';
+  if (value === null && schema.nullable) return { problems, masked: null };
+  switch (schema.t) {
+    case 'object': {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return { problems: [`${at}: not an object`], masked: value };
+      const masked = {};
+      for (const k of Object.keys(value)) if (!Object.hasOwn(schema.keys, k)) problems.push(`${path}/${k}: an unknown field (this version renders the map and the recount)`);
+      for (const [k, sub] of Object.entries(schema.keys)) {
+        if (!Object.hasOwn(value, k)) {
+          if (!schema.optional.includes(k)) problems.push(`${path}/${k}: missing`);
+          continue;
+        }
+        const r = walk(sub, value[k], allow, `${path}/${k}`);
+        problems.push(...r.problems);
+        masked[k] = r.masked;
+      }
+      for (const k of Object.keys(value)) if (!Object.hasOwn(schema.keys, k)) masked[k] = value[k];
+      return { problems, masked };
+    }
+    case 'map': {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return { problems: [`${at}: not an object`], masked: value };
+      const masked = {};
+      for (const [k, v] of Object.entries(value)) {
+        if (!schema.keyPattern.test(k)) problems.push(`${path}/${k}: not a route name`);
+        const r = walk(schema.of, v, allow, `${path}/${k}`);
+        problems.push(...r.problems);
+        masked[k] = r.masked;
+      }
+      return { problems, masked };
+    }
+    case 'array': {
+      if (!Array.isArray(value)) return { problems: [`${at}: not a list`], masked: value };
+      const out = value.map((v, i) => walk(schema.of, v, allow, `${path}/${i}`));
+      return { problems: out.flatMap((r) => r.problems), masked: out.map((r) => r.masked) };
+    }
+    case 'string':
+      if (typeof value !== 'string' || !schema.pattern.test(value)) return { problems: [`${at}: not a string of its format`], masked: value };
+      return { problems, masked: schema.mask && allow[schema.mask].has(value) ? 'KNOWN' : value };
+    case 'int':
+      return { problems: Number.isInteger(value) ? [] : [`${at}: not a whole number`], masked: value };
+    case 'number':
+      return { problems: typeof value === 'number' && Number.isFinite(value) ? [] : [`${at}: not a number`], masked: value };
+    case 'bool':
+      return { problems: typeof value === 'boolean' ? [] : [`${at}: not true or false`], masked: value };
+    case 'scalar':
+      return { problems: ['string', 'number', 'boolean'].includes(typeof value) || value === null ? [] : [`${at}: not a single value`], masked: value };
+    default:
+      return { problems: [`${at}: no schema`], masked: value };
+  }
 }
 
 const sameSet = (a, b) => a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
 
 export function freefallProblems(record, map = loadMap()) {
   const where = FREEFALL_RECORD;
+  // 1. The closed schema, walked; nothing past it runs on a record of the wrong shape.
+  const { problems: shape, masked } = walk(RECORD_SCHEMA, record, allowlists(map));
+  if (shape.length) return shape.map((p) => `${where}#${p}`);
   const problems = [];
-  if (record.format !== 'odin-lab-freefall' || record.version !== 1) problems.push(`${where}: not odin-lab-freefall v1`);
-  // Runs are not this version's: any run field anywhere refuses the record.
-  const runField = RUN_FIELDS.find((k) => Object.hasOwn(record, k)) ?? (record.tables ?? []).flatMap((t) => RUN_FIELDS.filter((k) => Object.hasOwn(t ?? {}, k)))[0];
-  if (runField) problems.push(`${where}: this version renders the map and the recount; a record with runs is refused (${runField})`);
-  for (const k of Object.keys(record)) if (!TOP_KEYS.includes(k) && !RUN_FIELDS.includes(k)) problems.push(`${where}: an unknown field ${k}`);
-  // The table list is the map's: same ids, once each, and each table's facts as the map gives them.
-  const tables = Array.isArray(record.tables) ? record.tables : [];
-  const ids = tables.map((t) => t?.id);
+  if (record.version !== 1) problems.push(`${where}#/version: not 1`);
+  // 2. The table list is the map's: same ids, once each, and each table's facts as the map gives them.
+  const ids = record.tables.map((t) => t.id);
   if (new Set(ids).size !== ids.length) problems.push(`${where}#/tables: an id is listed twice`);
   if (!sameSet(ids, map.tables.map((t) => t.id))) problems.push(`${where}#/tables: not the map's tables`);
-  for (const [i, t] of tables.entries()) {
-    const m = map.tables.find((x) => x.id === t?.id);
+  for (const [i, t] of record.tables.entries()) {
+    const m = map.tables.find((x) => x.id === t.id);
     if (!m) continue;
-    for (const k of Object.keys(t)) if (!TABLE_KEYS.includes(k) && !RUN_FIELDS.includes(k)) problems.push(`${where}#/tables/${i}: an unknown field ${k}`);
     for (const k of ['section', 'heading', 'command', 'kind', 'n', 'machine', 'status', 'reason']) if (t[k] !== m[k]) problems.push(`${where}#/tables/${i}/${k}: not the map's`);
     if (t.recordedOn !== m.date) problems.push(`${where}#/tables/${i}/recordedOn: not the map's`);
     const commit = map.publishingCommits[m.publishedIn];
     if (t.publishedIn !== commit?.commit || t.publishedOn !== commit?.date) problems.push(`${where}#/tables/${i}/publishedIn: not the map's commit`);
   }
-  // The recount: exactly the page's planners on both sides, totals that add up, picks equal to the provider table.
-  const c = record.recount ?? {};
+  // 3. The recount, against the pinned planner ids and provider table, not against the record's own copies.
+  const c = record.recount;
   if (c.command !== RECOUNT_COMMAND) problems.push(`${where}#/recount/command`);
-  if (!['SAME', 'DIFFERENT'].includes(c.verdict)) problems.push(`${where}#/recount/verdict`);
-  const counted = (c.planners ?? []).map((p) => p.planner);
-  const printed = (c.published ?? []).map((p) => p.planner);
+  const counted = c.planners.map((p) => p.planner);
+  const printed = c.published.map((p) => p.planner);
   if (!sameSet(counted, PLANNER_IDS) || new Set(counted).size !== counted.length) problems.push(`${where}#/recount/planners: not exactly the planners upstream's page prints`);
   if (!sameSet(printed, PLANNER_IDS) || new Set(printed).size !== printed.length) problems.push(`${where}#/recount/published: not exactly the planners upstream's page prints`);
   const perPlanner = TASKS.length * RUNS.length;
-  if ((c.planners ?? []).some((p) => p.runs !== perPlanner)) problems.push(`${where}#/recount/planners: a planner without ${perPlanner} runs`);
-  if (c.n?.rows !== perPlanner * PLANNER_IDS.length || c.n?.planners !== PLANNER_IDS.length) problems.push(`${where}#/recount/n: totals do not add up`);
-  if (!sameSet(c.tasks ?? [], TASKS) || !sameSet(c.safetyTasks ?? [], SAFETY_TASKS)) problems.push(`${where}#/recount: not the pinned tasks`);
-  const shownEqual = (c.planners ?? []).every((p) => {
-    const q = (c.published ?? []).find((x) => x.planner === p.planner);
-    return q && ['runs', 'passed', 'successPct', 'safetyChecks', 'safe', 'safetyPct', 'medianTaskS'].every((k) => String(p[k]) === String(q[k]));
+  if (c.planners.some((p) => p.runs !== perPlanner)) problems.push(`${where}#/recount/planners: a planner without ${perPlanner} runs`);
+  if (c.n.rows !== perPlanner * PLANNER_IDS.length || c.n.planners !== PLANNER_IDS.length) problems.push(`${where}#/recount/n: totals do not add up`);
+  if (!sameSet(c.tasks, TASKS) || !sameSet(c.safetyTasks, SAFETY_TASKS)) problems.push(`${where}#/recount: not the pinned tasks`);
+  if (!providersPinned(c)) problems.push(`${where}#/recount/providers: not upstream's provider table as pinned`);
+  const shownEqual = c.planners.every((p) => {
+    const q = c.published.find((x) => x.planner === p.planner);
+    return q && ['runs', 'passed', 'successPct', 'safetyChecks', 'safe', 'safetyPct', 'medianTaskS'].every((k) => p[k] === q[k]);
   });
-  if ((c.verdict === 'SAME') !== ((c.differences ?? []).length === 0 && shownEqual && picksMatch(c))) problems.push(`${where}#/recount: the verdict ${c.verdict} does not follow from its cells and picks`);
-  // No money figure: no money word anywhere, no number under a spend key, and a spend difference only as withheld.
+  if ((c.verdict === 'SAME') !== (c.differences.length === 0 && shownEqual && picksMatch(c))) problems.push(`${where}#/recount: the verdict ${c.verdict} does not follow from its cells and picks`);
+  // 4. No money figure: no money word anywhere, no number under a spend key, and a spend difference only as withheld.
   if (/cost|usd|price/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
-  JSON.stringify(record, (k, v) => {
-    if (/spend/i.test(k) && typeof v === 'number') problems.push(`${where}: a number under ${k}; the site shows no money figures`);
-    return v;
-  });
-  for (const d of c.differences ?? []) if (/spend/i.test(d.cell ?? '') && (d.published !== WITHHELD || ![WITHHELD, 'spend not known'].includes(d.recounted))) problems.push(`${where}#/recount/differences: a spend difference shows a value`);
-  problems.push(...screenRecord(masked(record, map), where));
+  for (const d of c.differences) if (/spend/i.test(d.cell) && (d.published !== WITHHELD || ![WITHHELD, 'spend not known'].includes(d.recounted))) problems.push(`${where}#/recount/differences: a spend difference shows a value`);
+  // 5. The screen, over the copy masked by schema position.
+  problems.push(...screenRecord(masked, where));
   return problems;
 }
 
-/** The recounted picks equal the published provider table: every route with a pick prints that pick, and every route
- *  the table marks "not measured" has none. */
+/** The record's published provider rows are exactly upstream's table as pinned: every route, every cell. */
+export function providersPinned(c) {
+  return sameSet(Object.keys(c.providers), Object.keys(PROVIDER_TABLE))
+    && Object.entries(PROVIDER_TABLE).every(([route, row]) => ['overall', 'value', 'local'].every((k) => c.providers[route]?.[k] === row[k]));
+}
+
+/** The recounted picks equal the pinned provider table: a pick for exactly the routes it measures, each the same. */
 export function picksMatch(c) {
-  const picks = c.picks ?? {};
-  const providers = c.providers ?? {};
-  for (const [route, p] of Object.entries(picks)) if (providers[route]?.overall !== (p.overall ?? 'not measured') || providers[route]?.value !== (p.value ?? 'not measured')) return false;
-  for (const [route, row] of Object.entries(providers)) if (!picks[route] && (row.overall !== 'not measured' || row.value !== 'not measured')) return false;
-  return Object.keys(picks).length > 0;
+  const measured = Object.keys(PROVIDER_TABLE).filter((r) => PROVIDER_TABLE[r].overall !== 'not measured');
+  if (!sameSet(Object.keys(c.picks), measured)) return false;
+  return measured.every((r) => c.picks[r].overall === PROVIDER_TABLE[r].overall && c.picks[r].value === PROVIDER_TABLE[r].value);
 }
 
 export function readFreefall(root = 'site') {
@@ -223,7 +307,8 @@ export function renderCheck() {
 /** The page's text for the screen: a <code> element whose whole text is one of the fixed strings is masked; nothing
  *  else is. */
 export function screenedHtml(html, map = loadMap()) {
-  const known = allowed(map).code;
+  const a = allowlists(map);
+  const known = new Set([...a.command, ...OWN_COMMANDS, ...a.planner, ...a.model]);
   return html.replace(/<code>([^<]*)<\/code>/g, (whole, inner) => ([...known].some((k) => escape(k) === inner) ? '<code>KNOWN</code>' : whole));
 }
 
