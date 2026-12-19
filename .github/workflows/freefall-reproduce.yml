@@ -1,0 +1,115 @@
+# Freefall re-run: each offline speed table that research/freefall/tables.json marks re-runnable is run here on its own
+# upstream commit, with its published command, in a python image pinned by digest; and each distinct command once more
+# on the pinned upstream commit, as today's code. scripts/freefall-rerun.mjs does the work: install with network, then
+# the bench in a second container with networking disabled (the run refuses to start if that container can reach the
+# network). Every run keeps the raw result and a manifest (upstream commit, image digest, machine class, command, n,
+# start and end time) as an artifact. No secrets, no model calls. Two machine classes, each job naming its runner literally
+# (docs/lab-bar.md). Not a required check: it runs on demand and on pull requests that touch the kit or the map.
+name: freefall reproduce
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'research/freefall/**'
+      - 'scripts/freefall-*.mjs'
+      - '.github/workflows/freefall-reproduce.yml'
+permissions:
+  contents: read
+concurrency:
+  group: freefall-reproduce-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  map-against-upstream:
+    name: the map and the recount against upstream's own page
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Full clone of upstream, then the map and recount tests against it
+        run: |
+          git clone --quiet https://github.com/walidboulanouar/freefall.git "$RUNNER_TEMP/freefall"
+          FREEFALL_UPSTREAM="$RUNNER_TEMP/freefall" node --test scripts/freefall-compare.test.mjs scripts/freefall-recount.test.mjs
+          FREEFALL_UPSTREAM="$RUNNER_TEMP/freefall" node scripts/freefall-recount.mjs
+
+  rerun-linux-x64:
+    name: re-run ${{ matrix.run }} (Linux x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        run:
+          - speed-browser-only-shortcuts
+          - speed-release-zero-model
+          - speed-release-measured-model
+          - speed-step9-after-busy
+          - speed-step9-after
+          - endpoint-step4-endpointing
+          - today-default
+          - today-find-only
+          - today-release-zero-model
+          - today-release-measured-model
+          - today-codex-stub
+          - today-busy-screen
+          - today-replay
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Re-run on its own upstream commit, offline, in the pinned image
+        env:
+          RUN_ID: ${{ matrix.run }}
+        run: node scripts/freefall-rerun.mjs --run "$RUN_ID" --machine-class "GitHub-hosted ubuntu-latest" --out freefall-runs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: freefall-${{ matrix.run }}-linux-x64
+          path: freefall-runs/
+          if-no-files-found: error
+          retention-days: 90
+
+  rerun-linux-arm64:
+    name: re-run ${{ matrix.run }} (Linux aarch64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        run:
+          - speed-browser-only-shortcuts
+          - speed-release-zero-model
+          - speed-release-measured-model
+          - speed-step9-after-busy
+          - speed-step9-after
+          - endpoint-step4-endpointing
+          - today-default
+          - today-find-only
+          - today-release-zero-model
+          - today-release-measured-model
+          - today-codex-stub
+          - today-busy-screen
+          - today-replay
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Re-run on its own upstream commit, offline, in the pinned image
+        env:
+          RUN_ID: ${{ matrix.run }}
+        run: node scripts/freefall-rerun.mjs --run "$RUN_ID" --machine-class "GitHub-hosted ubuntu-24.04-arm" --out freefall-runs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: freefall-${{ matrix.run }}-linux-arm64
+          path: freefall-runs/
+          if-no-files-found: error
+          retention-days: 90
