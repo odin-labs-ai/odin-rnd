@@ -8,7 +8,7 @@
   "writtenAt": "2026-12-15T21:39:36Z",
   "amends": {
     "preregistration": "experiments/planted-fault-replay/preregistration.json",
-    "preregistrationSha256": "c338b0cae2b924c160db93ab0634b210c43c29e3a83fd108a67542bdd9a0c913",
+    "preregistrationSha256": "d33fd90b14a8e55ad1da7c9e10205445a532c8e53a90abb3db13c42e13a98c0a",
     "privatePlanVersion": "v9",
     "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
   },
@@ -37,6 +37,7 @@
     }
   },
   "outage": "Engine C reached a seven-day usage limit during repeat 2. 58 calls were refused on both attempts with no model inference and zero cost: 21 S2 engine C calls, 22 adjudicator calls and 15 S3 calls, on 17 subjects (the S2 calls on 17, the S3 calls on 15). Under the frozen completion rule a refusal is a failed attempt, so all 58 would have been MISSING, and under drop level D3 (2-of-2) so would S2's repeat 2 on those 17 subjects and S3's on those 15, and with them every S2 and S3 cell on those subjects.",
+  "classificationEvidence": "Counted on 2026-12-20, during review and before first publication, from the evidence each of the 58 make-up records keeps of the 2 attempts it supersedes: 116 attempts, 58 of them attempt 1 and 58 attempt 2. The runner writes that evidence for an attempt only when the attempt's own structured result meets every R-M marker; it keeps the sha256 and size of the attempt's raw output and copies the marker fields from it. The raw outputs themselves are no longer held, so these counts are read from the kept evidence, not from a fresh reading of the outputs. Of the 116, 116 carry the engine's weekly usage-limit message as the result text, 116 the engine's usage-limit error with HTTP status 429, 116 zero input, output and cache tokens, 116 zero model API time, 116 a recorded cost of 0, and 116 no message from a model, only the engine's own placeholder; 116 meet all of these. Empty model usage, the second marker R-M names for engine C, is not copied as an observed value: the runner records it because its check that the result's model usage was empty passed, so it holds for the 116 on that basis, and so does the joint count of a limit message with empty model usage, 116. Zero cost is one of these markers, not the ground for the classification.",
   "withoutTheseRulings": "Computed on 2026-12-17, during the review of this edition and before its first publication (numbers: results.json postReviewAdditions.completionRuleSensitivity.scenarios.withoutRMRN): with the make-up records removed, the 58 calls are MISSING, as the frozen completion rule says. Then 32 retained repeats are MISSING (S2 repeat 2 on 17 subjects, S3 repeat 2 on 15), and 33 cells (S2-raw, S2-adj and S3 on 11 reachable defect entries), 18 of them in the H2 primary set and 2 of the 6 guard cells. H2 stays INCONCLUSIVE (ascertainment) under both catch rules, now with GM and DOM also true. H3 stays INCONCLUSIVE (REAL-OTHER treatments disagree): REFUTED counting real-other findings as real, INCONCLUSIVE leaving them out (eligible components 7 and 6). Its recall denominator falls from 38 to 27 entries (12 caught raw, 11 adjudicated). Rulings R-J, R-K and R-L stay applied in this count.",
   "corrections": {
     "why": "A review of the edition first proposed for review in odin-rnd pull request #394 (head 4d654dcd) found statements the private records do not support and a definition left out. Each correction below states what that edition said; wording proposed and withdrawn during the review itself is not listed. Apart from these, only the sha256 pins moved: every amendment and the results name the plan record by its sha256, and the plan record changed.",
@@ -76,6 +77,12 @@
         "field": "publicEdition",
         "before": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
         "why": "Amendments 12 and 13 changed the frozen completion rule, so \"none changes\" was false for them."
+      },
+      {
+        "date": "2026-12-20",
+        "field": "classificationEvidence",
+        "before": "(absent)",
+        "why": "The record did not say how many of the 116 refused attempts met each R-M marker, and zero cost alone does not show that a refusal came before any model inference."
       }
     ]
   }
