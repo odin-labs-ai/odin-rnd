@@ -3449,6 +3449,1926 @@
    },
    "runner": "github-hosted",
    "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "53a7f7dd3170551aeeec14873784262c6e5e25f5",
+    "onMain": true,
+    "sha": "53a7f7dd3170551aeeec14873784262c6e5e25f5"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-06T05:55:42Z",
+   "recordHash": "2a11d464b82ca4c310a9e026cffcbc0f7b17628e4f96078de9844092e1c719e5",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "2a11d464b82ca4c310a9e026cffcbc0f7b17628e4f96078de9844092e1c719e5"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "53a7f7dd3170551aeeec14873784262c6e5e25f5",
+    "onMain": true,
+    "sha": "53a7f7dd3170551aeeec14873784262c6e5e25f5"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-06T05:55:57Z",
+   "recordHash": "2a11d464b82ca4c310a9e026cffcbc0f7b17628e4f96078de9844092e1c719e5",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "2a11d464b82ca4c310a9e026cffcbc0f7b17628e4f96078de9844092e1c719e5"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "b2af05e5b69917c8de2b79cf744aaaf472052742",
+    "onMain": true,
+    "sha": "b2af05e5b69917c8de2b79cf744aaaf472052742"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-07T05:55:25Z",
+   "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "b2af05e5b69917c8de2b79cf744aaaf472052742",
+    "onMain": true,
+    "sha": "b2af05e5b69917c8de2b79cf744aaaf472052742"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-07T05:55:49Z",
+   "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "b2af05e5b69917c8de2b79cf744aaaf472052742",
+    "onMain": true,
+    "sha": "b2af05e5b69917c8de2b79cf744aaaf472052742"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-08T05:55:43Z",
+   "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "b2af05e5b69917c8de2b79cf744aaaf472052742",
+    "onMain": true,
+    "sha": "b2af05e5b69917c8de2b79cf744aaaf472052742"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-08T05:56:05Z",
+   "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "b2af05e5b69917c8de2b79cf744aaaf472052742",
+    "onMain": true,
+    "sha": "b2af05e5b69917c8de2b79cf744aaaf472052742"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-09T05:55:54Z",
+   "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "b2af05e5b69917c8de2b79cf744aaaf472052742",
+    "onMain": true,
+    "sha": "b2af05e5b69917c8de2b79cf744aaaf472052742"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-09T05:56:30Z",
+   "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "b2af05e5b69917c8de2b79cf744aaaf472052742",
+    "onMain": true,
+    "sha": "b2af05e5b69917c8de2b79cf744aaaf472052742"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-10T05:56:11Z",
+   "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "b2af05e5b69917c8de2b79cf744aaaf472052742",
+    "onMain": true,
+    "sha": "b2af05e5b69917c8de2b79cf744aaaf472052742"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-10T05:56:39Z",
+   "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "4d7326b8917d40a4b1bb4bf7b96e4135daa45c36a1430ad321d8c0dacd8c1189"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-11T05:55:50Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-11T05:56:14Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-12T05:55:38Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-12T05:56:08Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-13T05:55:55Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-13T05:56:28Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-14T05:56:35Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-14T05:57:06Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-15T05:55:36Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-15T05:55:59Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-16T05:57:44Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-16T05:56:06Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-17T05:55:48Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-17T05:56:21Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-18T05:55:31Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "ea63bda90dd8485e52e26e49d43987859c2fe0ee",
+    "onMain": true,
+    "sha": "ea63bda90dd8485e52e26e49d43987859c2fe0ee"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-18T05:56:13Z",
+   "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "53fbbea0d0fa663f71f7d15e41280e61e889b46ca62ba5c687b30d43c1dbda98"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "5d0c61518bf1a95780b45d892a35596d7c1a27e3",
+    "onMain": true,
+    "sha": "5d0c61518bf1a95780b45d892a35596d7c1a27e3"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-19T05:57:04Z",
+   "recordHash": "a4ba46aa2d95ae25ad80cef1547dbfb25c70d17d385953b90185aa49217364b3",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "a4ba46aa2d95ae25ad80cef1547dbfb25c70d17d385953b90185aa49217364b3"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "5d0c61518bf1a95780b45d892a35596d7c1a27e3",
+    "onMain": true,
+    "sha": "5d0c61518bf1a95780b45d892a35596d7c1a27e3"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-19T05:56:08Z",
+   "recordHash": "a4ba46aa2d95ae25ad80cef1547dbfb25c70d17d385953b90185aa49217364b3",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "a4ba46aa2d95ae25ad80cef1547dbfb25c70d17d385953b90185aa49217364b3"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "5d0c61518bf1a95780b45d892a35596d7c1a27e3",
+    "onMain": true,
+    "sha": "5d0c61518bf1a95780b45d892a35596d7c1a27e3"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-20T06:00:45Z",
+   "recordHash": "a4ba46aa2d95ae25ad80cef1547dbfb25c70d17d385953b90185aa49217364b3",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "a4ba46aa2d95ae25ad80cef1547dbfb25c70d17d385953b90185aa49217364b3"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "5d0c61518bf1a95780b45d892a35596d7c1a27e3",
+    "onMain": true,
+    "sha": "5d0c61518bf1a95780b45d892a35596d7c1a27e3"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "heldout1-manifest",
+     "sha256": "32e3e7b62fa6e6a284f0b571785e5aefc8bb16d2c03d5f1fa25271888018a2da"
+    },
+    {
+     "role": "heldout1-verdicts",
+     "sha256": "04b949882961c4a6e8f02795ee15234dab66202376434e36d3c58ffeb2f5bb94"
+    },
+    {
+     "role": "heldout2-manifest",
+     "sha256": "431472e57e446257d44278259bda31c7c396ed6090178960baccac2cc835244f"
+    },
+    {
+     "role": "heldout2-verdicts",
+     "sha256": "bfb90a5780718cbae5f1830224904218072eef632f652374810d0bddd45b7dc6"
+    },
+    {
+     "role": "summary",
+     "sha256": "44c4b2f83b644564b754e2eddd1523918adcea0c5e50d7f90a2ba9c58c3fb94c"
+    },
+    {
+     "role": "tuning-manifest",
+     "sha256": "c52a046df6c0e44275ff4e6d2367b4ea0abde2749505c8f273af4dbdd2473e80"
+    },
+    {
+     "role": "tuning-verdicts",
+     "sha256": "63fc8fb8198b7fe8d2faa968918f862c51c844db708a1bcdc00deb3db4484297"
+    },
+    {
+     "role": "write-up",
+     "sha256": "41b454a8502c88c1ce063f29743b3a25e061e0d47158f733401dfd736a5355ee"
+    }
+   ],
+   "lab": "measured-blind",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-20T05:56:12Z",
+   "recordHash": "a4ba46aa2d95ae25ad80cef1547dbfb25c70d17d385953b90185aa49217364b3",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "a4ba46aa2d95ae25ad80cef1547dbfb25c70d17d385953b90185aa49217364b3"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "now": "ef70892950f73f6ecbd8530c5fc98760843ccf0860dbf959a418035c731d2d0a",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
   }
  ]
 }
