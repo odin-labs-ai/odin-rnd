@@ -17,7 +17,7 @@ const commitOf = (entry) => map.publishingCommits[entry.publishedIn].commit;
 // The raw file's args for a command: the pinned defaults plus the command's flags, as upstream's script records them.
 const argsFor = (command, n, label) => ({ ...effectiveArgs(command, map.todaysCode.defaultArgs), runs: n, label });
 
-// A raw file in the shape upstream's bench script writes: { args, machine, date, results: { scenario: [run, ...] } }.
+// A raw file in the shape of upstream's raw files: { args, machine, date, results: { scenario: [run, ...] } }.
 function speedRaw(n, scenarios = ['search', 'answer', 'scroll', 'find', 'click'], command = zero.command) {
   const results = {};
   for (const s of scenarios) {
@@ -482,31 +482,33 @@ test("each end-of-speech table's scroll+fan row is the one its reason states", {
   }
 });
 
-test("the noise-escape raw file's arguments do not match what the bench script at its commit serializes", { skip: needClone }, () => {
+test("the noise-escape raw file does not record exactly the arguments the bench script at its commit declares", { skip: needClone }, () => {
   const t = entryOf('endpoint-step4-endpointing');
   const script = at(commitOf(t), 'scripts/bench_speed.py');
-  // What that script writes under "args": the whole parsed argument namespace but --scratch, for both kinds of run.
-  assert.match(script, /saved = \{k: v for k, v in vars\(args\)\.items\(\) if k != "scratch"\}/);
-  assert.equal((script.match(/\{"args": saved, "machine": machine\(\)/g) ?? []).length, 2, 'both result files dump saved under "args"');
-  assert.doesNotMatch(script, /saved\.pop\(|del saved\[|saved\[[^\]]+\]\s*=/, 'nothing edits saved before it is written');
   const declared = new Set([...script.matchAll(/add_argument\(\s*"--([\w-]+)"/g)].map((m) => m[1].replaceAll('-', '_')));
   declared.delete('scratch');
   const recorded = Object.keys(JSON.parse(at(commitOf(t), t.raw)).args);
-  // The mismatch, stated as observed: two serialized arguments absent from the raw file, nothing extra in it.
+  // Declared against recorded: two declared arguments absent from the raw file, nothing extra in it. That is the whole
+  // of what this table's reason rests on.
   assert.deepEqual([...declared].filter((k) => !recorded.includes(k)).sort(), ['codex_start_ms', 'planner']);
   assert.deepEqual(recorded.filter((k) => !declared.has(k)), []);
   assert.equal(t.status, 'not-re-runnable');
-  assert.match(t.reason, /writes planner and codex_start_ms; the raw file records neither/);
-  assert.doesNotMatch(t.reason, /earlier|older|before/);
+  assert.match(t.reason, /records exactly the arguments the bench script at that commit declares\. This raw file records neither planner nor codex_start_ms, which that script declares/);
+  assert.doesNotMatch(t.reason, /writes|serializ|earlier|older|before/);
+  // Supporting only, no public claim rests on it: the script saves its parsed namespace but --scratch under "args".
+  assert.match(script, /saved = \{k: v for k, v in vars\(args\)\.items\(\) if k != "scratch"\}/);
 });
 
-test("each candidate's raw file holds exactly the arguments the bench script at its commit writes, and frames only where the script writes them", { skip: needClone }, () => {
+test('no table reason says what the bench script writes into a raw file or serializes', () => {
+  for (const t of map.tables) assert.doesNotMatch(t.reason, /writes|serializ/, t.id);
+});
+
+test("each candidate's raw file records exactly the arguments the bench script at its commit declares, and a frames counter only where that script has one", { skip: needClone }, () => {
   for (const t of map.tables.filter((x) => x.status === 'candidate')) {
     const script = at(commitOf(t), 'scripts/bench_speed.py');
     const takes = new Set([...script.matchAll(/add_argument\(\s*"--([\w-]+)"/g)].map((m) => m[1].replaceAll('-', '_')));
     const raw = JSON.parse(at(commitOf(t), t.raw));
-    // The raw file holds exactly the arguments that commit's bench script writes (all but --scratch); any difference is
-    // a mismatch with that commit's script.
+    // The raw file records exactly the arguments that commit's bench script declares (all but --scratch).
     takes.delete('scratch');
     assert.deepEqual(Object.keys(raw.args).sort(), [...takes].sort(), `${t.id}: the arguments at ${t.publishedIn}`);
     if (t.kind === 'speed') {

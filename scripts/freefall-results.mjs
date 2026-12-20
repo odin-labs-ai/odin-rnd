@@ -65,7 +65,8 @@ export function buildRecord({ readOn, clone }) {
       differences: recount.differences,
       medianBasis: recount.medianBasis,
       tableHash: recount.tableHash,
-      planners: recount.recount.table.map(({ medianTaskSSuccessfulOnly, ...keep }) => keep),
+      // Only the outcome of the spend comparison is kept per planner, never a figure.
+      planners: recount.recount.table.map(({ medianTaskSSuccessfulOnly, ...keep }) => ({ ...keep, spendAgrees: !recount.differences.some((d) => d.planner === keep.planner && d.cell === 'spendPerTask') })),
       published: recount.published.planners,
       picks: recount.recount.picks,
       providers: recount.published.providers,

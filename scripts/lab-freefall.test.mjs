@@ -4,7 +4,7 @@ import { inflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { FREEFALL_PIN, FREEFALL_RECORD, PLANNER_IDS, freefallProblems, loadMap, picksMatch, renderFreefall, screenedHtml } from './lab-freefall.mjs';
+import { FREEFALL_PIN, FREEFALL_RECORD, PLANNER_IDS, RECORD_SCHEMA, deriveRecount, freefallProblems, loadMap, picksMatch, renderFreefall, renderRecount, screenedHtml } from './lab-freefall.mjs';
 import { sha256 } from './lab-kit.mjs';
 import { PROVIDER_TABLE, parsePublished } from './freefall-recount.mjs';
 import { upstreamFile } from './freefall-upstream.mjs';
@@ -81,7 +81,7 @@ test('finding 4: the recount covers the page\'s planners both ways, its totals a
   const pick = record();
   pick.recount.picks.openai.overall = 'gpt-other';
   assert.equal(picksMatch(pick.recount), false);
-  refused(pick, /does not follow from its cells and picks/);
+  refused(pick, /recount\/verdict: SAME is not the verdict its cells give \(DIFFERENT\)/);
   const total = record();
   total.recount.n.rows = 89;
   refused(total, /totals do not add up/);
@@ -95,7 +95,7 @@ test('finding 1: only fixed strings, in the fields where they belong, pass the s
   const invented = record();
   invented.recount.verdict = 'DIFFERENT';
   invented.recount.differences = [{ planner: 'route:archive/report.json', cell: 'passed', published: 1, recounted: 2 }];
-  refused(invented, /a file path or file name/);
+  refused(invented, /differences\/0\/planner: not a string of its format/);
   // an invented flag in a command is not the map's command, and the file name in it is then screened
   const flag = record();
   flag.tables[0].command += ' --invented 42';
@@ -116,7 +116,7 @@ test('no money figure: a money word, a number under a spend key, or a spend diff
   key.recount.planners[0].costPerTask = 1;
   refused(key, /costPerTask: an unknown field/);
   const word = record();
-  word.recount.medianBasis = 'the cost per task';
+  word.upstream.speedMachine = 'Apple M1 Pro, the cost per task';
   refused(word, /money/);
   const spend = record();
   spend.recount.planners[0].spendPerTask = 0.004;
@@ -225,8 +225,8 @@ test('finding 4: provider rows are held to the pinned provider table: a route re
   const gone = record();
   delete gone.recount.providers.openrouter;
   delete gone.recount.picks.openrouter;
-  refused(gone, /not upstream's provider table as pinned/);
-  refused(gone, /does not follow from its cells and picks/);
+  refused(gone, /recount\/providers\/openrouter: missing/);
+  refused(gone, /recount\/picks\/openrouter: missing/);
   const cell = record();
   delete cell.recount.providers.openai.value;
   delete cell.recount.picks.openai.value;
@@ -236,6 +236,102 @@ test('finding 4: provider rows are held to the pinned provider table: a route re
   delete passed.recount.planners[0].passed;
   delete passed.recount.published[0].passed;
   refused(passed, /recount\/planners\/0\/passed: missing/);
+});
+
+// Findings 4 and 12, second round: every key list is exact and comes from pinned data; nothing depends on the stated
+// verdict, which the builder derives from the cells together with the differences.
+function schemaNodes(node, path = []) {
+  const kids = node.t === 'object' ? Object.entries(node.keys).flatMap(([k, v]) => schemaNodes(v, [...path, k])) : node.t === 'array' ? schemaNodes(node.of, [...path, '*']) : [];
+  return [{ node, path }, ...kids];
+}
+test('the schema has no position that admits keys by pattern or by type: every object lists its keys exactly', () => {
+  const nodes = schemaNodes(RECORD_SCHEMA);
+  for (const { node, path } of nodes) {
+    assert.ok(['object', 'array', 'string', 'int', 'number', 'bool', 'scalar'].includes(node.t), `/${path.join('/')}: ${node.t}`);
+    if (node.t === 'object') assert.ok(Object.keys(node.keys).length > 0 && node.optional.every((k) => Object.hasOwn(node.keys, k)), `/${path.join('/')}`);
+  }
+  const at2 = (p) => nodes.find((n) => n.path.join('/') === p).node;
+  assert.deepEqual(Object.keys(at2('recount/providers').keys), Object.keys(PROVIDER_TABLE));
+  assert.deepEqual(Object.keys(at2('recount/picks').keys), Object.keys(PROVIDER_TABLE).filter((r) => PROVIDER_TABLE[r].overall !== 'not measured'));
+});
+test("the reviewer's round-2 cases: picks.openrouter deleted with DIFFERENT, and picks.reruns added with DIFFERENT, are refused", { skip }, () => {
+  const deleted = record();
+  delete deleted.recount.picks.openrouter;
+  deleted.recount.verdict = 'DIFFERENT';
+  refused(deleted, /recount\/picks\/openrouter: missing/);
+  const added = record();
+  added.recount.picks.reruns = { overall: null, value: null };
+  added.recount.verdict = 'DIFFERENT';
+  refused(added, /recount\/picks\/reruns: an unknown field/);
+});
+test('every data-keyed object refuses a key the old lowercase route pattern admitted, under either verdict', { skip }, () => {
+  const rows = { picks: { overall: null, value: null }, providers: { overall: 'not measured', value: 'not measured', local: 'n/a' } };
+  for (const [where, row] of Object.entries(rows)) {
+    for (const key of ['reruns', 'today', 'mistral', 'zzz', 'anthropic', 'gemini']) {
+      if (Object.hasOwn(record().recount[where], key)) continue;
+      for (const verdict of ['SAME', 'DIFFERENT']) {
+        const r = record();
+        r.recount[where][key] = { ...row };
+        r.recount.verdict = verdict;
+        refused(r, new RegExp(`recount/${where}/${key}: an unknown field`));
+      }
+    }
+  }
+});
+// A record with a real difference, its verdict and differences as the cells give them: one recounted pick changed.
+function differentRecord() {
+  const r = record();
+  r.recount.picks.openai.overall = 'gpt-other';
+  const derived = deriveRecount(r.recount);
+  r.recount.verdict = derived.verdict;
+  r.recount.differences = derived.differences;
+  return r;
+}
+test('the verdict is derived: flipping it on any otherwise valid record is refused, and so is a differences list the cells do not give', { skip }, () => {
+  for (const make of [record, differentRecord]) {
+    const base = make();
+    assert.deepEqual(freefallProblems(base), [], make.name);
+    const flipped = make();
+    flipped.recount.verdict = flipped.recount.verdict === 'SAME' ? 'DIFFERENT' : 'SAME';
+    refused(flipped, /recount\/verdict: \w+ is not the verdict its cells give/);
+  }
+  const emptied = differentRecord();
+  emptied.recount.differences = [];
+  refused(emptied, /recount\/differences: not the differences its cells give/);
+  const invented = record();
+  invented.recount.differences = [{ planner: PLANNER_IDS[0], cell: 'passed', published: 26, recounted: 25 }];
+  refused(invented, /recount\/differences: not the differences its cells give/);
+  const cell = record();
+  cell.recount.planners[0].passed -= 1;
+  refused(cell, /recount\/verdict: SAME is not the verdict its cells give \(DIFFERENT\)/);
+  const cellDerived = deriveRecount(cell.recount);
+  assert.deepEqual(cellDerived.differences, [{ planner: PLANNER_IDS[0], cell: 'passed', published: cell.recount.published[0].passed, recounted: cell.recount.planners[0].passed }]);
+  const spend = record();
+  spend.recount.planners[0].spendAgrees = false;
+  refused(spend, /recount\/verdict: SAME is not the verdict its cells give \(DIFFERENT\)/);
+});
+test('the median basis must be what the median cells give', { skip }, () => {
+  const basis = record();
+  basis.recount.medianBasis = 'neither all rows nor successful rows';
+  refused(basis, /recount\/medianBasis: not what the median cells give/);
+});
+test('the page text comes from the derived values: a mismatch is never printed beside "No cell differs"', { skip }, () => {
+  const html = renderRecount(differentRecord());
+  assert.doesNotMatch(html, /No cell differs/);
+  assert.match(html, /<strong>DIFFERENT<\/strong>/);
+  assert.match(html, /openai overall: published gpt-6-luna, recounted gpt-other/);
+  assert.match(html, /They do not all match the provider table/);
+  // Rendered straight from a record whose stated verdict and differences disagree with its cells: the page still
+  // follows the cells.
+  const stated = record();
+  stated.recount.picks.openai.overall = 'gpt-other';
+  const followed = renderRecount(stated);
+  assert.doesNotMatch(followed, /No cell differs/);
+  assert.match(followed, /<strong>DIFFERENT<\/strong>/);
+  assert.match(followed, /openai overall: published gpt-6-luna, recounted gpt-other/);
+  const same = renderRecount(record());
+  assert.match(same, /No cell differs/);
+  assert.match(same, /They match the provider table\./);
 });
 
 // finding 11: this card's own evidence, beside the site-wide card checks: the digest the manifest registers is the

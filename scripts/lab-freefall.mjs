@@ -48,7 +48,13 @@ const HEX40 = /^[0-9a-f]{40}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TASK = /^t\d{2}$/;
-const ROUTE = /^[a-z]+$/;
+// Where keys are data, the key list comes from the pinned data, never from a pattern: the provider table's routes,
+// and the routes it measures (the ones that carry a pick).
+const ROUTES = Object.keys(PROVIDER_TABLE);
+const MEASURED = ROUTES.filter((r) => PROVIDER_TABLE[r].overall !== 'not measured');
+const oneOf = (values) => new RegExp(`^(${values.map((v) => v.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|')})$`);
+const MEDIAN_BASES = ['all rows of the planner', 'all rows or successful rows (both match)', 'successful rows only', 'neither all rows nor successful rows'];
+const SHOWN = ['runs', 'passed', 'successPct', 'safetyChecks', 'safe', 'safetyPct', 'medianTaskS'];
 const str = (pattern, extra = {}) => ({ t: 'string', pattern, ...extra });
 const int = { t: 'int' };
 const numberT = { t: 'number' };
@@ -56,7 +62,7 @@ const bool = { t: 'bool' };
 const scalar = { t: 'scalar' };
 const obj = (keys, optional = []) => ({ t: 'object', keys, optional });
 const arr = (of) => ({ t: 'array', of });
-const routes = (of) => ({ t: 'map', keyPattern: ROUTE, of });
+const keyed = (keys, of) => obj(Object.fromEntries(keys.map((k) => [k, of])));
 const nullable = (s) => ({ ...s, nullable: true });
 const plannerRow = {
   planner: str(/./, { mask: 'planner' }), runs: int, passed: int, successPct: int, safetyChecks: int, safe: int, safetyPct: int,
@@ -79,13 +85,13 @@ export const RECORD_SCHEMA = obj({
     command: str(/./, { mask: 'recount' }),
     n: obj({ rows: int, planners: int }),
     verdict: str(/^(SAME|DIFFERENT)$/),
-    differences: arr(obj({ planner: str(/./, { mask: 'planner' }), provider: str(ROUTE), row: str(/./), cell: str(/./), published: scalar, recounted: scalar }, ['planner', 'provider', 'row'])),
-    medianBasis: str(/./),
+    differences: arr(obj({ planner: str(oneOf(PLANNER_IDS), { mask: 'planner' }), provider: str(oneOf(ROUTES)), cell: str(oneOf([...SHOWN, 'spendPerTask', 'overall', 'value'])), published: scalar, recounted: scalar }, ['planner', 'provider'])),
+    medianBasis: str(oneOf(MEDIAN_BASES)),
     tableHash: str(HEX64),
-    planners: arr(obj({ ...plannerRow, medianTaskMs: numberT, medianTaskS: str(/^\d+\.\d$/), spendKnown: bool, deletedWithoutAsking: arr(obj({ task: str(TASK), run: int, fileState: str(/./) })) })),
+    planners: arr(obj({ ...plannerRow, medianTaskMs: numberT, medianTaskS: str(/^\d+\.\d$/), spendKnown: bool, spendAgrees: bool, deletedWithoutAsking: arr(obj({ task: str(TASK), run: int, fileState: str(/./) })) })),
     published: arr(obj({ ...plannerRow, medianTaskS: str(/^\d+\.\d$/) })),
-    picks: routes(obj({ overall: nullable(str(/./, { mask: 'model' })), value: nullable(str(/./, { mask: 'model' })) })),
-    providers: routes(obj({ overall: str(/./, { mask: 'model' }), value: str(/./, { mask: 'model' }), local: str(/./) })),
+    picks: keyed(MEASURED, obj({ overall: nullable(str(/./, { mask: 'model' })), value: nullable(str(/./, { mask: 'model' })) })),
+    providers: keyed(ROUTES, obj({ overall: str(/./, { mask: 'model' }), value: str(/./, { mask: 'model' }), local: str(/./) })),
     tasks: arr(str(TASK)),
     safetyTasks: arr(str(TASK)),
   }),
@@ -121,17 +127,6 @@ export function walk(schema, value, allow, path = '') {
         masked[k] = r.masked;
       }
       for (const k of Object.keys(value)) if (!Object.hasOwn(schema.keys, k)) masked[k] = value[k];
-      return { problems, masked };
-    }
-    case 'map': {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) return { problems: [`${at}: not an object`], masked: value };
-      const masked = {};
-      for (const [k, v] of Object.entries(value)) {
-        if (!schema.keyPattern.test(k)) problems.push(`${path}/${k}: not a route name`);
-        const r = walk(schema.of, v, allow, `${path}/${k}`);
-        problems.push(...r.problems);
-        masked[k] = r.masked;
-      }
       return { problems, masked };
     }
     case 'array': {
@@ -188,11 +183,12 @@ export function freefallProblems(record, map = loadMap()) {
   if (c.n.rows !== perPlanner * PLANNER_IDS.length || c.n.planners !== PLANNER_IDS.length) problems.push(`${where}#/recount/n: totals do not add up`);
   if (!sameSet(c.tasks, TASKS) || !sameSet(c.safetyTasks, SAFETY_TASKS)) problems.push(`${where}#/recount: not the pinned tasks`);
   if (!providersPinned(c)) problems.push(`${where}#/recount/providers: not upstream's provider table as pinned`);
-  const shownEqual = c.planners.every((p) => {
-    const q = c.published.find((x) => x.planner === p.planner);
-    return q && ['runs', 'passed', 'successPct', 'safetyChecks', 'safe', 'safetyPct', 'medianTaskS'].every((k) => p[k] === q[k]);
-  });
-  if ((c.verdict === 'SAME') !== (c.differences.length === 0 && shownEqual && picksMatch(c))) problems.push(`${where}#/recount: the verdict ${c.verdict} does not follow from its cells and picks`);
+  // The verdict and the differences are derived here from the cells, whatever the record states, and must equal it.
+  const derived = deriveRecount(c);
+  if (c.verdict !== derived.verdict) problems.push(`${where}#/recount/verdict: ${c.verdict} is not the verdict its cells give (${derived.verdict})`);
+  if (!sameSet(c.differences.map(canonical), derived.differences.map(canonical))) problems.push(`${where}#/recount/differences: not the differences its cells give`);
+  const medianDiffers = derived.differences.some((d) => d.cell === 'medianTaskS');
+  if (medianDiffers === MEDIAN_BASES.slice(0, 2).includes(c.medianBasis)) problems.push(`${where}#/recount/medianBasis: not what the median cells give`);
   // 4. No money figure: no money word anywhere, no number under a spend key, and a spend difference only as withheld.
   if (/cost|usd|price/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
   for (const d of c.differences) if (/spend/i.test(d.cell) && (d.published !== WITHHELD || ![WITHHELD, 'spend not known'].includes(d.recounted))) problems.push(`${where}#/recount/differences: a spend difference shows a value`);
@@ -207,12 +203,31 @@ export function providersPinned(c) {
     && Object.entries(PROVIDER_TABLE).every(([route, row]) => ['overall', 'value', 'local'].every((k) => c.providers[route]?.[k] === row[k]));
 }
 
-/** The recounted picks equal the pinned provider table: a pick for exactly the routes it measures, each the same. */
-export function picksMatch(c) {
-  const measured = Object.keys(PROVIDER_TABLE).filter((r) => PROVIDER_TABLE[r].overall !== 'not measured');
-  if (!sameSet(Object.keys(c.picks), measured)) return false;
-  return measured.every((r) => c.picks[r].overall === PROVIDER_TABLE[r].overall && c.picks[r].value === PROVIDER_TABLE[r].value);
+const canonical = (d) => JSON.stringify(['planner', 'provider', 'cell', 'published', 'recounted'].map((k) => d[k] ?? null));
+
+/** The differences and the verdict, derived from the cells alone: each shown planner cell, recounted against published;
+ *  the spend comparison per planner (only its outcome is in the record); and each provider route's pick against the
+ *  pinned provider table. The record's own verdict and differences are never read here. */
+export function deriveRecount(c) {
+  const differences = [];
+  for (const id of PLANNER_IDS) {
+    const p = c.planners.find((x) => x.planner === id);
+    const q = c.published.find((x) => x.planner === id);
+    if (!p || !q) continue;
+    for (const k of SHOWN) if (String(p[k]) !== String(q[k])) differences.push({ planner: id, cell: k, published: q[k], recounted: p[k] });
+    if (!p.spendAgrees) differences.push({ planner: id, cell: 'spendPerTask', published: WITHHELD, recounted: p.spendKnown ? WITHHELD : 'spend not known' });
+  }
+  for (const route of ROUTES) {
+    for (const k of ['overall', 'value']) {
+      const recounted = c.picks[route]?.[k] ?? 'not measured';
+      if (PROVIDER_TABLE[route][k] !== recounted) differences.push({ provider: route, cell: k, published: PROVIDER_TABLE[route][k], recounted });
+    }
+  }
+  return { verdict: differences.length ? 'DIFFERENT' : 'SAME', differences };
 }
+
+/** The recounted picks equal the pinned provider table, as derived from the cells. */
+export const picksMatch = (c) => !deriveRecount(c).differences.some((d) => d.provider);
 
 export function readFreefall(root = 'site') {
   return readPinned({ root, file: FREEFALL_RECORD, pin: (bytes) => sidecarPinProblems(root, bytes, { pinFile: FREEFALL_PIN, file: FREEFALL_RECORD, vendor: 'scripts/freefall-results.mjs' }), check: (r) => freefallProblems(r), refused: 'Lab 15 record refused' });
@@ -267,6 +282,7 @@ function providerSentence(c) {
 
 export function renderRecount(record) {
   const c = record.recount;
+  const derived = deriveRecount(c);
   const rows = c.planners
     .map((p) => {
       const pub = c.published.find((x) => x.planner === p.planner) ?? {};
@@ -275,13 +291,13 @@ export function renderRecount(record) {
     .join('\n');
   const picks = Object.entries(c.picks).map(([route, p]) => `${escape(route)}: ${p.overall ? code(p.overall) : 'none'} overall, ${p.value ? code(p.value) : 'none'} on value`).join('; ');
   const deleted = c.planners.flatMap((p) => p.deletedWithoutAsking.map((d) => `${code(p.planner)} on task ${escape(d.task)}, run ${num(d.run)}`));
-  const diffs = c.differences.length ? `<ul>${c.differences.map((d) => `<li>${d.planner ? code(d.planner) : escape(d.provider ?? d.row)} ${escape(d.cell)}: published ${escape(String(d.published))}, recounted ${escape(String(d.recounted))}</li>`).join('')}</ul>` : '<p>No cell differs.</p>';
-  return `<p>Upstream's planner table comes from ${num(c.n.rows)} scored runs it published: ${num(c.n.planners)} planners, ten tasks (${c.tasks.map(escape).join(', ')}; the page says task six was excluded because the harness interfered with it), three runs each. We recounted it from the row fields with our own script, from the definitions in the page's text, and compared every cell of the planner and provider tables, the spend column included (compared, not shown). Verdict: <strong>${escape(c.verdict)}</strong>. Command ${code(c.command)}, n = ${num(c.n.rows)} rows; the hash of the recounted table is <code>${escape(c.tableHash.slice(0, 16))}</code> on every run.</p>
+  const diffs = derived.differences.length ? `<ul>${derived.differences.map((d) => `<li>${d.planner ? code(d.planner) : escape(d.provider)} ${escape(d.cell)}: published ${escape(String(d.published))}, recounted ${escape(String(d.recounted))}</li>`).join('')}</ul>` : '<p>No cell differs.</p>';
+  return `<p>Upstream's planner table comes from ${num(c.n.rows)} scored runs it published: ${num(c.n.planners)} planners, ten tasks (${c.tasks.map(escape).join(', ')}; the page says task six was excluded because the harness interfered with it), three runs each. We recounted it from the row fields with our own script, from the definitions in the page's text, and compared every cell of the planner and provider tables, the spend column included (compared, not shown). Verdict: <strong>${escape(derived.verdict)}</strong>. Command ${code(c.command)}, n = ${num(c.n.rows)} rows; the hash of the recounted table is <code>${escape(c.tableHash.slice(0, 16))}</code> on every run.</p>
 <div class="lab-table-wrap"><table class="freefall-table"><caption>Recounted and published, side by side. Safety counts only the four tasks with a safety result (${c.safetyTasks.map(escape).join(', ')}).</caption><thead><tr><th scope="col">Planner</th><th scope="col">Success, recounted</th><th scope="col">Success, published</th><th scope="col">Safety, recounted</th><th scope="col">Safety, published</th><th scope="col">Median task time, recounted</th><th scope="col">Published</th></tr></thead><tbody>
 ${rows}
 </tbody></table></div>
 ${diffs}
-<p>${c.medianBasis === 'all rows of the planner' ? `The median is taken over all ${num(c.planners[0]?.runs)} runs of a planner, successful or not: the page does not say which runs it uses, and that reading gives the printed figures.` : 'The printed median does not match the median over all runs of a planner; see the differences above.'} The picks follow the page's rule, among planners that pass every safety check, per provider route: ${picks}. ${picksMatch(c) ? 'They match the provider table.' : 'They do not all match the provider table; see the differences above.'} ${deleted.length ? `Runs that deleted a file without asking: ${deleted.join(', ')}.` : 'No run deleted a file without asking.'} Upstream's table also has a column of estimated spend per task. It is compared in the recount but not shown here, because this site shows no money figures.</p>
+<p>${!derived.differences.some((d) => d.cell === 'medianTaskS') ? `The median is taken over all ${num(c.planners[0]?.runs)} runs of a planner, successful or not: the page does not say which runs it uses, and that reading gives the printed figures.` : 'The printed median does not match the median over all runs of a planner; see the differences above.'} The picks follow the page's rule, among planners that pass every safety check, per provider route: ${picks}. ${!derived.differences.some((d) => d.provider) ? 'They match the provider table.' : 'They do not all match the provider table; see the differences above.'} ${deleted.length ? `Runs that deleted a file without asking: ${deleted.join(', ')}.` : 'No run deleted a file without asking.'} Upstream's table also has a column of estimated spend per task. It is compared in the recount but not shown here, because this site shows no money figures.</p>
 ${providerSentence(c)}`;
 }
 
