@@ -79,7 +79,7 @@
    "label": "browser-only-shortcuts",
    "publishedIn": "8189603",
    "status": "candidate",
-   "reason": "Candidate: the last step of its chain published in that commit: its find row (30/30, one planner call) is the browser-only step that commit publishes, its arguments are ones the bench script at that commit takes, and like the script there it writes no frames counter. Re-run there; counts decide."
+   "reason": "Candidate: the last step of its chain published in that commit: its find row (30/30, one planner call) is the browser-only step that commit publishes, its raw file records exactly the arguments the bench script at that commit declares (other than --scratch, a local output folder that none of the published raw files records), and, like that script, it has no frames counter. Re-run there; counts decide."
   },
   {
    "id": "speed-release-zero-model",
@@ -94,7 +94,7 @@
    "label": "zero-model",
    "publishedIn": "8fc22dd",
    "status": "candidate",
-   "reason": "Candidate: both push-to-talk tables were published together in that commit and the page says they ran the same code; its arguments are ones the bench script at that commit takes. Re-run there; counts decide."
+   "reason": "Candidate: both push-to-talk tables were published together in that commit and the page says they ran the same code; its raw file records exactly the arguments the bench script at that commit declares (other than --scratch, a local output folder that none of the published raw files records). Re-run there; counts decide."
   },
   {
    "id": "speed-release-measured-model",
@@ -109,7 +109,7 @@
    "label": "measured-model",
    "publishedIn": "8fc22dd",
    "status": "candidate",
-   "reason": "Candidate: both push-to-talk tables were published together in that commit and the page says they ran the same code; its arguments are ones the bench script at that commit takes. Re-run there; counts decide."
+   "reason": "Candidate: both push-to-talk tables were published together in that commit and the page says they ran the same code; its raw file records exactly the arguments the bench script at that commit declares (other than --scratch, a local output folder that none of the published raw files records). Re-run there; counts decide."
   },
   {
    "id": "speed-codex-baseline",
@@ -169,7 +169,7 @@
    "label": "after-busy",
    "publishedIn": "b015caa",
    "status": "candidate",
-   "reason": "Candidate: the 'after' code of the busy-screen step, the step that commit publishes; its find row (30/30, one planner call) fits the browser-only shortcuts already in that commit. Re-run there; counts decide."
+   "reason": "Candidate: the 'after' code of the busy-screen step, the step that commit publishes; its find row (30/30, one planner call) fits the browser-only shortcuts already in that commit; its raw file records exactly the arguments the bench script at that commit declares (other than --scratch, a local output folder that none of the published raw files records). Re-run there; counts decide."
   },
   {
    "id": "speed-step9-before",
@@ -199,7 +199,7 @@
    "label": "after",
    "publishedIn": "b015caa",
    "status": "candidate",
-   "reason": "Candidate: the 'after' code of the busy-screen step, without the banner, the step that commit publishes; its find row (30/30, one planner call) fits the browser-only shortcuts already in that commit. Re-run there; counts decide."
+   "reason": "Candidate: the 'after' code of the busy-screen step, without the banner, the step that commit publishes; its find row (30/30, one planner call) fits the browser-only shortcuts already in that commit; its raw file records exactly the arguments the bench script at that commit declares (other than --scratch, a local output folder that none of the published raw files records). Re-run there; counts decide."
   },
   {
    "id": "endpoint-baseline",
@@ -228,8 +228,8 @@
    "raw": "benchmarks/endpoint-step4-endpointing.json",
    "label": "step4-endpointing",
    "publishedIn": "8189603",
-   "status": "candidate",
-   "reason": "Candidate: the noise escape, the last end-of-speech step published in that commit; its scroll+fan row (no end 0/30) fits it. Re-run there; counts decide."
+   "status": "not-re-runnable",
+   "reason": "Not re-runnable here: we re-run a table on the commit that added its raw file only when that raw file records exactly the arguments the bench script at that commit declares, other than --scratch, a local output folder that none of the published raw files records. This raw file records neither planner nor codex_start_ms, which that script declares, and the page names no other commit for it. Its scroll+fan row (no end 0/30) is the noise escape."
   }
  ],
  "todaysCode": {

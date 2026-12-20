@@ -17,7 +17,7 @@ const commitOf = (entry) => map.publishingCommits[entry.publishedIn].commit;
 // The raw file's args for a command: the pinned defaults plus the command's flags, as upstream's script records them.
 const argsFor = (command, n, label) => ({ ...effectiveArgs(command, map.todaysCode.defaultArgs), runs: n, label });
 
-// A raw file in the shape upstream's bench script writes: { args, machine, date, results: { scenario: [run, ...] } }.
+// A raw file in the shape of upstream's raw files: { args, machine, date, results: { scenario: [run, ...] } }.
 function speedRaw(n, scenarios = ['search', 'answer', 'scroll', 'find', 'click'], command = zero.command) {
   const results = {};
   for (const s of scenarios) {
@@ -106,7 +106,7 @@ test('missing or mistyped fields, empty results and short runs are refused, neve
   const short = ours(theirs);
   short.results.click.pop();
   assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: short, theirs }).why, /click: 19 runs, not 20/);
-  const entry = entryOf('endpoint-step4-endpointing');
+  const entry = { ...entryOf('endpoint-step4-endpointing'), status: 'candidate' }; // the replay shape, as a candidate
   const blank = replayRaw(30);
   const rows = { ...blank, results: Object.fromEntries(Object.keys(blank.results).map((k) => [k, blank.results[k].map(() => ({}))])) };
   assert.equal(compareRun({ map, entry, manifest: manifestFor(entry, commitOf(entry)), ours: rows, theirs: blank }).verdict, null);
@@ -162,7 +162,7 @@ test('a frames counter on one side only, or on some runs only, is refused', () =
 });
 
 test('end-of-speech tables compare cut-off and no-end counts', () => {
-  const entry = entryOf('endpoint-step4-endpointing');
+  const entry = { ...entryOf('endpoint-step4-endpointing'), status: 'candidate' }; // the replay shape, as a candidate
   const theirs = replayRaw(30);
   const mine = ours(theirs);
   mine.results['scroll+fan'][0].no_end = true;
@@ -183,7 +183,7 @@ test('only the exact offline line passes: loopback alone and a connection out un
   assert.match(OFFLINE_CHECK, /if_nameindex/);
 });
 
-test('the map: fourteen tables, full commit ids, a reason for every verdict, six re-runnable', () => {
+test('the map: fourteen tables, full commit ids, a reason for every verdict, five re-runnable', () => {
   assert.equal(map.tables.length, 14);
   assert.match(map.upstream.pinnedCommit, /^[0-9a-f]{40}$/);
   for (const c of Object.values(map.publishingCommits)) assert.match(c.commit, /^[0-9a-f]{40}$/);
@@ -192,7 +192,7 @@ test('the map: fourteen tables, full commit ids, a reason for every verdict, six
     assert.ok(t.reason.startsWith(t.status === 'candidate' ? 'Candidate: ' : 'Not re-runnable here: '), t.id);
     assert.ok(map.publishingCommits[t.publishedIn], `${t.id}: a known publishing commit`);
   }
-  assert.deepEqual(map.tables.filter((t) => t.status === 'candidate').map((t) => t.id), ['speed-browser-only-shortcuts', 'speed-release-zero-model', 'speed-release-measured-model', 'speed-step9-after-busy', 'speed-step9-after', 'endpoint-step4-endpointing']);
+  assert.deepEqual(map.tables.filter((t) => t.status === 'candidate').map((t) => t.id), ['speed-browser-only-shortcuts', 'speed-release-zero-model', 'speed-release-measured-model', 'speed-step9-after-busy', 'speed-step9-after']);
 });
 
 test('the kit adds only --label and --scratch to the published command', () => {
@@ -482,12 +482,52 @@ test("each end-of-speech table's scroll+fan row is the one its reason states", {
   }
 });
 
-test("each candidate's arguments are ones the bench script at its commit takes, and frames are written only where the script writes them", { skip: needClone }, () => {
+test("the noise-escape raw file does not record exactly the arguments the bench script at its commit declares", { skip: needClone }, () => {
+  const t = entryOf('endpoint-step4-endpointing');
+  const script = at(commitOf(t), 'scripts/bench_speed.py');
+  const declared = new Set([...script.matchAll(/add_argument\(\s*"--([\w-]+)"/g)].map((m) => m[1].replaceAll('-', '_')));
+  declared.delete('scratch');
+  const recorded = Object.keys(JSON.parse(at(commitOf(t), t.raw)).args);
+  // Declared against recorded: two declared arguments absent from the raw file, nothing extra in it. That is the whole
+  // of what this table's reason rests on.
+  assert.deepEqual([...declared].filter((k) => !recorded.includes(k)).sort(), ['codex_start_ms', 'planner']);
+  assert.deepEqual(recorded.filter((k) => !declared.has(k)), []);
+  assert.equal(t.status, 'not-re-runnable');
+  assert.match(t.reason, /records exactly the arguments the bench script at that commit declares, other than --scratch, a local output folder that none of the published raw files records\. This raw file records neither planner nor codex_start_ms, which that script declares/);
+  assert.doesNotMatch(t.reason, /\b(writes|serializ\w*|earlier|older|before)\b/);
+  // Supporting only, no public claim rests on it: the script saves its parsed namespace but --scratch under "args".
+  assert.match(script, /saved = \{k: v for k, v in vars\(args\)\.items\(\) if k != "scratch"\}/);
+});
+
+test('the one exception the rule states holds: no raw file named in the map records a scratch argument', { skip: needClone }, () => {
+  let files = 0;
+  for (const t of map.tables) {
+    if (!t.raw) continue;
+    const raw = JSON.parse(at(commitOf(t), t.raw));
+    assert.ok(raw.args && typeof raw.args === 'object', `${t.id}: args`);
+    assert.equal(Object.hasOwn(raw.args, 'scratch'), false, `${t.id}: records scratch`);
+    files++;
+  }
+  assert.equal(files, map.tables.filter((t) => t.raw).length);
+  assert.ok(files >= 6, `${files} raw files`);
+});
+
+test('every candidate reason states the --scratch exception the comparison applies', () => {
+  for (const t of map.tables.filter((x) => x.status === 'candidate')) assert.match(t.reason, /declares \(other than --scratch, a local output folder that none of the published raw files records\)/, t.id);
+});
+
+test('no table reason says what the bench script writes into a raw file or serializes', () => {
+  for (const t of map.tables) assert.doesNotMatch(t.reason, /\b(writes|serializ\w*)\b/, t.id);
+});
+
+test("each candidate's raw file records exactly the arguments the bench script at its commit declares, and a frames counter only where that script has one", { skip: needClone }, () => {
   for (const t of map.tables.filter((x) => x.status === 'candidate')) {
     const script = at(commitOf(t), 'scripts/bench_speed.py');
     const takes = new Set([...script.matchAll(/add_argument\(\s*"--([\w-]+)"/g)].map((m) => m[1].replaceAll('-', '_')));
     const raw = JSON.parse(at(commitOf(t), t.raw));
-    for (const k of Object.keys(raw.args)) assert.ok(takes.has(k), `${t.id}: --${k} at ${t.publishedIn}`);
+    // The raw file records exactly the arguments that commit's bench script declares (all but --scratch).
+    takes.delete('scratch');
+    assert.deepEqual(Object.keys(raw.args).sort(), [...takes].sort(), `${t.id}: the arguments at ${t.publishedIn}`);
     if (t.kind === 'speed') {
       const hasFrames = Object.values(raw.results).flat().some((r) => 'model_frames' in r);
       assert.equal(hasFrames, script.includes('"model_frames"'), `${t.id}: frames counter`);
