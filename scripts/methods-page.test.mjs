@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { PREREG_KIND } from './updates.mjs';
+import { decodeCharRefs, textOf } from './html-text.mjs';
 
 // The methods page (site/methods/index.html) explains how the lab works by citing files in this repository. A cite
 // that no longer exists is a claim the page can no longer back, so every repository path it names must exist, and
@@ -43,12 +44,18 @@ test('the methods page is in the sitemap and linked from the experiment list', (
 
 const WORD = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
 /** Throws unless the page's registered-privately paragraph names exactly the experiments PREREG_KIND files as Registered
- * privately, with a matching count word. Every experiment id is read greedily (EXP, any spacing, every following digit),
- * so a longer id such as EXP 0260 is read as itself and fails, never as EXP 026. */
+ * privately, with a matching count word. The ids are read from the paragraph's text as a reader sees it: tags read by
+ * the shared tokenizer and every character reference decoded, so "EXP 026&#48;" is read as the EXP 0260 it displays.
+ * Every experiment id is read greedily (EXP, any spacing, every following numeric character), so a longer id such as
+ * EXP 0260 is read as itself and fails, never as EXP 026; a digit from another script fails as well. */
 function checkRegisteredPrivately(page) {
   const m = /<p id="registered-privately">([^]*?)<\/p>/.exec(page);
   assert.ok(m, 'the page has the registered-privately paragraph');
-  const ids = (m[1].match(/EXP(?:\s|&nbsp;| )*\d+/g) ?? []).map(id => `EXP ${id.match(/\d+$/)[0]}`);
+  const text = decodeCharRefs(textOf(m[1]));
+  const ids = (text.match(/EXP[\s\u00a0\u2009\u202f]*\p{N}+/gu) ?? []).map(id => {
+    assert.doesNotMatch(id.match(/\p{N}+$/u)[0], /[^0-9]/, `${id}: an experiment id is written in ASCII digits`);
+    return `EXP ${id.match(/\p{N}+$/u)[0]}`;
+  });
   const mapped = [...PREREG_KIND].filter(([, kind]) => kind === 'Registered privately').map(([id]) => id).sort();
   for (const id of ids) assert.ok(mapped.includes(id), `${id} is not filed as Registered privately`);
   assert.deepEqual([...new Set(ids)].sort(), mapped, 'the paragraph and scripts/updates.mjs PREREG_KIND name the same experiments');
@@ -63,6 +70,12 @@ test('the paragraph on privately registered plans names exactly the experiments 
   // must fail: a longer id in place of a mapped one, an extra unmapped id, a mapped id left out
   assert.throws(() => checkRegisteredPrivately(html.replaceAll('EXP 026', 'EXP 0260')), /EXP 0260 is not filed/);
   assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026’s and EXP 024’s plans')), /EXP 024 is not filed/);
+  // must fail: a character reference that displays a longer id (decimal or hex), an id continued across an inline tag,
+  // and a digit from another script
+  assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026&#48;’s plan')), /EXP 0260 is not filed/);
+  assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026&#x30;’s plan')), /EXP 0260 is not filed/);
+  assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026<span>0</span>’s plan')), /EXP 0260 is not filed/);
+  assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 02٦’s plan')), /written in ASCII digits/);
   const p = /<p id="registered-privately">([^]*?)<\/p>/.exec(html)[0];
   assert.throws(() => checkRegisteredPrivately(html.replace(p, p.replaceAll('EXP 023', 'it'))), /name the same experiments/);
 });

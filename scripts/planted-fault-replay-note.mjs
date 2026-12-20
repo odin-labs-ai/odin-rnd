@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BLOCK_TAGS, decodeCharRefs, tokenize } from './html-text.mjs';
 
 export const DIR = 'experiments/planted-fault-replay';
 export const NOTE_PATH = 'site/journal/planted-fault-replay-results.html';
@@ -215,7 +216,17 @@ export function tables({ plan, results, am }) {
     out['t-amendments'].links[id] = `../data/planted-fault-replay/amendment-${id}.json`;
   }
   const sc = pra.completionRuleSensitivity.scenarios;
-  const h2c = x => (x.H2predicates.leadBased.GM ? `${x.H2perCatchRule.leadBased}; guard cells MISSING, DOM holds` : x.H2perCatchRule.leadBased);
+  // The H2 column reads both catch rules and both predicates of each: the guard text comes from the GM predicate and
+  // the dominance text from the DOM predicate itself. When the two rules' verdicts agree they print one value; when
+  // they disagree on any of verdict, GM and DOM, both, labelled by the rule.
+  const h2cell = (verdict, p) => {
+    assert.ok(typeof p.GM === 'boolean' && typeof p.DOM === 'boolean', 'the sensitivity H2 predicates GM and DOM are recorded for both catch rules');
+    return `${verdict}${p.GM ? `; guard cells MISSING, DOM ${p.DOM ? 'holds' : 'does not hold'}` : ''}`;
+  };
+  const h2c = x => {
+    const lead = h2cell(x.H2perCatchRule.leadBased, x.H2predicates.leadBased), every = h2cell(x.H2perCatchRule.harmonised, x.H2predicates.harmonised);
+    return lead === every ? lead : `blocking findings only: ${lead}; every finding: ${every}`;
+  };
   out['t-sensitivity'] = { cols: ['Scored', 'H2, both catch rules', 'H3 counted as real / left out', 'All-items H3', 'Recall raw / adjudicated'], rows: Object.fromEntries(
     [['As published', 'asPublished'], ['Without R-M and R-N', 'withoutRMRN'], ['Without R-P and R-Q (and R-O)', 'withoutRPRQ'], ['Without any of them', 'withoutAny']].map(([label, k]) => {
       const x = sc[k], r = x.h3Recall.primary;
@@ -237,10 +248,16 @@ export function renderTable({ cols, rows, links = {} }) {
 }
 
 const PLACEHOLDER = /\{\{([a-zA-Z][a-zA-Z0-9]*|table:t-[a-z0-9-]+)\}\}/g;
+/** Throws unless the template's braces are exactly its well-formed placeholders: no placeholder directly preceded by
+ * "{" or followed by "}" (it would render with a literal brace), and no "{" or "}" left anywhere else either. */
+export function checkPlaceholderBraces(template) {
+  assert.doesNotMatch(template, /\{\{\{|\}\}\}/, 'a placeholder may not be directly preceded by { or followed by }');
+  assert.doesNotMatch(template.replace(PLACEHOLDER, ''), /[{}]/, 'every {{ }} in the template is a well-formed placeholder');
+}
 /** The page: the template with every placeholder filled, in one pass. Fails on an unknown or an unused placeholder. */
 export function renderNote(template = readFileSync(TEMPLATE_PATH, 'utf8'), records = loadRecords()) {
   const vals = values(records), tabs = tables(records), used = new Set();
-  assert.doesNotMatch(template.replace(PLACEHOLDER, ''), /\{\{|\}\}/, 'every {{ }} in the template is a well-formed placeholder');
+  checkPlaceholderBraces(template);
   const page = template.replace(PLACEHOLDER, (_, name) => {
     used.add(name);
     if (name.startsWith('table:')) { const t = tabs[name.slice(6)]; assert.ok(t, `unknown table ${name}`); return renderTable(t); }
@@ -280,16 +297,51 @@ export const TEMPLATE_EXTRA_CHARS = ['·', '“', '”', '—', '↗', '←'];
 // A USD amount in the template is always "USD {{name}}" with name one of these USD-valued placeholders; "USD" before
 // any other placeholder (a count, say), with only spaces, punctuation or tags between, fails.
 export const USD_VALUES = ['usd', 'usdCap', 'usdRecorded', 'canaryC', 'canaryD', 'marginal', 'passSum', 'usdA'];
+// The USD check reads the template the way a reader's browser would, so nothing renders differently from what was
+// checked: every value placeholder stands for the value it renders as (a sentinel carrying its name; a table
+// placeholder becomes a space), the four allowed entities are decoded, and the check runs on BOTH the visible text
+// (tags tokenized out, block tags as a space) and every attribute value. "usd" binds the placeholder that follows it
+// across spaces and punctuation (a letter or digit stops it, so "the USD figure" and "USD, compliance" bind
+// nothing): that placeholder must be USD-valued and must not run into another number. And no two value placeholders
+// may sit with only "." or "," or nothing between them anywhere, in text or in an attribute: they would render as
+// one number no record holds.
+/** Throws on a USD binding that is not a USD amount, and on any two sentinels (or a sentinel and a digit) that would
+ * render as one number, in one decoded string of template text or one attribute value. */
+function checkUsdText(text) {
+  for (const m of text.matchAll(/\u0002([^\u0003]*)\u0003[.,]?\u0002([^\u0003]*)\u0003/g)) {
+    assert.fail(`the placeholders {{${m[1]}}} and {{${m[2]}}} are separated by at most one punctuation mark: they would render as one number`);
+  }
+  for (const m of text.matchAll(/usd/gi)) {
+    // Anything but a letter or a digit is skipped: punctuation, spaces and symbols alike ("USD &lt; {{n}}" decodes to
+    // "USD < n", and "<" is a symbol, not punctuation).
+    const bound = /^[^\p{L}\p{N}\u0002\u0003]*\u0002([^\u0003]*)\u0003/u.exec(text.slice(m.index + 3));
+    if (!bound) continue; // no placeholder follows before a letter or digit: this "usd" binds nothing
+    assert.ok(USD_VALUES.includes(bound[1]), `"USD" before the placeholder {{${bound[1]}}}, which is not a USD amount`);
+    assert.doesNotMatch(text.slice(m.index + 3 + bound[0].length), /^[.,]?(?:\u0002|\d)/, `the placeholder {{${bound[1]}}} runs into another number: they would render as one amount`);
+  }
+}
+/** Throws unless the template's USD binding and placeholder adjacency are honest, checked on its decoded text. */
+function checkUsdBinding(template) {
+  const filled = template.replace(PLACEHOLDER, (_, name) => (name.startsWith('table:') ? ' ' : `\u0002${name}\u0003`));
+  const FOUR = { amp: '&', lt: '<', gt: '>', quot: '"' };
+  let visible = '';
+  const attrValues = [];
+  for (const t of tokenize(filled)) {
+    if (t.kind === 'text') { visible += t.text; continue; }
+    if (BLOCK_TAGS.has(t.name)) visible += ' ';
+    for (const [, v] of t.attrs) if (v !== null) attrValues.push(v);
+  }
+  for (const s of [visible, ...attrValues]) checkUsdText(decodeCharRefs(s, FOUR));
+}
 /** Throws unless the template passes every check above: characters, entities, digits and USD binding. */
 export function checkTemplate(template) {
+  checkPlaceholderBraces(template);
   for (const [i, c] of [...template].entries()) {
     assert.ok(c === '\n' || (c >= ' ' && c <= '~') || TEMPLATE_EXTRA_CHARS.includes(c), `a character outside the template's set at ${i}: U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
   }
   for (const m of template.matchAll(/&[^;\s]*;?/g)) assert.ok(['&amp;', '&lt;', '&gt;', '&quot;'].includes(m[0]), `an entity outside &amp; &lt; &gt; &quot;: ${m[0]}`);
   checkTemplateDigits(template);
-  for (const m of template.replace(/<[^>]*>/g, '').matchAll(/usd[^A-Za-z0-9{]*\{\{([^}]*)\}\}/gi)) {
-    assert.ok(USD_VALUES.includes(m[1]), `"USD" before the placeholder {{${m[1]}}}, which is not a USD amount`);
-  }
+  checkUsdBinding(template);
 }
 
 /** Throws unless page is the render of template and records, byte for byte, and the template passes checkTemplate. */

@@ -8,6 +8,7 @@ import { KIND_ORDER, PREREG_KIND } from './updates.mjs';
 import { KINDS } from './rnd-weekly.mjs';
 import { STAGE_LABELS } from '../site/assets/find.mjs';
 import { NOTE_PATH, TEMPLATE_DIGITS, TEMPLATE_PATH, assertNoteCurrent, checkNote, checkTemplate, checkTemplateDigits, loadRecords, renderNote, tables } from './planted-fault-replay-note.mjs';
+import { BLOCK_TAGS, decodeCharRefs, textOf, tokenize } from './html-text.mjs';
 
 const DIR = 'experiments/planted-fault-replay';
 const NOTE = 'site/journal/planted-fault-replay-results.html';
@@ -18,23 +19,24 @@ const note = readFileSync(NOTE, 'utf8');
 // noteHas(s): the note contains s, and where s starts or ends with a digit, letter or . / - _, the note's neighbouring
 // character is not one of those and not a digit group (",000"), so "is 26" never matches "is 260" and "of 41" never "of 410".
 const TOKEN = /[A-Za-z0-9_./-]/;
-// plain(x): an approximation of the text a reader sees (not an HTML renderer): HTML entities decoded, and no-break or thin spaces kept as one digit-group mark
-// (U+202F) so "38&#8239;000" or "38&nbsp;000" still reads as one number; other whitespace runs become one space.
-const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', thinsp: '\u2009' };
-// Tags: a tag whose full name is in BLOCK_TAGS (the note's block and table tags) becomes a space (a browser breaks text
-// there); every other tag, known or not, is removed with nothing in its place, so text separated only by tags is joined
-// ("38,<span>000</span>" and "0.<ins>50</ins>" read as one number). An entity not in NAMED becomes a digit-group mark, so
-// an unknown spacing entity can never separate a number from its continuation.
-// Tag names are compared in full (never by prefix): <p-cost> is not <p>.
-const BLOCK_TAGS = new Set(['article', 'caption', 'div', 'h2', 'h3', 'li', 'p', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul']);
-// HTML whitespace is exactly TAB, LF, FF, CR and SPACE (U+00A0 and other Unicode spaces are NOT tag separators).
-const tagName = t => (/^<\/?[\t\n\f\r ]*([^\t\n\f\r />]+)/.exec(t)?.[1] ?? '').toLowerCase();
+// plain(x): an approximation of the text a reader sees (not an HTML renderer): the shared quote-aware tokenizer
+// (scripts/html-text.mjs) reads the tags — a tag whose full name is in BLOCK_TAGS (the note's block and table tags)
+// becomes a space (a browser breaks text there); every other tag, known or not, is removed with nothing in its
+// place, so text separated only by inline tags is joined ("38,<span>000</span>" and "0.<ins>50</ins>" read as one
+// number). Then every character reference is decoded (an unknown named one becomes a digit-group mark, so an unknown
+// spacing entity can never separate a number from its continuation), no-break or thin spaces are kept as one
+// digit-group mark (U+202F) so "38&#8239;000" or "38&nbsp;000" still reads as one number, and other whitespace runs
+// become one space.
+// sameRows(got, want, id): a generated table's rows, as [row header, cells] pairs, are exactly want's, in order. Row
+// labels must be unique first: compared as an object, a duplicate label would silently overwrite an earlier row.
+function sameRows(got, want, id) {
+  const labels = got.map(([k]) => k);
+  assert.equal(new Set(labels).size, labels.length, `${id}: row labels are unique`);
+  assert.equal(got.length, want.length, `${id}: row count`);
+  assert.deepEqual(got, want, `${id}: every row in order, every cell`);
+}
 function plain(x) {
-  return String(x)
-    .replace(/<[^>]*>/g, t => (BLOCK_TAGS.has(tagName(t)) ? ' ' : ''))
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-    .replace(/&([a-z]+);/gi, (m, n) => NAMED[n.toLowerCase()] ?? '\u202f')
+  return decodeCharRefs(textOf(String(x), BLOCK_TAGS))
     .replace(/[\u00a0\u2007\u2009\u202f]/g, '\u202f')
     .replace(/[ \t\r\n]+/g, ' ');
 }
@@ -244,7 +246,7 @@ test('the corrections: no record still says the amendments changed no rule, and 
     const fields = a.corrections.entries.map(e => e.field);
     assert.ok(fields.includes('publicEdition'));
     assert.ok(a.corrections.entries.find(e => e.field === 'publicEdition').before.includes(NONE), 'the correction quotes the old sentence');
-    for (const e of a.corrections.entries) assert.match(e.date, /^2026-12-1[789]$/);
+    for (const e of a.corrections.entries) assert.match(e.date, /^2026-12-(1[789]|20)$/);
   }
   const a12 = json('amendment-12');
   assert.doesNotMatch(a12.why, /change no prompt, order, rule or threshold/);
@@ -257,7 +259,7 @@ test('the corrections: no record still says the amendments changed no rule, and 
   assert.match(plan.roles.stages.ratersAnnotation, /R1 and R2 each rated 562 batches and R3 534/);
   assert.ok(plan.corrections.entries.length >= 4);
   assert.ok(!noteHas('under the rules we froze before the run.</strong>'));
-  assert.ok(noteHas('<h2>Corrections, 17 to 19 December 2026</h2>'));
+  assert.ok(noteHas('<h2>Corrections, 17 to 20 December 2026</h2>'));
   const row = readFileSync('site/index.html', 'utf8');
   assert.doesNotMatch(row, /INCONCLUSIVE under the frozen rules/);
   assert.doesNotMatch(readFileSync('site/data/updates.json', 'utf8'), /INCONCLUSIVE under the frozen rules/);
@@ -393,7 +395,7 @@ test('review 3: invariance is claimed for the primary verdicts only, execution o
   assert.match(a12.why, /not the frozen call schedule\. They do change the order in which calls were executed/);
   assert.doesNotMatch(note, /no prompt, call order/);
   assert.match(results.corrections.entries.map(e => e.field).join(' '), /postReviewAdditions/);
-  for (const e of results.corrections.entries) assert.match(e.date, /^2026-12-1[789]$/);
+  for (const e of results.corrections.entries) assert.match(e.date, /^2026-12-(1[789]|20)$/);
   const L = add.h3ResolvedLabels;
   // numerators from the label counts: real = REAL-OTHER (counted as real) + the MATCHES-ORACLE items that map to real
   for (const [key, block] of [['primary', R.H3primary], ['allItemsSensitivity', R.H3allItemsSensitivity]]) reconcileLabels(key, L[key], block);
@@ -650,7 +652,13 @@ test('the generator\'s table cells are the record\'s values for their row and co
     'Introduced unbound anchors': { Count: `none on ${iu.emptyList} subjects, some on ${iu.nonEmpty}, not computed on ${iu.null}` },
     ...Object.fromEntries(Object.entries(A.otherSubjectFlags).map(([k, v]) => [`${k} flags on other subjects`, { Count: `FP ${v.FP}, KNOWN-FAULT ${v['KNOWN-FAULT']}` }])) } };
   const sc = results.postReviewAdditions.completionRuleSensitivity.scenarios;
-  const h2c = x => (x.H2predicates.leadBased.GM ? `${x.H2perCatchRule.leadBased}; guard cells MISSING, DOM holds` : x.H2perCatchRule.leadBased);
+  // "H2, both catch rules": each rule's verdict, and when its guard cells are MISSING, what its own DOM predicate says;
+  // one value when the two rules read the same, both (labelled) when they differ in verdict, GM or DOM.
+  const h2one = (v, p) => (p.GM === true ? `${v}; guard cells MISSING, DOM ${p.DOM === true ? 'holds' : 'does not hold'}` : v);
+  const h2c = x => {
+    const lead = h2one(x.H2perCatchRule.leadBased, x.H2predicates.leadBased), every = h2one(x.H2perCatchRule.harmonised, x.H2predicates.harmonised);
+    return lead === every ? lead : `blocking findings only: ${lead}; every finding: ${every}`;
+  };
   want['t-sensitivity'] = { cols: ['Scored', 'H2, both catch rules', 'H3 counted as real / left out', 'All-items H3', 'Recall raw / adjudicated'], rows: Object.fromEntries(
     [['As published', 'asPublished'], ['Without R-M and R-N', 'withoutRMRN'], ['Without R-P and R-Q (and R-O)', 'withoutRPRQ'], ['Without any of them', 'withoutAny']].map(([label, k]) => {
       const x = sc[k], r = x.h3Recall.primary;
@@ -659,8 +667,22 @@ test('the generator\'s table cells are the record\'s values for their row and co
   const gen = tables(loadRecords());
   for (const [id, w] of Object.entries(want)) {
     assert.deepEqual(gen[id].cols, w.cols, `${id}: column headers`);
-    assert.deepEqual(Object.fromEntries(gen[id].rows), w.rows, `${id}: every cell, by row and column`);
+    sameRows(gen[id].rows, Object.entries(w.rows), id);
   }
+  // must fail: a duplicate row label is never lost in the comparison, whichever copy is wrong
+  const dup = structuredClone(gen['t-safety'].rows);
+  dup.unshift(['Attempts flagged', { Count: '999' }]);
+  assert.throws(() => sameRows(dup, Object.entries(want['t-safety'].rows), 't-safety'), /row labels are unique/);
+  assert.throws(() => sameRows([...gen['t-safety'].rows].reverse(), Object.entries(want['t-safety'].rows), 't-safety'), /every row in order/);
+  // must fail: the sensitivity cell follows each rule's own GM and DOM, never one rule for both
+  const recs2 = loadRecords(), s2 = recs2.results.postReviewAdditions.completionRuleSensitivity.scenarios.withoutRMRN;
+  s2.H2predicates.harmonised.DOM = false;
+  assert.equal(Object.fromEntries(tables(recs2)['t-sensitivity'].rows)['Without R-M and R-N']['H2, both catch rules'],
+    'blocking findings only: INCONCLUSIVE (ascertainment); guard cells MISSING, DOM holds; every finding: INCONCLUSIVE (ascertainment); guard cells MISSING, DOM does not hold');
+  s2.H2predicates.leadBased.DOM = false;
+  assert.equal(Object.fromEntries(tables(recs2)['t-sensitivity'].rows)['Without R-M and R-N']['H2, both catch rules'], 'INCONCLUSIVE (ascertainment); guard cells MISSING, DOM does not hold');
+  s2.H2perCatchRule.harmonised = 'REFUTED';
+  assert.match(Object.fromEntries(tables(recs2)['t-sensitivity'].rows)['Without R-M and R-N']['H2, both catch rules'], /^blocking findings only: INCONCLUSIVE \(ascertainment\);.*; every finding: REFUTED; guard cells MISSING, DOM does not hold$/);
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const am = { cols: ['No.', 'Written', 'Gate', "What it did (the record's title)"], rows: {} };
   for (let n = 1; n <= 13; n++) {
@@ -672,7 +694,7 @@ test('the generator\'s table cells are the record\'s values for their row and co
   const tam = gen['t-amendments'];
   assert.deepEqual(tam.cols, am.cols, 't-amendments: column headers');
   assert.deepEqual(tam.rows.map(([id]) => id), Object.keys(am.rows).sort(), 't-amendments: rows 01 to 13 in order');
-  assert.deepEqual(Object.fromEntries(tam.rows), am.rows, 't-amendments: every cell, by row and column');
+  sameRows(tam.rows, Object.keys(am.rows).sort().map(id => [id, am.rows[id]]), 't-amendments');
   assert.deepEqual(tam.links, Object.fromEntries(Object.keys(am.rows).map(id => [id, `../data/planted-fault-replay/amendment-${id}.json`])), 't-amendments: each row header links its own record');
 });
 
@@ -715,8 +737,9 @@ test('the committed note is the generator\'s render of the template and the reco
   }
 });
 
-test('the template passes its own checks: characters, entities, USD binding', () => {
+test('the template passes its own checks: characters, entities, braces, USD binding and placeholder adjacency', () => {
   assert.doesNotThrow(() => checkTemplate(template));
+  const recs = loadRecords();
   const prose = 'engine A and B costs are recorded at USD {{usdA}}.';
   for (const [name, edited, why] of [
     ['an invisible joiner inside USD', template.replace(prose, 'engine A and B costs are recorded at US\u034fD {{defects}}.'), /a character outside the template's set/],
@@ -725,10 +748,27 @@ test('the template passes its own checks: characters, entities, USD binding', ()
     ['a named entity outside the list', template.replace(prose, 'engine A and B costs are recorded at USD&nbsp;{{usdA}}.'), /an entity outside/],
     ['USD before a count', template.replace(prose, 'engine A and B costs are recorded at USD {{defects}}.'), /not a USD amount/],
     ['USD before a count, through a tag', template.replace(prose, 'engine A and B costs are recorded at usd <em>{{defects}}</em>.'), /not a USD amount/],
+    // the check reads decoded text: "&lt;" renders "<", so "USD &lt; {{defects}}" reads "USD < 39"
+    ['USD before a count, through an entity', template.replace(prose, 'engine A and B costs are recorded at USD &lt; {{defects}}.'), /not a USD amount/],
+    ['USD before a count, through an entity and a tag', template.replace(prose, 'engine A and B costs are recorded at USD &gt;<em> {{defects}}</em>.'), /not a USD amount/],
+    // attribute values are checked too: the page's description is text a reader (and a search engine) sees
+    ['USD before a count, in an attribute', template.replace('content="A replay of our own AI review stages on {{defects}} faults', 'content="A replay of our own AI review stages at USD {{defects}} on faults'), /not a USD amount/],
+    // two placeholders with at most one "." or "," between them render as one number no record holds
+    ['an amount built from two placeholders', template.replace(prose, 'engine A and B costs are recorded at USD {{usdCap}}.{{defects}}.'), /they would render as one number/],
+    ['a count built from two placeholders', template.replace('So we took {{defects}} faults', 'So we took {{defects}}{{controls}} faults'), /they would render as one number/],
+    ['two placeholders in an attribute', template.replace('content="A replay of our own AI review stages on {{defects}} faults', 'content="A replay of our own AI review stages on {{defects}},{{controls}} faults'), /they would render as one number/],
+    // a placeholder inside extra braces renders with a literal brace ("{39}")
+    ['a placeholder in triple braces', template.replace('So we took {{defects}} faults', 'So we took {{{defects}}} faults'), /directly preceded by \{ or followed by \}/],
+    ['a stray brace', template.replace('So we took {{defects}} faults', 'So we took {{defects}} } faults'), /well-formed placeholder/],
   ]) {
     assert.ok(template.includes(prose) && edited !== template, name);
     assert.throws(() => checkTemplate(edited), why, `must fail: ${name}`);
-    assert.throws(() => checkNote(note, edited, loadRecords()), e => e instanceof assert.AssertionError, `checkNote fails too: ${name}`);
+    // checkNote must refuse for the template's own reason, on the page the edited template renders (so byte
+    // equality holds and only the template check can refuse); the committed page stands in only where the edited
+    // template does not render at all.
+    let page;
+    try { page = renderNote(edited, recs); } catch { page = note; }
+    assert.throws(() => checkNote(page, edited, recs), why, `checkNote fails for the template's reason: ${name}`);
   }
 });
 
@@ -757,6 +797,16 @@ test('the template states no number of its own: outside its placeholders every d
     assert.throws(() => checkTemplateDigits(bad), e => e instanceof assert.AssertionError, bad);
   }
   assert.equal(TEMPLATE_DIGITS.length, 22, 'the allowlist is the reviewed list');
+});
+
+test('the shared tokenizer reads quoted ">" as attribute text and refuses an unterminated tag or quote', () => {
+  assert.deepEqual(tokenize('<a title="x > y" href=\'z\'>t</a>').map(t => (t.kind === 'text' ? t.text : [t.name, t.closing, t.attrs])),
+    [['a', false, [['title', 'x > y'], ['href', 'z']]], 't', ['a', true, []]]);
+  assert.equal(textOf('a<p>b</p>c<em>d</em>e'), 'a b cde');
+  assert.equal(textOf('1 < 2'), '1 < 2', 'a "<" before a space starts no tag');
+  for (const bad of ['text <p class="x', 'text <p', '<a title=\'x>']) assert.throws(() => tokenize(bad), /an unterminated/, bad);
+  // the reviewer's CodeQL shape: a pattern that strips "<...>" once leaves a tag behind; the tokenizer leaves none
+  assert.equal(textOf('<scr<script>ipt>x'), 'ipt>x', 'one pass of tokens, no re-joined tag');
 });
 
 test('the generator fails closed: an unknown or unused placeholder, or a missing table, does not render', () => {
