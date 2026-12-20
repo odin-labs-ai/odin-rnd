@@ -493,14 +493,31 @@ test("the noise-escape raw file does not record exactly the arguments the bench 
   assert.deepEqual([...declared].filter((k) => !recorded.includes(k)).sort(), ['codex_start_ms', 'planner']);
   assert.deepEqual(recorded.filter((k) => !declared.has(k)), []);
   assert.equal(t.status, 'not-re-runnable');
-  assert.match(t.reason, /records exactly the arguments the bench script at that commit declares\. This raw file records neither planner nor codex_start_ms, which that script declares/);
-  assert.doesNotMatch(t.reason, /writes|serializ|earlier|older|before/);
+  assert.match(t.reason, /records exactly the arguments the bench script at that commit declares, other than --scratch, a local output folder that none of the published raw files records\. This raw file records neither planner nor codex_start_ms, which that script declares/);
+  assert.doesNotMatch(t.reason, /\b(writes|serializ\w*|earlier|older|before)\b/);
   // Supporting only, no public claim rests on it: the script saves its parsed namespace but --scratch under "args".
   assert.match(script, /saved = \{k: v for k, v in vars\(args\)\.items\(\) if k != "scratch"\}/);
 });
 
+test('the one exception the rule states holds: no raw file named in the map records a scratch argument', { skip: needClone }, () => {
+  let files = 0;
+  for (const t of map.tables) {
+    if (!t.raw) continue;
+    const raw = JSON.parse(at(commitOf(t), t.raw));
+    assert.ok(raw.args && typeof raw.args === 'object', `${t.id}: args`);
+    assert.equal(Object.hasOwn(raw.args, 'scratch'), false, `${t.id}: records scratch`);
+    files++;
+  }
+  assert.equal(files, map.tables.filter((t) => t.raw).length);
+  assert.ok(files >= 6, `${files} raw files`);
+});
+
+test('every candidate reason states the --scratch exception the comparison applies', () => {
+  for (const t of map.tables.filter((x) => x.status === 'candidate')) assert.match(t.reason, /declares \(other than --scratch, a local output folder that none of the published raw files records\)/, t.id);
+});
+
 test('no table reason says what the bench script writes into a raw file or serializes', () => {
-  for (const t of map.tables) assert.doesNotMatch(t.reason, /writes|serializ/, t.id);
+  for (const t of map.tables) assert.doesNotMatch(t.reason, /\b(writes|serializ\w*)\b/, t.id);
 });
 
 test("each candidate's raw file records exactly the arguments the bench script at its commit declares, and a frames counter only where that script has one", { skip: needClone }, () => {

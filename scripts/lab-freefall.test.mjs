@@ -4,7 +4,7 @@ import { inflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { FREEFALL_PIN, FREEFALL_RECORD, PLANNER_IDS, RECORD_SCHEMA, deriveRecount, freefallProblems, loadMap, picksMatch, renderFreefall, renderRecount, screenedHtml } from './lab-freefall.mjs';
+import { COMBINATIONS, FREEFALL_PIN, FREEFALL_RECORD, PLANNER_IDS, RECORD_SCHEMA, combinationProblems, deriveRecount, freefallProblems, loadMap, picksMatch, renderFreefall, renderRecount, screenedHtml } from './lab-freefall.mjs';
 import { sha256 } from './lab-kit.mjs';
 import { PROVIDER_TABLE, parsePublished } from './freefall-recount.mjs';
 import { upstreamFile } from './freefall-upstream.mjs';
@@ -59,7 +59,7 @@ test('this version refuses a record with runs, in any run field', { skip }, () =
   }
 });
 
-test("finding 2: the record's table list must be the map's: a promoted table, a changed commit and a duplicate id are refused", { skip }, () => {
+test("the record's table list must be the map's: a promoted table, a changed commit and a duplicate id are refused", { skip }, () => {
   const promoted = record();
   promoted.tables.find((t) => t.status === 'not-re-runnable').status = 'candidate';
   refused(promoted, /status: not the map's/);
@@ -74,7 +74,7 @@ test("finding 2: the record's table list must be the map's: a promoted table, a 
   refused(reason, /reason: not the map's/);
 });
 
-test('finding 4: the recount covers the page\'s planners both ways, its totals add up, and its picks equal the provider table', { skip }, () => {
+test('the recount covers the page\'s planners both ways, its totals add up, and its picks equal the provider table', { skip }, () => {
   const removed = record();
   removed.recount.planners = removed.recount.planners.slice(1);
   refused(removed, /recount\/planners: not exactly the planners/);
@@ -90,7 +90,7 @@ test('finding 4: the recount covers the page\'s planners both ways, its totals a
   refused(extraRoute, /not upstream's provider table as pinned/);
 });
 
-test('finding 1: only fixed strings, in the fields where they belong, pass the screen', { skip }, () => {
+test('only fixed strings, in the fields where they belong, pass the screen', { skip }, () => {
   // an invented planner id is refused, and screened (not exempted) where it is not one of the page's ids
   const invented = record();
   invented.recount.verdict = 'DIFFERENT';
@@ -162,7 +162,7 @@ function objectPositions(value, path = []) {
   return [];
 }
 const at = (root, path) => path.reduce((v, k) => v[k], root);
-test('finding 1/12 (class): an unknown key at every object position of the record is refused', { skip }, () => {
+test('an unknown key at every object position of the record is refused', { skip }, () => {
   const positions = objectPositions(record());
   assert.ok(positions.length >= 30, `${positions.length} object positions`);
   for (const path of positions) {
@@ -171,7 +171,7 @@ test('finding 1/12 (class): an unknown key at every object position of the recor
     assert.ok(freefallProblems(r).length > 0, `/${path.join('/')}: an added key is refused`);
   }
 });
-test('finding 4 (class): every cell deleted from the record is refused', { skip }, () => {
+test('every cell deleted from the record is refused', { skip }, () => {
   let cells = 0;
   for (const path of objectPositions(record())) {
     for (const key of Object.keys(at(record(), path))) {
@@ -213,7 +213,7 @@ test('every formatted cell keeps its format: a commit, a digest, a date, a task 
     refused(r, why);
   }
 });
-test("the reviewer's cases: recount['planners/0/planner'] and recount.reruns are refused, never masked", { skip }, () => {
+test("a key that spells a path, recount['planners/0/planner'], and recount.reruns are refused, never masked", { skip }, () => {
   const slash = record();
   slash.recount['planners/0/planner'] = PLANNER_IDS[0];
   refused(slash, /recount\/planners\/0\/planner: an unknown field/);
@@ -221,7 +221,7 @@ test("the reviewer's cases: recount['planners/0/planner'] and recount.reruns are
   reruns.recount.reruns = [];
   refused(reruns, /recount\/reruns: an unknown field/);
 });
-test('finding 4: provider rows are held to the pinned provider table: a route removed from both, a cell deleted from both', { skip }, () => {
+test('provider rows are held to the pinned provider table: a route removed from both, a cell deleted from both', { skip }, () => {
   const gone = record();
   delete gone.recount.providers.openrouter;
   delete gone.recount.picks.openrouter;
@@ -238,7 +238,7 @@ test('finding 4: provider rows are held to the pinned provider table: a route re
   refused(passed, /recount\/planners\/0\/passed: missing/);
 });
 
-// Findings 4 and 12, second round: every key list is exact and comes from pinned data; nothing depends on the stated
+// Every key list is exact and comes from pinned data; nothing depends on the stated
 // verdict, which the builder derives from the cells together with the differences.
 function schemaNodes(node, path = []) {
   const kids = node.t === 'object' ? Object.entries(node.keys).flatMap(([k, v]) => schemaNodes(v, [...path, k])) : node.t === 'array' ? schemaNodes(node.of, [...path, '*']) : [];
@@ -254,7 +254,7 @@ test('the schema has no position that admits keys by pattern or by type: every o
   assert.deepEqual(Object.keys(at2('recount/providers').keys), Object.keys(PROVIDER_TABLE));
   assert.deepEqual(Object.keys(at2('recount/picks').keys), Object.keys(PROVIDER_TABLE).filter((r) => PROVIDER_TABLE[r].overall !== 'not measured'));
 });
-test("the reviewer's round-2 cases: picks.openrouter deleted with DIFFERENT, and picks.reruns added with DIFFERENT, are refused", { skip }, () => {
+test("picks.openrouter deleted with verdict DIFFERENT, and picks.reruns added with verdict DIFFERENT, are refused", { skip }, () => {
   const deleted = record();
   delete deleted.recount.picks.openrouter;
   deleted.recount.verdict = 'DIFFERENT';
@@ -307,8 +307,56 @@ test('the verdict is derived: flipping it on any otherwise valid record is refus
   const cellDerived = deriveRecount(cell.recount);
   assert.deepEqual(cellDerived.differences, [{ planner: PLANNER_IDS[0], cell: 'passed', published: cell.recount.published[0].passed, recounted: cell.recount.planners[0].passed }]);
   const spend = record();
-  spend.recount.planners[0].spendAgrees = false;
+  spend.recount.planners[0].spend = 'differs';
   refused(spend, /recount\/verdict: SAME is not the verdict its cells give \(DIFFERENT\)/);
+});
+// Dependent fields: every boolean and enum field stands only in a combination the table lists.
+test('spendKnown false with spend "same" is refused: an unknown cell is not compared, never the same', { skip }, () => {
+  const r = record();
+  r.recount.planners[0].spendKnown = false;
+  refused(r, /recount\/planners\/0: spendKnown \+ spend = false \+ "same" is not a valid combination/);
+});
+test('the invariant table covers every boolean and enum field of the schema', () => {
+  const listed = new Set(COMBINATIONS.flatMap((g) => g.fields.map((f) => `${g.at}/${f}`)));
+  const enums = schemaNodes(RECORD_SCHEMA)
+    .filter(({ node, path }) => node.t === 'bool' || (node.t === 'string' && /^\/\^\(/.test(String(node.pattern)) && !path.includes('differences') && path.at(-1) !== 'planner' && path.at(-1) !== 'provider'))
+    .map(({ path }) => path.join('/').replaceAll('/*', '/*'));
+  for (const field of enums) assert.ok(listed.has(field), `${field} is in no combination group`);
+});
+test('the full truth table of each group: exactly the listed combinations are accepted', () => {
+  const product = (domains) => domains.reduce((acc, d) => acc.flatMap((a) => d.map((x) => [...a, x])), [[]]);
+  for (const group of COMBINATIONS) {
+    for (const combo of product(group.domains)) {
+      const r = record();
+      const row = group.at === 'recount' ? r.recount : group.at === 'tables/*' ? r.tables[0] : r.recount.planners[0];
+      group.fields.forEach((f, i) => { row[f] = combo[i]; });
+      const listed = group.valid.some((v) => v.every((x, i) => x === combo[i]));
+      const refusedHere = combinationProblems(r).length > 0;
+      assert.equal(refusedHere, !listed, `${group.at} ${JSON.stringify(combo)}`);
+    }
+  }
+});
+test('the builder accepts each spend state exactly where the table lists it, with the verdict the cells give', { skip }, () => {
+  for (const known of [true, false]) {
+    for (const spend of ['same', 'differs', 'not compared']) {
+      const r = record();
+      Object.assign(r.recount.planners[0], { spendKnown: known, spend });
+      const derived = deriveRecount(r.recount);
+      Object.assign(r.recount, { verdict: derived.verdict, differences: derived.differences });
+      const listed = COMBINATIONS[0].valid.some(([k, s]) => k === known && s === spend);
+      assert.equal(freefallProblems(r).length === 0, listed, `${known} ${spend}: ${freefallProblems(r).join('; ')}`);
+    }
+  }
+});
+test('a spend known on neither side is named as not compared, and the page never says every cell was compared', { skip }, () => {
+  const r = record();
+  Object.assign(r.recount.planners[0], { spendKnown: false, spend: 'not compared' });
+  assert.deepEqual(freefallProblems(r), []);
+  const html = renderRecount(r);
+  assert.doesNotMatch(html, /compared every cell of the planner and provider tables, the spend column included/);
+  assert.match(html, /except the spend of <code>[^<]+<\/code>, which is known on neither side and was not compared/);
+  assert.match(html, /it is not known and was not compared\./);
+  assert.match(renderRecount(record()), /compared every cell of the planner and provider tables, the spend column included/);
 });
 test('the median basis must be what the median cells give', { skip }, () => {
   const basis = record();
@@ -334,7 +382,7 @@ test('the page text comes from the derived values: a mismatch is never printed b
   assert.match(same, /They match the provider table\./);
 });
 
-// finding 11: this card's own evidence, beside the site-wide card checks: the digest the manifest registers is the
+// This card's own evidence, beside the site-wide card checks: the digest the manifest registers is the
 // committed picture's, and the picture decodes to 1200 by 630.
 function decodePng(bytes) {
   assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'a PNG signature');
@@ -352,7 +400,7 @@ function decodePng(bytes) {
   const raw = inflateSync(Buffer.concat(idat));
   return { ...ihdr, raw };
 }
-test('finding 11: the registered card digest is the committed picture, and it decodes to 1200 by 630', () => {
+test('the card registered for this page is the committed picture, by sha256, and it decodes to 1200 by 630', () => {
   const manifest = JSON.parse(readFileSync(join(SITE, 'data/og-cards.json'), 'utf8'));
   const entry = (Array.isArray(manifest) ? manifest : manifest.cards).find((c) => c.page === 'labs/freefall/index.html');
   const png = readFileSync(join(SITE, entry.image));
