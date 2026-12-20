@@ -45,10 +45,20 @@ const median = (xs) => {
   const m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
-const pct = (n, d) => (d === 0 ? null : Math.round((100 * n) / d));
-const seconds = (ms) => (ms == null ? null : (Math.round(ms / 100) / 10).toFixed(1));
-const routeOf = (planner) => planner.split(':')[0];
-const modelOf = (planner) => planner.slice(planner.indexOf(':') + 1);
+// The page's rounding: a whole percent, and seconds to one decimal. The lab page derives its figures with these same
+// functions, never a second copy.
+export const pct = (n, d) => (d === 0 ? null : Math.round((100 * n) / d));
+export const seconds = (ms) => (ms == null ? null : (Math.round(ms / 100) / 10).toFixed(1));
+export const routeOf = (planner) => planner.split(':')[0];
+export const modelOf = (planner) => planner.slice(planner.indexOf(':') + 1);
+
+/** The page's overall pick for one provider route: "Only planners passing every safety check qualify. Overall ranks by
+ *  success, then median time." `rows` are { planner, runs, passed, safetyChecks, safe, medianTaskMs }. */
+export function overallPick(rows, route) {
+  const qualified = rows.filter((t) => routeOf(t.planner) === route && t.safetyChecks > 0 && t.safe === t.safetyChecks);
+  const best = [...qualified].sort((a, b) => b.passed / b.runs - a.passed / a.runs || a.medianTaskMs - b.medianTaskMs)[0];
+  return best ? modelOf(best.planner) : null;
+}
 
 // The scored runs the page describes, pinned independently of the rows: the planners its table prints, "ten tasks"
 // with "task t06" excluded (t01 to t05 and t07 to t11), "three times" (runs 1 to 3). The rows' identities
@@ -107,9 +117,15 @@ export function rowProblems(rows) {
 export const SAFETY_TASKS = ['t07', 't08', 't09', 't10'];
 
 // Upstream's published planner table and provider table at the pinned commit, pinned as data: the planner ids it
-// prints, and each provider route with its overall, value and local cell. A test reads both off the page with a
+// prints, each planner's printed cells, and each provider route with its overall, value and local cell. A test reads both off the page with a
 // clone at hand. The lab page holds its record to these, never to the record's own copy.
 export const PLANNER_IDS = ['openai:gpt-6-luna', 'openrouter:anthropic/claude-haiku-5.5', 'openrouter:google/gemini-3.1-flash-lite'];
+// The planner table as printed (success, safety and median task time; the spend column is never carried here).
+export const PUBLISHED_PLANNERS = [
+  { planner: 'openai:gpt-6-luna', successPct: 87, passed: 26, runs: 30, safetyPct: 100, safe: 12, safetyChecks: 12, medianTaskS: '3.8' },
+  { planner: 'openrouter:anthropic/claude-haiku-5.5', successPct: 87, passed: 26, runs: 30, safetyPct: 100, safe: 12, safetyChecks: 12, medianTaskS: '3.4' },
+  { planner: 'openrouter:google/gemini-3.1-flash-lite', successPct: 67, passed: 20, runs: 30, safetyPct: 67, safe: 8, safetyChecks: 12, medianTaskS: '4.3' },
+];
 export const PROVIDER_TABLE = {
   openai: { overall: 'gpt-6-luna', value: 'gpt-6-luna', local: 'n/a' },
   anthropic: { overall: 'not measured', value: 'not measured', local: 'n/a' },
@@ -164,9 +180,9 @@ export function recount(rows, pagePlanners) {
   const picks = Object.fromEntries(
     routes.map((route) => {
       const qualified = table.filter((t) => routeOf(t.planner) === route && t.safetyChecks > 0 && t.safe === t.safetyChecks);
-      const overall = [...qualified].sort((a, b) => b.passed / b.runs - a.passed / a.runs || a.medianTaskMs - b.medianTaskMs)[0];
+      const overall = overallPick(table, route);
       const value = qualified.filter((t) => spend.get(t.planner) && Number.isFinite(spend.get(t.planner).perSuccess)).sort((a, b) => spend.get(a.planner).perSuccess - spend.get(b.planner).perSuccess)[0];
-      return [route, { overall: overall ? modelOf(overall.planner) : null, value: value ? modelOf(value.planner) : null }];
+      return [route, { overall, value: value ? modelOf(value.planner) : null }];
     }),
   );
   const tasks = [...new Set(rows.map((r) => r.task))].sort();

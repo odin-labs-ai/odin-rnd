@@ -221,7 +221,7 @@ function tinyRepo() {
   return dir;
 }
 
-test("finding 1: a default user attributes file with export-ignore does not change the kit's export", () => {
+test("a default user attributes file with export-ignore does not change the kit's export", () => {
   const repo = tinyRepo();
   const home = mkdtempSync(join(tmpdir(), 'freefall-home-'));
   mkdirSync(join(home, 'git'), { recursive: true });
@@ -240,7 +240,7 @@ test("finding 1: a default user attributes file with export-ignore does not chan
   }
 });
 
-test('finding 2: a parent tree that cannot be read never proves that a commit added a file', () => {
+test('a parent tree that cannot be read never proves that a commit added a file', () => {
   const repo = tinyRepo();
   const head = git(repo, 'rev-parse', 'HEAD');
   assert.equal(addedIn(repo, head, 'dir/b.txt'), true);
@@ -251,7 +251,7 @@ test('finding 2: a parent tree that cannot be read never proves that a commit ad
   rmSync(repo, { recursive: true, force: true });
 });
 
-test('finding 3: an unrelated image, or a platform the raw file does not record, gets no verdict', () => {
+test('an unrelated image, or a platform the raw file does not record, gets no verdict', () => {
   const theirs = speedRaw(20);
   const good = manifestFor(zero, commitOf(zero));
   assert.equal(compareRun({ map, entry: zero, manifest: good, ours: ours(theirs), theirs }).verdict, 'SAME');
@@ -263,7 +263,7 @@ test('finding 3: an unrelated image, or a platform the raw file does not record,
   assert.match(otherMachine.why, /platform/);
 });
 
-test('finding 4: a run without the scenarios its command selects is refused, a today\'s-code run included', () => {
+test('a run without the scenarios its command selects is refused, a today\'s-code run included', () => {
   const today = map.todaysCode.runs.find((r) => r.id === 'today-find-only');
   const wrong = ours(speedRaw(30, ['click'], today.command));
   const r = compareRun({ map, entry: null, manifest: manifestFor({ id: today.id, command: today.command, n: today.n }, map.todaysCode.commit), ours: wrong });
@@ -276,7 +276,7 @@ test('finding 4: a run without the scenarios its command selects is refused, a t
   assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: flags, theirs: speedRaw(20) }).why, /args\.stt_ms/);
 });
 
-// Finding 1, as a class: the export must equal the pinned tree whatever git environment the caller inherits.
+// the export must equal the pinned tree whatever git environment the caller inherits.
 function archiveEqualsTree(repo, commit) {
   const out = mkdtempSync(join(tmpdir(), 'freefall-tar-'));
   spawnSync('tar', ['-x', '-C', out], { input: archiveCommit(repo, commit) });
@@ -291,7 +291,7 @@ function withEnv(vars, fn) {
   Object.assign(process.env, vars);
   try { return fn(); } finally { for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
 }
-test('finding 1 (class): no inherited git variable changes the export: GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT/KEY/VALUE, a user attributes file, GIT_DIR, autocrlf', () => {
+test('no inherited git variable changes the export: GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT/KEY/VALUE, a user attributes file, GIT_DIR, autocrlf', () => {
   const repo = tinyRepo();
   const head = git(repo, 'rev-parse', 'HEAD');
   const attrs = join(repo, '..', `attrs-${process.pid}`);
@@ -302,7 +302,7 @@ test('finding 1 (class): no inherited git variable changes the export: GIT_CONFI
   const other = tinyRepo();
   try {
     assert.ok(archiveEqualsTree(repo, head), 'baseline');
-    // the reviewer's counter-example
+    // a counter-example
     assert.ok(withEnv({ GIT_CONFIG_PARAMETERS: `'core.attributesfile'='${attrs}'` }, () => archiveEqualsTree(repo, head)), 'GIT_CONFIG_PARAMETERS');
     assert.ok(withEnv({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.attributesFile', GIT_CONFIG_VALUE_0: attrs }, () => archiveEqualsTree(repo, head)), 'GIT_CONFIG_COUNT/KEY/VALUE');
     assert.ok(withEnv({ XDG_CONFIG_HOME: home, HOME: home }, () => archiveEqualsTree(repo, head)), 'default user attributes file');
@@ -315,7 +315,7 @@ test('finding 1 (class): no inherited git variable changes the export: GIT_CONFI
   }
 });
 
-// Finding 8: whatever can alter an export, the exported tree is verified blob by blob against the pinned commit.
+// whatever can alter an export, the exported tree is verified blob by blob against the pinned commit.
 function exportTo(repo, commit, tamper = () => {}) {
   const out = mkdtempSync(join(tmpdir(), 'freefall-export-'));
   try {
@@ -334,45 +334,45 @@ function withTinyRepo(fn) {
     rmSync(repo, { recursive: true, force: true });
   }
 }
-test('finding 8: an untouched export verifies, with its entry count and tree id', () => withTinyRepo((repo, head) => {
+test('an untouched export verifies, with its entry count and tree id', () => withTinyRepo((repo, head) => {
   const ok = exportTo(repo, head);
   assert.equal(ok.entries, 4);
   assert.equal(ok.tree, git(repo, 'rev-parse', `${head}^{tree}`));
 }));
-test('finding 8: worktree configuration naming an export-ignore attributes file leaves the export identical', () => withTinyRepo((repo, head) => {
+test('worktree configuration naming an export-ignore attributes file leaves the export identical', () => withTinyRepo((repo, head) => {
   const attrs = join(repo, '.git', 'wt-attrs');
   writeFileSync(attrs, '*.txt export-ignore\n');
   git(repo, 'config', 'extensions.worktreeConfig', 'true');
   git(repo, 'config', '--worktree', 'core.attributesFile', attrs);
   assert.equal(exportTo(repo, head).entries, 4);
 }));
-test('finding 8: $GIT_DIR/info/attributes with export-ignore is refused, naming the missing path', () => withTinyRepo((repo, head) => {
+test('$GIT_DIR/info/attributes with export-ignore is refused, naming the missing path', () => withTinyRepo((repo, head) => {
   mkdirSync(join(repo, '.git', 'info'), { recursive: true });
   writeFileSync(join(repo, '.git', 'info', 'attributes'), 'dir/a.txt export-ignore\n');
   assert.throws(() => exportTo(repo, head), /dir\/a\.txt is missing from the export/);
 }));
-test('finding 8: $GIT_DIR/info/attributes with export-subst on a $Format$ file is refused, naming it', () => withTinyRepo((repo, head) => {
+test('$GIT_DIR/info/attributes with export-subst on a $Format$ file is refused, naming it', () => withTinyRepo((repo, head) => {
   mkdirSync(join(repo, '.git', 'info'), { recursive: true });
   writeFileSync(join(repo, '.git', 'info', 'attributes'), 'fmt.txt export-subst\n');
   assert.throws(() => exportTo(repo, head), /fmt\.txt differs from the commit's blob/);
 }));
-test('finding 8: a file planted in the export directory is refused', () => withTinyRepo((repo, head) => {
+test('a file planted in the export directory is refused', () => withTinyRepo((repo, head) => {
   assert.throws(() => exportTo(repo, head, (d) => writeFileSync(join(d, 'planted.py'), 'x')), /planted\.py is not in the commit's tree/);
 }));
-test('finding 8: a changed byte in an exported file is refused', () => withTinyRepo((repo, head) => {
+test('a changed byte in an exported file is refused', () => withTinyRepo((repo, head) => {
   assert.throws(() => exportTo(repo, head, (d) => writeFileSync(join(d, 'dir', 'b.txt'), 'c\n')), /dir\/b\.txt differs from the commit's blob/);
 }));
-test('finding 8: an empty directory planted in the export is refused', () => withTinyRepo((repo, head) => {
+test('an empty directory planted in the export is refused', () => withTinyRepo((repo, head) => {
   assert.throws(() => exportTo(repo, head, (d) => mkdirSync(join(d, 'empty'))), /empty\/ is an empty directory/);
 }));
-test('finding 8: attributesFiles reports a worktree-scoped core.attributesFile', () => withTinyRepo((repo, head) => {
+test('attributesFiles reports a worktree-scoped core.attributesFile', () => withTinyRepo((repo, head) => {
   const attrs = join(repo, '.git', 'wt-attrs');
   writeFileSync(attrs, '*.txt export-ignore\n');
   git(repo, 'config', 'extensions.worktreeConfig', 'true');
   git(repo, 'config', '--worktree', 'core.attributesFile', attrs);
   assert.deepEqual(attributesFiles(repo, head), [`core.attributesFile=${attrs}`]);
 }));
-test('finding 8: a failing lookup throws instead of reporting no attributes file', () => withTinyRepo((repo, head) => {
+test('a failing lookup throws instead of reporting no attributes file', () => withTinyRepo((repo, head) => {
   const notRepo = mkdtempSync(join(tmpdir(), 'freefall-not-a-repo-'));
   try {
     assert.throws(() => attributesFiles(notRepo, head));
@@ -383,23 +383,23 @@ test('finding 8: a failing lookup throws instead of reporting no attributes file
   writeFileSync(join(repo, '.git', 'config.worktree'), '[[[ not a config\n');
   assert.throws(() => attributesFiles(repo, head));
 }));
-test('finding 8: a config lookup that fails is never read as "not set"', () => {
+test('a config lookup that fails is never read as "not set"', () => {
   assert.equal(configValue({ status: 0, stdout: '/x/attrs\n' }, 'k'), '/x/attrs');
   assert.equal(configValue({ status: 1, stdout: '' }, 'k'), null);
   assert.throws(() => configValue({ status: 3, stdout: '', stderr: 'bad config line 1' }, 'k'), /exit 3\): bad config line 1/);
   assert.throws(() => configValue({ status: null, stdout: '', stderr: '' }, 'k'), /failed/);
 });
-test('finding 8: a lost executable bit is refused', () => withTinyRepo((repo, head) => {
+test('a lost executable bit is refused', () => withTinyRepo((repo, head) => {
   assert.throws(() => exportTo(repo, head, (d) => chmodSync(join(d, 'run.sh'), 0o644)), /run\.sh has the wrong executable bit/);
 }));
 
-// Finding 4, as a class: scenario names are compared as arrays of known names; the full effective args are compared.
-test('finding 4 (class): a joined scenario name, a scenario arg the command does not set, and a changed default are refused', () => {
+// scenario names are compared as arrays of known names; the full effective args are compared.
+test('a joined scenario name, a scenario arg the command does not set, and a changed default are refused', () => {
   const today = (id) => map.todaysCode.runs.find((r) => r.id === id);
   const judge = (run, raw) => compareRun({ map, entry: null, manifest: manifestFor({ id: run.id, command: run.command, n: run.n }, map.todaysCode.commit), ours: raw });
   const def = today('today-default');
   assert.doesNotMatch(judge(def, ours(speedRaw(30, undefined, def.command))).why, /not a usable run/, 'a good run passes');
-  // the reviewer's counter-examples
+  // counter-examples
   const joined = ours(speedRaw(30, ['answer,click,find,scroll,search'], def.command));
   assert.match(judge(def, joined).why, /not a known name/);
   const scenarioArg = ours(speedRaw(30, undefined, def.command));
@@ -421,7 +421,7 @@ test('finding 4 (class): a joined scenario name, a scenario arg the command does
   assert.match(compareRun({ map, entry: zero, manifest: manifestFor(zero, commitOf(zero)), ours: port, theirs }).why, /args\.port is 9999, expected 8793/);
 });
 
-// finding 6: the exact-pin check, by a real TOML parser (python's tomllib, the pyproject read on stdin, never in code).
+// the exact-pin check, by a real TOML parser (python's tomllib, the pyproject read on stdin, never in code).
 const PIN = /^[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9._,-]+\])?==[0-9][A-Za-z0-9.+!-]*(\s*;\s*\S.*)?$/;
 function pinProblems(pyproject) {
   const read = spawnSync('python3', ['-c', 'import json, sys, tomllib\nd = tomllib.loads(sys.stdin.read())\np = d.get("project", {})\nprint(json.dumps({"deps": p.get("dependencies"), "dev": p.get("optional-dependencies", {}).get("dev")}))'], { input: pyproject, encoding: 'utf8' });
@@ -431,7 +431,7 @@ function pinProblems(pyproject) {
   return [...deps, ...dev].filter((d) => typeof d !== 'string' || !PIN.test(d) || d.includes('*')).map((d) => `not an exact pin: ${d}`);
 }
 
-test('finding 6: the pin check reads the TOML itself: single quotes, extras with brackets and wildcards', () => {
+test('the pin check reads the TOML itself: single quotes, extras with brackets and wildcards', () => {
   assert.deepEqual(pinProblems('[project]\ndependencies = ["a==1.0", \'b==2.0; sys_platform == "darwin"\', "c[x]==3.0"]\n[project.optional-dependencies]\ndev = ["d==4.0"]\n'), []);
   assert.deepEqual(pinProblems('[project]\ndependencies = [\'a>=1.0\']\n[project.optional-dependencies]\ndev = []\n'), ['not an exact pin: a>=1.0']);
   assert.deepEqual(pinProblems('[project]\ndependencies = ["websockets[asyncio]==15.0.1", "e==1.*"]\n[project.optional-dependencies]\ndev = ["f"]\n'), ['not an exact pin: e==1.*', 'not an exact pin: f']);

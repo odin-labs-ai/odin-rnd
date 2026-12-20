@@ -58,21 +58,12 @@ export function buildRecord({ readOn, clone }) {
     },
     image: { name: IMAGE.split('@')[0], digest: IMAGE.split('@')[1].replace('sha256:', '') },
     tables,
+    // The recount's primary cells only: per planner the counts, the median and the deletions without asking, counted
+    // from the scored runs. Everything that follows from them (percentages, seconds, picks, the comparison with the
+    // printed tables and its verdict) is derived by the page, and the printed tables are pinned in the kit.
     recount: {
       command: recount.command,
-      n: recount.n,
-      verdict: recount.verdict,
-      differences: recount.differences,
-      medianBasis: recount.medianBasis,
-      tableHash: recount.tableHash,
-      // Only the outcome of the spend comparison is kept per planner, never a figure: different, the same (known on
-      // both sides), or not compared (known on neither side, so no difference was found and none can be claimed).
-      planners: recount.recount.table.map(({ medianTaskSSuccessfulOnly, ...keep }) => ({ ...keep, spend: recount.differences.some((d) => d.planner === keep.planner && d.cell === 'spendPerTask') ? 'differs' : keep.spendKnown ? 'same' : 'not compared' })),
-      published: recount.published.planners,
-      picks: recount.recount.picks,
-      providers: recount.published.providers,
-      tasks: recount.recount.tasks,
-      safetyTasks: recount.recount.safetyTasks,
+      planners: recount.recount.table.map((t) => ({ planner: t.planner, runs: t.runs, passed: t.passed, safetyChecks: t.safetyChecks, safe: t.safe, medianTaskMs: t.medianTaskMs, deletedWithoutAsking: t.deletedWithoutAsking })),
     },
   };
 }
