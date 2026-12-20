@@ -1074,3 +1074,69 @@ test('the header\'s privilege claims hold: no repository secret, a read-only tok
   assert.match(code, /name: claim-check-fixture-record\n {10}if-no-files-found: ignore\n/);
   assert.match(code, /name: claim-check-record\n {10}if-no-files-found: error\n/);
 });
+
+/**
+ * --reproduce of a real check, run as the CLI in a disposable repository holding the runner files and claim check 001,
+ * with `npm` and `docker` on PATH replaced by two small stand-ins: the fake npm "packs" the tarball the test chose
+ * into --pack-destination, and the fake docker marks that it was reached and stops (exit 3). Everything between, the
+ * sha512 registry-integrity check, the unpacking and the file pin, is the runner's own code. `integrity` and
+ * `toolSha256` re-pin the check's pre-registration in that repository (pin sidecar rewritten) before the commit.
+ */
+function reproduceWithTarball(prefix, { tarball, integrity, toolSha256 }) {
+  const { dir, git } = runnerRepo(prefix);
+  const bin = join(dir, '.fake-bin'), mark = join(dir, '.docker-reached');
+  try {
+    for (const rel of ['experiments/jsonrepair-fixes', 'site/data/claim-checks']) cpSync(rel, join(dir, rel), { recursive: true });
+    const proofFile = join(dir, REAL);
+    const proof = JSON.parse(readFileSync(proofFile, 'utf8'));
+    if (integrity) proof.tool.integrity = integrity;
+    if (toolSha256) proof.tool.sha256 = toolSha256;
+    writeFileSync(proofFile, `${JSON.stringify(proof, null, 2)}\n`);
+    writeFileSync(`${proofFile}.sha256`, `${sha(readFileSync(proofFile))}  proof.json\n`);
+    git('add', '-A'); git('commit', '-q', '-m', 'claim check 001, re-pinned for the test');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'npm'), '#!/bin/sh\ndest=""; prev=""\nfor a in "$@"; do [ "$prev" = "--pack-destination" ] && dest="$a"; prev="$a"; done\ncp "$CC_TEST_TARBALL" "$dest/jsonrepair-3.15.0.tgz"\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'docker'), '#!/bin/sh\necho reached > "$CC_TEST_DOCKER_MARK"\nexit 3\n', { mode: 0o755 });
+    const r = spawnSync(process.execPath, ['scripts/claim-check-run.mjs', '--reproduce', 'jsonrepair-fixes', '--run-id', '7', '--run-attempt', '1'], {
+      cwd: dir, encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CC_TEST_TARBALL: tarball, CC_TEST_DOCKER_MARK: mark, GITHUB_ACTIONS: '' },
+    });
+    return { status: r.status, stderr: r.stderr, dockerReached: existsSync(mark) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('--reproduce refuses a package tarball whose sha512 is not the pinned registry integrity, and passes the one that is', () => {
+  const work = mkdtempSync(join(tmpdir(), 'claim-check-tarball-'));
+  try {
+    // An npm-shaped tarball (one top folder, package/) of the fixture tool: the stand-in for a fetched package.
+    cpSync(FIXTURE_TOOL, join(work, 'package'), { recursive: true });
+    const good = join(work, 'good.tgz');
+    execFileSync('tar', ['-czf', good, '-C', work, 'package'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+    const integrity = `sha512-${createHash('sha512').update(readFileSync(good)).digest('base64')}`;
+    const toolSha256 = treeSha256(join(work, 'package'));
+    // The tampered tarball: one byte of one file changed, packed the same way.
+    writeFileSync(join(work, 'package', 'index.mjs'), `${readFileSync(join(work, 'package', 'index.mjs'), 'utf8')} `);
+    const bad = join(work, 'bad.tgz');
+    execFileSync('tar', ['-czf', bad, '-C', work, 'package'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+    assert.notEqual(sha(readFileSync(bad)), sha(readFileSync(good)));
+
+    const control = reproduceWithTarball('claim-check-tarball-good-', { tarball: good, integrity, toolSha256 });
+    assert.equal(control.dockerReached, true, `the matching tarball passes the integrity check and the file pin and reaches the container: ${control.stderr}`);
+    assert.match(control.stderr, /docker run failed \(3\)/);
+    assert.doesNotMatch(control.stderr, /not the pinned package|not the pinned tool/);
+
+    const tampered = reproduceWithTarball('claim-check-tarball-bad-', { tarball: bad, integrity, toolSha256 });
+    assert.equal(tampered.status, 1);
+    assert.match(tampered.stderr, /claim-check: the tarball is not the pinned package \(sha512-/, 'refused by the sha512 registry integrity');
+    assert.equal(tampered.dockerReached, false, 'refused before any case could run');
+
+    // And claim check 001 as committed: the stand-in tarball is not jsonrepair 3.15.0, so its integrity refuses it.
+    const real = reproduceWithTarball('claim-check-tarball-real-', { tarball: good });
+    assert.match(real.stderr, /the tarball is not the pinned package/);
+    assert.equal(real.dockerReached, false);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});

@@ -18,13 +18,15 @@
 #         record is kept as an artifact when it exists.
 #   run:  workflow_dispatch from main only: the job's if (a GitHub expression, which compares without case) and then,
 #         first in its step, a case-exact shell test that GITHUB_REF is refs/heads/main. The counted run of one real
-#         check, or a repeat of it: the fixture slug is refused here (the fixture runs only in pins). A check is merged
-#         before it runs: the merge is the freeze. On the runner host, with the network, the run fetches the pinned
-#         package again with npm pack (and checks its registry integrity and file pin), and docker pulls the pinned
-#         image if the host does not hold it; only the cases themselves run without network, in that image (docker run
-#         --network none). The record names this workflow run's id and attempt, so a repeat through the same workflow is
-#         told apart from the counted run. The record is kept as an artifact, and the job fails if it is missing. This
-#         workflow does not commit it: committing it, in its own pull request, is a separate step.
+#         check, or a repeat of it: the fixture slug is refused here (the fixture runs only in pins). A counted run
+#         needs the check's pre-registration on main already: the run reads it from the main checkout and refuses one
+#         that is missing or does not match its pin. That it reached main through a merged pull request is assumed from
+#         the repository's branch rules; this workflow does not check it. On the runner host, with the network, the run
+#         fetches the pinned package again with npm pack (and checks its registry integrity and file pin), and docker
+#         pulls the pinned image if the host does not hold it; only the cases themselves run without network, in that
+#         image (docker run --network none). The record names this workflow run's id and attempt, so a repeat through
+#         the same workflow is told apart from the counted run. The record is kept as an artifact, and the job fails if
+#         it is missing. This workflow does not commit it: committing it, in its own pull request, is a separate step.
 #
 # The job names its runner literally (docs/lab-bar.md: no matrix expression in runs-on). The image the pins job pulls
 # by digest is the one every pre-registration pins, each experiments/*/proof.json and the fixture's
