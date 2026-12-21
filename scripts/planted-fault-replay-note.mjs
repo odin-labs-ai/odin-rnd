@@ -297,13 +297,14 @@ export const TEMPLATE_EXTRA_CHARS = ['·', '“', '”', '—', '↗', '←'];
 // A USD amount in the template is always "USD {{name}}" with name one of these USD-valued placeholders; "USD" before
 // any other placeholder (a count, say), with only spaces, punctuation or tags between, fails.
 export const USD_VALUES = ['usd', 'usdCap', 'usdRecorded', 'canaryC', 'canaryD', 'marginal', 'passSum', 'usdA'];
-// The USD and adjacency checks read tags as joining text, decode the four allowed entities, and check every
-// attribute value too. The template is bounded to TEMPLATE_ELEMENTS, TEMPLATE_ATTRIBUTES and TEMPLATE_CLASSES,
-// with one title in the head and no inline styling: no hidden text or styling outside that bound may enter it.
-// The site stylesheet is trusted for those listed classes only. Every value placeholder becomes a sentinel
-// carrying its name; a table placeholder becomes a space. "usd" binds across spaces and punctuation until a letter
-// or digit: the following placeholder must be USD-valued. Two value placeholders may not sit with only ".", ","
-// or nothing between them, since they would render as one number no record holds.
+// The USD and adjacency checks read the template's source text, not its display: tags read as joining text, the
+// four allowed entities are decoded, and every attribute value is checked too. Every value placeholder becomes a
+// sentinel carrying its name; a table placeholder becomes a space. "usd" binds across spaces and punctuation until
+// a letter or digit: the following placeholder must be USD-valued. Two value placeholders may not sit with only
+// ".", "," or nothing between them, since they would render as one number no record holds. How a linked
+// stylesheet displays that text is NOT checked: a rule that hides or moves an element (the skip link's class, say)
+// can make the page show text the check read apart as joined. The element, attribute and class lists below narrow
+// what an edit can add without a deliberate list change; they do not make the check a rendering check.
 /** Throws on a USD binding that is not a USD amount, and on any two sentinels (or a sentinel and a digit) that would
  * render as one number, in one decoded string of template text or one attribute value. */
 function checkUsdText(text) {
@@ -331,7 +332,8 @@ function checkUsdBinding(template) {
   }
   for (const s of [visible, ...attrValues]) checkUsdText(decodeCharRefs(s, FOUR));
 }
-// The markup used by the committed template; additions need an explicit change here.
+// The markup the committed template uses (a test holds the lists equal to it): an edit that adds markup changes a
+// list on purpose. A narrowing, not a rendering bound; see above checkUsdText.
 export const TEMPLATE_ELEMENTS = Object.freeze([
   '!doctype', 'html', 'head', 'meta', 'title', 'link', 'body', 'a', 'header', 'img', 'span', 'strong', 'nav', 'main',
   'h1', 'p', 'article', 'h2', 'ul', 'li', 'em', 'h3', 'div', 'table', 'caption', 'footer',
@@ -345,10 +347,9 @@ export const TEMPLATE_CLASSES = Object.freeze([
   'article-back', 'article-header', 'article-meta', 'article-body', 'table-scroll', 'article-note', 'site-footer',
   'footer-brand', 'technical',
 ]);
-/** Throws unless characters, entities, digits, USD binding and adjacency pass. Tags read as joining text; only
- * TEMPLATE_ELEMENTS, TEMPLATE_ATTRIBUTES and TEMPLATE_CLASSES may enter the template, with one title in the head
- * and no inline styling, so it holds no hidden text or styling outside that bound. The site stylesheet is trusted
- * for those listed classes only. */
+/** Throws unless characters, entities, digits, USD binding and adjacency pass on the source text, the template uses
+ * only TEMPLATE_ELEMENTS, TEMPLATE_ATTRIBUTES and TEMPLATE_CLASSES, has one title in the head and sets no inline
+ * styling. These read the source; what a linked stylesheet does with it is not checked (see above checkUsdText). */
 export function checkTemplate(template) {
   checkPlaceholderBraces(template);
   for (const [i, c] of [...template].entries()) {
@@ -358,8 +359,8 @@ export function checkTemplate(template) {
   let head = false, body = false, titles = 0;
   for (const t of tokenize(template)) {
     if (t.kind !== 'tag') continue;
-    assert.ok(t.name !== 'style' && !t.attrs.some(([n]) => n.toLowerCase() === 'style'), 'the template uses inline styling: styling the USD and adjacency checks cannot see must not enter the template');
-    assert.ok(TEMPLATE_ELEMENTS.includes(t.name), `the template uses the element <${t.name}>, outside TEMPLATE_ELEMENTS: markup the USD and adjacency checks cannot read as displayed text must not enter the template`);
+    assert.ok(t.name !== 'style' && !t.attrs.some(([n]) => n.toLowerCase() === 'style'), 'the template uses inline styling, which the source-text checks do not read');
+    assert.ok(TEMPLATE_ELEMENTS.includes(t.name), `the template uses the element <${t.name}>, outside TEMPLATE_ELEMENTS: add it to the list on purpose, or leave it out`);
     if (t.name === 'head') head = !t.closing;
     if (t.name === 'body' && !t.closing) body = true;
     if (t.name === 'title' && !t.closing) {
@@ -369,11 +370,11 @@ export function checkTemplate(template) {
     if (t.name === '!doctype') continue;
     for (const [name, value] of t.attrs) {
       const n = name.toLowerCase();
-      assert.ok(TEMPLATE_ATTRIBUTES.includes(n), `the template uses the attribute ${n}, outside TEMPLATE_ATTRIBUTES: markup the USD and adjacency checks cannot read as displayed text must not enter the template`);
+      assert.ok(TEMPLATE_ATTRIBUTES.includes(n), `the template uses the attribute ${n}, outside TEMPLATE_ATTRIBUTES: add it to the list on purpose, or leave it out`);
       if (n !== 'class') continue;
       assert.ok(!value?.includes('{{'), 'the template has a placeholder inside a class value');
       for (const c of (value ?? '').split(/\s+/).filter(Boolean)) {
-        assert.ok(TEMPLATE_CLASSES.includes(c), `the template uses the class ${c}, outside TEMPLATE_CLASSES: styling the USD and adjacency checks cannot see must not enter the template`);
+        assert.ok(TEMPLATE_CLASSES.includes(c), `the template uses the class ${c}, outside TEMPLATE_CLASSES: add it to the list on purpose, or leave it out`);
       }
     }
   }
