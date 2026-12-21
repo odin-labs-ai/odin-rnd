@@ -8,12 +8,16 @@
 //                              acknowledged the write
 //   async probe(id, vector)    run the store's SEARCH path (not a primary-key read) restricted to `id`;
 //                              resolve true when the written document is returned
-//   async teardown()           release connections; adapters never remove data (cleanup belongs to the store's
-//                              owner, README §Cleanup)
-//   createdScratch             optional { collection | schema }: set by the adapter only once THIS run acquired
+//   async teardown()           release connections. The atlas and pgvector adapters never remove data (cleanup belongs
+//                              to the store's owner, README §Cleanup); the elasticsearch and opensearch adapters remove
+//                              the one scratch index whose create THIS run confirmed, by its exact name, and a removal
+//                              that fails makes the teardown fail
+//   createdScratch             optional { collection | schema | index }: set by the adapter only once THIS run acquired
 //                              that object exclusively (a create or claim that fails when it already exists); read
 //                              after setup and copied into the report. A proposed name that was never acquired (or
 //                              belonged to someone else, or to a concurrent run) is never reported as scratch to remove.
+//                              It carries `removed: true` once the adapter's own teardown removed the object, and
+//                              `gone: true` when that removal found it already gone (removed by something else).
 //
 // Lag for a probe = time from write acknowledged to the first search that returns it. A probe whose search does
 // not return it within giveUpMs is a timeout, never a silently dropped sample: each search and each poll sleep is
@@ -23,7 +27,7 @@
 // A write not acknowledged within writeTimeoutMs stops the run (ERROR, exit 1), and so does a teardown that fails
 // or does not finish within teardownTimeoutMs: neither run is OK, and neither suggests a settle time. A setup that
 // does not finish within setupTimeoutMs stops the run the same way; teardown then still runs for an adapter that
-// sets teardownAlways (both live adapters), so the client is closed and the report is written.
+// sets teardownAlways (every live adapter), so the client is closed and the report is written.
 import { summarize, suggestSettleMs, verdict } from './stats.mjs';
 import { MeterError, errorText } from './errors.mjs';
 
@@ -170,6 +174,8 @@ export function renderText(r) {
     `  probes ${r.n}, poll ${r.pollMs} ms, give-up ${r.giveUpMs} ms, dims ${r.dims}`,
   ];
   if (r.indexReadyMs !== undefined) lines.push(`  index create -> queryable: ${r.indexReadyMs} ms (paid once per index build)`);
+  // The refresh schedule the lag was measured under (elasticsearch / opensearch), so the receipt names it.
+  if (r.details?.refreshInterval !== undefined) lines.push(`  index refresh: refresh_interval ${r.details.refreshInterval}, search.idle.after ${r.details.searchIdleAfter}; writes carry no refresh parameter`);
   const ms = (x) => Math.round(x * 10) / 10; // display only: one decimal
   if (s) lines.push(`  write -> searchable lag: p50 ${ms(s.p50)} ms, p95 ${ms(s.p95)} ms, p99 ${ms(s.p99)} ms, max ${ms(s.max)} ms (min ${ms(s.min)}; includes the round-trip of the search that found it)`);
   // Printed whenever a probe was searched, also when every search timed out (no latency summary then). The count is
@@ -184,9 +190,17 @@ export function renderText(r) {
     // and the lost reply was the refusal), so it is named for inspection only and no removal is recommended.
     const { creation, ...name } = r.scratch;
     lines.push(`  scratch NOT confirmed (inspect it, do not remove it on the strength of this report): ${Object.entries(name).map(([k, v]) => `${k} ${v}`).join(', ')}. The create ended without a confirmed result (a lost reply or a session-ending error). That it exists does not prove this run created it (another run may own the name); confirm ownership independently before removing anything.`);
+  } else if (r.scratch?.gone) {
+    // elasticsearch / opensearch: the delete was answered "index not found", so the index is not there to remove.
+    const { gone, ...name } = r.scratch;
+    lines.push(`  scratch already gone at teardown (removed by something other than this run; nothing to remove): ${Object.entries(name).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  } else if (r.scratch?.removed) {
+    const { removed, ...name } = r.scratch;
+    lines.push(`  scratch removed by this run's teardown: ${Object.entries(name).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   } else if (r.scratch) lines.push(`  scratch left in place (remove it when done): ${Object.entries(r.scratch).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   if (r.timeouts.length) lines.push(`  timeouts: ${r.timeouts.length} (${r.timeouts.slice(0, 10).join(', ')}${r.timeouts.length > 10 ? ', ...' : ''})`);
-  if (r.teardownError) lines.push(`  teardown: ${r.teardownError} (the connection may still be open)`);
+  // A failed scratch-index removal (elasticsearch / opensearch, over stateless HTTP) leaves no connection open.
+  if (r.teardownError) lines.push(`  teardown: ${r.teardownError}${/^could not remove the scratch index /.test(r.teardownError) ? '' : ' (the connection may still be open)'}`);
   lines.push(`  verdict: ${r.verdict}: ${r.reason}`);
   return lines.join('\n');
 }

@@ -13,6 +13,8 @@ Adapters:
 |---|---|---|
 | `atlas` | MongoDB Atlas, or Atlas Local in a container | `$vectorSearch` with `exact: true`, filtered on the probe id (goes through the search index, not the primary) |
 | `pgvector` | PostgreSQL + pgvector | an id-filtered nearest-neighbour query on a table with one HNSW index, with planner settings that favour that index. The settings are made once during setup, for the session of the run's own connection, so each probe times the `SELECT` alone. The plan is not checked, so a hit shows the query returned the row, not which plan served it: this is a lag meter, not an index tester. pgvector documents that it maintains its indexes inside the writing transaction; this target is the baseline to compare an asynchronous store against. HNSW is approximate: iterative scan (pgvector 0.8 and later) lets the scan go on past rows the id filter drops, but it guarantees nothing, so on this target a missed id can also be a recall miss, not only lag. Needs the `vector` extension already installed, with its type resolving on the connection's `search_path` (see below) |
+| `elasticsearch` | Elasticsearch 8.4 or later (9.x included; `--dims` above 2048 needs 8.11 or later), per the versioned docs (not run against each version), over its REST API | the `knn` search option (k 1, `num_candidates` 10) with a `term` filter on the probe id, on a `dense_vector` field mapped with `index: true`, `similarity: cosine` and `index_options` `type: hnsw`, `m: 16`, `ef_construction: 100` (pinned, because the default type varies by version and licence; `m` and `ef_construction` are their documented defaults, sent because the 8.x docs mark both required when `index_options` is given). A hit means the document was in a refreshed segment; writes carry no refresh parameter (see "Elasticsearch and OpenSearch" below) |
+| `opensearch` | OpenSearch 2.x / 3.x, over its REST API | a `knn` query (k 1) with a `term` filter on the probe id, on a `knn_vector` field in an index created with `index.knn: true`, method `hnsw`, engine `lucene`, space type `cosinesimil`. Same refresh semantics as `elasticsearch` |
 | `simulated` | in memory, fake clock | shows the report shape; never a measurement |
 
 ## First step
@@ -114,13 +116,98 @@ After the line printed `created pg.env`, open `pg.env` in an editor and add one 
 PG_CONNECTION_FILE=./pg.env node bin/search-settle-meter.mjs --target pgvector --n 50
 ```
 
+For Elasticsearch or OpenSearch, create `es.env` or `os.env` the same way (the same create line with the file name
+changed, the same rules for an EEXIST), then add one line, `ES_URI=http://<user>:<password>@127.0.0.1:9200` or
+`OS_URI=http://<user>:<password>@127.0.0.1:9200` (percent-encode a `/`, `?`, `#`, `@` or `%` in the password). Then:
+
+```
+ES_CONNECTION_FILE=./es.env node bin/search-settle-meter.mjs --target elasticsearch --n 50
+OS_CONNECTION_FILE=./os.env node bin/search-settle-meter.mjs --target opensearch --n 50
+```
+
 This folder's `.gitignore` keeps `*.env` files out of git, so a connection file written here is not committed by
 accident.
 
+## Elasticsearch and OpenSearch
+
+Both targets talk to the server's REST API with Node's built-in `fetch`; no client library is installed.
+
+- **What is measured.** Each write is one index request (`PUT <index>/_doc/<id>?op_type=create`) with NO `refresh`
+  parameter: never `refresh=true` or `refresh=wait_for`, and the meter never calls `_refresh`. A document becomes
+  searchable only when the index refreshes on its own, so the lag is the store's natural refresh lag plus the
+  search's round trip. The scratch index is created without a `refresh_interval` of its own, so the server's default
+  applies (both engines document `1s`). Setup reads the effective `index.refresh_interval` and
+  `index.search.idle.after` back (`_settings?include_defaults=true`) into the report (`details`) and prints them:
+  `index refresh: refresh_interval 1s (default), search.idle.after 30s (default); writes carry no refresh parameter`.
+  Both engines document that while `refresh_interval` is not set explicitly, a shard that has seen no search for
+  `search.idle.after` stops refreshing in the background until the next search, which then waits for a refresh. The
+  meter searches every `--poll-ms`, so its own shard is not idle during a run, but an application that writes to an
+  index nobody searched for a while can see a different first-search delay.
+- **The search path.** A probe is a kNN `_search` filtered on the probe id, never a get by id (a get reads the
+  document without waiting for a refresh, so it would not measure the search path). A hit counts only when the
+  returned document's own `probe` field is the id searched for. A search that reports a failed shard or a timeout
+  stops the run (exit 1), because its miss would not mean "not yet searchable".
+- **Scratch.** Each run creates a new index named `settle_meter_<time>_<random>`, with one primary shard and no
+  replica, so it reaches health `yellow` (the readiness wait) on a single node. Index create -> queryable is timed
+  from the create to that health. The create is exclusive: the server refuses a name that exists
+  (`resource_already_exists_exception`), and the run then stops with exit 1 having claimed nothing.
+- **Teardown removes the scratch index**, unlike `atlas` and `pgvector`: one `DELETE` of the exact name this run
+  confirmed creating (the name holds no wildcard or comma), never any other index. A create that ended without a
+  confirmed result (a lost reply, a timeout, a 5xx) is named `scratch NOT confirmed (inspect it, ...)` and never
+  deleted. A delete that fails or is not acknowledged is a failed teardown: the run is ERROR, exit 1, and the report
+  names the index as `scratch left in place (remove it when done)`. A delete answered `404
+  index_not_found_exception` means the index was already gone, removed by something other than this run: the run is
+  still ERROR, exit 1 (the measured index vanished during the run), and the report says `scratch already gone at
+  teardown (...)`, never "left in place", so it never points anyone at an index that may since carry the same name
+  and is not this run's. A run that fails after the create (health, a
+  write, a search) still removes it. A run cut off at the 11-minute setup deadline while the create was in flight
+  does not.
+- **Connection.** `ES_URI` / `OS_URI`, or a KEY=VALUE file named by `ES_CONNECTION_FILE` / `OS_CONNECTION_FILE` or
+  `--connection-file`, with the same one-source rules as the other targets. The URI must be
+  `http(s)://[user:password@]host[:port]` with at most a trailing `/`: a path, a query or a fragment (even an empty
+  `?` or `#`), a space or control character, a user or password that does not percent-decode, a `:` in the user
+  name, port 0 or a port that Node's `fetch` refuses to connect to (the fetch standard's "bad port" list, for example
+  6000 or 10080), or another scheme is refused with exit 2 and fixed text that names the setting, never its value,
+  before any report file is touched. Basic auth
+  is the only scheme: the user and password are taken out of the URI and sent as an `Authorization` header; they
+  never appear in a request URL, and redirects are refused, so the header is never sent to another origin. An
+  `http://` or `https://` URI anywhere on the command line is refused like the other schemes. Over `http://` the
+  basic header (the password, base64-encoded, not encrypted) is readable by anyone on the network path: use
+  `http://` with a user and password only for a server on the loopback address (`127.0.0.1`), and `https://` for any
+  other host. The meter does not enforce this.
+- **TLS.** `https` needs a server certificate that Node trusts and that names the host in the URI: one from a
+  public CA, or a private CA named by the `NODE_EXTRA_CA_CERTS` environment variable (a PEM file; Node reads it at
+  start-up). There is no option to switch verification off. The Elasticsearch container image turns security and
+  HTTPS on by default with a CA of its own: its documentation has you copy `config/certs/http_ca.crt` out of the
+  container, which is the file to name in `NODE_EXTRA_CA_CERTS`. The OpenSearch image's demo security configuration
+  serves HTTPS with self-signed demo certificates, which Node does not trust unless their CA is named the same way
+  and the certificate names the host you connect to.
+- **Server check.** Setup reads the root endpoint first and refuses `--target elasticsearch` against a server that
+  names another distribution (OpenSearch names `opensearch`) and `--target opensearch` against one that does not,
+  before anything is created.
+- **Limits of `--dims`.** At most 4096 for `elasticsearch` (the documented `dense_vector` `dims` limit) and 16000 for
+  `opensearch` (the documented `knn_vector` range and the Lucene HNSW figure); the doc URLs are in
+  `src/adapters/es-family.mjs`.
+- Every request carries a client-side deadline (30 s for setup steps and writes, `--give-up-ms` + 70 s for a search,
+  8 s for the delete). An HTTP error is reported by status and the server's `error.type` token only (for example
+  `elasticsearch setup failed (HTTP 401 security_exception)`), a transport error by class and code; the server's
+  reason text is never printed. That includes the health wait: a refused `_cluster/health` (for example `HTTP 403
+  security_exception` for a user without the cluster monitor privilege) is reported as that refusal, and only an
+  answer with `timed_out: true` as `did not reach yellow health within 30 s`. A search answered with an HTTP error
+  (a `400` for a query shape the server does not accept, a `403`, a `5xx`) stops the run with that error at once; it
+  is never counted as "not yet searchable". The server version, `refresh_interval` and `search.idle.after` are
+  printed only when they are plain values (letters, digits, `.`, `-`, `_`, at most 40 characters); anything else is
+  reported as `not a plain value (...)`, so a wrong endpoint or a proxy cannot put control characters or a forged
+  line into the receipt.
+- **Licences, for whoever runs the server.** The meter only speaks HTTP to a server you run; it ships no server code.
+  Elasticsearch's default distribution (the official container images) is under the Elastic License 2.0, and its
+  source is available under a choice of the Elastic License 2.0, SSPL or AGPLv3. OpenSearch, source and images, is
+  under the Apache License 2.0.
+
 A connection string is never accepted on the command line, because argv is visible to every local process and
-ends up in shell history. The CLI exits 2 if it sees one: a `postgres://`, `postgresql://`, `mongodb://` or
-`mongodb+srv://` scheme anywhere in an argument, also pasted onto an option name, without printing it. Use `ATLAS_URI` / `PG_URI`, a KEY=VALUE file named by
-`ATLAS_CONNECTION_FILE` / `PG_CONNECTION_FILE`, or `--connection-file`, and set exactly one source per target:
+ends up in shell history. The CLI exits 2 if it sees one: a `postgres://`, `postgresql://`, `mongodb://`,
+`mongodb+srv://`, `http://` or `https://` scheme anywhere in an argument, also pasted onto an option name, without printing it. Use `ATLAS_URI` / `PG_URI` / `ES_URI` / `OS_URI`, a KEY=VALUE file named by
+`ATLAS_CONNECTION_FILE` / `PG_CONNECTION_FILE` / `ES_CONNECTION_FILE` / `OS_CONNECTION_FILE`, or `--connection-file`, and set exactly one source per target:
 when `ATLAS_URI` / `PG_URI` is set together with a connection file (the variable or the flag), the CLI exits 2
 with `two connection sources (...); unset one` before connecting. Two connection FILES are two sources too: when
 `--connection-file` and the target's `ATLAS_CONNECTION_FILE` / `PG_CONNECTION_FILE` are both set, the CLI exits 2
@@ -162,9 +249,10 @@ of the meter's own messages (an adapter that passes on an unwrapped error, an un
 as `<adapter> run failed (<class> <code>)`. An error with no message is reported as `the run stopped on an error
 with no message (<code>)`, so it can never read as a run without an error (OK, exit 0).
 
-Options: `--target atlas|pgvector|simulated` (required), `--n` probes (50), `--poll-ms` (25), `--give-up-ms` per
-probe (120000), `--dims` (64; at most 2000 for `pgvector`, the most an HNSW index on the `vector` type takes, and at
-most 8192 for `atlas`, the most Atlas Vector Search documents for `numDimensions`; a larger value is refused with
+Options: `--target atlas|pgvector|elasticsearch|opensearch|simulated` (required), `--n` probes (50), `--poll-ms` (25),
+`--give-up-ms` per probe (120000), `--dims` (64; at most 2000 for `pgvector`, the most an HNSW index on the `vector`
+type takes, at most 8192 for `atlas`, the most Atlas Vector Search documents for `numDimensions`, at most 4096 for
+`elasticsearch` and 16000 for `opensearch`, their documented limits; a larger value is refused with
 exit 2 before the `--json` file is touched), `--seed` (1), `--connection-file FILE`, `--json FILE` (every sample), `--overwrite`
 (let `--json` replace an existing file), `--expect-max-ms MS` (gate), `--sim-lag-ms MS` (simulated target only: the
 lag of every write, default 0).
@@ -365,6 +453,37 @@ the search alone.
   reaches the report by class and code only; the statements before `CREATE SCHEMA` are exactly the three `SHOW`s,
   the extension read and the membership guard (a guard: any added statement fails it); the live shadow case
   changes the role setting with `IN DATABASE` only.
+- `test/es-os.test.mjs` (32 rows, no server: the REST endpoints are an in-process fake behind an injected `fetch`
+  that hands every URL to Node's real `Request`, which refuses a URL carrying credentials), each run for both
+  targets where it applies: the create body pins the vector mapping and names no refresh setting; every write is a
+  `PUT ..._doc/<id>?op_type=create` and no request of the run names `refresh`; the receipt carries the effective
+  `refresh_interval` and `search.idle.after` (default or set on the index); a probe is a filtered kNN `_search` of
+  the documented shape, never a get by id, and a hit with another probe id is not a hit; teardown sends exactly one
+  `DELETE`, of this run's index, and other indices survive; a taken name is refused and never deleted; a lost or 5xx
+  create is named not confirmed and never deleted, a 4xx create names nothing; a failed, unacknowledged or
+  unreachable delete is ERROR, exit 1, no suggested settle, the index named as left in place; a setup that fails
+  after the create still deletes it; `--dims` above 4096 / 16000 exits 2 with an `--overwrite` report unchanged and
+  no request sent; credentials travel as a basic header (never in a URL), redirects are refused, every call has a
+  deadline; the other distribution, or a 200 JSON answer with no version number, is refused before the create; an HTTP error prints its status and type only; a
+  failed shard or an unconfirmed write stops the run; the CLI runs end to end from a connection file and exits 1 on
+  a failed delete; an `http(s)://` URI on argv exits 2 unechoed; path, query, fragment, no-host, control-character,
+  bad-escape and wrong-scheme URIs are refused with fixed text; `describe()` names no user, password or host. A
+  mutation check (a `refresh=wait_for` on writes, deleting an unconfirmed index, no redirect guard, no auth header, a
+  swallowed delete failure, no id check on a hit, an explicit `refresh_interval` at create) fails at least one row
+  each. The fake answers `406` to a request whose body is not labelled `content-type: application/json`, as the real
+  servers do, so every row that sends a body also proves that header.
+- `test/es-os-review-1.test.mjs` (17 rows, no server; each fails when the code it covers is removed, mutation-checked): every
+  request with a body carries `content-type: application/json` and none without one does; a search answered `400`,
+  `403` or `503` stops the run with that error after one search and no timeout samples; a search answered
+  `timed_out: true` with no failed shard stops the run; the CLI bounds each search by `--give-up-ms` + 70 s
+  (`--give-up-ms 600000` gives 670000, the default 190000; read from a spy on `AbortSignal.timeout`); a delete
+  answered `404 index_not_found_exception` is ERROR with the index reported as already gone, not left in place,
+  while a `404` without that type still names it as left in place; a `403` on the health wait is reported as `HTTP
+  403 security_exception`, and a `408` or `200` with `timed_out: true` as the wait that ran out; a server version or
+  setting carrying an escape sequence, a line break or an object reaches neither the receipt nor the report, while
+  `8.15.0-SNAPSHOT`, `500ms` and `-1` pass unchanged; a URI on port 6000, `06000`, 0 or 10080 exits 2 with fixed text,
+  an `--overwrite` report unchanged and no request sent; each of the 82 refused ports is one that Node's own `fetch`
+  fails as `bad port` (it does so before opening a socket).
 - `test/cross-tool-pg.test.mjs` (52 rows, no database): the same PostgreSQL URIs (valid ones, and ones with no
   host, no database, no port, a tab or carriage return, a repeated, disallowed, percent-encoded or empty query parameter name, a host or port given both after `@` and as
   a parameter, a port that does not parse or is outside 1-65535, a foreign scheme) go to this tool's resolver and to `tools/pgvector-filter-recall/src/connection.mjs`, imported
@@ -407,7 +526,7 @@ the search alone.
 
 ## Tests
 
-The first command runs all 183 tests; the 4 live ones skip without `SETTLE_LIVE=1` and a configured store. The
+The first command runs all 232 tests; the 4 live ones skip without `SETTLE_LIVE=1` and a configured store. The
 second runs the live ones too; replace each `...` with the path of your connection file.
 
 ```
@@ -417,7 +536,8 @@ SETTLE_LIVE=1 ATLAS_CONNECTION_FILE=... PG_CONNECTION_FILE=... node --test test/
 
 ## Cleanup
 
-The meter only creates, and only inside its scratch object: it never installs an extension. Each run writes into
+The meter creates only inside its scratch object: it never installs an extension, and it removes nothing except,
+on `elasticsearch` and `opensearch`, the scratch index it confirmed creating (below). Each run writes into
 a new, uniquely named scratch database (Atlas) or scratch schema (pgvector), and the report names what this run
 acquired exclusively, and only that (`scratch left in place: ...`). On pgvector that is the schema: `CREATE SCHEMA`
 fails when it already exists. If the statement ended without a confirmed result (a lost reply, a timeout, or a
@@ -433,7 +553,11 @@ server's "already exists" clears it, and a create that ended without a confirmed
 listed as `NOT confirmed`, for inspection only. The create's options carry a validator (switched off, so it checks
 nothing) named after a random id drawn for each run, so two runs never send identical options: even a server that
 answers a repeated create with identical options OK refuses the second run's. A name the store refused (an Atlas database that already holds
-collections, a `probes` collection that already exists, a pgvector schema that already exists) is never listed. The meter never removes anything. The
+collections, a `probes` collection that already exists, a pgvector schema that already exists) is never listed. On
+`atlas` and `pgvector` the meter never removes anything. On `elasticsearch` and `opensearch` it removes the scratch
+index it confirmed creating, at teardown, and nothing else (see "Elasticsearch and OpenSearch"); a failed removal
+is exit 1 and the index is listed as `scratch left in place`, or, when the server answers that it no longer exists,
+as `scratch already gone at teardown`. The
 simplest cleanup is to run against a throwaway container and stop it when you are done. On a shared store, have
 the store's owner remove a scratch collection or schema the report lists as `scratch left in place` with their
 usual admin tooling; a name listed as `NOT confirmed` is for inspection only, as above.
