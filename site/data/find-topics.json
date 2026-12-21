@@ -1,7 +1,7 @@
 {
  "format": "odin-find-topics",
  "version": 1,
- "about": "The topic words the Find page filters by, and which experiments, labs, field notes and tools each one covers. Curated by hand from what each record is about. An update takes the topics of the experiment, note or tool it is about.",
+ "about": "The topic words the Find page filters by, and which experiments, labs, field notes, tools and guides each one covers. Curated by hand from what each record is about. An update takes the topics of the experiment, note or tool it is about.",
  "topics": [
   {"id": "agents", "label": "Agents"},
   {"id": "architecture", "label": "Architecture"},
@@ -37,6 +37,8 @@
   "EXP 019": ["routing", "models", "cost"],
   "EXP 020": ["databases"],
   "EXP 021": ["databases", "infrastructure"],
+  "EXP 023": ["infrastructure"],
+  "EXP 025": ["infrastructure"],
   "EXP 027": ["security", "gates"],
   "EXP 028": ["evaluation", "security"]
  },
@@ -52,9 +54,11 @@
   "Lab 11": ["models", "agents", "evaluation"],
   "Lab 12": ["agents", "infrastructure"],
   "Lab 13": ["agents", "evaluation"],
-  "Lab 14": ["evaluation", "models"]
+  "Lab 14": ["evaluation", "models"],
+  "Lab 15": ["agents", "evaluation"]
  },
  "notes": {
+  "publish-latency-results": ["infrastructure"],
   "a-passing-pipeline": ["infrastructure", "evaluation"],
   "broker-same-model-results": ["cost", "models"],
   "composable-harness-pre-registration": ["agents", "infrastructure"],
@@ -71,6 +75,7 @@
   "mongodb-primitive-fit": ["databases"],
   "mongodb-temporal-document-fit": ["databases"],
   "nina-reviews-the-change": ["reviewers", "agents"],
+  "record-lander-backlog-results": ["infrastructure"],
   "review-frontier-results": ["reviewers", "models", "cost"],
   "router-arm-fresh-results": ["routing", "models", "cost"],
   "router-arm-results": ["routing", "models", "cost"],
@@ -80,7 +85,11 @@
   "which-rules-need-a-model": ["gates", "models", "architecture"],
   "why-open-the-floor": ["evaluation", "agents"]
  },
+ "guides": {
+  "methods": ["evaluation"]
+ },
  "tools": {
+  "agent-trace-replay": ["agents", "evaluation"],
   "agent-checks-mcp": ["agents", "databases", "evaluation"],
   "ci-witness": ["infrastructure", "evaluation"],
   "laya-browser": ["models"],

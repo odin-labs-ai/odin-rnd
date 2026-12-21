@@ -50,6 +50,11 @@
       "exp": "EXP 021",
       "plan": "journal/failover-pre-registration.html",
       "result": "journal/failover-results.html"
+    },
+    {
+      "exp": "EXP 023",
+      "plan": "data/record-lander-backlog/preregistration.json",
+      "result": "journal/record-lander-backlog-results.html"
     }
   ],
   "notes": {
@@ -635,6 +640,81 @@
       "glossary": {
         "nina": "nina"
       }
+    },
+    "journal/publish-latency-results.html": {
+      "short": "How long after a pull request is merged to main does the public site serve it? About a quarter of an hour in the typical case, close to what the team had said, but a change whose own publish run did not finish waited for a later deployment.",
+      "found": [
+        [
+          "Every merge in the window reached the live site, with a median of ",
+          {
+            "quote": "14.9 minutes from merge"
+          },
+          ", inside the band set around the earlier estimate of ",
+          {
+            "quote": "about 17 minutes"
+          },
+          "."
+        ],
+        [
+          "Merges whose own publish run failed or was cancelled went live with a later deployment, the longest after ",
+          {
+            "quote": "9.1 hours"
+          },
+          "."
+        ],
+        [
+          "A test shard ran for its full time limit in ",
+          {
+            "quote": "4 of 506 runs"
+          },
+          ", below the line set before the count; most were pull-request checks that passed when rerun."
+        ]
+      ],
+      "why": "Before you tell a reader that a fix is live within minutes of a merge, check what happens to a merge whose own build fails: here it waited for the next change.",
+      "limit": [
+        {
+          "quote": "One repository, one 30-day window, one pull."
+        },
+        " The method was written after an earlier capture had been seen, and nothing was published before the data was pulled."
+      ]
+    },
+    "journal/record-lander-backlog-results.html": {
+      "short": [
+        "When the daily job that publishes each lab's record has to hold a day back, how long does that day take to reach this site? Over the window we fixed in advance, ",
+        {
+          "quote": "Rogue and review are current"
+        },
+        ", and ",
+        {
+          "quote": "Red-build and measured-blind are backlogged"
+        },
+        "."
+      ],
+      "found": [
+        [
+          "For rogue and review, ",
+          {
+            "quote": "every one of their 30 in-window days landed, with a median latency under a third of a day"
+          },
+          "."
+        ],
+        [
+          "The other labs fell behind: ",
+          {
+            "quote": "red-build landed 10 of 30 days (coverage 0.333) and measured-blind 8 of 30 (coverage 0.267)"
+          },
+          ", but some of the days they did not land fall before that lab kept a record at all."
+        ],
+        [
+          "The record was corrected after it was published, and ",
+          {
+            "quote": "none changes a counted number"
+          },
+          "."
+        ]
+      ],
+      "why": "If automated jobs publish their records through a shared limit on open pull requests, counting which days actually reached the main branch, and how late, shows which labs keep up and which fall behind.",
+      "limit": "It reads only this repository's own public pull-request history over a window fixed in advance, so it cannot tell a day that was held back from a run that failed outright, and another window could sort the labs differently."
     },
     "journal/review-frontier-results.html": {
       "short": [

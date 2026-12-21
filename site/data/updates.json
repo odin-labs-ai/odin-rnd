@@ -34,6 +34,16 @@
       "date": "2026-12-14"
     },
     {
+      "key": "tool-agent-trace-replay",
+      "experiment": null,
+      "title": "Agent trace replay",
+      "kind": "Tool",
+      "text": "Read Claude Code and Codex session files in your browser. Inspect messages, tool calls and explicit failures without uploading the trace.",
+      "href": "projects/agent-trace-replay/",
+      "source": "projects/agent-trace-replay/",
+      "date": "2026-12-14"
+    },
+    {
       "key": "exp-028-erratum-01",
       "experiment": "EXP 028",
       "title": "Over the next 30 days, does every lab that has been reproducing stay reproducing, with no silent gap, and does a planted one-byte tamper keep flipping the check to DIFFERENT?",
@@ -61,6 +71,26 @@
       "text": "Disclosures before publication: the scheduled tamper control missed the window's first days, and Lab 05's in-window runs were declined inside the window.",
       "href": "data/forward-reproducibility-bound/amendment-01.json",
       "source": "data/forward-reproducibility-bound/amendment-01.json",
+      "date": "2026-12-13"
+    },
+    {
+      "key": "exp-015-amendment-01",
+      "experiment": "EXP 015",
+      "title": "Does Odin's cost estimate match what the brokers bill?",
+      "kind": "Amendment",
+      "text": "The results are withheld: nothing measured in the counting window is published.",
+      "href": "data/telemetry-truth/amendment-01.json",
+      "source": "data/telemetry-truth/amendment-01.json",
+      "date": "2026-12-13"
+    },
+    {
+      "key": "note-publish-latency-results",
+      "experiment": null,
+      "title": "EXP 025: How fast does a merged change reach the public R&D site?",
+      "kind": "Field note",
+      "text": "All 124 pull requests merged to main in 30 days reached the live site, with a median of 14.9 minutes from merge, matching a prior estimate of about 17. Six waited for a later deployment, one for 9.1 hours. In 4 of 506 workflow runs the first test shard was cancelled after its full 12-minute limit: consistent with the limit, though GitHub does not record the cause. Not pre-registered.",
+      "href": "journal/publish-latency-results.html",
+      "source": "journal/publish-latency-results.html",
       "date": "2026-12-13"
     },
     {
@@ -132,6 +162,76 @@
       "href": "data/canary-recall/preregistration.json",
       "source": "data/canary-recall/preregistration.json",
       "date": "2026-12-05"
+    },
+    {
+      "key": "note-record-lander-backlog-results",
+      "experiment": null,
+      "title": "EXP 023: Once the record lander's cap defers a day, how long does the backlog take to clear?",
+      "kind": "Field note",
+      "text": "A pre-registered 30-day read of this repository's own public pull-request history. Rogue and review cover all 30 in-window days (coverage 1.0) and are current. Red-build (10/30, coverage 0.333) and measured-blind (8/30, coverage 0.267) are backlogged. One amendment and three errata correct the record after publication; none changes a counted number.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "journal/record-lander-backlog-results.html",
+      "date": "2026-12-05"
+    },
+    {
+      "key": "exp-023-results",
+      "experiment": "EXP 023",
+      "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
+      "kind": "Results",
+      "text": "A pre-registered 30-day read of this repository's own public pull-request history. Rogue and review cover all 30 in-window days (coverage 1.0) and are current. Red-build (10/30, coverage 0.333) and measured-blind (8/30, coverage 0.267) are backlogged. One amendment and three errata correct the record after publication; none changes a counted number.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "data/record-lander-backlog/results.json",
+      "date": "2026-11-30"
+    },
+    {
+      "key": "exp-023-erratum-01",
+      "experiment": "EXP 023",
+      "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
+      "kind": "Erratum",
+      "text": "Erratum 01: a wrong published count, an undisclosed post-capture edit, and an overclaim about the backlog's age.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "data/record-lander-backlog/erratum-01.json",
+      "date": "2026-11-28"
+    },
+    {
+      "key": "exp-023-erratum-02",
+      "experiment": "EXP 023",
+      "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
+      "kind": "Erratum",
+      "text": "Erratum 02: ten defects from a second independent review -- three real code fixes (each verified to leave every counted number in results.json unchanged; only its preregistrationSha256 field changed), one metric's text corrected to match the frozen script it was always inconsistent with, and six disclosures.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "data/record-lander-backlog/erratum-02.json",
+      "date": "2026-11-28"
+    },
+    {
+      "key": "exp-023-erratum-03",
+      "experiment": "EXP 023",
+      "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
+      "kind": "Erratum",
+      "text": "Erratum 03: a verification command that could not have produced its claimed result, a mis-described input, a frozen metric rewritten instead of amended, a mis-cited correction, and an overstated certainty claim.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "data/record-lander-backlog/erratum-03.json",
+      "date": "2026-11-28"
+    },
+    {
+      "key": "exp-023-amendment-01",
+      "experiment": "EXP 023",
+      "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
+      "kind": "Amendment",
+      "text": "Amendment 01: the stillOutstanding metric is amended to the open-inclusive definition the frozen code and test already implement.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "data/record-lander-backlog/amendment-01.json",
+      "date": "2026-11-28"
+    },
+    {
+      "key": "exp-023-preregistration",
+      "experiment": "EXP 023",
+      "title": "Once the record lander's admission cap defers a lab's day, how long does the backlog actually take to clear?",
+      "kind": "Pre-registered",
+      "text": "The question and how it will be scored were committed before the counted capture was fetched, and published in a pull request opened about eleven minutes after it; the capture is a retrospective read of pull requests that already existed.",
+      "href": "journal/record-lander-backlog-results.html",
+      "source": "data/record-lander-backlog/preregistration.json",
+      "date": "2026-11-28"
     },
     {
       "key": "exp-021-results",

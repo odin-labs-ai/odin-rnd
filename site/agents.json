@@ -55,6 +55,11 @@
   ],
   "quickstarts": [
     {
+      "name": "Agent trace replay",
+      "url": "https://research.odin-labs.ai/projects/agent-trace-replay/#first-step",
+      "checks": "A browser-only reader for Claude Code and Codex session files. Inspect messages, tool calls and explicitly flagged failures without uploading the trace."
+    },
+    {
       "name": "Agent Checks MCP server",
       "url": "https://research.odin-labs.ai/projects/agent-checks-mcp/#first-step",
       "checks": "An MCP server that lets a coding agent test its own running app without seeing the expected answers. Catch a search or memory bug that the visible tests miss, before the agent says it is done."

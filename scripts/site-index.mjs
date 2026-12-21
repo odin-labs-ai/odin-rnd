@@ -1,13 +1,13 @@
-// The site index (mission rnd-site-ux-nav-1101, WP1): one item for every experiment, lab, field note, update and tool
+// The site index (mission rnd-site-ux-nav-1101, WP1): one item for every experiment, lab, field note, update, tool and guide
 // this site publishes, each with a date, a stage, its topics, a one-line summary and the page it links to. The Find page
 // and the related-links aside read it as dist/data/index.json, written at build time and never committed.
 //
 // Nothing here is authored per item. Experiments come from the experiment ledger (scripts/experiment-ledger.mjs), labs
 // from the Labs index's own lists (scripts/labs.mjs, scripts/lab-tiles.mjs), notes from site/journal/, updates from
-// site/data/updates.json and tools from site/projects/. The only hand-curated words are the topic map
-// (site/data/find-topics.json), the outcomes (site/data/find-outcomes.json) and the short titles of experiments whose
-// frozen title is longer than an index title may be (site/data/find-titles.json, which the updates feed's generator also reads
-// for those experiments' updates); an outcome is never inferred from text.
+// site/data/updates.json, tools from site/projects/ and guides from their own pages. The only hand-curated words
+// are the topic map (site/data/find-topics.json), the outcomes (site/data/find-outcomes.json) and the short titles
+// of experiments whose frozen title is longer than an index title may be (site/data/find-titles.json, which the
+// updates feed's generator also reads for those experiments' updates); an outcome is never inferred from text.
 //
 // buildIndex() is pure: it takes the already-read sources and returns the items, or throws on anything it cannot
 // place (an item with no topic, an unknown topic word, an outcome whose phrase its status no longer states, an
@@ -41,6 +41,9 @@ const MAX_TITLE = ITEM_SCHEMA.properties.title.maxLength;
 // build copy has one, so neither can date a lab by its first commit. A lab with neither a frozen day nor a since day
 // of its own stops the build.
 export const LAB_DATES_PATH = 'site/data/find-lab-dates.json';
+
+// The public methods and glossary revision landed in odin-rnd #371. Keep its day stable in shallow builds.
+const GUIDE_DATES = { methods: '2026-12-12' };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** Where an experiment item leads when its ledger row links off the site and NOT to a JSON record: its row on the home
@@ -105,6 +108,7 @@ const slugOfNote = href => /^journal\/([a-z0-9-]+)\.html(#.*)?$/.exec(href ?? ''
  *   notes    [{slug, title, summary, date}] for every site/journal/<slug>.html
  *   labs     [{label, title, summary, stage, href, date}]
  *   tools    [{project, title, summary, href, date}]
+ *   guides   [{slug, title, summary, href, date}]
  *   topics   site/data/find-topics.json
  *   outcomes site/data/find-outcomes.json
  *   pages    a Set of every file path in the built site, relative to its root
@@ -113,7 +117,7 @@ const slugOfNote = href => /^journal\/([a-z0-9-]+)\.html(#.*)?$/.exec(href ?? ''
  *   recordPages  Map of a raw record link (a ledger or update href ending in .json) → its readable page
  *                'records/<slug>/' (scripts/site-records.mjs); an item that links such a record links its page instead
  */
-export function buildIndex({ ledger, updates, notes, labs, tools, topics, outcomes, titles = { experiments: {} }, pages, fallbackDay = () => null, recordPages = new Map() }) {
+export function buildIndex({ ledger, updates, notes, labs, tools, guides = [], topics, outcomes, titles = { experiments: {} }, pages, fallbackDay = () => null, recordPages = new Map() }) {
   const vocabulary = new Set(topics.topics.map(t => t.id));
   // The record page of a link to a JSON record, or null for any other link. A JSON record without a page stops the build.
   const recordHref = (href, where) => {
@@ -216,8 +220,12 @@ export function buildIndex({ ledger, updates, notes, labs, tools, topics, outcom
     items.push({ type: 'tool', id: `tool-${tool.project}`, title: tool.title, date: tool.date, stage: 'tool', topics: topicsOf(topics.tools, tool.project, `projects/${tool.project}/`), summary: tool.summary, href: tool.href });
   }
 
+  for (const guide of guides) {
+    items.push({ type: 'guide', id: `guide-${guide.slug}`, title: guide.title, date: guide.date, stage: 'guide', topics: topicsOf(topics.guides, guide.slug, guide.href), summary: guide.summary, href: guide.href });
+  }
+
   // Every curated key belongs to something that exists, so a renamed or removed record cannot leave a stale mapping.
-  const present = { experiments: new Set(ledger.map(e => e.id)), labs: new Set(labs.map(l => l.label)), notes: new Set(notes.map(n => n.slug)), tools: new Set(tools.map(t => t.project)) };
+  const present = { experiments: new Set(ledger.map(e => e.id)), labs: new Set(labs.map(l => l.label)), notes: new Set(notes.map(n => n.slug)), tools: new Set(tools.map(t => t.project)), guides: new Set(guides.map(g => g.slug)) };
   for (const [group, keys] of Object.entries(present)) for (const key of Object.keys(topics[group] ?? {})) {
     if (!keys.has(key)) throw new Error(`Site index: ${TOPICS_PATH} maps ${group} "${key}", which the site does not publish`);
   }
@@ -257,6 +265,8 @@ const json = path => JSON.parse(read(path));
 // textOf decodes the named references a page uses; a numeric one (&#x27; in a meta description) is decoded here, so the
 // index holds plain text and the Find page, which sets it as text, never shows a raw reference.
 const plain = text => text.replace(/&#(?:x([0-9a-f]+)|(\d+));/gi, (_, hex, dec) => String.fromCodePoint(parseInt(hex ?? dec, hex ? 16 : 10)));
+
+const indexTitle = html => plain(textOf(/<title>([\s\S]*?)<\/title>/.exec(html)?.[1] ?? '')).replace(/ — Odin R&D$/, '');
 
 function metaDescription(html) {
   for (const [, name, content] of html.matchAll(/<meta name="([^"]+)" content="([^"]*)"/g)) if (name === 'description') return plain(textOf(content));
@@ -307,7 +317,7 @@ export function experimentIdsInData(site) {
 /**
  * Reads the real sources and returns buildIndex()'s items. `root` holds site/ and the curated files; `dist` is the built
  * site (pnpm build first). Dates come from committed data only (the update feed, a note's own meta line, a lab's frozen
- * or own day, a record's authoredOn); an item none of them dates stops the build.
+ * or own day, a guide's publication day, a record's authoredOn). Every item needs a date.
  */
 export function loadIndex({ root = '.', dist = join(root, 'dist') } = {}) {
   const site = join(root, 'site');
@@ -323,7 +333,7 @@ export function loadIndex({ root = '.', dist = join(root, 'dist') } = {}) {
   const updates = json(join(site, 'data/updates.json')).updates;
   const notes = readdirSync(join(site, 'journal')).filter(name => name.endsWith('.html')).sort().map(name => {
     const built = read(join(dist, 'journal', name));
-    const title = plain(textOf(/<title>([\s\S]*?)<\/title>/.exec(built)?.[1] ?? '')).replace(/ — Odin R&D$/, '');
+    const title = indexTitle(built);
     const summary = noteSummary(built, title);
     const meta = /class="article-meta">([^<]*)</.exec(read(join(site, 'journal', name)))?.[1];
     return { slug: name.replace(/\.html$/, ''), title, summary, date: metaDay(meta) };
@@ -354,6 +364,11 @@ export function loadIndex({ root = '.', dist = join(root, 'dist') } = {}) {
     if (!toolDates.has(href)) throw new Error(`Site index: the tool ${href} has no Tool update in site/data/updates.json to date it (git history is not read)`);
     return { project, title: plain(textOf(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(page)?.[1] ?? '')), summary: metaDescription(page), href, date: toolDates.get(href) };
   });
+  const guides = Object.entries(GUIDE_DATES).map(([slug, date]) => {
+    const href = `${slug}/`;
+    const page = read(join(dist, href, 'index.html'));
+    return { slug, date, href, title: indexTitle(page), summary: metaDescription(page) };
+  });
   // EXP 010 is listed from the repository and has no update and no note: its record's own authoredOn day dates it.
   // Without one the experiment has no date, and buildIndex stops the build.
   const fallbackDay = entry => {
@@ -373,5 +388,5 @@ export function loadIndex({ root = '.', dist = join(root, 'dist') } = {}) {
     if (!pages.has(`${page}index.html`)) throw new Error(`Site index: ${href} is linked as a record, but its record page ${page} was not rendered`);
     recordPages.set(href, page);
   }
-  return buildIndex({ ledger, updates, notes, labs, tools, topics: json(join(root, TOPICS_PATH)), outcomes: json(join(root, OUTCOMES_PATH)), titles: json(join(root, TITLES_PATH)), pages, fallbackDay, recordPages });
+  return buildIndex({ ledger, updates, notes, labs, tools, guides, topics: json(join(root, TOPICS_PATH)), outcomes: json(join(root, OUTCOMES_PATH)), titles: json(join(root, TITLES_PATH)), pages, fallbackDay, recordPages });
 }

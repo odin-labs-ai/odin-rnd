@@ -33,6 +33,13 @@
    "description": "When the database server a company writes to fails, which keeps the company's writes better: MongoDB or PostgreSQL? Measured on one host; strict-ack and overlap limits remain."
   },
   {
+   "page": "labs/freefall/index.html",
+   "image": "assets/og/labs/freefall.png",
+   "sha256": "9f8d7b1f95526940a9034038798a9ab3c18004095d8022f63667f6a04f520d8a",
+   "title": "Lab 15: Freefall's speed tables, mapped for a like-for-like re-run — Odin Labs R&D",
+   "description": "Five speed tables with a candidate commit, nine without, re-runs pending; the planner table recounted."
+  },
+  {
    "page": "labs/index.html",
    "image": "assets/og/labs/index.png",
    "sha256": "6ad973616b2ba667cb77c53b5f76bda61292c97041553ae7b4b6eafe15a83e6e",

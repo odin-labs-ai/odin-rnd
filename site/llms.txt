@@ -12,6 +12,7 @@
 
 ## Tool quickstarts
 
+- [Agent trace replay](https://research.odin-labs.ai/projects/agent-trace-replay/#first-step): A browser-only reader for Claude Code and Codex session files. Inspect messages, tool calls and explicitly flagged failures without uploading the trace.
 - [Agent Checks MCP server](https://research.odin-labs.ai/projects/agent-checks-mcp/#first-step): An MCP server that lets a coding agent test its own running app without seeing the expected answers. Catch a search or memory bug that the visible tests miss, before the agent says it is done.
 - [Verify before done](https://research.odin-labs.ai/projects/verify-before-done-search/#first-step): A Claude Code skill that has an agent test search on a same-version store, scratch data only, before saying done. Catch a missing filter, a new note search cannot find yet, or a deleted item that comes back.
 - [Recommendation tracker](https://research.odin-labs.ai/projects/recommendation-tracker/#first-step): A command-line tool that counts which products models suggest, and which they name when asked to set up a project. Compare a model’s advice with what its setup reply names, release by release.
