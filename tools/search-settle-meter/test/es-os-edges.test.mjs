@@ -82,6 +82,15 @@ for (const [target, make, key] of [['elasticsearch', elasticsearchAdapter, 'ES_U
     }
   });
 
+  test(`${target}: the default clock of that check is monotonic: a wall clock that stands still does not hide the gap`, async (t) => {
+    let p = 0;
+    t.mock.method(performance, 'now', () => p);
+    t.mock.method(Date, 'now', () => 0);
+    const r = await run(mk(fake({ routes: (c) => { if (c.path.endsWith('/_search')) p += 15000; } }), 'settle_meter_mono'), { n: 1, giveUpMs: 60000 });
+    assert.deepEqual([r.verdict, r.latenciesMs], ['ERROR', []]);
+    assert.match(r.reason, /15000 ms from sending the previous search .* this search answering/);
+  });
+
   test(`${target}: a root answer without a numeric version number and a Lucene version is refused before the create`, async () => {
     const os = target === 'opensearch' ? { distribution: 'opensearch' } : {};
     for (const v of [{ number: 'main', lucene_version: '9.12.0' }, { number: '9.0.0' }, { number: '9', lucene_version: '9.12.0' }]) {
@@ -95,6 +104,7 @@ for (const [target, make, key] of [['elasticsearch', elasticsearchAdapter, 'ES_U
     const r = await run(mk(fake({ ownSettings: { 'index.refresh_interval': '5s' } }), 'settle_meter_tpl'), { n: 1 });
     assert.equal(r.details.refreshInterval, '5s (set on the index, not by this tool: an index template or another client)');
     assert.equal(r.details.searchIdleAfter, '30s (default)');
+    assert.equal('replicas' in r.details, false, 'a replica count this tool did not read back');
     assert.match(renderText(r), /index refresh \(effective settings, read back from the index\): refresh_interval 5s \(set on the index, not by this tool/);
   });
 

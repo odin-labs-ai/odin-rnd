@@ -16,13 +16,15 @@
 // at or above that limit, or an idle setting that is not a duration; and a probe stops the run when the time from
 // sending the previous search (or the create) reaches the limit, checked before this search is sent and again when
 // its answer arrives (the latest it can have reached the shard). The margin assumes the server's clock and queueing
-// err by less than half the window. Either refusal stops the run (ERROR, exit 1) without counting that search.
+// err by less than half the window. Either refusal stops the run (ERROR, exit 1) without counting that search. The
+// gap is timed on a monotonic clock (performance.now), so a wall-clock step cannot shorten it.
 //
 // probe() runs the engine's kNN search restricted to the probe id by a term filter (never a GET by id, which reads
 // the document from the translog/primary and would not measure the search path). A hit means the document was in a
 // refreshed segment the search could see.
 //
-// Scratch: a NEW, uniquely named index with one primary shard and no replica. The create is exclusive (the server
+// Scratch: a NEW, uniquely named index, created with one primary shard and number_of_replicas 0 (a template's
+// auto_expand_replicas can add some, so the report gives no replica count). The create is exclusive (the server
 // answers resource_already_exists_exception when the name is taken), so the report names an index only once THIS
 // run's create succeeded. A create that ended without a confirmed result (a lost reply, a timeout, a 5xx) names the
 // index as not confirmed, for inspection only. Unlike the atlas and pgvector adapters, teardown REMOVES the scratch
@@ -185,7 +187,7 @@ export function durationMs(v) {
 export function esFamilyAdapter(target, {
   uri, dims, index = `settle_meter_${Date.now().toString(36)}_${Math.floor(Math.random() * 36 ** 4).toString(36)}`,
   fetchImpl = globalThis.fetch, setupStepTimeoutMs = 30_000, writeTimeoutMs = 30_000,
-  searchTimeoutMs = requestTimeoutFor(120_000), teardownTimeoutMs = 8_000, now = Date.now,
+  searchTimeoutMs = requestTimeoutFor(120_000), teardownTimeoutMs = 8_000, now = () => performance.now(),
 } = {}) {
   const f = FLAVORS[target];
   if (!f) throw new Error('unknown target (known: elasticsearch, opensearch)');
@@ -289,7 +291,6 @@ export function esFamilyAdapter(target, {
           serverVersion: plain(version.number) ?? NOT_PLAIN,
           scratchIndex: index,
           shards: 1,
-          replicas: 0,
           vectorIndex: f.vectorIndex,
           refreshInterval: setting(entry, 'index.refresh_interval'),
           searchIdleAfter: setting(entry, 'index.search.idle.after'),
