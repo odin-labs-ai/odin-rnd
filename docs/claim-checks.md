@@ -26,6 +26,8 @@ The kit is what makes a check cheap. A new check is a data folder, `experiments/
 4. **Make the counted run** with `workflow_dispatch` of the claim-check workflow on main. Then make one repeat. Commit the record (the repeat goes in `replicatedOn` or `differedOn`) and the page in a second pull request.
 5. **Make the page live** only after a human has read the tool's licence. The code checks that the lab owner has cleared the review and that the reading is marked `human` (or is an agent's verbatim browser read with the text's sha256), but it cannot verify that a read marked `human` was made by a human, so the lab owner clears the review only after that human read. The lab owner decides whether a refuted or inconclusive verdict about a named maker goes live before the maker has been told. Telling the maker is outward contact: the lab owner does it, never an agent.
 
+The stop rule (at most two restarts, then inconclusive) and the first-counted-run rule are operator rules. The workflow does not enforce either rule or track attempts for these purposes. A completed repeat can succeed while reporting a different hash; disagreement is recorded in `differedOn`.
+
 ## Amendments
 
 After the merge, the pre-registration, its pin and its corpus change only with an amendment record, committed in the same pull request as the change, in `experiments/<slug>/amendments/YYYY-MM-DD-<what>.md`:
@@ -39,11 +41,22 @@ Changes: proof.json, proof.json.sha256, corpus.json
 Why: <why the change is needed, in at least 40 characters>
 ```
 
-`node scripts/claim-check.mjs frozen` (`amendmentProblems` in `scripts/claim-check.mjs`) refuses the change unless every changed frozen file is named in the `Changes` line of a valid record. A valid record has a real date in its name, not after today and not before the day the check's pin was first committed on main; a `# ` title; each of the four lines exactly once; `Check` the check's slug; `Date` the date in its name; `Changes` frozen files only. A record that is not committed does not count, a file in the folder that is not a valid record is refused, and a merged amendment record is never changed or removed.
+`node scripts/claim-check.mjs frozen` (`amendmentProblems` in `scripts/claim-check.mjs`) refuses the change unless every changed frozen file is named in the `Changes` line of a valid record. A valid record has a real date in its name, not after today and not before the day the check's pin entered main's first-parent history; a `# ` title; each of the four lines exactly once; `Check` the check's slug; `Date` the date in its name; `Changes` frozen files only. A record that is not committed does not count, a file in the folder that is not a valid record is refused, and a merged amendment record is never changed or removed.
 
 ## Run it yourself
 
-From a clone, with Node 22 and Docker:
+For a historical record, first save its `commit.sha` and expected `recordHash` from the receipt or from the record at the later revision that committed it. Keep those values outside the checkout: the runner revision can predate the record itself. With a complete clone, Node 22 and Docker:
+
+```sh
+git show <record-revision>:experiments/<slug>/record.json
+# Save commit.sha as <runner-revision> and recordHash as the expected hash.
+git switch --detach <runner-revision>
+node scripts/claim-check-run.mjs --reproduce <slug> --out repeat.json
+```
+
+Compare the printed hash with the saved expected hash, even if this historical checkout contains no record. Keep the runner revision fixed: later runner changes change the hash even with identical tool outputs.
+
+For the fixture in the selected checkout:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -58,3 +71,5 @@ node scripts/claim-check.mjs check experiments/*/proof.json
 - **Checks that call a model.** Kit v1 refuses a spend envelope with model calls. Such a check needs its own spend ledger and a new kit version.
 - **Prospects' own tools.** This repository is public. A prospect's private tool, samples or keys never enter it. A closed-door check runs in a private repository that consumes this kit pinned by commit. Only a screened record, published with the prospect's consent, comes back here.
 - **Metrics other than one.** v1 has one metric, `parses-to-an-accepted-value`. A new metric is added in review, with its own tests.
+
+The zero model-call field records the declared envelope. Network isolation is execution evidence about connectivity; it does not measure local model inference.

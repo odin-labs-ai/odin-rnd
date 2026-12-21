@@ -95,8 +95,8 @@ test('a money figure on a lab page or in a lab record is refused', () => {
     for (const figure of ['€ 4 a month', '$12', 'USD 30', '15 euros', '&#36;12', '&#x24;12', '&dollar;12', '&euro;4', '%2412', '&#36;&#49;2', '$&#49;2', '&dollar;&#49;2']) {
       refuses(dir, BAR, page, s => s.replace('</main>', () => `<p>${figure}</p>\n</main>`), 'no-money-figure-on-a-lab-page');
     }
-    for (const price of ['$0.30', '\\u00240.30', '\\u20ac4', '\\u0024\\u0030.30', '$\\u0030.30']) {
-      refuses(dir, BAR, record, s => `${s}\n"price": "${price}"\n`, 'no-money-figure-in-a-lab-record');
+    for (const price of ['10€', '%e2%82%ac', '%E2%82%aC', '%c2%a3', '%C2%a5', '$0.30', '\\u00240.30', '\\u20ac4', '\\u0024\\u0030.30', '$\\u0030.30']) {
+      refuses(dir, BAR, record, s => { const changed = s.replace(/}\s*$/, `,"price": "${price}"}`); JSON.parse(changed); return changed; }, 'no-money-figure-in-a-lab-record');
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -110,18 +110,18 @@ test('a money figure on a claim-check page or in a claim-check record is refused
     mkdirSync(join(dir, 'site/claim-checks/planted'), { recursive: true });
     writeFileSync(join(dir, page), '<!doctype html>\n<main>\n<p>Verdict: held, 49 of 54 cases.</p>\n</main>\n');
     assert.equal(grade(dir, BAR).verdict, 'pass', 'a claim-check page and record without money pass');
-    for (const figure of ['€ 4 a check', '$12', 'USD 30', '15 euros', '&#36;12', '&euro;4', '%2412']) {
+    for (const figure of ['10€', '10 £', '%e2%82%ac', '%E2%82%aC', '%c2%a3', '%C2%a5', '€ 4 a check', '$12', 'USD 30', '15 euros', '&#36;12', '&euro;4', '%2412']) {
       refuses(dir, BAR, page, s => s.replace('</main>', () => `<p>${figure}</p>\n</main>`), 'no-money-figure-on-a-claim-check-page');
     }
-    for (const price of ['$0.30', '\\u00240.30', '\\u20ac4']) {
-      refuses(dir, BAR, record, s => `${s}\n"price": "${price}"\n`, 'no-money-figure-in-a-claim-check-record');
+    for (const price of ['10€', '%e2%82%ac', '%E2%82%aC', '%c2%a3', '%C2%a5', '$0.30', '\\u00240.30', '\\u20ac4']) {
+      refuses(dir, BAR, record, s => { const changed = s.replace(/}\s*$/, `,"price": "${price}"}`); JSON.parse(changed); return changed; }, 'no-money-figure-in-a-claim-check-record');
     }
     // A counted run's record is committed beside its pre-registration (docs/claim-checks.md), not under site/data.
     const committed = 'experiments/planted-check/record.json';
     mkdirSync(join(dir, 'experiments/planted-check'), { recursive: true });
     writeFileSync(join(dir, committed), '{\n  "format": "odin-claim-check-record",\n  "version": 1\n}\n');
     assert.equal(grade(dir, BAR).verdict, 'pass', 'a committed record without money passes');
-    for (const price of ['$0.30', '\\u00240.30', '\\u20ac4', 'USD 2']) {
+    for (const price of ['10€', '%e2%82%ac', '%E2%82%aC', '%c2%a3', '%C2%a5', '$0.30', '\\u00240.30', '\\u20ac4', 'USD 2']) {
       refuses(dir, BAR, committed, s => s.replace('"version": 1', () => `"version": 1,\n  "note": "${price}"`), 'no-money-figure-in-a-committed-claim-check-record');
     }
   } finally {

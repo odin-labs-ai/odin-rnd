@@ -82,8 +82,8 @@
    "textSha256": "df651eb7694f02938e844c4899e7f3fb99b25548dab8e507680ba055acf30805",
    "textFile": { "in": "repository", "path": "experiments/laya-vs-jev/README.md" },
    "licence": "Apache-2.0, as this repository's EXP 004 readme records it",
-   "benchmarking": "allowed",
-   "nameUse": "plain-text",
+   "benchmarking": "unknown",
+   "nameUse": "unclear",
    "logoUse": "not-used",
    "founderReview": {
     "required": true,
@@ -93,7 +93,7 @@
    "reading": "second-hand, from this repository's EXP 004 readme, not from the model card or its licence file",
    "selection": {
     "chosen": false,
-    "rule1Terms": "pass, second-hand",
+    "rule1Terms": "pending: licence text has not been read",
     "rule2HostedNoSecret": "weak: each run downloads about 0.8 GB of pinned weights",
     "rule3Refutable": "pass: EXP 004 has already measured it",
     "rule4NotMongoDB": "pass",

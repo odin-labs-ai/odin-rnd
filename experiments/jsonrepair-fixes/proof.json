@@ -57,7 +57,7 @@
   "spendEnvelope": {
     "modelCalls": 0,
     "paidServices": "none",
-    "text": "No model call and no paid service: two GitHub-hosted ubuntu-latest jobs (the counted run and one repeat), with the cases run offline in the pinned image."
+    "text": "No model call and no paid service: four GitHub-hosted ubuntu-latest jobs before retries (a pins job and a run job for each of the counted dispatch and one repeat), with the cases run offline in the pinned image."
   },
   "runner": {
     "machineClass": "ubuntu-latest",

@@ -47,6 +47,15 @@ on:
       - 'site/data/claim-checks/**'
       - 'site/claim-checks/**'
       - '.github/workflows/claim-check.yml'
+      - '.ai/blueprints/rnd-labs-bar.engineering-blueprint.json'
+      - 'scripts/json-schema-lite.mjs'
+      - 'scripts/lab-dispatch-publish.mjs'
+      - 'scripts/lab-kit.mjs'
+      - 'scripts/lab-record.mjs'
+      - 'scripts/lab-screen-terms.json'
+      - 'scripts/schemas/odin-lab-record.schema.json'
+      - 'scripts/provider-terms.mjs'
+      - 'scripts/leak-gate.mjs'
   workflow_dispatch:
     inputs:
       check:

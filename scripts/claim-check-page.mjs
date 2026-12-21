@@ -34,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { box, decode, escape, pageLeaks, recordHashes, shownText } from './lab-kit.mjs';
 import {
   MONEY_ON_A_PAGE, REPO_ROOT, TERMS_FILE, fetchRuns, fetchTool, licenceTextProblems, loadCorpus, loadProof, preregProblems,
-  provenanceProblems, recordProblems, sha256, textFileProblems,
+  numberSpellingProblems, provenanceProblems, recordProblems, sha256, textFileProblems,
 } from './claim-check.mjs';
 import { scanText } from './leak-gate.mjs';
 import { refusal, validateTerms } from './provider-terms.mjs';
@@ -70,8 +70,8 @@ export function termsProblems(proof, termsPath = TERMS_FILE, { toolDir = null } 
 }
 
 /** The commands a reader runs, from a clone: exactly what the claim-check workflow runs. */
-export const rerunLines = slug => [`git clone ${REPO} && cd odin-rnd`, 'pnpm install --frozen-lockfile', `node scripts/claim-check-run.mjs --reproduce ${slug}`];
-export const rerunBlock = slug => `<pre class="claim-check-rerun"><code>${rerunLines(slug).map(escape).join('\n')}</code></pre>`;
+export const rerunLines = (slug, record) => [`git clone ${REPO} && cd odin-rnd`, `git switch --detach ${record.commit.sha}`, `# Expected recordHash: ${record.recordHash}`, 'pnpm install --frozen-lockfile', `node scripts/claim-check-run.mjs --reproduce ${slug}`];
+export const rerunBlock = (slug, record) => `<pre class="claim-check-rerun"><code>${rerunLines(slug, record).map(escape).join('\n')}</code></pre>`;
 
 const short = h => `<code>${escape(h.slice(0, 16))}</code>`;
 const full = h => `<code class="claim-check-hash">${escape(h)}</code>`;
@@ -133,7 +133,7 @@ export function renderPage({ proof, proofSha256, corpus, record }) {
           <dt>Cases fixed</dt><dd>${r.fixed} of ${r.cases}</dd>
           <dt>Runs</dt><dd>Runs: ${runs}</dd>
           <dt>Wall time</dt><dd>Wall time ${record.wallSeconds} s for all cases</dd>
-          <dt>Model calls</dt><dd>${r.modelCalls} model calls</dd>
+          <dt>Declared model calls</dt><dd>${r.modelCalls} model calls in the envelope; local inference is not measured</dd>
           <dt>Ran</dt><dd><time datetime="${escape(record.ranAt)}">${escape(record.ranAt)}</time>, on ${escape(record.machineClass)}, network ${escape(record.network)}${record.image ? `, in ${escape(record.image.split('@')[0])} pinned by digest ${short(record.image.split(':').at(-1))}` : ', directly on the machine (not in the pinned image)'}, at commit ${short(record.commit.sha)}</dd>
         </dl>
         <table class="claim-check-classes"><thead><tr><th scope="col">What the claim lists</th><th scope="col">Fixed</th></tr></thead><tbody>${rows}</tbody></table>
@@ -162,7 +162,7 @@ export function renderPage({ proof, proofSha256, corpus, record }) {
     <section class="company-section company-width" id="again" aria-labelledby="again-title">
       <div class="company-section-heading"><h2 id="again-title">Run it again.</h2><p>Node 22 and Docker. The cases run in the pinned image with no network.</p></div>
       <div class="company-prose">
-        ${rerunBlock(proof.slug)}
+        ${rerunBlock(proof.slug, record)}
         <p>It prints the recordHash: ${full(record.recordHash)}. That is the sha256 of the canonical JSON (keys sorted, no white space) of what ran and what it found: the format, version, check, fixture flag, command, the four inputs by sha256 and the result, case by case. Where and when it ran are left out of the hash, so a run that computes the same thing on another machine should give the same hash: a prediction, which the repeat run checks.</p>
         ${repeated}
       </div>
@@ -178,7 +178,7 @@ export function pageProblems(html, { proofPath, record }) {
   const { proof, bytes } = loadProof(proofPath);
   const known = [...recordHashes({ record, proof, proofSha256: sha256(bytes) }), ...[proof.runner.image, record.image].filter(Boolean).map(i => i.split(':').at(-1))];
   const problems = [];
-  const block = rerunBlock(proof.slug);
+  const block = rerunBlock(proof.slug, record);
   const parts = html.split(block);
   if (parts.length !== 2) problems.push('the run-again block is not on the page exactly once');
   const masked = parts.join('<pre class="claim-check-rerun"><code>the run-again block</code></pre>');
@@ -234,8 +234,13 @@ if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
   if (!proofPath || !recordPath || !out) { console.error('usage: node scripts/claim-check-page.mjs --proof <proof.json> --record <record.json> --out <index.html>'); process.exit(2); }
   const work = mkdtempSync(join(tmpdir(), 'claim-check-page-'));
   try {
-    const record = JSON.parse(readFileSync(recordPath, 'utf8'));
+    const raw = readFileSync(recordPath, 'utf8');
+    const spelling = numberSpellingProblems(raw, recordPath);
+    if (spelling.length) throw new Error(spelling.join('; '));
+    const record = JSON.parse(raw);
     const { proof } = loadProof(proofPath);
+    const local = recordProblems(record, { proofPath, counted: true });
+    if (local.length) throw new Error(`claim-check page: local inputs refused: ${local.join('; ')}`);
     let runs = null, toolDir = null;
     if (!proof.fixture) {
       const got = await fetchRuns(record);

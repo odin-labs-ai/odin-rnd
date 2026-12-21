@@ -1,7 +1,7 @@
 // The claim-check runner (docs/claim-checks.md). One run of one pre-registered check: the pre-registration is checked
 // and its pin verified, the tool folder must be exactly the pinned package and the quoted claim must be in its source
 // file, then every corpus case runs once, in corpus order, and the result is counted against the pre-registered rule.
-// No model is called and nothing is fetched while the cases run: in CI and in --reproduce the cases run inside the
+// Zero model calls are declared, not instrumented. Nothing is fetched while the cases run: in CI and in --reproduce the cases run inside the
 // pinned image with `docker run --network none`.
 //
 //   node scripts/claim-check-run.mjs --proof <proof.json> --tool <dir> --out <record.json>
@@ -18,7 +18,7 @@
 //     quoted claim in its source file; and, when the check's licence reading says it read a file of the package, that
 //     the file's sha256 there is the reading's textSha256
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -40,6 +40,11 @@ export function toolProblems(proof, toolDir) {
   let tree = null;
   try { tree = treeSha256(toolDir); } catch (e) { problems.push(e.message); }
   if (tree !== null && tree !== proof.tool.sha256) problems.push(`${toolDir} is not the pinned tool (sha256 ${tree}, pinned ${proof.tool.sha256})`);
+  try {
+    const entry = join(toolDir, proof.tool.entry);
+    const rel = relative(realpathSync(toolDir), realpathSync(entry));
+    if (!lstatSync(entry).isFile() || lstatSync(entry).isSymbolicLink() || rel.startsWith('..')) problems.push('the entry must be a regular file inside the package');
+  } catch { problems.push('the entry file is missing from the package'); }
   let pkg, read = false;
   try { pkg = JSON.parse(readFileSync(join(toolDir, 'package.json'), 'utf8')); read = true; } catch (e) { problems.push(`the tool's package.json cannot be read (${e.code ?? e.message})`); }
   // Whatever the file parsed to, the tool is accepted only as an object whose name and version are the pinned ones:
@@ -84,7 +89,7 @@ export async function runCheck({ proofPath, toolDir, root = REPO_ROOT }) {
     return { class: k.id, fixed: mine.filter(c => outcomes.find(o => o.id === c.id).fixed).length, cases: mine.length };
   });
   const counts = { fixed: outcomes.filter(o => o.fixed).length, cases: outcomes.length, classes };
-  const result = { verdict: decide(proof.thresholds, counts), ...counts, outcomes, outcomesSha256: sha256(canonical(outcomes)), modelCalls: 0 };
+  const result = { verdict: decide(proof.thresholds, counts), ...counts, outcomes, outcomesSha256: sha256(canonical(outcomes)), modelCalls: proof.spendEnvelope.modelCalls };
   const inputs = [
     { role: 'corpus', sha256: proof.corpus.sha256 },
     { role: 'preregistration', sha256: sha256(bytes) },
@@ -177,6 +182,8 @@ if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
       const slug = flag('verify-tool');
       if (!/^[a-z0-9][a-z0-9-]{2,40}$/.test(slug)) throw new Error('claim-check: not a check slug');
       const { proof } = loadProof(join(REPO_ROOT, proofPathOf(slug)));
+      const pre = preregProblems(proof, { file: join(REPO_ROOT, proofPathOf(slug)) });
+      if (pre.length) throw new Error(`claim-check: the pre-registration is refused: ${pre.join('; ')}`);
       if (proof.fixture) throw new Error('claim-check: the fixture has no package to fetch');
       const dir = mkdtempSync(join(tmpdir(), 'claim-check-verify-'));
       try {
@@ -198,7 +205,7 @@ if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
       if (existsSync(committed)) {
         const want = JSON.parse(readFileSync(committed, 'utf8')).recordHash;
         console.log(want === record.recordHash ? 'SAME as the committed record' : `DIFFERENT from the committed record (${want})`);
-        if (want !== record.recordHash) process.exitCode = 1;
+        // A differing repeat is still a completed measurement (exit 0): it is disclosed in differedOn, not refused here.
       }
     } else {
       const proofPath = flag('proof'), toolDir = flag('tool'), out = flag('out');

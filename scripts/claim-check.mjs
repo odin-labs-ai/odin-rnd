@@ -45,12 +45,13 @@
 //   node scripts/claim-check.mjs tree <dir>               print the tool pin of an unpacked package
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validate } from './json-schema-lite.mjs';
 import { canonical, numberSpellingProblems } from './lab-record.mjs';
+export { numberSpellingProblems };
 import { realInstant, sidecarPinProblems } from './lab-kit.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -172,7 +173,7 @@ export function preregProblems(proof, { file = 'proof.json', root = REPO_ROOT, c
   } else if (!fixture) {
     let tools;
     try { tools = JSON.parse(readFileSync(join(root, TERMS_FILE), 'utf8')).tools ?? {}; } catch (e) { tools = null; problems.push(`${where}#/tool/termsRef: ${TERMS_FILE} cannot be read (${e.code ?? e.message})`); }
-    if (tools && !Object.hasOwn(tools, proof.tool.termsRef)) problems.push(`${where}#/tool/termsRef: ${TERMS_FILE} has no reading named ${proof.tool.termsRef}`);
+    if (!tools || typeof tools !== 'object' || Array.isArray(tools) || !Object.hasOwn(tools, proof.tool.termsRef)) problems.push(`${where}#/tool/termsRef: ${TERMS_FILE} has no reading named ${proof.tool.termsRef}`);
   }
 
   const t = proof.thresholds, n = proof.corpus.cases;
@@ -194,6 +195,7 @@ export function preregProblems(proof, { file = 'proof.json', root = REPO_ROOT, c
   if (new Set(caseIds).size !== caseIds.length) problems.push(`${proof.corpus.file}#/cases: case ids must be unique`);
   for (const c of corpus.cases) if (!ids.includes(c.class)) problems.push(`${proof.corpus.file}#/cases/${c.id}: class ${c.class} is not one of the corpus classes`);
   for (const id of ids) if (!corpus.cases.some(c => c.class === id)) problems.push(`${proof.corpus.file}#/classes/${id}: no case`);
+  for (const id of ids) if (corpus.cases.filter(c => c.class === id).length < t.classHeldAtLeast) problems.push(`${where}#/thresholds: class ${id} has fewer cases than classHeldAtLeast`);
   for (const c of corpus.classes) if (!proof.claim.source.quote.includes(c.claimLine)) problems.push(`${proof.corpus.file}#/classes/${c.id}: its claim line is not in the quoted claim`);
   return problems;
 }
@@ -293,6 +295,11 @@ export function recordProblems(record, { proofPath, root = REPO_ROOT, counted = 
   const { proof, bytes } = loadProof(proofPath);
   const prereg = preregProblems(proof, { file: proofPath, root });
   if (prereg.length) return [...problems, ...prereg.map(p => `${where}: the pre-registration is refused: ${p}`)];
+  if (resolve(proofPath) !== resolve(root, proofPathOf(proof.slug))) at('/check', 'the registration is not at its canonical slug location');
+  for (const path of [proofPathOf(proof.slug), `${proofPathOf(proof.slug)}.sha256`, proof.corpus.file]) {
+    const frozen = git(root, ['show', `${record.commit.sha}:${path}`]);
+    if (frozen.status !== 0 || !frozen.stdout.equals(readFileSync(join(root, path)))) at('/commit', `frozen input ${path} differs from or is absent at the dispatched revision`);
+  }
   const input = role => record.inputs.find(i => i.role === role)?.sha256;
   if (record.check !== proof.slug) at('/check', `not the pre-registered check ${proof.slug}`);
   if (record.fixture !== proof.fixture) at('/fixture', 'not what the pre-registration says');
@@ -488,6 +495,12 @@ export function pageDirProblems(root = REPO_ROOT) {
     if (!e.isDirectory() || e.isSymbolicLink()) { problems.push(`${at}: kit v1 publishes only ${PAGES_DIR}/<slug>/index.html`); continue; }
     if (!/^[a-z0-9][a-z0-9-]{2,40}$/.test(e.name) || e.name === FIXTURE_SLUG || !existsSync(join(root, 'experiments', e.name, 'proof.json'))) { problems.push(`${at}: not the slug of a check under experiments/`); continue; }
     if (!existsSync(join(root, 'experiments', e.name, 'record.json'))) problems.push(`${at}: a receipt page without a committed record (experiments/${e.name}/record.json)`);
+    try {
+      if (loadProof(join(root, 'experiments', e.name, 'proof.json')).proof.slug !== e.name) problems.push(`${at}: registration slug does not match its directory`);
+      const receipt = join(dir, e.name, 'index.html');
+      if (!lstatSync(receipt).isFile() || lstatSync(receipt).isSymbolicLink()) problems.push(`${at}: receipt must be a regular non-symlink file`);
+      else readFileSync(receipt);
+    } catch { problems.push(`${at}: unreadable registration or receipt`); }
     const files = readdirSync(join(dir, e.name));
     if (files.join('\n') !== 'index.html') problems.push(`${at}: holds ${JSON.stringify(files)}; a receipt folder holds index.html and nothing else`);
   }
@@ -538,9 +551,11 @@ export function amendmentProblems(text, { name, slug, freezeDay = null, now = ne
   return { problems, changes: problems.length ? [] : changes };
 }
 
-/** The UTC day the pin of the check in `dir` was first committed in the history of `ref` (the freeze), or null. */
+/** The UTC day the pin entered the first-parent history of `ref` (the merge freeze), or null. */
 export function freezeDayOf(dir, ref, root = REPO_ROOT) {
-  const log = git(root, ['log', '--diff-filter=A', '--format=%ct', ref, '--', `${dir}/proof.json.sha256`]);
+  const shallow = git(root, ['rev-parse', '--is-shallow-repository']);
+  if (shallow.status !== 0 || shallow.stdout.toString().trim() !== 'false') return null;
+  const log = git(root, ['log', '--first-parent', '--diff-merges=first-parent', '--no-patch', '--diff-filter=A', '--format=%ct', ref, '--', `${dir}/proof.json.sha256`]);
   if (log.status !== 0) return null;
   const first = log.stdout.toString().trim().split('\n').filter(Boolean).at(-1);
   return first ? utcDay(new Date(Number(first) * 1000)) : null;
@@ -548,9 +563,9 @@ export function freezeDayOf(dir, ref, root = REPO_ROOT) {
 
 /**
  * Every check merged at `baseRef` (its proof.json.sha256 is there) whose pre-registration, pin or corpus differs in
- * this checkout without a committed, valid amendment record that names the changed file (amendmentProblems): added
+ * HEAD without a committed, valid amendment record that names the changed file (amendmentProblems): added
  * under experiments/<slug>/amendments/ between `baseRef` and HEAD, dated no earlier than the day the check's pin was
- * first committed on `baseRef`, and no later than `now`. Every file added to a merged check's amendments folder must be
+ * introduced on the first-parent history of `baseRef`, and no later than `now`. Every file added to a merged check's amendments folder must be
  * a valid amendment record, and a merged amendment record is never changed or removed. The merge is the freeze.
  */
 export function frozenProblems(baseRef, { root = REPO_ROOT, now = new Date() } = {}) {
@@ -560,12 +575,13 @@ export function frozenProblems(baseRef, { root = REPO_ROOT, now = new Date() } =
   const problems = [];
   for (const pin of lines(ls).filter(p => /^experiments\/[^/]+\/proof\.json\.sha256$/.test(p))) {
     const dir = dirname(pin), slug = basename(dir), folder = `${dir}/amendments`;
-    const touched = git(root, ['diff', '--name-only', '--diff-filter=MDRT', baseRef, '--', folder]);
+    const touched = git(root, ['diff', '--name-only', '--diff-filter=MDRT', baseRef, 'HEAD', '--', folder]);
     if (touched.status !== 0) { problems.push(`${dir}: cannot be compared with ${baseRef} (${touched.stderr.toString().trim()})`); continue; }
     for (const p of lines(touched)) problems.push(`${p}: a merged amendment record is never changed or removed`);
     const added = git(root, ['diff', '--name-only', '--diff-filter=A', baseRef, 'HEAD', '--', folder]);
     if (added.status !== 0) { problems.push(`${dir}: cannot be compared with ${baseRef} (${added.stderr.toString().trim()})`); continue; }
     const freezeDay = freezeDayOf(dir, baseRef, root);
+    if (!freezeDay) { problems.push(`${dir}: freeze history cannot be established`); continue; }
     const covered = new Set();
     for (const p of lines(added)) {
       if (dirname(p) !== folder) { problems.push(`${p}: an amendment record sits directly in ${folder}/`); continue; }
@@ -574,7 +590,7 @@ export function frozenProblems(baseRef, { root = REPO_ROOT, now = new Date() } =
       problems.push(...wrong.map(w => `${folder}/${w}`));
       for (const c of changes) covered.add(c);
     }
-    const diff = git(root, ['diff', '--name-only', baseRef, '--', ...FROZEN_FILES.map(f => `${dir}/${f}`)]);
+    const diff = git(root, ['diff', '--name-only', baseRef, 'HEAD', '--', ...FROZEN_FILES.map(f => `${dir}/${f}`)]);
     if (diff.status !== 0) { problems.push(`${dir}: cannot be compared with ${baseRef} (${diff.stderr.toString().trim()})`); continue; }
     const changed = lines(diff).map(p => basename(p));
     const uncovered = changed.filter(f => !covered.has(f));
@@ -585,8 +601,8 @@ export function frozenProblems(baseRef, { root = REPO_ROOT, now = new Date() } =
 
 /**
  * Why `pin` may not write the pin of `file` (null when it may): an existing pin is replaced only by a valid amendment
- * record (amendmentProblems) beside it, whose Changes names the pin. Its earliest date is the day the pin was first
- * committed, when the pin is in git history.
+ * record (amendmentProblems) beside it, whose Changes names the pin and which is new relative to the merge base with
+ * main. A tracked pin needs complete first-parent freeze history; only an established untracked pin has no freeze day.
  */
 export function pinRefusal(file, amendment, { now = new Date() } = {}) {
   if (!existsSync(`${file}.sha256`)) return null;
@@ -594,9 +610,23 @@ export function pinRefusal(file, amendment, { now = new Date() } = {}) {
   if (resolve(dirname(amendment)) !== resolve(dirname(file), 'amendments') || !AMENDMENT.test(basename(amendment)) || !existsSync(amendment)) {
     return `--amendment must name an existing dated amendment record in ${join(dirname(file), 'amendments')}/ (YYYY-MM-DD-<what>.md)`;
   }
-  const log = spawnSync('git', ['-C', dirname(resolve(file)), 'log', '--diff-filter=A', '--format=%ct', '--', `${basename(file)}.sha256`]);
-  const first = log.status === 0 ? log.stdout.toString().trim().split('\n').filter(Boolean).at(-1) : null;
-  const { problems, changes } = amendmentProblems(readFileSync(amendment, 'utf8'), { name: basename(amendment), slug: basename(dirname(resolve(file))), freezeDay: first ? utcDay(new Date(Number(first) * 1000)) : null, now });
+  const rootResult = git(dirname(resolve(file)), ['rev-parse', '--show-toplevel']);
+  if (rootResult.status !== 0) return 'freeze history cannot be established; use a repository with complete history';
+  const root = rootResult.stdout.toString().trim();
+  const path = relative(root, realpathSync(file)).split(sep).join('/');
+  const tracked = git(root, ['ls-files', '--error-unmatch', `${path}.sha256`]);
+  if (![0, 1].includes(tracked.status)) return 'pin tracking history cannot be established';
+  let freezeDay = null;
+  if (tracked.status === 0) {
+    const base = git(root, ['merge-base', 'HEAD', 'main']);
+    if (base.status !== 0) return 'freeze baseline cannot be established';
+    const baseline = base.stdout.toString().trim();
+    freezeDay = freezeDayOf(dirname(path), baseline, root);
+    if (!freezeDay) return 'freeze history cannot be established';
+    const prior = git(root, ['ls-tree', '--name-only', baseline, '--', relative(root, realpathSync(amendment))]);
+    if (prior.status !== 0 || prior.stdout.length) return 'the amendment must be fresh relative to the frozen baseline';
+  }
+  const { problems, changes } = amendmentProblems(readFileSync(amendment, 'utf8'), { name: basename(amendment), slug: basename(dirname(resolve(file))), freezeDay, now });
   if (problems.length) return `--amendment is not a valid amendment record:\n  ${problems.join('\n  ')}`;
   if (!changes.includes(`${basename(file)}.sha256`)) return `--amendment does not name ${basename(file)}.sha256 in its Changes line, so it does not amend the pin`;
   return null;
@@ -616,15 +646,23 @@ export async function recordCommand(files, { root = REPO_ROOT, fetch: get = glob
   const problems = [];
   for (const file of files) {
     try {
-      const record = JSON.parse(readFileSync(file, 'utf8'));
+      const raw = readFileSync(file, 'utf8');
+      const spelling = numberSpellingProblems(raw, file);
+      if (spelling.length) { problems.push(...spelling); continue; }
+      const record = JSON.parse(raw);
       const proofPath = join(dirname(file), 'proof.json');
       const own = recordProblems(record, { proofPath, root, counted: true, now, where: file });
       if (own.length) { problems.push(...own); continue; }
       const { proof } = loadProof(proofPath);
+      if (resolve(file) !== resolve(root, 'experiments', proof.slug, 'record.json')) { problems.push(`${file}: record is not at its canonical slug location`); continue; }
       const { runs, problems: unread } = await fetchRuns(record, { fetch: get });
       problems.push(...unread.map(p => `${file}: ${p}`), ...provenanceProblems(record, runs).map(p => `${file}: ${p}`));
       const page = join(root, pagePathOf(proof.slug));
-      if (!existsSync(page)) continue;
+      if (!existsSync(dirname(page))) continue;
+      try {
+        if (!lstatSync(page).isFile() || lstatSync(page).isSymbolicLink()) throw new Error('receipt must be a regular non-symlink file');
+        readFileSync(page);
+      } catch (e) { problems.push(`${page}: unreadable receipt (${e.message})`); continue; }
       const work = mkdtempSync(join(tmpdir(), 'claim-check-page-tool-'));
       try {
         let toolDir = null;
@@ -660,7 +698,7 @@ if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
   } else if (mode === 'record' && args.length) {
     const problems = await recordCommand(args);
     if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
-    console.log(`${args.length} record(s): honest counted runs of their pre-registrations, made by claim-check dispatches on main; every committed receipt page is the page its record builds`);
+    console.log(`${args.length} record(s): records consistent with their pre-registrations, with qualifying successful dispatches on main; every committed receipt page is the page its record builds`);
   } else if (mode === 'tree' && args.length === 1 && existsSync(args[0]) && lstatSync(args[0]).isDirectory()) {
     console.log(treeSha256(args[0]));
   } else {

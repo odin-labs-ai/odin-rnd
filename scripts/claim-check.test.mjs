@@ -1,11 +1,11 @@
 // The claim-check kit (docs/claim-checks.md): the pre-registration, the runner's record and its hash, the verdict rule,
 // the tool pin and the receipt page. Every test runs offline and calls no model; the fixture tool and corpus under
 // scripts/fixtures/claim-check/ stand in for a real tool, so no test ever runs a checked tool on its frozen corpus.
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { canonical } from './lab-record.mjs';
@@ -14,9 +14,11 @@ import * as runner from './claim-check-run.mjs';
 import * as page from './claim-check-page.mjs';
 
 // Namespace imports, so a test of a part one revision lacks fails on its own instead of failing the whole file.
-const { COMMAND, RECORD_FORMAT, ROLES, RUNNER_FILES, decide, loadCorpus, loadProof, preregProblems, recordHash, recordProblems, runnerSha256, treeSha256 } = kit;
+const { COMMAND, RECORD_FORMAT, ROLES, RUNNER_FILES, decide, loadCorpus, loadProof, preregProblems, recordHash, runnerSha256, treeSha256 } = kit;
+const recordProblems = (record, options) => kit.recordProblems(record, { ...options, root: options.root ?? snapshot.dir, proofPath: options.root ? options.proofPath : join(snapshot.dir, options.proofPath) });
 const { runCheck, writeRecord } = runner;
-const { buildPage, pageProblems, termsProblems } = page;
+const { pageProblems, termsProblems } = page;
+const buildPage = options => page.buildPage({ ...options, root: options.root ?? snapshot.dir, proofPath: options.root ? options.proofPath : join(snapshot.dir, options.proofPath) });
 const REPOSITORY = 'odin-labs-ai/odin-rnd', WORKFLOW = '.github/workflows/claim-check.yml';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -27,7 +29,7 @@ const REAL = 'experiments/jsonrepair-fixes/proof.json';
 const TERMS = 'site/data/claim-checks/tool-terms.json';
 const copy = value => JSON.parse(JSON.stringify(value));
 // A record names the commit it ran at, and the runner input must be the runner files at that commit: this checkout.
-const HEAD = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+
 
 async function fixtureRun(extra = {}) {
   const { proof } = loadProof(FIXTURE_PROOF);
@@ -78,9 +80,12 @@ const runUrl = (id, attempt) => `https://api.github.com/repos/${REPOSITORY}/acti
 const amendmentText = ({ slug, day, changes = 'proof.json, proof.json.sha256, corpus.json', why = 'Case tr2 accepted a value its issue does not ask for; the corpus now accepts only the repaired value.' }) =>
   `# Amendment: a corpus correction\n\nCheck: ${slug}\nDate: ${day}\nChanges: ${changes}\nWhy: ${why}\n`;
 
+const gitEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' });
+
 /** git in a disposable repository, with no user or global configuration and no hooks. */
 const gitIn = dir => (...args) => {
-  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
+  if (args[0] === 'reset') assert.equal(gitIn(dir)('rev-parse', '--show-toplevel'), realpathSync(dir), 'reset stays in the disposable repository');
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, encoding: 'utf8', env: { ...gitEnv() } });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 };
@@ -99,6 +104,12 @@ function runnerRepo(prefix) {
   git('add', '-A'); git('commit', '-q', '-m', 'the runner');
   return { dir, git, head: git('rev-parse', 'HEAD') };
 }
+
+const snapshot = runnerRepo('claim-check-snapshot-');
+for (const rel of ['experiments/jsonrepair-fixes', 'site/data/claim-checks']) cpSync(rel, join(snapshot.dir, rel), { recursive: true });
+snapshot.git('add', '-A'); snapshot.git('commit', '-q', '-m', 'test inputs');
+const HEAD = snapshot.git('rev-parse', 'HEAD');
+after(() => rmSync(snapshot.dir, { recursive: true, force: true }));
 
 test('the fixture pre-registration and the first real one hold the schema, their pins and their corpora', () => {
   for (const file of [FIXTURE_PROOF, REAL]) {
@@ -159,6 +170,7 @@ test('pin never overwrites an existing pin: before the merge it is deleted first
   try {
     cpSync(FIXTURE, dir, { recursive: true });
     const file = join(dir, 'proof.json'), pin = `${file}.sha256`;
+    gitIn(dir)('init', '-q');
     const before = readFileSync(pin, 'utf8');
     writeFileSync(file, `${readFileSync(file, 'utf8')} `);
     const pinIt = (...extra) => spawnSync(process.execPath, ['scripts/claim-check.mjs', 'pin', file, ...extra], { encoding: 'utf8' });
@@ -191,7 +203,8 @@ test('a merged check is frozen: a change to its pre-registration, pin or corpus 
   const dir = mkdtempSync(join(tmpdir(), 'claim-check-frozen-'));
   // The merge is dated 2026-12-10 (the freeze); "today" is 2026-12-19.
   const git = (args, date = '2026-12-12T12:00:00Z') => {
-    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date } });
+    if (args[0] === 'reset') assert.equal(gitIn(dir)('rev-parse', '--show-toplevel'), realpathSync(dir), 'reset stays in the disposable repository');
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, encoding: 'utf8', env: { ...gitEnv(), GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date } });
     assert.equal(r.status, 0, r.stderr);
     return r.stdout.trim();
   };
@@ -209,11 +222,14 @@ test('a merged check is frozen: a change to its pre-registration, pin or corpus 
     assert.deepEqual(frozen(base), []);
     put('experiments/x/README.md', 'a readme is not frozen\n');
     put('experiments/y/proof.json', 'a new check is not merged yet\n');
+    commit('permitted readme and new check');
     assert.deepEqual(frozen(base), []);
     for (const f of ['proof.json', 'proof.json.sha256', 'corpus.json']) {
       put(`experiments/x/${f}`, `${f} changed\n`);
       commit(`change ${f}`);
+      put(`experiments/x/${f}`, `${f}\n`);
       assert.ok(frozen(base).some(p => p.startsWith('experiments/x: ') && p.includes(f) && /no valid amendment record/.test(p)), f);
+      put(`experiments/x/${f}`, `${f} changed\n`);
     }
     const tip = git(['rev-parse', 'HEAD']);
     // Each rejected shape, committed alone on top of the three changes, leaves the check frozen.
@@ -256,6 +272,7 @@ test('a merged check is frozen: a change to its pre-registration, pin or corpus 
     const merged = git(['rev-parse', 'HEAD']);
     put('experiments/x/amendments/2026-12-14-corpus-fix.md', amendmentText({ slug: 'x', day: '2026-12-14', why: 'Rewritten after the merge, to say something else than what was merged.' }));
     commit('rewrite a merged amendment');
+    put('experiments/x/amendments/2026-12-14-corpus-fix.md', amendmentText({ slug: 'x', day: '2026-12-14' }));
     assert.ok(frozen(merged).some(p => /a merged amendment record is never changed or removed/.test(p)));
     assert.ok(kit.frozenProblems('no-such-ref', { root: dir }).some(p => /cannot be read/.test(p)), 'an unreadable base is refused, never a pass');
   } finally {
@@ -272,6 +289,7 @@ test('the verdict rule: held, refuted and inconclusive, decided by whole counts 
   assert.equal(decide(t, { fixed: 5, cases: 6, classes: cls(2, 3) }), 'held');
   assert.equal(decide({ ...t, refutedBelow: 2 }, { fixed: 3, cases: 6, classes: cls(3, 0) }), 'refuted', 'a listed class never fixed');
   assert.equal(decide(t, { fixed: 4, cases: 6, classes: cls(3, 1) }), 'inconclusive');
+  assert.equal(decide(t, { fixed: 4, cases: 6, classes: cls(2, 2) }), 'inconclusive', 'aggregate held threshold');
   assert.equal(decide(t, { fixed: 3, cases: 9, classes: cls(1, 1, 1) }), 'refuted', 'below refutedBelow with no class at classRefutedAtMost');
   assert.equal(decide(t, { fixed: 7, cases: 9, classes: cls(1, 3, 3) }), 'inconclusive', 'a class under classHeldAtLeast is not held');
 });
@@ -327,8 +345,7 @@ test('the tool checks (file pin, package name and version, the quoted claim) are
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  const verify = readFileSync('scripts/claim-check-run.mjs', 'utf8').split("if (flag('verify-tool'))")[1].split("} else if (flag('reproduce'))")[0];
-  assert.match(verify, /toolProblems\(proof, /, '--verify-tool applies the same checks before the merge');
+
 });
 
 test('the record hash is the lab-record canonical JSON of what ran and what it found, never where or when', async () => {
@@ -464,7 +481,13 @@ test('the runner input is hashed over the runner file list as it was at the reco
     const d = git('rev-parse', 'HEAD');
     assert.equal(kit.runnerSha256At(d, dir), null);
     writeFileSync(join(dir, RUNNER_LIST), '{"files": ["../outside"]}\n');
-    assert.equal(kit.runnerSha256At(d, dir), null, 'a list that names a path outside the repository is refused');
+    git('add', '-A'); git('commit', '-q', '-m', 'malformed list');
+    const malformed = git('rev-parse', 'HEAD');
+    assert.notEqual(malformed, d);
+    assert.equal(kit.runnerSha256At(malformed, dir), null, 'a list that names a path outside the repository is refused');
+    writeFileSync(join(dir, RUNNER_LIST), JSON.stringify({ files: ['./scripts/claim-check.mjs'] }));
+    git('add', '-A'); git('commit', '-qm', 'noncanonical list path');
+    assert.equal(kit.runnerSha256At(git('rev-parse', 'HEAD'), dir), null, 'dot segments are refused even when the object is readable');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -474,6 +497,8 @@ test('the fixture receipt page says it is a fixture, shows the hashes and counts
   const record = await fixtureRun();
   const html = buildPage({ proofPath: FIXTURE_PROOF, record, termsPath: TERMS });
   assert.match(html, /Fixture, not a result/);
+  assert.match(html, /Declared model calls/);
+  assert.match(html, /local inference is not measured/);
   assert.match(html, /AN AUTHORED FIXTURE, WRITTEN BY US/, "the kit's fixture box");
   assert.match(html, /Check your tool&#39;s claim|Check your tool’s claim|Check your tool's claim/);
   assert.ok(html.includes(sha(readFileSync(FIXTURE_PROOF))), 'the pre-registration sha256');
@@ -533,6 +558,10 @@ test('the claim-check workflow runs on ubuntu-latest, pulls the pinned image, an
   assert.deepEqual(workflowExecutionProblems(wf, proof.runner.image), [], 'the steps that execute: the pinned image pulled by digest, cases run only by --reproduce');
   const pull = `docker pull ${proof.runner.image}`;
   const negatives = [
+    ['disabled pull', s => s.replace(`        run: ${pull}`, `        if: false\n        run: ${pull}`), workflowExecutionProblems],
+    ['fixture echo', s => s.replace('run: node scripts/claim-check-run.mjs --reproduce fixture-stub', 'run: echo node scripts/claim-check-run.mjs --reproduce fixture-stub'), workflowExecutionProblems],
+    ['duplicate command', s => s.replace(/(          node scripts\/claim-check-run\.mjs --reproduce.*)/, '$1\n$1'), workflowExecutionProblems],
+    ['options after image', s => s.replace(`        run: ${pull}\n`, `        run: ${pull}\n      - name: extra\n        run: docker run other echo --network none ${proof.runner.image} node\n`), workflowExecutionProblems],
     ['&& becomes ||', s => s.replace("github.event_name == 'workflow_dispatch' && github.ref", "github.event_name == 'workflow_dispatch' || github.ref"), workflowGateProblems],
     ['the ref clause removed', s => s.replace(" && github.ref == 'refs/heads/main'\n    needs: pins", '\n    needs: pins'), workflowGateProblems],
     ['the ref clause moved to a comment', s => s.replace(" && github.ref == 'refs/heads/main'\n    needs: pins", " # && github.ref == 'refs/heads/main'\n    needs: pins"), workflowGateProblems],
@@ -565,13 +594,18 @@ test('the runner starts the case container in the pinned image with no network: 
   assert.equal(inside[inside.indexOf('--image') + 1], proof.runner.image);
   assert.equal(inside[inside.indexOf('--network') + 1], 'none', 'and the record says so');
   // What reproduce actually hands docker: a spy stands in for git and docker, and stops the run there.
-  const calls = [];
-  const exec = (cmd, argv) => {
-    calls.push([cmd, argv]);
-    if (cmd === 'git') return `${HEAD}\n`;
-    throw new Error('stopped at docker');
-  };
-  assert.throws(() => runner.reproduce('fixture-stub', { runId: '7', runAttempt: 1, exec }), /stopped at docker/);
+  const calls = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { reproduce } from './scripts/claim-check-run.mjs';
+    const calls = [];
+    try {
+      reproduce('fixture-stub', { runId: '7', runAttempt: 1, exec: (cmd, argv) => {
+        calls.push([cmd, argv]);
+        if (cmd === 'git') return ${JSON.stringify(HEAD)};
+        throw new Error('stopped at docker');
+      } });
+    } catch (e) { if (e.message !== 'stopped at docker') throw e; }
+    console.log(JSON.stringify(calls));
+  `], { cwd: snapshot.dir, encoding: 'utf8', env: gitEnv() }));
   const [cmd, argv] = calls.find(([c]) => c === 'docker');
   assert.equal(cmd, 'docker');
   const image = argv.indexOf(proof.runner.image);
@@ -611,6 +645,11 @@ function jobRuns(wf, name) {
     if (/^\s*#/.test(l)) continue;
     const m = /^ {6}(?:- | {2})run:\s*(.*)$/.exec(l);
     if (!m) continue;
+    let begin = i;
+    while (begin > start && !/^ {6}- /.test(lines[begin])) begin--;
+    let end = i + 1;
+    while (end < lines.length && !/^ {6}- |^ {0,2}\S/.test(lines[end])) end++;
+    if (lines.slice(begin, end).some(line => /^ {8}if:/.test(line))) continue;
     if (m[1] !== '|') { runs.push(m[1].replace(/\s+#.*$/, '')); continue; }
     const block = [];
     while (i + 1 < lines.length && (/^\s*$/.test(lines[i + 1]) || /^ {10}/.test(lines[i + 1]))) {
@@ -634,13 +673,21 @@ function workflowExecutionProblems(wf, image) {
   const problems = [];
   if (pins.filter(r => r === `docker pull ${image}`).length !== 1) problems.push(`the pins job does not pull ${image} in exactly one step`);
   for (const r of pins) if (/docker pull/.test(r) && r !== `docker pull ${image}`) problems.push(`the pins job pulls something else: ${r}`);
+  const invocations = rows => rows.flatMap(r => r.split('\n')).filter(line => /^node scripts\/claim-check-run\.mjs --reproduce /.test(line));
+  if (invocations(pins).length !== 1 || !/^node scripts\/claim-check-run\.mjs --reproduce fixture-stub(?: |$)/.test(invocations(pins)[0])) problems.push('pins must execute the fixture once');
   for (const r of [...pins, ...run]) {
     for (const m of r.matchAll(/claim-check-run\.mjs(\s+\S+)?/g)) if (!/^\s+--(?:reproduce|verify-tool)$/.test(m[1] ?? '')) problems.push(`a step runs the runner without --reproduce or --verify-tool: ${r.split('\n').find(x => x.includes(m[0]))}`);
     for (const line of r.split('\n').filter(x => /docker run/.test(x))) {
-      if (!/\s--network(?:\s+|=)none\b/.test(line) || !line.includes(` ${image} `)) problems.push(`a docker run without the pinned image and --network none: ${line}`);
+      const tokens = line.split(/\s+/).slice(2);
+      const opts = [];
+      while (tokens[0]?.startsWith('-')) {
+        const option = tokens.shift(); opts.push(option);
+        if (['--network', '-v', '-w', '--tmpfs'].includes(option)) opts.push(tokens.shift());
+      }
+      if (tokens[0] !== image || !(opts.includes('--network=none') || opts[opts.indexOf('--network') + 1] === 'none')) problems.push(`a docker run without the pinned image and --network none: ${line}`);
     }
   }
-  if (run.filter(r => /node scripts\/claim-check-run\.mjs --reproduce "\$CHECK"/.test(r)).length !== 1) problems.push('the run job does not make its one run with --reproduce "$CHECK"');
+  if (invocations(run).filter(r => /^node scripts\/claim-check-run\.mjs --reproduce "\$CHECK"/.test(r)).length !== 1) problems.push('the run job does not make its one run with --reproduce "$CHECK"');
   return problems;
 }
 
@@ -857,20 +904,20 @@ test('a committed receipt page must be byte for byte the page its record builds,
   try {
     const pagePath = join(dir, 'index.html');
     writeFileSync(pagePath, html);
-    assert.deepEqual(page.committedPageProblems({ proofPath: FIXTURE_PROOF, record, pagePath, termsPath: TERMS }), []);
+    assert.deepEqual(page.committedPageProblems({ root: snapshot.dir, proofPath: join(snapshot.dir, FIXTURE_PROOF), record, pagePath, termsPath: TERMS }), []);
     writeFileSync(pagePath, html.replace('>Refuted</span>', '>Held</span>'));
-    assert.ok(page.committedPageProblems({ proofPath: FIXTURE_PROOF, record, pagePath, termsPath: TERMS }).some(p => /not the page its record builds \(first difference on line \d+\)/.test(p)), 'a page that misstates the verdict');
+    assert.ok(page.committedPageProblems({ root: snapshot.dir, proofPath: join(snapshot.dir, FIXTURE_PROOF), record, pagePath, termsPath: TERMS }).some(p => /not the page its record builds \(first difference on line \d+\)/.test(p)), 'a page that misstates the verdict');
     writeFileSync(pagePath, html);
     const forged = copy(record); forged.result.verdict = 'held'; rehash(forged);
-    assert.ok(page.committedPageProblems({ proofPath: FIXTURE_PROOF, record: forged, pagePath, termsPath: TERMS }).some(p => /the record does not build a page/.test(p)), 'a record that builds no page');
-    assert.deepEqual(page.committedPageProblems({ proofPath: FIXTURE_PROOF, record, pagePath: join(dir, 'missing.html'), termsPath: TERMS }), ['no committed page']);
+    assert.ok(page.committedPageProblems({ root: snapshot.dir, proofPath: join(snapshot.dir, FIXTURE_PROOF), record: forged, pagePath, termsPath: TERMS }).some(p => /the record does not build a page/.test(p)), 'a record that builds no page');
+    assert.deepEqual(page.committedPageProblems({ root: snapshot.dir, proofPath: join(snapshot.dir, FIXTURE_PROOF), record, pagePath: join(dir, 'missing.html'), termsPath: TERMS }), ['no committed page']);
 
     // Where a page may sit: site/claim-checks/<slug>/index.html, for a check with a committed record, alone.
     const root = join(dir, 'root');
     const put = (path, text = 'x\n') => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
     mkdirSync(root);
     assert.deepEqual(kit.pageDirProblems(root), [], 'no pages, nothing to check');
-    put('experiments/a-check/proof.json');
+    put('experiments/a-check/proof.json', JSON.stringify({ slug: 'a-check' }));
     put('site/claim-checks/a-check/index.html');
     assert.ok(kit.pageDirProblems(root).some(p => /a receipt page without a committed record/.test(p)));
     put('experiments/a-check/record.json');
@@ -954,7 +1001,8 @@ function runJob(wf, check, ref = 'refs/heads/main') {
   const r = spawnSync('bash', ['-c', `node() { printf 'RAN %s\\n' "$*"; }\n${step}`], {
     encoding: 'utf8', env: { PATH: process.env.PATH, CHECK: check, GITHUB_REF: ref, RUNNER_TEMP: '/nonexistent', GITHUB_RUN_ID: '7', GITHUB_RUN_ATTEMPT: '1' },
   });
-  return { status: r.status, ran: /^RAN (.*)$/m.exec(r.stdout)?.[1] ?? null, stderr: r.stderr.trim(), step };
+  const invocations = [...r.stdout.matchAll(/^RAN (.*)$/gm)].map(m => m[1]);
+  return { status: r.status, invocations, ran: invocations.length === 1 ? invocations[0] : null, stderr: r.stderr.trim(), step };
 }
 function runJobOutcome(wf, check) { const { status, ran } = runJob(wf, check); return { status, ran }; }
 /** The header comment of the workflow, as one line of words (so a re-wrap does not move what it says). */
@@ -1024,7 +1072,7 @@ function mainRefProblems(wf) {
     if (first.stderr !== 'the counted run is made from refs/heads/main only') problems.push(`ref ${JSON.stringify(ref)} with a bad slug: the ref is not checked first (${JSON.stringify(first.stderr)})`);
   }
   const ok = runJob(wf, 'jsonrepair-fixes', 'refs/heads/main');
-  if (ok.status !== 0 || !/^scripts\/claim-check-run\.mjs --reproduce jsonrepair-fixes /.test(ok.ran ?? '')) problems.push('refs/heads/main does not make the run');
+  if (ok.invocations.length !== 1 || ok.status !== 0 || !/^scripts\/claim-check-run\.mjs --reproduce jsonrepair-fixes /.test(ok.ran ?? '')) problems.push('refs/heads/main does not make the run');
   return problems;
 }
 
@@ -1036,6 +1084,7 @@ test('the counted run is made from refs/heads/main only, case-exactly: the expre
   assert.equal(wf.split(line).length, 2, 'the test is in the workflow once');
   const negatives = [
     ['the line removed', s => s.replace(line, '')],
+    ['the run duplicated', s => s.replace(/(          node scripts\/claim-check-run\.mjs --reproduce.*)/, '$1\n$1')],
     ['= widened to a glob', s => s.replace(line, `          [[ "$GITHUB_REF" == refs/heads/[Mm]ain* ]] || { echo 'the counted run is made from refs/heads/main only' >&2; exit 2; }\n`)],
     ['moved after the case', s => s.replace(line, '').replace('          esac\n', `          esac\n${line}`)],
   ];
@@ -1063,8 +1112,7 @@ test('the header\'s privilege claims hold: no repository secret, a read-only tok
   for (const r of [...jobRuns(wf, 'pins'), ...jobRuns(wf, 'run')]) assert.doesNotMatch(r, /\bgit\s+(?:commit|push|tag)\b|gh\s+pr\b/, 'no step commits, pushes or opens a pull request');
   // The pins job fetches each real check's package and never runs it: --verify-tool imports nothing from the package
   // and starts no case, and npm pack runs no lifecycle script.
-  const verify = readFileSync('scripts/claim-check-run.mjs', 'utf8').split("if (flag('verify-tool'))")[1].split("} else if (flag('reproduce'))")[0];
-  assert.doesNotMatch(verify, /runCheck\(|import\(|reproduce\(|spawnSync\(|'node'/, '--verify-tool runs nothing from the package');
+
   assert.match(readFileSync('scripts/claim-check.mjs', 'utf8'), /'npm', \['pack', [^\]]*'--ignore-scripts'\]/, 'npm pack with --ignore-scripts');
   assert.match(headerWords(wf), /Two jobs, both on a GitHub-hosted ubuntu-latest runner\. Neither reads a repository secret; the automatic token is read-only \(contents: read\) and checkout does not persist it\./);
   // "The record step does nothing until an experiments/*/record.json exists": nullglob, and the command only for a
@@ -1082,7 +1130,7 @@ test('the header\'s privilege claims hold: no repository secret, a read-only tok
  * sha512 registry-integrity check, the unpacking and the file pin, is the runner's own code. `integrity` and
  * `toolSha256` re-pin the check's pre-registration in that repository (pin sidecar rewritten) before the commit.
  */
-function reproduceWithTarball(prefix, { tarball, integrity, toolSha256 }) {
+function reproduceWithTarball(prefix, { tarball, integrity, toolSha256, mode = '--reproduce', change = () => {}, stalePin = false }) {
   const { dir, git } = runnerRepo(prefix);
   const bin = join(dir, '.fake-bin'), mark = join(dir, '.docker-reached');
   try {
@@ -1091,17 +1139,19 @@ function reproduceWithTarball(prefix, { tarball, integrity, toolSha256 }) {
     const proof = JSON.parse(readFileSync(proofFile, 'utf8'));
     if (integrity) proof.tool.integrity = integrity;
     if (toolSha256) proof.tool.sha256 = toolSha256;
+    change(proof);
     writeFileSync(proofFile, `${JSON.stringify(proof, null, 2)}\n`);
     writeFileSync(`${proofFile}.sha256`, `${sha(readFileSync(proofFile))}  proof.json\n`);
+    if (stalePin) writeFileSync(proofFile, `${readFileSync(proofFile, 'utf8')} `);
     git('add', '-A'); git('commit', '-q', '-m', 'claim check 001, re-pinned for the test');
     mkdirSync(bin);
     writeFileSync(join(bin, 'npm'), '#!/bin/sh\ndest=""; prev=""\nfor a in "$@"; do [ "$prev" = "--pack-destination" ] && dest="$a"; prev="$a"; done\ncp "$CC_TEST_TARBALL" "$dest/jsonrepair-3.15.0.tgz"\n', { mode: 0o755 });
     writeFileSync(join(bin, 'docker'), '#!/bin/sh\necho reached > "$CC_TEST_DOCKER_MARK"\nexit 3\n', { mode: 0o755 });
-    const r = spawnSync(process.execPath, ['scripts/claim-check-run.mjs', '--reproduce', 'jsonrepair-fixes', '--run-id', '7', '--run-attempt', '1'], {
+    const r = spawnSync(process.execPath, ['scripts/claim-check-run.mjs', mode, 'jsonrepair-fixes', '--run-id', '7', '--run-attempt', '1'], {
       cwd: dir, encoding: 'utf8',
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CC_TEST_TARBALL: tarball, CC_TEST_DOCKER_MARK: mark, GITHUB_ACTIONS: '' },
     });
-    return { status: r.status, stderr: r.stderr, dockerReached: existsSync(mark) };
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr, dockerReached: existsSync(mark) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1127,6 +1177,10 @@ test('--reproduce refuses a package tarball whose sha512 is not the pinned regis
     assert.match(control.stderr, /docker run failed \(3\)/);
     assert.doesNotMatch(control.stderr, /not the pinned package|not the pinned tool/);
 
+    const wrongTree = reproduceWithTarball('claim-check-tree-wrong-', { tarball: good, integrity, toolSha256: '0'.repeat(64) });
+    assert.match(wrongTree.stderr, /unpacked package is not the pinned tool/);
+    assert.equal(wrongTree.dockerReached, false);
+
     const tampered = reproduceWithTarball('claim-check-tarball-bad-', { tarball: bad, integrity, toolSha256 });
     assert.equal(tampered.status, 1);
     assert.match(tampered.stderr, /claim-check: the tarball is not the pinned package \(sha512-/, 'refused by the sha512 registry integrity');
@@ -1139,4 +1193,240 @@ test('--reproduce refuses a package tarball whose sha512 is not the pinned regis
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+});
+
+test('review: frozen inputs belong to the dispatched revision and canonical slug', async () => {
+  const { dir, git, head } = runnerRepo('claim-check-history-');
+  try {
+    const proofPath = join(dir, FIXTURE_PROOF);
+    const record = await fixtureRun({ commit: head });
+    const proof = loadProof(proofPath).proof;
+    proof.prediction += ' Before the run.';
+    writeFileSync(proofPath, `${JSON.stringify(proof, null, 2)}\n`);
+    writeFileSync(`${proofPath}.sha256`, `${sha(readFileSync(proofPath))}  proof.json\n`);
+    record.inputs[1].sha256 = sha(readFileSync(proofPath)); rehash(record);
+    assert.ok(recordProblems(record, { proofPath, root: dir }).some(p => /frozen input/.test(p)));
+    git('add', '-A'); git('commit', '-q', '-m', 'registration revised');
+    record.commit.sha = git('rev-parse', 'HEAD');
+    assert.deepEqual(recordProblems(record, { proofPath, root: dir }), []);
+    const alias = join(dir, 'experiments/alias/proof.json');
+    mkdirSync(dirname(alias), { recursive: true });
+    cpSync(proofPath, alias); cpSync(`${proofPath}.sha256`, `${alias}.sha256`);
+    assert.ok(recordProblems(record, { proofPath: alias, root: dir }).some(p => /canonical slug/.test(p)));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('review: false registries and impossible class thresholds are refused', () => {
+  const { dir } = runnerRepo('claim-check-preconditions-');
+  try {
+    const real = loadProof(REAL).proof;
+    cpSync('experiments/jsonrepair-fixes', join(dir, 'experiments/jsonrepair-fixes'), { recursive: true });
+    mkdirSync(dirname(join(dir, TERMS)), { recursive: true });
+    for (const tools of [false, 0, '', null, [], {}]) {
+      writeFileSync(join(dir, TERMS), JSON.stringify({ tools }));
+      assert.ok(preregProblems(real, { file: REAL, root: dir, checkPin: false }).some(p => /has no reading/.test(p)), JSON.stringify(tools));
+    }
+    const proof = loadProof(FIXTURE_PROOF).proof;
+    proof.thresholds.classHeldAtLeast = 4;
+    assert.ok(preregProblems(proof, { file: FIXTURE_PROOF, checkPin: false }).some(p => /fewer cases/.test(p)));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('review: receipt entries must be readable regular files for their own slug', () => {
+  const { dir } = runnerRepo('claim-check-receipts-');
+  try {
+    const folder = join(dir, 'site/claim-checks/a-check');
+    mkdirSync(folder, { recursive: true });
+    const check = join(dir, 'experiments/a-check'); mkdirSync(check, { recursive: true });
+    writeFileSync(join(check, 'proof.json'), JSON.stringify({ slug: 'a-check' }));
+    writeFileSync(join(check, 'record.json'), '{}');
+    const receipt = join(folder, 'index.html');
+    writeFileSync(receipt, 'receipt');
+    assert.deepEqual(kit.pageDirProblems(dir), []);
+    writeFileSync(join(check, 'proof.json'), JSON.stringify({ slug: 'another-check' }));
+    assert.ok(kit.pageDirProblems(dir).some(p => /slug does not match/.test(p)));
+    writeFileSync(join(check, 'proof.json'), JSON.stringify({ slug: 'a-check' }));
+    rmSync(receipt); symlinkSync('missing', receipt);
+    assert.ok(kit.pageDirProblems(dir).some(p => /regular non-symlink|unreadable/.test(p)));
+    rmSync(receipt); mkdirSync(receipt);
+    assert.ok(kit.pageDirProblems(dir).some(p => /regular non-symlink/.test(p)));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('review: original count spellings are screened before any external work', async () => {
+  const { dir, git } = runnerRepo('claim-check-spelling-');
+  try {
+    for (const rel of ['experiments/jsonrepair-fixes', 'site/data/claim-checks']) cpSync(rel, join(dir, rel), { recursive: true });
+    git('add', '-A'); git('commit', '-q', '-m', 'inputs');
+    const record = authoredRecord(REAL); record.commit.sha = git('rev-parse', 'HEAD');
+    const file = join(dir, 'experiments/jsonrepair-fixes/record.json');
+    for (const spelling of ['1.0', '1e0']) {
+      writeFileSync(file, JSON.stringify(record).replace('"version":1', `"version":${spelling}`));
+      let calls = 0;
+      const problems = await kit.recordCommand([file], { root: dir, fetch: () => { calls++; throw Error('external'); } });
+      assert.equal(calls, 0);
+      assert.ok(problems.some(p => /whole|spelling|fraction|exponent/.test(p)), problems.join('\n'));
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('review: workflow paths cover runner and publication dependencies', () => {
+  const wf = readFileSync('.github/workflows/claim-check.yml', 'utf8');
+  const paths = wf.split('    paths:\n')[1].split('  workflow_dispatch:')[0].split('\n').map(l => /^      - '([^']+)'$/.exec(l)?.[1]).filter(Boolean);
+  const matches = (file, glob) => new RegExp(`^${glob.replace(/[.]/g, '\\.').replace(/\*\*/g, '\0').replace(/\*/g, '[^/]*').replace(/\0/g, '.*')}$`).test(file);
+  for (const file of [...RUNNER_FILES, 'scripts/provider-terms.mjs', 'scripts/leak-gate.mjs']) assert.ok(paths.some(glob => matches(file, glob)), file);
+});
+
+test('review: unread licence classifications remain pending', () => {
+  const entry = Object.values(JSON.parse(readFileSync(TERMS, 'utf8')).tools).find(e => e.readBy === 'agent-second-hand');
+  assert.equal(entry.benchmarking, 'unknown');
+  assert.equal(entry.nameUse, 'unclear');
+  assert.match(entry.selection.rule1Terms, /^pending/);
+});
+
+test('review: reproduction commands retain the revision and expected hash', async () => {
+  const record = await fixtureRun();
+  const lines = page.rerunLines('fixture-stub', record);
+  assert.ok(lines.includes(`git switch --detach ${record.commit.sha}`));
+  assert.ok(lines.some(line => line.includes(record.recordHash)));
+});
+
+test('review: disposable git helpers ignore inherited repository selection', () => {
+  const { dir, git, head } = runnerRepo('claim-check-environment-');
+  const saved = { ...process.env };
+  try {
+    for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY']) process.env[key] = join(dir, 'wrong');
+    assert.equal(git('rev-parse', 'HEAD'), head);
+    assert.equal(git('rev-parse', '--show-toplevel'), realpathSync(dir));
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('review: verification CLI checks registration, identity, claim, pin and entry without executing package code', () => {
+  const work = mkdtempSync(join(tmpdir(), 'claim-check-verify-cli-'));
+  try {
+    const real = loadProof(REAL).proof;
+    const pkg = join(work, 'package'); mkdirSync(pkg);
+    const mark = join(work, 'entered');
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: real.tool.package, version: real.tool.version, type: 'module' }));
+    writeFileSync(join(pkg, 'index.mjs'), `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(mark)}, 'entered'); export const jsonrepair = x => x;`);
+    writeFileSync(join(pkg, 'README.md'), real.claim.source.quote);
+    writeFileSync(join(pkg, 'LICENSE.md'), 'Permission to use and distribute this test package.');
+    mkdirSync(join(pkg, 'folder.mjs'));
+    const tarball = join(work, 'tool.tgz');
+    execFileSync('tar', ['-czf', tarball, '-C', work, 'package'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+    const integrity = `sha512-${createHash('sha512').update(readFileSync(tarball)).digest('base64')}`;
+    const toolSha256 = treeSha256(pkg);
+    const base = proof => {
+      proof.tool.entry = 'index.mjs';
+      proof.claim.source.file = 'README.md';
+      proof.claim.source.sha256 = sha(readFileSync(join(pkg, 'README.md')));
+      proof.tool.termsRef = Object.entries(JSON.parse(readFileSync(TERMS, 'utf8')).tools).find(([, entry]) => entry.readBy === 'agent-second-hand')[0];
+    };
+    const run = (change = () => {}, extra = {}) => reproduceWithTarball('claim-check-verification-', { tarball, integrity, toolSha256, mode: '--verify-tool', change: proof => { base(proof); change(proof); }, ...extra });
+    const control = run();
+    assert.equal(control.status, 0, control.stderr);
+    for (const [change, reason] of [
+      [p => { p.tool.version = '0.0.0'; }, /the tool is/],
+      [p => { p.claim.source.sha256 = '0'.repeat(64); }, /source file is not the pinned/],
+      [p => { p.tool.sha256 = '0'.repeat(64); }, /not the pinned tool/],
+      [p => { p.tool.entry = 'missing.mjs'; }, /entry file is missing/],
+      [p => { p.tool.entry = 'folder.mjs'; }, /regular file/],
+    ]) {
+      const result = run(change);
+      assert.equal(result.status, 1, result.stdout);
+      assert.match(result.stderr, reason);
+      assert.equal(result.dockerReached, false);
+      assert.equal(existsSync(mark), false, 'verification must never enter package code');
+    }
+    const stale = run(() => {}, { stalePin: true });
+    assert.equal(stale.status, 1); assert.match(stale.stderr, /pre-registration is refused.*pin/s);
+    assert.equal(existsSync(mark), false);
+  } finally { rmSync(work, { recursive: true, force: true }); }
+});
+
+test('review: merge date, unavailable history and fresh amendments bound pin replacement', () => {
+  const { dir, git } = runnerRepo('claim-check-merge-freeze-');
+  try {
+    git('branch', '-M', 'main');
+    const put = (path, text) => { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), text); };
+    git('switch', '-c', 'registration');
+    put('experiments/a-check/proof.json', '{}'); put('experiments/a-check/proof.json.sha256', 'pin');
+    const dated = (args, day) => {
+      const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, env: { ...gitEnv(), GIT_AUTHOR_DATE: day, GIT_COMMITTER_DATE: day }, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+    };
+    git('add', '-A'); dated(['commit', '-qm', 'development'], '2026-12-01T10:00:00Z');
+    git('switch', 'main'); dated(['merge', '--no-ff', 'registration', '-m', 'merge registration'], '2026-12-10T10:00:00Z');
+    const base = git('rev-parse', 'HEAD');
+    assert.equal(kit.freezeDayOf('experiments/a-check', base, dir), '2026-12-10');
+    const amendment = 'experiments/a-check/amendments/2026-12-11-fix.md';
+    put(amendment, amendmentText({ slug: 'a-check', day: '2026-12-11' }));
+    const file = join(dir, 'experiments/a-check/proof.json');
+    assert.equal(kit.pinRefusal(file, join(dir, amendment)), null);
+    git('add', '-A'); git('commit', '-qm', 'merged amendment');
+    assert.match(kit.pinRefusal(file, join(dir, amendment)), /fresh/);
+    put('experiments/a-check/amendments/2026-12-12-next.md', amendmentText({ slug: 'a-check', day: '2026-12-12' }));
+    writeFileSync(join(dir, '.git/shallow'), `${git('rev-parse', 'HEAD')}\n`);
+    assert.ok(kit.frozenProblems('HEAD', { root: dir }).some(p => /history cannot be established/.test(p)));
+    assert.match(kit.pinRefusal(file, join(dir, 'experiments/a-check/amendments/2026-12-12-next.md')), /history cannot be established/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('review: page CLI refuses invalid local inputs before fetch or package work', () => {
+  const { dir } = runnerRepo('claim-check-page-cli-');
+  try {
+    for (const rel of ['scripts/claim-check-page.mjs', 'scripts/provider-terms.mjs', 'scripts/leak-gate.mjs', 'scripts/html-named-references.json', 'experiments/jsonrepair-fixes', 'site/data/claim-checks']) cpSync(rel, join(dir, rel), { recursive: true });
+    const hook = join(dir, 'no-external.mjs');
+    writeFileSync(hook, "globalThis.fetch = () => { throw new Error('EXTERNAL WORK REACHED'); };\n");
+    const record = authoredRecord(REAL); record.result.cases = 0;
+    writeFileSync(join(dir, 'record.json'), JSON.stringify(record));
+    const result = spawnSync(process.execPath, ['--import', hook, 'scripts/claim-check-page.mjs', '--proof', REAL, '--record', 'record.json', '--out', 'receipt.html'], { cwd: dir, encoding: 'utf8', env: gitEnv() });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /local inputs refused/);
+    assert.doesNotMatch(result.stderr, /EXTERNAL WORK REACHED/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('review: a completed differing reproduction succeeds and retains its comparison', async () => {
+  const { dir, head } = runnerRepo('claim-check-different-');
+  try {
+    const record = await fixtureRun({ commit: head });
+    const output = join(dir, 'measured.json'); writeFileSync(output, JSON.stringify(record));
+    writeFileSync(join(dir, FIXTURE, 'record.json'), JSON.stringify({ recordHash: '0'.repeat(64) }));
+    const bin = join(dir, 'bin'); mkdirSync(bin);
+    writeFileSync(join(bin, 'docker'), '#!/bin/sh\nfor a in "$@"; do\n case "$a" in *:/out) cp "$MEASUREMENT" "${a%:/out}/record.json" ;; esac\ndone\n', { mode: 0o755 });
+    const result = spawnSync(process.execPath, ['scripts/claim-check-run.mjs', '--reproduce', 'fixture-stub'], { cwd: dir, encoding: 'utf8', env: { ...gitEnv(), PATH: `${bin}:${process.env.PATH}`, MEASUREMENT: output, GITHUB_ACTIONS: '' } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /DIFFERENT from the committed record/);
+    assert.match(result.stdout, new RegExp(record.recordHash));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('review: record command accepts the complete receipt then rejects a receipt-only verdict change', async () => {
+  const { dir, git } = runnerRepo('claim-check-accepted-receipt-');
+  const tool = licencedTool('claim-check-accepted-tool-');
+  try {
+    for (const rel of ['experiments/jsonrepair-fixes', 'site/data/claim-checks']) cpSync(rel, join(dir, rel), { recursive: true });
+    const proofPath = join(dir, REAL);
+    writeFileSync(proofPath, `${JSON.stringify(tool.proof, null, 2)}\n`);
+    writeFileSync(`${proofPath}.sha256`, `${sha(readFileSync(proofPath))}  proof.json\n`);
+    tool.terms.tools.jsonrepair = { ...tool.entry, readBy: 'human', founderReview: { required: false } };
+    writeFileSync(join(dir, TERMS), JSON.stringify(tool.terms));
+    git('add', '-A'); git('commit', '-qm', 'accepted inputs');
+    const record = authoredRecord(REAL);
+    record.commit.sha = git('rev-parse', 'HEAD'); record.inputs[1].sha256 = sha(readFileSync(proofPath)); record.inputs[3].sha256 = tool.proof.tool.sha256; rehash(record);
+    const file = join(dirname(proofPath), 'record.json'); writeFileSync(file, JSON.stringify(record));
+    const receipt = join(dir, kit.pagePathOf(tool.proof.slug)); mkdirSync(dirname(receipt), { recursive: true });
+    const html = buildPage({ proofPath, root: dir, record, termsPath: join(dir, TERMS), runs: runsFor(record), toolDir: tool.dir });
+    writeFileSync(receipt, html);
+    const command = () => kit.recordCommand([file], { root: dir, fetch: fakeFetch({ [runUrl(2001, 1)]: ghRun(record) }), getTool: (proof, to) => cpSync(tool.dir, to, { recursive: true }) });
+    assert.deepEqual(await command(), []);
+    const changed = html.replace('>Held</span>', '>Refuted</span>'); assert.notEqual(changed, html);
+    writeFileSync(receipt, changed);
+    assert.ok((await command()).some(p => /not the page its record builds \(first difference/.test(p)));
+  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(tool.dir, { recursive: true, force: true }); }
 });
