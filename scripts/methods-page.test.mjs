@@ -44,16 +44,24 @@ test('the methods page is in the sitemap and linked from the experiment list', (
 
 const WORD = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
 /** Throws unless the page's registered-privately paragraph names exactly the experiments PREREG_KIND files as Registered
- * privately, with a matching count word. Tokens locate the unique decoded first id on a real tag, outside elements
- * that hide or reinterpret its contents. Its opening tag must be literal and its content a single text token.
+ * privately, with a matching count word. Tokens locate the unique decoded first id on a real tag, outside script,
+ * style, title, textarea, template, noscript, iframe, xmp, noembed and noframes. This list and the tokenizer are not
+ * a browser's parser: what a browser's tree construction does with markup elsewhere on the page is not modelled.
+ * Its opening tag must be literal and its content a single text token.
  * The paragraph is plain text (no markup) and may use only &amp;, &lt;, &gt;,
  * &quot;, &nbsp; and &thinsp;. A tag, a comment or any other reference, including one without its ';', fails rather
  * than being read in a way that may differ from a browser.
  * Every experiment id is read greedily (EXP, any spacing, every following numeric character), so a longer id such as
  * EXP 0260 is read as itself and fails, never as EXP 026; a digit from another script fails as well. */
 function checkRegisteredPrivately(page) {
-  assert.equal((page.match(/registered-privately/gi) ?? []).length, 1, 'exactly one registered-privately paragraph');
   const tokens = tokenize(page);
+  for (const t of tokens) {
+    if (t.kind !== 'tag' || !/^[a-z]/.test(t.name)) continue;
+    for (const [name, value] of t.attrs) {
+      if (name.toLowerCase() === 'id') assert.doesNotMatch(value ?? '', /&/, 'an id written with a character reference');
+    }
+  }
+  assert.equal((page.match(/registered-privately/gi) ?? []).length, 1, 'exactly one registered-privately paragraph');
   const hidden = new Set(['script', 'style', 'title', 'textarea', 'template', 'noscript', 'iframe', 'xmp', 'noembed', 'noframes']);
   const depth = new Map();
   const matches = [];
@@ -126,9 +134,14 @@ test('the paragraph on privately registered plans names exactly the experiments 
   assert.throws(() => checkRegisteredPrivately(html.replace(p,
     '<!--<p id="registered-privately">Two experiments sit between the two: EXP 023, EXP 026.</p>-->' +
     '<p id="registered&#45;privately">Two experiments sit between the two: EXP 023, EXP 0260.</p>')),
-  /exactly one registered-privately paragraph/);
+  /an id written with a character reference/);
   assert.throws(() => checkRegisteredPrivately(html.replace(p, p.replace('registered-privately', 'registered&#45;privately'))),
-    /exactly one registered-privately paragraph/);
+    /an id written with a character reference/);
+  assert.throws(() => checkRegisteredPrivately(html.replace('</body>', '<p id="registered&#45privately">EXP 0260</p></body>')),
+    /an id written with a character reference/);
+  assert.throws(() => checkRegisteredPrivately(html.replace('</body>', '<p id="other" iD="any&value">note</p></body>')),
+    /an id written with a character reference/);
+  assert.doesNotThrow(() => checkRegisteredPrivately(html.replace('</body>', '<!-- <p ID="any&value">note</p> --></body>')));
   const before = html.includes('</main>') ? '</main>' : '</body>';
   assert.throws(() => checkRegisteredPrivately(html.replace(p, '').replace(before, `<template>${p}</template>${before}`)),
     /exactly one registered-privately paragraph/);

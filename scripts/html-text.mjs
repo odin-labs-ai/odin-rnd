@@ -2,6 +2,8 @@
 // ASCII letter and honour quotes. Comments end at '-->' or '--!>', or immediately at '<!-->' or '<!--->'. Other
 // '<!' and '<?' forms and '</' before a non-letter end at the first '>'; quotes in those forms are refused.
 // Comments and bogus comments are tag tokens. Missing ends throw; other '<' characters stay text.
+// The tokenizer does not model how a browser builds its tree (for example stray table tags inside a paragraph,
+// or <plaintext>), so callers bound the markup they accept.
 import assert from 'node:assert/strict';
 
 const TAG_START = /[A-Za-z/!?]/;
@@ -91,11 +93,11 @@ export function tokenize(html) {
   return out;
 }
 
-// The block and table tags of the notes: a browser breaks text there, so two amounts across one are two numbers.
+// The checks treat these tags as breaks: two amounts across one are read as two numbers.
 export const BLOCK_TAGS = new Set(['article', 'caption', 'div', 'h2', 'h3', 'li', 'p', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul']);
 
 /** The text the tokenizer reads, entities NOT decoded: comments and bogus comments are removed where HTML ends
- * them. This is not a full HTML renderer. Text tokens are joined; a tag whose full name is in blockTags becomes
+ * them. This is not a full HTML renderer. Text tokens are joined; a tag whose full name is in blockTags is read as
  * a space, every other tag nothing, so text separated only by inline tags stays joined ("38,<span>000</span>" reads
  * as one number). Throws on missing comment, tag or quote ends, or quotes in declarations or bogus comments. */
 export function textOf(html, blockTags = BLOCK_TAGS) {
