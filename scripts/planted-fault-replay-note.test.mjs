@@ -768,6 +768,8 @@ test('the template passes its own checks: characters, entities, braces, USD bind
     ['USD before a count, through an entity', template.replace(prose, 'engine A and B costs are recorded at USD &lt; {{defects}}.'), /not a USD amount/],
     ['USD before a count, through an entity and a tag', template.replace(prose, 'engine A and B costs are recorded at USD &gt;<em> {{defects}}</em>.'), /not a USD amount/],
     // attribute values are checked too: the page's description is text a reader (and a search engine) sees
+    ['USD in an attribute after a slash', template.replace('</article>', '<p/ aria-label="USD {{defects}}">x</p>' + '</article>'), /not a USD amount/],
+    ['two placeholders in an attribute after a slash', template.replace('</article>', '<p/ aria-label="{{defects}},{{controls}}">x</p>' + '</article>'), /they would render as one number/],
     ['USD before a count, in an attribute', template.replace('content="A replay of our own AI review stages on {{defects}} faults', 'content="A replay of our own AI review stages at USD {{defects}} on faults'), /not a USD amount/],
     // two placeholders with at most one "." or "," between them render as one number no record holds
     ['an amount built from two placeholders', template.replace(prose, 'engine A and B costs are recorded at USD {{usdCap}}.{{defects}}.'), /they would render as one number/],
@@ -828,6 +830,9 @@ test('the template states no number of its own: outside its placeholders every d
 });
 
 test('the shared tokenizer reads quoted ">" as attribute text and refuses an unterminated tag or quote', () => {
+  assert.deepEqual(tokenize('<p/ aria-label="a">x</p>')[0].attrs, [['aria-label', 'a']]);
+  assert.deepEqual(tokenize('<a / href=x/y title="t">')[0].attrs, [['href', 'x/y'], ['title', 't']]);
+  assert.equal(tokenize('<br/>')[0].name, 'br');
   assert.deepEqual(tokenize('<a title="x > y" href=\'z\'>t</a>').map(t => (t.kind === 'text' ? t.text : [t.name, t.closing, t.attrs])),
     [['a', false, [['title', 'x > y'], ['href', 'z']]], 't', ['a', true, []]]);
   assert.equal(textOf('a<p>b</p>c<em>d</em>e'), 'a b cde');

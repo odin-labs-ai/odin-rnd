@@ -10,7 +10,8 @@ const TAG_START = /[A-Za-z/!?]/;
 const WS = new Set(['\t', '\n', '\f', '\r', ' ']);
 
 /** Parses the inside of one complete tag token ("<…>"): full lowercased name (never a prefix: <p-cost> is not <p>),
- * whether it is an end tag, and its attributes as [name, value|null] pairs, values still entity-encoded. */
+ * whether it is an end tag, and its attributes as [name, value|null] pairs, values still entity-encoded.
+ * Slashes between attributes are skipped; slashes in unquoted values stay in the value. */
 function tagToken(raw) {
   let k = 1;
   let closing = false;
@@ -20,8 +21,8 @@ function tagToken(raw) {
   while (k < raw.length - 1 && !WS.has(raw[k]) && raw[k] !== '/' && raw[k] !== '>') { name += raw[k]; k++; }
   const attrs = [];
   for (;;) {
-    while (WS.has(raw[k])) k++;
-    if (k >= raw.length - 1 || raw[k] === '/' || raw[k] === '>') break;
+    while (WS.has(raw[k]) || raw[k] === '/') k++;
+    if (k >= raw.length - 1 || raw[k] === '>') break;
     let an = '';
     while (k < raw.length - 1 && !WS.has(raw[k]) && raw[k] !== '=' && raw[k] !== '/' && raw[k] !== '>') { an += raw[k]; k++; }
     while (WS.has(raw[k])) k++;
