@@ -37,7 +37,7 @@ export function fakeSearchServer({
       return reply(200, { acknowledged: true, shards_acknowledged: true, index: parts[0] });
     }
     if (call.method === 'GET' && parts[0] === '_cluster' && parts[1] === 'health') return reply(200, { status: 'green', timed_out: false });
-    if (call.method === 'GET' && parts[1] === '_settings') return reply(200, { [parts[0]]: { settings: { 'index.number_of_shards': '1', ...ownSettings }, defaults } });
+    if (call.method === 'GET' && parts[1] === '_settings') return reply(200, { [parts[0]]: { settings: { 'index.number_of_shards': '1', 'index.number_of_replicas': '0', ...ownSettings }, defaults } });
     if (call.method === 'PUT' && parts[1] === '_doc') {
       const id = Number(parts[2]);
       state.docs.set(id, call.body);

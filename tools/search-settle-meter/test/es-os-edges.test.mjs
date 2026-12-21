@@ -54,6 +54,12 @@ for (const [target, make, key] of [['elasticsearch', elasticsearchAdapter, 'ES_U
     // below it runs; an interval set on the index turns search idle off, so the window does not apply
     assert.equal((await run(mk(fake(), 'settle_meter_below'), { pollMs: 14999 })).exitCode, 0);
     assert.equal((await run(mk(fake({ ownSettings: { 'index.refresh_interval': '1s' } }), 'settle_meter_own'), { pollMs: 30000 })).exitCode, 0);
+    // the check covers one shard copy: a replica, or a template's auto_expand_replicas, is refused before any probe
+    for (const own of [{ 'index.auto_expand_replicas': '0-1' }, { 'index.number_of_replicas': '1' }, { 'index.number_of_replicas': undefined }]) {
+      const s = fake({ ownSettings: own });
+      assert.match((await run(mk(s, 'settle_meter_rep'))).reason, /^refused: the index has a replica or auto_expand_replicas/, JSON.stringify(own));
+      assert.equal(count(s, /\/_doc\//), 0);
+    }
     // an idle setting that is missing or not a duration is refused
     for (const defaults of [{ 'index.refresh_interval': '1s' }, { 'index.refresh_interval': '1s', 'index.search.idle.after': '30' }]) {
       const s = fake({ defaults });

@@ -23,10 +23,12 @@
 // the document from the translog/primary and would not measure the search path). A hit means the document was in a
 // refreshed segment the search could see.
 //
-// Scratch: a NEW, uniquely named index, created with one primary shard and number_of_replicas 0 (a template's
-// auto_expand_replicas can add some, so the report gives no replica count). The create is exclusive (the server
-// answers resource_already_exists_exception when the name is taken), so the report names an index only once THIS
-// run's create succeeded. A create that ended without a confirmed result (a lost reply, a timeout, a 5xx) names the
+// Scratch: a NEW, uniquely named index, created with one primary shard and number_of_replicas 0. While
+// refresh_interval is at its default, setup refuses an index whose read-back number_of_replicas is not 0 or that has
+// auto_expand_replicas set (the search-idle check covers one shard copy). The report gives no replica count. The
+// create is exclusive (the server answers resource_already_exists_exception when the name is taken), so the report
+// names an index only once THIS run's create succeeded.
+// A create that ended without a confirmed result (a lost reply, a timeout, a 5xx) names the
 // index as not confirmed, for inspection only. Unlike the atlas and pgvector adapters, teardown REMOVES the scratch
 // index, and only that one: a single DELETE of the exact name this run confirmed creating (the name is validated to
 // hold no wildcard or comma). An unconfirmed name is never deleted. A delete that fails or is not acknowledged makes
@@ -280,6 +282,10 @@ export function esFamilyAdapter(target, {
       if (entry?.settings?.['index.refresh_interval'] === undefined) {
         idleMs = durationMs(plain(entry?.settings?.['index.search.idle.after'] ?? entry?.defaults?.['index.search.idle.after']));
         if (idleMs === null) throw new MeterError('refused: the index\'s search.idle.after could not be read as a duration, so the searches cannot be kept inside it. No probe was written.');
+        // The gap check keeps one clock for the run, so it covers one shard copy: a replica could go idle unseen.
+        if (entry?.settings?.['index.number_of_replicas'] !== '0' || (entry?.settings?.['index.auto_expand_replicas'] ?? 'false') !== 'false') {
+          throw new MeterError('refused: the index has a replica or auto_expand_replicas (an index template can set it); the search-idle check covers one shard copy only. No probe was written.');
+        }
         if (typeof pollMs === 'number' && pollMs >= idleMs / 2) {
           throw new MeterError(`refused: --poll-ms ${pollMs} is at or above half of the index's search.idle.after (${idleMs} ms): the shard could go search idle and a search would time a forced refresh; use a lower --poll-ms. No probe was written.`);
         }
