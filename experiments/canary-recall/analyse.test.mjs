@@ -305,7 +305,12 @@ test('run through a symbolically linked directory or by a file: URL, the script 
     const viaData = `data:text/javascript,${encodeURIComponent(`import ${JSON.stringify(href)};`)}`;
     const d = spawnSync('node', ['--entry-url', viaData, '--check'], { encoding: 'utf8' });
     assert.equal(d.status, 1, `entered by a data: URL the run must fail: ${d.stdout}${d.stderr}`);
-    assert.match(d.stderr, /EXP 027: the entry .* is neither a file: URL nor an existing path/);
+    assert.match(d.stderr, /EXP 027: the entry .* is a data: URL, not a file: URL or a path/);
+    // Review 9e688edf #20: a JavaScript comment suffix that makes the URL's spelling resolve to an existing directory
+    // (data:...//../.. collapses to the working directory) must not let the URL fall through to path handling.
+    const dd = spawnSync('node', ['--entry-url', `${viaData}//../..`, '--check'], { encoding: 'utf8' });
+    assert.equal(dd.status, 1, `a data: URL whose spelling resolves to a directory must still fail: ${dd.stdout}${dd.stderr}`);
+    assert.match(dd.stderr, /EXP 027: the entry .* is a data: URL, not a file: URL or a path/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -326,9 +331,14 @@ test('isEntry reads a URL scheme in any case and refuses an entry that is neithe
   });
   assert.equal(piped.status, 0, `a stdin script can import analyse.mjs: ${piped.stdout}${piped.stderr}`);
   assert.equal(piped.stdout.trim(), 'function');
-  for (const entry of [href.replace(/^file:/, 'https:'), href.replace(/^file:/, 'data:'), join(HERE, 'no-such-analyse.mjs')]) {
-    assert.throws(() => A.isEntry(entry, self), /is neither a file: URL nor an existing path/, entry);
+  for (const entry of [href.replace(/^file:/, 'https:'), href.replace(/^file:/, 'data:'),
+    // Review 9e688edf #20: spellings that resolve to an existing directory as paths are still refused as URLs.
+    'https://example.invalid/../..', `${href.replace(/^file:/, 'data:')}//../..`]) {
+    assert.throws(() => A.isEntry(entry, self), /is a [a-z]+: URL, not a file: URL or a path/, entry);
   }
+  assert.throws(() => A.isEntry(join(HERE, 'no-such-analyse.mjs'), self), /is neither a file: URL nor an existing path/);
+  // A one-letter scheme is a Windows drive path, not a URL: it is read as a path (missing here, so the path refusal).
+  assert.throws(() => A.isEntry('C:/no-such-analyse.mjs', self), /is neither a file: URL nor an existing path/);
   // A file: URL that names no file on this system (a host other than localhost) is refused too, never read as a path.
   assert.throws(() => A.isEntry(href.replace(/^file:\/\//, 'FILE://other'), self));
 });

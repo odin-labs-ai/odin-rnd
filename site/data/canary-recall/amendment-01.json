@@ -30,7 +30,7 @@
     "script": "experiments/canary-recall/analyse.mjs",
     "rebind": {
       "from": "7f43c98c9822e356df6340bcdce410eee63ce36f9efd82e55c9d5bba8cfcff71",
-      "to": "b498c9af08249c613eea9424b348db3b7da3c3e7d0fd88be64b1a4b2479c5233"
+      "to": "e8bfc3d7d8c41c2818fb2d9efc68c94dd2ab5606379692445155e7ddf9547a1f"
     },
     "changes": [
       {

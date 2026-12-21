@@ -168,6 +168,18 @@ test('a later record\'s preregistrationNotice replaces the plan entry\'s default
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('a present preregistrationNotice that is blank or not a string is refused, never read as absent', () => {
+  // Review 9e688edf #21: a blank notice used to be filtered out before the PREREG_TEXT clash check, silently keeping
+  // the override, or (with no override) restoring the default sentence the notice was there to correct.
+  for (const bad of [' ', '', 42, null]) {
+    const { root } = updateFixture();
+    try {
+      writeFileSync(join(root, 'dist/data/example/erratum-01.json'), JSON.stringify({ title: 'A correction', date: '2026-01-03', preregistrationNotice: bad }));
+      assert.throws(() => candidates(root), /EXP 012's erratum-01\.json has a preregistrationNotice that is not a non-empty string/, JSON.stringify(bad));
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }
+});
+
 test('as committed: every EXP 027 and EXP 028 amendment and erratum opens its own record, on the home page and the updates page', () => {
   const feed = JSON.parse(readFileSync(FEED_PATH, 'utf8'));
   const home = readFileSync('site/index.html', 'utf8');

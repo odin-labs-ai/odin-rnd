@@ -112,7 +112,12 @@ export function candidates(root = '.') {
     // The plan's entry says it was published before any counted run. Where that overstates it, either a later dated
     // record of the experiment says how it was published instead, in its own words (preregistrationNotice; at most one
     // may), or PREREG_TEXT above does, for a record that carries no such notice. One experiment may not have both.
-    const notices = later.filter(({ record }) => typeof record.preregistrationNotice === 'string' && record.preregistrationNotice.trim());
+    // A notice that is present must be a non-empty string: a malformed or blank one is refused, never read as absent
+    // (that would silently restore the default line, or hide a clash with PREREG_TEXT below).
+    for (const { file, record } of later) {
+      if ('preregistrationNotice' in record && !(typeof record.preregistrationNotice === 'string' && record.preregistrationNotice.trim())) throw new Error(`Updates: ${id}'s ${file} has a preregistrationNotice that is not a non-empty string`);
+    }
+    const notices = later.filter(({ record }) => 'preregistrationNotice' in record);
     if (notices.length > 1) throw new Error(`Updates: ${id} has more than one record with a preregistrationNotice (${notices.map(({ file }) => file).join(', ')})`);
     if (notices.length && PREREG_TEXT.has(id)) throw new Error(`Updates: ${id} has both a preregistrationNotice (${notices[0].file}) and a PREREG_TEXT line; keep one`);
     const planText = notices.length ? notices[0].record.preregistrationNotice.trim() : PREREG_TEXT.get(id) ?? 'The question and how it will be scored were published before any counted run.';

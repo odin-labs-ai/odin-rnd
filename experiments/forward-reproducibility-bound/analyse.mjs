@@ -225,7 +225,9 @@ function main(argv) {
 /** Whether `argv1` names this script: both paths compared after resolving symbolic links, as Node itself resolves the
  * entry script, so a run through a linked directory still runs main() instead of exiting 0 having checked nothing.
  * The entry is parsed as a URL first, so its scheme is read in any case (file:, FILE: and File: alike), and a file:
- * URL is read as the path it names; anything else must be an existing path. An entry that is neither (another scheme,
+ * URL is read as the path it names. Any other value that parses as a URL is refused outright (another scheme is never
+ * read as a path, even when its spelling would resolve to one), except a one-letter scheme, which is a Windows drive
+ * path (C:\\...), not a URL. Anything else must be an existing path. An entry that is none of these (another scheme,
  * a file: URL that names no file on this system, or a path that does not exist) throws, so the run fails rather than
  * exiting 0 having checked nothing. The one exception is '-', the marker Node leaves in argv[1] when the entry script
  * is read from stdin: it is not a path, and a stdin script is never this file, so it is not the entry and an import
@@ -236,6 +238,7 @@ export function isEntry(argv1, self = fileURLToPath(import.meta.url)) {
   try { url = new URL(argv1); } catch { /* not a URL: read as a path below */ }
   let given;
   if (url?.protocol === 'file:') given = fileURLToPath(url);
+  else if (url && !/^[a-z]:$/i.test(url.protocol)) throw new Error(`the entry ${JSON.stringify(argv1)} is a ${url.protocol} URL, not a file: URL or a path, so whether it is this script cannot be told; refusing to exit 0 having checked nothing`);
   else if (existsSync(resolve(argv1))) given = resolve(argv1);
   else throw new Error(`the entry ${JSON.stringify(argv1)} is neither a file: URL nor an existing path, so whether it is this script cannot be told; refusing to exit 0 having checked nothing`);
   return realpathSync(self) === realpathSync(given);
