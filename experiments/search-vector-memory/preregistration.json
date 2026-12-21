@@ -1,0 +1,291 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.preregistration",
+  "experiment": {
+    "id": null,
+    "idRule": "Assigned at the freeze: the next free EXP number on main of odin-labs-ai/odin-rnd at that moment. A draft holds no number, so it cannot collide with another experiment's.",
+    "slug": "search-vector-memory",
+    "title": "Search and vector search on an agent-memory workload: which store fits which job?",
+    "status": "draft",
+    "statusText": "Draft, not frozen, not run",
+    "authoredOn": "2026-12-21",
+    "summary": "On an agent-memory workload, five arms (Elasticsearch, OpenSearch, MongoDB with its search process, PostgreSQL with pgvector as an exact scan, PostgreSQL with pgvector and an HNSW index) are measured on five scenarios: write-to-searchable lag, filtered kNN recall against exact ground truth, tenant isolation under filters, deletion conformance and migration conformance between engines. Every arm loads the same precomputed vectors at the same dimension. The verdict is per scenario. There is no overall winner.",
+    "note": "A draft for review. It is not a pre-registration until it freezes: one advocate review per arm, every TO-FREEZE item settled, the record pinned by preregistration.sha256 and merged to main. Counted runs start only after that merge; any later change is a dated amendment, published first."
+  },
+  "freeze": {
+    "status": "draft",
+    "rule": "The record freezes when every item in toFreeze is settled and removed, the five advocate reviews and FREEZE-NOTES.md are committed under experiments/search-vector-memory/ and pinned in files, experiment.id is set, and preregistration.sha256 pins the record (node scripts/search-vector-memory-prereg.mjs --pin). A draft has no pin, no experiment number and no copy under site/data/, so the ledger does not list it. The runner, including the settle meter, is published by amendment 01 before any counted run (the EXP 008 / EXP 010 precedent); its merge sets the not-before.",
+    "toFreeze": [
+      "reviews: one advocate review per arm (five), published verbatim, with every veto resolved in FREEZE-NOTES.md",
+      "arms[].image: the tag and digest of every engine image, read from its registry on the freeze day",
+      "arms[].imageLicence: the licence files read from each pinned image",
+      "arms[].design: each arm's index options, quantisation, search-effort setting and memory settings, as its advocate leaves them",
+      "workload.vectors: the embedding model, its revision, the dimension (768 proposed) and the vector file's sha256",
+      "workload.groundTruth: the ground-truth file's sha256",
+      "workload.scales: whether a 100x scale is added for the HNSW shapes",
+      "thresholds: the S2 recall bar, the margin and the S4 settle margin (proposals in this draft)",
+      "s1: the poll interval and the timeout",
+      "predictions: one per scenario from each advocate and from the design author",
+      "memoryServiceShape: which pgvector shape each of Odin's memory stores uses today, read again from its code",
+      "spend: the host's cost cap"
+    ]
+  },
+  "question": "For an agent's memory (small writes, similarity reads under filters, deletes, moves between stores), which engine does each of five jobs correctly, and which does it fastest, when each gets its best realistic design? The verdict is per scenario. There is no overall winner.",
+  "design": {
+    "file": "experiments/search-vector-memory/DESIGN.md",
+    "statement": "The draft the advocate reviews answer. Every external claim in it has a row in sources."
+  },
+  "workload": {
+    "records": "Synthetic agent-memory records from a seeded generator: id, tenant, namespace, key, owner, creation time, a short text and its vector.",
+    "scales": [
+      {
+        "name": "1x",
+        "records": 15500,
+        "why": "Odin's recorded memory store, as in EXP 010's design study"
+      },
+      {
+        "name": "10x",
+        "records": 155000,
+        "why": "ten times that"
+      }
+    ],
+    "tenants": "Skewed sizes, so filters run at roughly 30 %, 3 % and 0.3 % selectivity; some tenants hold fewer than k records.",
+    "vectors": {
+      "sameForEveryArm": true,
+      "dimension": 768,
+      "elementType": "float32",
+      "metric": "cosine",
+      "source": "Computed once, outside every arm, by one pinned open-weights text-embedding model; the vector file is the input (re-embedding is not bit-for-bit stable across hardware). Every arm loads the same bytes; no arm re-embeds, re-normalises or picks its own dimension."
+    },
+    "queries": "A held-out set of query texts embedded the same way, crossed with the filter cells: none, tenant, tenant + namespace prefix + time range.",
+    "groundTruth": "Brute-force cosine in float64 over the same float32 vectors with the same filter, computed outside every arm, ties broken by id; a result tied with the k-th neighbour counts as correct."
+  },
+  "arms": [
+    {
+      "id": "elasticsearch",
+      "engine": "Elasticsearch, a 9.x release, one node",
+      "design": "A dense_vector field with the documented HNSW index, a keyword tenant field and a text field; kNN through the knn search option with its filter.",
+      "advocate": "experiments/search-vector-memory/reviews/elasticsearch-advocate.md"
+    },
+    {
+      "id": "opensearch",
+      "engine": "OpenSearch, a 3.x release, one node",
+      "design": "A knn_vector field with the k-NN plugin (method and engine chosen by its advocate), a keyword tenant field and a text field; filtered kNN through the plugin's filtering.",
+      "advocate": "experiments/search-vector-memory/reviews/opensearch-advocate.md"
+    },
+    {
+      "id": "mongodb-atlas-local",
+      "engine": "MongoDB with its search process (the Atlas Local image), a one-member replica set",
+      "design": "A vectorSearch index with tenant and namespace indexed as filter fields, and a search index for text; queries through $vectorSearch and $search.",
+      "advocate": "experiments/search-vector-memory/reviews/mongodb-atlas-local-advocate.md"
+    },
+    {
+      "id": "pgvector-exact",
+      "engine": "PostgreSQL 17 with pgvector",
+      "design": "Odin's pattern: a vector column, B-tree indexes on the filter columns and no vector index, so every query is an exact cosine scan of the filtered set; text through a tsvector column with a GIN index.",
+      "advocate": "experiments/search-vector-memory/reviews/pgvector-exact-advocate.md"
+    },
+    {
+      "id": "pgvector-hnsw",
+      "engine": "PostgreSQL 17 with pgvector",
+      "design": "The same table plus an HNSW index (cosine); hnsw.ef_search and hnsw.iterative_scan set explicitly, never left to the version default.",
+      "advocate": "experiments/search-vector-memory/reviews/pgvector-hnsw-advocate.md"
+    }
+  ],
+  "resources": {
+    "engine": "The same CPU and memory cap for every engine container, sidecar processes included (proposed: 4 CPU, 16 GB); JVM heaps, caches and shared_buffers set explicitly inside it.",
+    "client": "Its own container with its own cap.",
+    "order": "One arm runs at a time; the others are stopped."
+  },
+  "host": {
+    "statement": "a dedicated cloud host used by nothing else",
+    "checks": "Before each counted run: CPU model, kernel, memory, the disk's fsync rate (fio --fsync=1), the load average over the previous minute and the list of running containers. A run that starts with another workload present is not counted."
+  },
+  "scenarios": [
+    {
+      "id": "S1",
+      "name": "write to searchable lag (the settle meter)",
+      "procedure": "Write one record, wait for the engine's durable acknowledgement, then search for it at a frozen poll interval until it is returned or a frozen timeout passes. Two probes per write: a text query on a token unique to the record, and a kNN query with its own vector under its tenant filter.",
+      "cells": [
+        "a: as configured by the arm's advocate, with searches running",
+        "b: after no search traffic for longer than the engine's documented idle threshold",
+        "c: forced refresh, the arm's documented control that makes a write visible before the acknowledgement returns; where none is documented, reported as 'no equivalent control', not as a failure"
+      ],
+      "gate": "Every write is found before the timeout.",
+      "primary": "Lag p95 in cell a.",
+      "reported": "p50, p95, max and the share found on the first search, every cell.",
+      "verdicts": [
+        "leads:<arm>",
+        "no-leader",
+        "invalid"
+      ]
+    },
+    {
+      "id": "S2",
+      "name": "filtered kNN recall@k against exact ground truth",
+      "procedure": "k = 10. Each arm runs at the search-effort setting its advocate freezes, and across a frozen sweep of that setting.",
+      "gate": "Calibration: pgvector-exact reaches recall@10 = 1.0 on every query; otherwise the scenario is invalid.",
+      "primary": "Per selectivity cell: mean recall@10 at the frozen setting, and query p95 for the arms that meet the recall bar (proposed: 0.95).",
+      "reported": "The recall-versus-latency curve and under-filled answers (fewer than k returned when k matching records exist), every cell.",
+      "verdicts": [
+        "leads:<arm>",
+        "no-leader",
+        "invalid"
+      ]
+    },
+    {
+      "id": "S3",
+      "name": "tenant-isolated filtered search",
+      "procedure": "Every query carries a tenant filter in the engine's native filter path, including tenants smaller than k.",
+      "gate": "Zero records from another tenant in any answer, at every scale and setting, including S2's sweep.",
+      "primary": "Cross-tenant records returned (must be zero).",
+      "reported": "Recall@10 inside the tenant, and under-fill.",
+      "verdicts": [
+        "conforms",
+        "does-not-conform",
+        "invalid"
+      ]
+    },
+    {
+      "id": "S4",
+      "name": "delete, then never returned again (deletion conformance)",
+      "procedure": "Delete a frozen sample by id. Probe each deleted record by get-by-id, a text query on its unique token and a kNN query with its own vector under its tenant filter, at: a, immediately after the delete is acknowledged; b, after the arm's settle; c, after an engine restart; d, after the engine's own maintenance (segment merge, VACUUM, or what the MongoDB advocate names).",
+      "gate": "Zero deleted records returned by any probe at b, c and d.",
+      "primary": "Deleted records returned at b, c and d (must be zero).",
+      "reported": "Probe a, and the delete-to-invisible lag measured as in S1.",
+      "verdicts": [
+        "conforms",
+        "does-not-conform",
+        "invalid"
+      ]
+    },
+    {
+      "id": "S5",
+      "name": "export from one engine, import into another (migration conformance)",
+      "procedure": "Export the 10x set through each engine's documented bulk read path, convert it to the canonical form, import it into each other engine through its documented bulk write path, export again and compare. Every ordered pair of the four engines (both PostgreSQL arms share one table): 12 pairs.",
+      "canonicalForm": "JSON Lines, keys sorted, text in Unicode NFC, times as UTC RFC 3339 with milliseconds, the vector as base64 of its little-endian float32 bytes. A record's digest is the sha256 of its canonical line; the set digest is the sha256 of the sorted record digests.",
+      "gate": "Zero lost records (by id) and zero changed records (by digest). A vector that comes back quantised, rounded or missing counts as changed, reported apart from lost.",
+      "primary": "Lost and changed records per ordered pair (both must be zero).",
+      "reported": "Per pair: lost, changed, wall time and bytes moved.",
+      "verdicts": [
+        "conforms",
+        "does-not-conform",
+        "invalid"
+      ]
+    }
+  ],
+  "runs": {
+    "countedRunsPerCell": 3,
+    "warmup": "One discarded pass before the counted runs.",
+    "armOrder": "Rotated between runs."
+  },
+  "noiseBand": {
+    "minRuns": 3,
+    "rule": "For each arm and cell, the band is the range of the per-run values of the primary metric across its counted runs. Two arms differ only when their bands do not overlap and the margin holds (proposed: 20 % on the median); inside the band is no difference."
+  },
+  "verdicts": {
+    "rule": "Per scenario, from the vocabulary each scenario lists. There is no overall winner, and no score combines scenarios.",
+    "invalid": "A cell incomplete, a pin drifted, a calibration gate failed, or the host was not quiet.",
+    "publication": "Every cell, every variant, every outcome, including the ones that fail."
+  },
+  "reporting": {
+    "numberFields": [
+      "command",
+      "sourceCommit",
+      "windowStartUtc",
+      "windowEndUtc",
+      "n"
+    ],
+    "rule": "Every number in the results carries the exact command that produced it, its source commit, its window (UTC start and end) and its n. A number without them is not published."
+  },
+  "reviews": {
+    "rule": "One advocate per arm, five reviews, before the freeze. The two PostgreSQL shapes get one advocate each, because they argue opposite cases. Each advocate is an independent reviewer with fresh context, briefed to give its arm its best realistic design and to veto strawmen. Published verbatim in reviews/; FREEZE-NOTES.md states how each veto was resolved.",
+    "freezeNotes": "experiments/search-vector-memory/FREEZE-NOTES.md"
+  },
+  "relation": {
+    "followUpTo": [
+      {
+        "id": "EXP 020",
+        "record": "experiments/mongodb-home-ground/preregistration.json",
+        "why": "Its FREEZE-NOTES.md: search / vector search is 'Not verified here, so out of scope. It is named next to S5 for the next study.' S5 became EXP 021; this is the other one."
+      },
+      {
+        "id": "EXP 010",
+        "record": "experiments/document-store/preregistration.json",
+        "why": "It excluded vector search (operation O17) as 'a capability check, not a wire-compatibility case'. This study is that capability check, widened to the other engines."
+      }
+    ]
+  },
+  "limits": [
+    "Nothing here is measured. Thresholds marked 'proposed' may change before the freeze; after it, only by a dated amendment.",
+    "One node per engine on one host: it says nothing about clusters, sharding or managed services.",
+    "Synthetic records and one embedding model: recall is measured against exact ground truth on these vectors, not as answer quality for an agent.",
+    "The engines are run as black boxes; no engine source was read for this design."
+  ],
+  "notBefore": null,
+  "files": {
+    "experiments/search-vector-memory/DESIGN.md": "e22318a4485ede705001e3b5f3deeb14a07992ec5f93020ceb0da0ca36cf9145"
+  },
+  "sources": [
+    {
+      "id": "L-ES",
+      "claim": "Elasticsearch source: by default a triple licence under AGPL-3.0-only, SSPL v1 and the Elastic License 2.0 unless a header says otherwise; Elastic-License-only code is only in x-pack.",
+      "url": "https://github.com/elastic/elasticsearch/blob/main/LICENSE.txt",
+      "accessed": "2026-12-21"
+    },
+    {
+      "id": "L-OS",
+      "claim": "OpenSearch source is under the Apache License 2.0.",
+      "url": "https://github.com/opensearch-project/OpenSearch/blob/main/LICENSE.txt",
+      "accessed": "2026-12-21"
+    },
+    {
+      "id": "L-MDB",
+      "claim": "MongoDB Community Server is under the Server Side Public License v1.",
+      "url": "https://github.com/mongodb/mongo/blob/master/LICENSE-Community.txt",
+      "accessed": "2026-12-21"
+    },
+    {
+      "id": "L-MONGOT",
+      "claim": "The MongoDB search process (mongot): all versions are published under SSPL v1.",
+      "url": "https://github.com/mongodb/mongot",
+      "accessed": "2026-12-21"
+    },
+    {
+      "id": "L-ATLAS-LOCAL",
+      "claim": "The Atlas Local image's licences depend on the image used; the licence files are inside it, and it runs the search process alongside the server.",
+      "url": "https://hub.docker.com/r/mongodb/mongodb-atlas-local",
+      "accessed": "2026-12-21"
+    },
+    {
+      "id": "L-PG",
+      "claim": "PostgreSQL is under the PostgreSQL Licence.",
+      "url": "https://github.com/postgres/postgres/blob/master/COPYRIGHT",
+      "accessed": "2026-12-21"
+    },
+    {
+      "id": "L-PGV",
+      "claim": "pgvector is under the PostgreSQL Licence.",
+      "url": "https://github.com/pgvector/pgvector/blob/master/LICENSE",
+      "accessed": "2026-12-21"
+    },
+    {
+      "id": "D-ES-IDLE",
+      "claim": "index.refresh_interval defaults to 1s; if it is not set explicitly, a shard with no search traffic for index.search.idle.after (default 30s) gets no background refresh until a search arrives.",
+      "url": "https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules",
+      "accessed": "2026-12-21"
+    },
+    {
+      "id": "D-MDB-FILTER",
+      "claim": "Fields used to filter a $vectorSearch must be indexed as the filter type in the vectorSearch index; numCandidates sets how many neighbours are considered.",
+      "url": "https://www.mongodb.com/docs/atlas/atlas-vector-search/vector-search-stage/",
+      "accessed": "2026-12-21"
+    },
+    {
+      "id": "D-PGV",
+      "claim": "pgvector performs exact nearest-neighbour search by default (perfect recall); an index gives approximate search; pgvector 1.0 enables iterative index scans for HNSW by default.",
+      "url": "https://github.com/pgvector/pgvector/blob/master/README.md",
+      "accessed": "2026-12-21"
+    }
+  ]
+}
