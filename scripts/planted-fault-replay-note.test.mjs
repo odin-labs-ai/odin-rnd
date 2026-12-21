@@ -21,9 +21,10 @@ const note = readFileSync(NOTE, 'utf8');
 const TOKEN = /[A-Za-z0-9_./-]/;
 // plain(x): an approximation of the text a reader sees (not an HTML renderer): the shared quote-aware tokenizer
 // (scripts/html-text.mjs) reads the tags — a tag whose full name is in BLOCK_TAGS (the note's block and table tags)
-// becomes a space (a browser breaks text there); every other tag, known or not, is removed with nothing in its
+// is read as a break (a space); every other tag, known or not, is removed with nothing in its
 // place, so text separated only by inline tags is joined ("38,<span>000</span>" and "0.<ins>50</ins>" read as one
-// number). Then every character reference is decoded (an unknown named one becomes a digit-group mark, so an unknown
+// number). Then every character reference written with its ';' is decoded; one without it (such as "&#48", which a
+// browser may still show as "0") is left as written (an unknown named one becomes a digit-group mark, so an unknown
 // spacing entity can never separate a number from its continuation), no-break or thin spaces are kept as one
 // digit-group mark (U+202F) so "38&#8239;000" or "38&nbsp;000" still reads as one number, and other whitespace runs
 // become one space.
@@ -877,7 +878,9 @@ test('the shared tokenizer reads quoted ">" as attribute text and refuses an unt
   assert.equal(decodeCharRefs('&frac12;x'), ' x');
   assert.equal(textOf('1 < 2'), '1 < 2', 'a "<" before a space starts no tag');
   for (const bad of ['text <p class="x', 'text <p', '<a title=\'x>']) assert.throws(() => tokenize(bad), /an unterminated/, bad);
-  // the reviewer's CodeQL shape: a pattern that strips "<...>" once leaves a tag behind; the tokenizer leaves none
+  // the reviewer's CodeQL shape: a pattern that strips "<...>" once can re-join pieces into a tag it then misses. The
+  // tokenizer reads the source once and never re-reads its output, so pieces that join only after a tag is removed
+  // ("<<b>script>" leaves the text "<script>") stay text: every tag in the source is read as a tag
   assert.equal(textOf('<scr<script>ipt>x'), 'ipt>x', 'one pass of tokens, no re-joined tag');
 });
 
