@@ -1274,7 +1274,7 @@ test('review: workflow paths cover runner and publication dependencies', () => {
   const wf = readFileSync('.github/workflows/claim-check.yml', 'utf8');
   const paths = wf.split('    paths:\n')[1].split('  workflow_dispatch:')[0].split('\n').map(l => /^      - '([^']+)'$/.exec(l)?.[1]).filter(Boolean);
   const matches = (file, glob) => new RegExp(`^${glob.replace(/[.]/g, '\\.').replace(/\*\*/g, '\0').replace(/\*/g, '[^/]*').replace(/\0/g, '.*')}$`).test(file);
-  for (const file of [...RUNNER_FILES, 'scripts/provider-terms.mjs', 'scripts/leak-gate.mjs']) assert.ok(paths.some(glob => matches(file, glob)), file);
+  for (const file of [...RUNNER_FILES, 'scripts/provider-terms.mjs', 'scripts/leak-gate.mjs', 'scripts/html-named-references.json']) assert.ok(paths.some(glob => matches(file, glob)), file);
 });
 
 test('review: unread licence classifications remain pending', () => {
