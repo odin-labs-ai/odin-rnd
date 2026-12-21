@@ -16,10 +16,11 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const pinOf = name => readFileSync(`${DIR}/${name}.sha256`, 'utf8').trim().split(/\s+/)[0];
 const json = name => JSON.parse(readFileSync(`${DIR}/${name}.json`, 'utf8'));
 const note = readFileSync(NOTE, 'utf8');
-// noteHas(s): the note contains s, and where s starts or ends with a digit, letter or . / - _, the note's neighbouring
-// character is not a letter, digit or _, nor a . / - , ' or digit-group mark joined to a letter or digit (",000"; a
-// "._" does not count), so "is 26" never
-// matches "is 260" or "is 26.5" and "of 41" never "of 410"; a sentence-ending "." ("is 26.") still matches.
+// noteHas(s): the note contains s, and where s starts or ends with an ASCII letter or digit or . / - _, the note's
+// neighbouring character is not an ASCII letter or digit or _, nor a . / - , ' or digit-group mark joined to an ASCII
+// letter or digit (",000"; "._" does not count), so "is 26" never matches "is 260" or "is 26.5" and "of 41" never
+// "of 410"; a sentence-ending "." ("is 26.") still matches. Only ASCII letters and digits are
+// tested: a non-ASCII one next to s ("is 26é") does not stop a match.
 const TOKEN = /[A-Za-z0-9_./-]/;
 // plain(x): an approximation of the text a reader sees (not an HTML renderer): the shared quote-aware tokenizer
 // (scripts/html-text.mjs) reads the tags — a tag whose full name is in BLOCK_TAGS (the note's block and table tags)
