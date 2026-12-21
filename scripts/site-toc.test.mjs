@@ -185,7 +185,7 @@ test('as built: the long notes and Lab 01 have one, short pages and number-prove
   }
 });
 
-test('as built: exactly the 8 long notes and every lab page with four sections have a table of contents, and every page that meets the criteria has one', () => {
+test('as built: exactly the 9 long notes and every lab page with four sections have a table of contents, and every page that meets the criteria has one', () => {
   const dist = join(builtCopy(), 'dist');
   const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith('.html') ? [join(dir, e.name)] : []);
   const pages = new Map(walk(dist).map(file => [relative(dist, file).split('\\').join('/'), readFileSync(file, 'utf8')]));
@@ -197,6 +197,7 @@ test('as built: exactly the 8 long notes and every lab page with four sections h
     'journal/mongodb-home-ground-pre-registration.html',
     'journal/mongodb-primitive-fit.html',
     'journal/nina-reviews-the-change.html',
+    'journal/planted-fault-replay-results.html',
     'journal/where-a-model-reviewer-earns-its-keep.html',
     'journal/which-rules-need-a-model.html',
   ]);

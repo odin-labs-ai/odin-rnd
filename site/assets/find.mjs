@@ -15,7 +15,7 @@ const referenceKey = ([, , kind, number]) => `${kind} ${number.replace(/^0+(?=\d
 export const TYPE_LABELS = Object.freeze({ experiment: 'Experiment', lab: 'Lab', note: 'Field note', update: 'Update', tool: 'Tool', guide: 'Guide' });
 export const OUTCOME_LABELS = Object.freeze({ supported: 'Supported', refuted: 'Refuted', mixed: 'Mixed' });
 /** Stage words as the rest of the site writes them; an unknown stage falls back to humanize(). */
-export const STAGE_LABELS = Object.freeze({ 'pre-registered': 'Pre-registered', results: 'Results', amendment: 'Amendment', erratum: 'Erratum', recorded: 'Recorded', measured: 'Measured', running: 'Running', note: 'Field note', tool: 'Tool', guide: 'Guide' });
+export const STAGE_LABELS = Object.freeze({ 'pre-registered': 'Pre-registered', 'registered-privately': 'Registered privately', results: 'Results', amendment: 'Amendment', erratum: 'Erratum', recorded: 'Recorded', measured: 'Measured', running: 'Running', note: 'Field note', tool: 'Tool', guide: 'Guide' });
 const stageLabel = stage => STAGE_LABELS[stage] ?? humanize(stage);
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 

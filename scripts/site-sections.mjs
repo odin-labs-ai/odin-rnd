@@ -31,7 +31,7 @@ export const ALL_EXPERIMENTS_ID = 'every-experiment';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const STAGE_WORDS = { 'pre-registered': 'Pre-registered', results: 'Results', recorded: 'Recorded', measured: 'Measured', amendment: 'Amendment', erratum: 'Erratum', running: 'Running', note: 'Field note', tool: 'Tool' };
+const STAGE_WORDS = { 'pre-registered': 'Pre-registered', 'registered-privately': 'Registered privately', results: 'Results', recorded: 'Recorded', measured: 'Measured', amendment: 'Amendment', erratum: 'Erratum', running: 'Running', note: 'Field note', tool: 'Tool' };
 const OUTCOME_WORDS = { supported: 'Supported', refuted: 'Refuted', mixed: 'Mixed' };
 
 /** True only for a URL on this site: it starts with the literal SITE_ORIGIN (compared as a string, never as a pattern). */
