@@ -237,8 +237,13 @@ for (const { target, make, distribution } of FLAVORS) {
     const shard = fakeSearchServer({ distribution, routes: (c) => (c.path.endsWith('/_search') ? { status: 200, text: async () => '{"timed_out":false,"_shards":{"failed":1},"hits":{"hits":[]}}' } : undefined) });
     const f = await run(make({ uri: URI, dims: 4, index: 'settle_meter_shard', fetchImpl: shard.fetch }));
     assert.equal(f.exitCode, 1);
-    assert.match(f.reason, /search reported a timeout or a failed shard/);
+    assert.match(f.reason, /search reported a timeout or a failed or skipped shard/);
     assert.deepEqual(f.scratch, { index: 'settle_meter_shard', removed: true });
+    // a shard the search skipped was not searched: that answer stops the run too, never a miss
+    const skip = fakeSearchServer({ distribution, routes: (c) => (c.path.endsWith('/_search') ? { status: 200, text: async () => '{"timed_out":false,"_shards":{"skipped":1,"failed":0},"hits":{"hits":[]}}' } : undefined) });
+    const k = await run(make({ uri: URI, dims: 4, index: 'settle_meter_skip', fetchImpl: skip.fetch }));
+    assert.deepEqual([k.exitCode, k.timeouts], [1, []]);
+    assert.match(k.reason, /search reported a timeout or a failed or skipped shard/);
     // a write the server did not confirm as created stops the run before its timer starts
     const nack = fakeSearchServer({ distribution, routes: (c) => (c.path.includes('/_doc/') ? { status: 201, text: async () => '{"result":"created","_shards":{"failed":1}}' } : undefined) });
     const n = await run(make({ uri: URI, dims: 4, index: 'settle_meter_nack', fetchImpl: nack.fetch }));

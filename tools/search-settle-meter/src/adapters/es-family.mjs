@@ -333,8 +333,8 @@ export function esFamilyAdapter(target, {
         throw new MeterError(`${target} search answered HTTP 200 with a hit that carries no integer _source.probe (is _source disabled or filtered on the index?)`);
       }
       // A search that skipped a shard or timed out cannot tell "not yet refreshed" from "not searched".
-      if (r.json?.timed_out === true || (r.json?._shards?.failed ?? 0) !== 0) {
-        throw new MeterError(`${target} search reported a timeout or a failed shard, so a miss would not mean the write was not yet searchable`);
+      if (r.json?.timed_out === true || (r.json?._shards?.failed ?? 0) !== 0 || (r.json?._shards?.skipped ?? 0) !== 0) {
+        throw new MeterError(`${target} search reported a timeout or a failed or skipped shard, so a miss would not mean the write was not yet searchable`);
       }
       const hits = r.json?.hits?.hits;
       return Array.isArray(hits) && hits.length === 1 && hits[0]?._source?.probe === id;
