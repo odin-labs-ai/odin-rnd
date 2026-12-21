@@ -301,15 +301,20 @@ export const USD_VALUES = ['usd', 'usdCap', 'usdRecorded', 'canaryC', 'canaryD',
 // four allowed entities are decoded, and every attribute value is checked too. Every value placeholder becomes a
 // sentinel carrying its name; a table placeholder becomes a space. "usd" binds across spaces and punctuation until
 // a letter or digit: the following placeholder must be USD-valued. Two value placeholders may not sit with only
-// ".", "," or nothing between them, since they would render as one number no record holds. How a linked
+// ".", "," or nothing between them. The same rule applies to a value placeholder and an ASCII digit, in either
+// order, anywhere in the text or an attribute value: they would render as one number no record holds. How a linked
 // stylesheet displays that text is NOT checked: a rule that hides or moves an element (the skip link's class, say)
 // can make the page show text the check read apart as joined. The element, attribute and class lists below narrow
 // what an edit can add without a deliberate list change; they do not make the check a rendering check.
-/** Throws on a USD binding that is not a USD amount, and on any two sentinels (or a sentinel and a digit) that would
- * render as one number, in one decoded string of template text or one attribute value. */
+/** Throws on a USD binding to a non-USD placeholder, two value sentinels separated by at most one "." or ",",
+ * or a value sentinel and an ASCII digit separated the same way, in either order, anywhere in one decoded string
+ * of template text or one attribute value. A USD-bound sentinel may not run into another sentinel or digit. */
 function checkUsdText(text) {
   for (const m of text.matchAll(/\u0002([^\u0003]*)\u0003[.,]?\u0002([^\u0003]*)\u0003/g)) {
     assert.fail(`the placeholders {{${m[1]}}} and {{${m[2]}}} are separated by at most one punctuation mark: they would render as one number`);
+  }
+  for (const m of text.matchAll(/\u0002([^\u0003]*)\u0003[.,]?\d|\d[.,]?\u0002([^\u0003]*)\u0003/g)) {
+    assert.fail(`the placeholder {{${m[1] ?? m[2]}}} runs into a digit: they would render as one number`);
   }
   for (const m of text.matchAll(/usd/gi)) {
     // Anything but a letter or a digit is skipped: punctuation, spaces and symbols alike ("USD &lt; {{n}}" decodes to
@@ -379,8 +384,8 @@ export function checkTemplate(template) {
     }
   }
   assert.equal(titles, 1, 'the template must have exactly one title element in the head');
-  checkTemplateDigits(template);
   checkUsdBinding(template);
+  checkTemplateDigits(template);
 }
 
 /** Throws unless page is the render of template and records, byte for byte, and the template passes checkTemplate. */

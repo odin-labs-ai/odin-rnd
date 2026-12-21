@@ -739,9 +739,15 @@ test('the committed note is the generator\'s render of the template and the reco
 
 test('the template passes its own checks: characters, entities, braces, USD binding and placeholder adjacency', () => {
   assert.doesNotThrow(() => checkTemplate(template));
+  assert.doesNotThrow(() => checkTemplate(template.replace('</article>', '<p>{{defects}} faults in 0/0</p>' + '</article>')));
   const recs = loadRecords();
   const prose = 'engine A and B costs are recorded at USD {{usdA}}.';
   for (const [name, edited, why] of [
+    ['a placeholder before an identifier digit', template.replace('</article>', '<p>{{defects}}0/0</p>' + '</article>'), /runs into a digit/],
+    ['a placeholder after an identifier digit', template.replace('</article>', '<p>0/0{{defects}}</p>' + '</article>'), /runs into a digit/],
+    ['a placeholder before a decimal digit', template.replace('</article>', '<p>{{defects}}.5 faults</p>' + '</article>'), /runs into a digit/],
+    ['a placeholder after a digit and comma', template.replace('</article>', '<p>2,{{defects}} faults</p>' + '</article>'), /runs into a digit/],
+    ['a placeholder beside an attribute digit', template.replace('</article>', '<p/ aria-label="{{defects}}0">x</p>' + '</article>'), /runs into a digit/],
     ['script text', template.replace('</article>', '<p>USD <script>x</script>{{defects}}</p>' + '</article>'), /the template uses the element <script>, outside TEMPLATE_ELEMENTS/],
     ['hidden text', template.replace('</article>', '<p>USD <span hidden>x</span>{{defects}}</p>' + '</article>'), /the template uses the attribute hidden, outside TEMPLATE_ATTRIBUTES/],
     ['a title in the body', template.replace('</article>', '<p>USD <title>x</title>{{defects}}</p>' + '</article>'), /the template has a title element outside the head/],
