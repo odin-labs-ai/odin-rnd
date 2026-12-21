@@ -76,7 +76,7 @@ test('as built: a record page for every ledger entry that links a raw record; Fi
   const files = new Set(walk(dist).map(file => relative(dist, file).split('\\').join('/')));
   const ledger = ledgerEntries(readFileSync(join(dist, 'index.html'), 'utf8'), JSON.parse(readFileSync(join(dist, 'data/experiments.json'), 'utf8')), dist);
   const raw = ledger.filter(e => isRecordHref(e.href));
-  assert.deepEqual(raw.map(e => e.id).sort(), ['EXP 010', 'EXP 015'], 'the two ledger rows that link a raw record today');
+  assert.deepEqual(raw.map(e => e.id).sort(), ['EXP 010', 'EXP 015', 'EXP 027', 'EXP 028'], 'the ledger rows that link a raw record today');
   const index = JSON.parse(readFileSync(join(dist, 'data/index.json'), 'utf8')).items;
   const find = readFileSync(join(dist, 'find/index.html'), 'utf8');
   for (const e of raw) {

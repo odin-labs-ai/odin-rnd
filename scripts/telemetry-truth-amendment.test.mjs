@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { experiment, isCalendarDate, renderEvidence, renderProviderBrief, siteReader, withheldBy } from './lab-pages.mjs';
 import { amendmentsBeside, renderRecordPage } from './site-records.mjs';
 import { BROKER_PATTERNS } from './provider-terms.mjs';
+import { HOME_LATEST } from './updates.mjs';
 
 const dir = 'experiments/telemetry-truth';
 const sha = file => createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -251,9 +252,24 @@ test('the updates feed links the EXP 015 amendment itself, not the pre-registrat
   const entry = feed.updates.find(u => u.key === 'exp-015-amendment-01');
   assert.ok(entry, 'the amendment is in the feed');
   assert.equal(entry.href, 'data/telemetry-truth/amendment-01.json');
-  for (const [page, up] of [['site/index.html', './'], ['site/updates/index.html', '../']]) {
-    const item = readFileSync(page, 'utf8').split('<li class="update-item"').find(li => li.includes('AMENDMENT · EXP 015'));
-    assert.ok(item?.includes(`<a href="${up}data/telemetry-truth/amendment-01.json">`), `${page} links the amendment`);
+  // The updates page lists every entry; the home page only the latest HOME_LATEST, so it carries the amendment only
+  // while the amendment is among them (newer updates push it off), and then it must link the amendment itself.
+  const onHome = feed.updates.slice(0, HOME_LATEST).includes(entry);
+  // Items are matched on their rendered text (tags dropped, character references decoded, whitespace collapsed), not on
+  // a literal source spelling, so an item written as `AMENDMENT &#183; EXP 015` is found too (review 9e688edf #22).
+  const decode = html => html.replace(/<[^>]*>/g, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&middot;/g, '·').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ');
+  const itemsOf = page => [...readFileSync(page, 'utf8').matchAll(/<li class="update-item"[\s\S]*?<\/li>/g)].map(m => m[0])
+    .filter(li => /AMENDMENT · EXP 015(?!\d)/.test(decode(li)));
+  const hrefOf = li => decode(/<a href="([^"]*)"/.exec(li)?.[1] ?? '').trim();
+  if (!onHome) assert.deepEqual(itemsOf('site/index.html'), [], 'the home page shows the amendment only while it is among the latest updates');
+  for (const [page, up] of [...(onHome ? [['site/index.html', './']] : []), ['site/updates/index.html', '../']]) {
+    const items = itemsOf(page);
+    assert.equal(items.length, 1, `${page} shows the amendment exactly once`);
+    assert.equal(hrefOf(items[0]), `${up}data/telemetry-truth/amendment-01.json`, `${page} links the amendment`);
   }
 });
 

@@ -20,6 +20,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { journalRows, ledgerEntries, textOf } from './experiment-ledger.mjs';
+import { TITLES_PATH } from './site-index.mjs';
 
 export const FEED_PATH = 'site/data/updates.json';
 export const HOME_PATH = 'site/index.html';
@@ -85,6 +86,11 @@ export function candidates(root = '.') {
   const byId = new Map(ledger.map(entry => [entry.id, entry]));
   const out = [];
   const add = entry => out.push(entry);
+  // An experiment whose frozen title is longer than a Find title may be has a short title in site/data/find-titles.json,
+  // and its updates carry that title, so Find can show each update's own title in full. scripts/site-index.mjs checks
+  // every short title against the ledger and the index's limit; the ledger and the record page keep the frozen title.
+  const titlesFile = join(root, TITLES_PATH);
+  const shortTitles = existsSync(titlesFile) ? JSON.parse(readFileSync(titlesFile, 'utf8')).experiments ?? {} : {};
 
   // The three recorded BCE recipes, as one entry. CI re-records the report on every publish, so its run date is used only
   // when the entry is first written; the text names no date or score that a re-recording could change.
@@ -97,23 +103,37 @@ export function candidates(root = '.') {
     const dir = join(dist, 'data', slug);
     const preregFile = join(dir, 'preregistration.json');
     if (!existsSync(preregFile)) continue;
-    const { id, title, authoredOn } = JSON.parse(readFileSync(preregFile, 'utf8')).experiment;
+    const { id, title: frozenTitle, authoredOn } = JSON.parse(readFileSync(preregFile, 'utf8')).experiment;
+    const title = shortTitles[id] ?? frozenTitle;
     const listed = byId.get(id);
     const href = listed && !listed.href.startsWith('data/') ? listed.href : `data/${slug}/preregistration.json`;
     const n = String(expNumber(id)).padStart(3, '0');
+    const later = readdirSync(dir).filter(name => /^(amendment|erratum)-\d{2}\.json$/.test(name)).sort().map(file => ({ file, record: JSON.parse(readFileSync(join(dir, file), 'utf8')) }));
+    // The plan's entry says it was published before any counted run. Where that overstates it, either a later dated
+    // record of the experiment says how it was published instead, in its own words (preregistrationNotice; at most one
+    // may), or PREREG_TEXT above does, for a record that carries no such notice. One experiment may not have both.
+    // A notice that is present must be a non-empty string: a malformed or blank one is refused, never read as absent
+    // (that would silently restore the default line, or hide a clash with PREREG_TEXT below).
+    for (const { file, record } of later) {
+      if ('preregistrationNotice' in record && !(typeof record.preregistrationNotice === 'string' && record.preregistrationNotice.trim())) throw new Error(`Updates: ${id}'s ${file} has a preregistrationNotice that is not a non-empty string`);
+    }
+    const notices = later.filter(({ record }) => 'preregistrationNotice' in record);
+    if (notices.length > 1) throw new Error(`Updates: ${id} has more than one record with a preregistrationNotice (${notices.map(({ file }) => file).join(', ')})`);
+    if (notices.length && PREREG_TEXT.has(id)) throw new Error(`Updates: ${id} has both a preregistrationNotice (${notices[0].file}) and a PREREG_TEXT line; keep one`);
+    const planText = notices.length ? notices[0].record.preregistrationNotice.trim() : PREREG_TEXT.get(id) ?? 'The question and how it will be scored were published before any counted run.';
     // A frozen entry's date never moves (buildFeed's own `frozen` lookup), so this only ever dates a new entry: the
     // record's own authoredOn when it has one, never the day this particular copy landed in site/data/ (which can
     // be well after authoredOn and even after the record's own later amendments and errata, misordering the feed).
-    add({ key: `exp-${n}-preregistration`, experiment: id, title, kind: 'Pre-registered', text: PREREG_TEXT.get(id) ?? 'The question and how it will be scored were published before any counted run.', href, source: `data/${slug}/preregistration.json`, file: `site/data/${slug}/preregistration.json`, ownDate: dayOf(authoredOn) });
-    for (const file of readdirSync(dir).filter(name => /^(amendment|erratum)-\d{2}\.json$/.test(name)).sort()) {
-      const record = JSON.parse(readFileSync(join(dir, file), 'utf8'));
+    add({ key: `exp-${n}-preregistration`, experiment: id, title, kind: 'Pre-registered', text: planText, href, source: `data/${slug}/preregistration.json`, file: `site/data/${slug}/preregistration.json`, ownDate: dayOf(authoredOn) });
+    for (const { file, record } of later) {
       const kind = file.startsWith('amendment') ? 'Amendment' : 'Erratum';
       // EXP 012's amendment 01 (frozen 2026-10-21) has no title; its full `why` is retained so a later limitation cannot be dropped.
       const own = typeof record.title === 'string' && record.title ? titleSentence(record.title) : typeof record.why === 'string' && record.why ? record.why.trim() : '';
       if (!own) throw new Error(`Updates: data/${slug}/${file} has no title and no why to quote`);
       const date = [record.date, record.title ? undefined : record.authoredOn].find(d => /^\d{4}-\d{2}-\d{2}$/.test(d ?? ''));
-      // With no page of its own the experiment links its raw pre-registration, whose frozen words an amendment may override
-      // (EXP 015's amendment 01 withdraws its promise to publish the rows): link the amendment or erratum itself instead.
+      // An experiment with a page links it from every update; without one, an amendment or erratum links its own record,
+      // never the frozen pre-registration, whose frozen words an amendment may override (EXP 015's amendment 01
+      // withdraws its promise to publish the rows).
       const ownHref = href.startsWith('data/') ? `data/${slug}/${file}` : href;
       add({ key: `exp-${n}-${file.replace(/\.json$/, '')}`, experiment: id, title, kind, text: ERRATUM_TEXT.get(`${id}/${file}`) ?? own, href: ownHref, source: `data/${slug}/${file}`, file: `site/data/${slug}/${file}`, ownDate: date });
     }

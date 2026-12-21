@@ -50,6 +50,14 @@ export const copies = [
   { id: 'EXP 023', record: 'experiments/record-lander-backlog/erratum-02.json', pin: 'experiments/record-lander-backlog/erratum-02.sha256', site: 'site/data/record-lander-backlog/erratum-02.json' },
   { id: 'EXP 023', record: 'experiments/record-lander-backlog/erratum-03.json', pin: 'experiments/record-lander-backlog/erratum-03.sha256', site: 'site/data/record-lander-backlog/erratum-03.json' },
   { id: 'EXP 023', record: 'experiments/record-lander-backlog/results.json', pin: null, site: 'site/data/record-lander-backlog/results.json' },
+  { id: 'EXP 027', record: 'experiments/canary-recall/preregistration.json', pin: 'experiments/canary-recall/preregistration.sha256', site: 'site/data/canary-recall/preregistration.json' },
+  { id: 'EXP 027', record: 'experiments/canary-recall/erratum-01/erratum.json', pin: 'experiments/canary-recall/erratum-01/erratum.sha256', site: 'site/data/canary-recall/erratum-01.json' },
+  { id: 'EXP 027', record: 'experiments/canary-recall/amendment-01/amendment.json', pin: 'experiments/canary-recall/amendment-01/amendment.sha256', site: 'site/data/canary-recall/amendment-01.json' },
+  { id: 'EXP 028', record: 'experiments/forward-reproducibility-bound/preregistration.json', pin: 'experiments/forward-reproducibility-bound/preregistration.sha256', site: 'site/data/forward-reproducibility-bound/preregistration.json' },
+  { id: 'EXP 028', record: 'experiments/forward-reproducibility-bound/amendment-01/amendment.json', pin: 'experiments/forward-reproducibility-bound/amendment-01/amendment.sha256', site: 'site/data/forward-reproducibility-bound/amendment-01.json' },
+  { id: 'EXP 028', record: 'experiments/forward-reproducibility-bound/erratum-01/erratum.json', pin: 'experiments/forward-reproducibility-bound/erratum-01/erratum.sha256', site: 'site/data/forward-reproducibility-bound/erratum-01.json' },
+  { id: 'EXP 028', record: 'experiments/forward-reproducibility-bound/amendment-02/amendment.json', pin: 'experiments/forward-reproducibility-bound/amendment-02/amendment.sha256', site: 'site/data/forward-reproducibility-bound/amendment-02.json' },
+  { id: 'EXP 028', record: 'experiments/forward-reproducibility-bound/erratum-02/erratum.json', pin: 'experiments/forward-reproducibility-bound/erratum-02/erratum.sha256', site: 'site/data/forward-reproducibility-bound/erratum-02.json' },
 ];
 
 /** The first token of a `sha256sum`-style pin file. */

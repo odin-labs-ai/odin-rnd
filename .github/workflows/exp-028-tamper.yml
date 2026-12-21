@@ -1,0 +1,70 @@
+# EXP 028's tamper control (experiments/forward-reproducibility-bound/preregistration.json): daily on a schedule, and
+# also on a pull request that touches the paths below or on a manual dispatch. Runs the frozen
+# analyse.mjs's --tamper-check (a one-byte flip of this record's own committed bytes must keep reading DIFFERENT)
+# and --window-snapshot (today's coverage of the four labs' own published runs[]; fails on a real BROKEN lab or a lab
+# record it cannot read, never on a mere gap). No model call, no secret, no install step. Network use: the checkout,
+# setup-node (which may download Node 22 when the runner does not have it) and the artifact upload. Effects: every
+# step's output goes to this job's Actions run log; the snapshot's output, stderr included, also goes to snapshot.txt
+# and to this job's summary, on a pass AND on a failure. When the snapshot fails, the step fails with the snapshot's
+# own exit code, even if a write failed too; when the snapshot passes but snapshot.txt or the summary could not be
+# written, the step says so and fails with exit code 1. Only when the tamper control and the snapshot both pass do
+# the recompute and upload steps run (results.json, uploaded as a build artifact); when either fails, both are skipped.
+# Never commits: nothing is pushed back to any branch. Credentials: the job's token is contents: read and the checkout
+# keeps no credential (persist-credentials: false). Each analysis is started under `env -i` with only PATH and HOME,
+# so no runner variable or token is passed to it. It still runs as the runner user on the host, so this is not an
+# isolation boundary: whatever that user can reach on a hosted runner, the analysis can too. No secret is used
+# anywhere in this workflow.
+name: EXP 028 tamper control
+on:
+  schedule:
+    - cron: '50 4 * * *'
+  pull_request:
+    paths:
+      - experiments/forward-reproducibility-bound/**
+      - .github/workflows/exp-028-tamper.yml
+  workflow_dispatch:
+# Least privilege: nothing at workflow level; each job declares its own (contents: read).
+permissions: {}
+concurrency:
+  group: exp-028-tamper-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tamper-control:
+    name: Tamper control and window snapshot
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Tamper control (must flip to DIFFERENT)
+        run: env -i PATH="$PATH" HOME="$HOME" node experiments/forward-reproducibility-bound/analyse.mjs --tamper-check
+      - name: Today's window snapshot (fails on a BROKEN lab or an unreadable lab record, never on a gap)
+        # The summary is written on a failure too. The step exits with the snapshot's own status when the snapshot
+        # fails; when it passes, a failed tee or summary write fails the step with exit code 1.
+        shell: bash
+        run: |
+          set +e
+          env -i PATH="$PATH" HOME="$HOME" node experiments/forward-reproducibility-bound/analyse.mjs --window-snapshot 2>&1 | tee snapshot.txt
+          st=("${PIPESTATUS[@]}")
+          rc=${st[0]}
+          printf '### EXP 028 window snapshot\n- exit status: %s\n' "$rc" >> "$GITHUB_STEP_SUMMARY" && sed 's/^/- /' snapshot.txt >> "$GITHUB_STEP_SUMMARY"
+          ws=$?
+          if [ "${st[1]}" -ne 0 ] || [ "$ws" -ne 0 ]; then
+            echo "::error::EXP 028 evidence was not fully written (tee status ${st[1]}, summary status $ws)"
+            [ "$rc" -ne 0 ] || rc=1
+          fi
+          exit "$rc"
+      - name: Recompute results.json (artifact only; never committed)
+        run: env -i PATH="$PATH" HOME="$HOME" node experiments/forward-reproducibility-bound/analyse.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: exp-028-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: experiments/forward-reproducibility-bound/results.json
+          retention-days: 35
+          if-no-files-found: error

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.erratum",
+  "experiment": "EXP 028",
+  "erratum": "02",
+  "title": "Three published statements qualified: what the 0.9 threshold asks, which code changed, and when the plan was published",
+  "date": "2026-12-14",
+  "parent": {
+    "file": "experiments/forward-reproducibility-bound/preregistration.json",
+    "sha256": "06ea35df7fb6bac5d1b114a99f37142bb5719c012282fd1dcf5a791eb1504c48"
+  },
+  "why": "Review before publication found three statements, in the pre-registration and in this site's updates feed, that say more than the record supports. The pre-registration is frozen and is not edited, so each statement is qualified here and its bytes stay as they are. A fourth statement, amendment 01's 24-of-30 ceiling for Lab 05, which an earlier draft of this erratum qualified, is now qualified in amendment 01 itself, which had not yet been published: see its lab05.bearingOnVerdict.",
+  "corrections": [
+    {
+      "record": "experiments/forward-reproducibility-bound/preregistration.json",
+      "field": "calibration.priorCoverage",
+      "said": "0.9 asks for that same cadence, not a laxer one.",
+      "reads": "0.9 is laxer than every calibration observation. The four labs' prior coverage ran from 0.958 (measured-blind) to 1.000, and minCoverage 0.9 counts a lab SOUND at 27 of 30 days. The threshold itself is unchanged."
+    },
+    {
+      "record": "experiments/forward-reproducibility-bound/preregistration.json",
+      "field": "cost",
+      "said": "no code changed outside this record's own experiment directory and its own two small GitHub Actions workflow files.",
+      "reads": "That holds for the code the measurement runs: analyse.mjs and its workflow read no other code of this repository. Publishing the record on this site changed shared site code: scripts/ledger-publish.mjs (it checks the site's copies of this record against their pins), and scripts/site-index.mjs and scripts/updates.mjs (a short title for Find and the updates feed and, with this erratum, each amendment's and erratum's own link in the feed and this plan's publication notice), with their tests. None of that code is read by the analysis or by the tamper control."
+    },
+    {
+      "record": "site/data/updates.json (the updates feed's entry for this pre-registration)",
+      "field": "text",
+      "said": "The question and how it will be scored were published before any counted run.",
+      "reads": "The record was committed on 2026-12-05, before its window opened on 2026-12-07, and published on this site after the window had opened, as amendment 01 says. The feed's entry for this pre-registration now carries the notice below instead."
+    }
+  ],
+  "preregistrationNotice": "The question and how it will be scored were committed on 5 Dec 2026, before the window opened on 7 Dec, and published here after it had opened.",
+  "scope": "Qualifications only: no window, lab, metric, threshold, decision rule, prediction or stopping rule changes. Amendment 02, of the same date, changes the analysis script; this erratum does not.",
+  "unchanged": "preregistration.json, erratum 01 and their pins stay byte-identical. Amendment 01 changed before publication only in lab05.bearingOnVerdict, which now states the ceiling as conditional; its pin changed with it."
+}

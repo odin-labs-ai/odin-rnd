@@ -4,8 +4,10 @@
 //
 // Nothing here is authored per item. Experiments come from the experiment ledger (scripts/experiment-ledger.mjs), labs
 // from the Labs index's own lists (scripts/labs.mjs, scripts/lab-tiles.mjs), notes from site/journal/, updates from
-// site/data/updates.json, tools from site/projects/ and guides from their own pages. The topic map
-// (site/data/find-topics.json) and outcomes (site/data/find-outcomes.json) are curated by hand.
+// site/data/updates.json, tools from site/projects/ and guides from their own pages. The only hand-curated words
+// are the topic map (site/data/find-topics.json), the outcomes (site/data/find-outcomes.json) and the short titles
+// of experiments whose frozen title is longer than an index title may be (site/data/find-titles.json, which the
+// updates feed's generator also reads for those experiments' updates); an outcome is never inferred from text.
 //
 // buildIndex() is pure: it takes the already-read sources and returns the items, or throws on anything it cannot
 // place (an item with no topic, an unknown topic word, an outcome whose phrase its status no longer states, an
@@ -29,6 +31,12 @@ export const ITEM_SCHEMA = JSON.parse(readFileSync(new URL('./schemas/site-index
 
 export const TOPICS_PATH = 'site/data/find-topics.json';
 export const OUTCOMES_PATH = 'site/data/find-outcomes.json';
+// A frozen record's title cannot be edited, and an index title is at most ITEM_SCHEMA's title maxLength. An experiment
+// whose frozen title is longer gets a short title here, used by its experiment item in the index and by the updates
+// about it (the updates feed's generator writes it into the feed, so Find still shows each update's own title in full); the home
+// ledger and the record page keep the frozen title.
+export const TITLES_PATH = 'site/data/find-titles.json';
+const MAX_TITLE = ITEM_SCHEMA.properties.title.maxLength;
 // The day each lab started, frozen from the full history: the publish workflow's checkout is two commits deep and a
 // build copy has one, so neither can date a lab by its first commit. A lab with neither a frozen day nor a since day
 // of its own stops the build.
@@ -104,11 +112,12 @@ const slugOfNote = href => /^journal\/([a-z0-9-]+)\.html(#.*)?$/.exec(href ?? ''
  *   topics   site/data/find-topics.json
  *   outcomes site/data/find-outcomes.json
  *   pages    a Set of every file path in the built site, relative to its root
+ *   titles   site/data/find-titles.json ({ experiments: { 'EXP 000': short title } })
  *   fallbackDay(entry) → YYYY-MM-DD or null, for an experiment no update and no note dates (EXP 010)
  *   recordPages  Map of a raw record link (a ledger or update href ending in .json) → its readable page
  *                'records/<slug>/' (scripts/site-records.mjs); an item that links such a record links its page instead
  */
-export function buildIndex({ ledger, updates, notes, labs, tools, guides = [], topics, outcomes, pages, fallbackDay = () => null, recordPages = new Map() }) {
+export function buildIndex({ ledger, updates, notes, labs, tools, guides = [], topics, outcomes, titles = { experiments: {} }, pages, fallbackDay = () => null, recordPages = new Map() }) {
   const vocabulary = new Set(topics.topics.map(t => t.id));
   // The record page of a link to a JSON record, or null for any other link. A JSON record without a page stops the build.
   const recordHref = (href, where) => {
@@ -151,6 +160,21 @@ export function buildIndex({ ledger, updates, notes, labs, tools, guides = [], t
     }
   }
 
+  // Short titles: only for an experiment on the ledger whose frozen title is too long for the index, and never too long
+  // themselves. A frozen title that is too long and has no short title stops the build, by name.
+  const shortTitle = new Map();
+  for (const [id, title] of Object.entries(titles.experiments ?? {})) {
+    const entry = byId.get(id);
+    if (!entry) throw new Error(`Site index: ${TITLES_PATH} names ${id}, which is not on the experiment ledger`);
+    if (typeof title !== 'string' || !title.trim()) throw new Error(`Site index: ${TITLES_PATH} gives ${id} an empty title`);
+    if (title.length > MAX_TITLE) throw new Error(`Site index: ${TITLES_PATH} gives ${id} a title of ${title.length} characters, over the index's ${MAX_TITLE}`);
+    if (entry.title.length <= MAX_TITLE) throw new Error(`Site index: ${TITLES_PATH} gives ${id} a short title, but its own title already fits the index (${entry.title.length} of ${MAX_TITLE} characters); remove it`);
+    shortTitle.set(id, title);
+  }
+  for (const e of ledger) {
+    if (e.title.length > MAX_TITLE && !shortTitle.has(e.id)) throw new Error(`Site index: ${e.id}'s title is ${e.title.length} characters, over the index's ${MAX_TITLE}; give it a short title in ${TITLES_PATH} (its frozen record keeps its own)`);
+  }
+
   const items = [];
   for (const e of ledger) {
     const n = expNumber(e.id);
@@ -163,7 +187,7 @@ export function buildIndex({ ledger, updates, notes, labs, tools, guides = [], t
     const dates = datesByExperiment.get(e.id) ?? [];
     const date = dates.length ? [...dates].sort().at(-1) : note?.date ?? fallbackDay(e);
     items.push({
-      type: 'experiment', id: `exp-${String(n).padStart(3, '0')}`, title: e.title, date, stage: ledgerStage(e.stage),
+      type: 'experiment', id: `exp-${String(n).padStart(3, '0')}`, title: shortTitle.get(e.id) ?? e.title, date, stage: ledgerStage(e.stage),
       ...(outcomeOf.has(e.id) ? { outcome: outcomeOf.get(e.id) } : {}),
       topics: topicsOf(topics.experiments, e.id, e.id), summary: e.status, href,
     });
@@ -364,5 +388,5 @@ export function loadIndex({ root = '.', dist = join(root, 'dist') } = {}) {
     if (!pages.has(`${page}index.html`)) throw new Error(`Site index: ${href} is linked as a record, but its record page ${page} was not rendered`);
     recordPages.set(href, page);
   }
-  return buildIndex({ ledger, updates, notes, labs, tools, guides, topics: json(join(root, TOPICS_PATH)), outcomes: json(join(root, OUTCOMES_PATH)), pages, fallbackDay, recordPages });
+  return buildIndex({ ledger, updates, notes, labs, tools, guides, topics: json(join(root, TOPICS_PATH)), outcomes: json(join(root, OUTCOMES_PATH)), titles: json(join(root, TITLES_PATH)), pages, fallbackDay, recordPages });
 }

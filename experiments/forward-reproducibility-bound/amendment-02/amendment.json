@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 028",
+  "amendment": "02",
+  "title": "Inside the window: a lab record that cannot be read now fails the analysis instead of counting as no runs, and every run time must be written in UTC",
+  "date": "2026-12-14",
+  "authoredOn": "2026-12-14",
+  "amends": {
+    "preregistration": "experiments/forward-reproducibility-bound/preregistration.json",
+    "preregistrationSha256": "06ea35df7fb6bac5d1b114a99f37142bb5719c012282fd1dcf5a791eb1504c48",
+    "preregistrationSha256AtFrozenCommit": "4d0887fc2760b6d1cf5d4543423933065e521232b1ba5b80455061b089102020",
+    "priorRecords": [
+      { "file": "experiments/forward-reproducibility-bound/amendment-01/amendment.json", "sha256": "3fdbdbbf60bc7e43c1d4c0062ab356f1ef5e0d12c0c8f948e0a98792828afe3c" },
+      { "file": "experiments/forward-reproducibility-bound/erratum-01/erratum.json", "sha256": "0ffe41e88f22842d1428d70c99b785131c6c113ca8b600a580f671837607423e" }
+    ],
+    "frozenCommit": "afcd3e15966074e3923881a5a36ffb41b391a9b5",
+    "frozenCommitDate": "2026-12-05T02:18:47Z"
+  },
+  "why": "Review before publication found two ways the frozen analysis could report a lab GAPPED, with forwardVerdict HOLDS, from evidence it never read. First, a lab record that was missing, unreadable, not valid JSON or malformed was read as zero runs, so a truncated record holding a DIFFERENT run would have read as a quiet gap, and a record holding JSON null stopped the script with an error. Second, the window test compared a run's parsed instant with the window's UTC bounds while the frozen rule names a run's day by its ranAt's first 10 characters; for a ranAt written with an offset the two can disagree, and such a run was dropped without notice. This amendment changes the analysis script so that both fail loudly. It changes no window, lab, metric, threshold, decision rule, prediction or stopping rule.",
+  "writtenWithSightOf": "Written inside the window, with sight of in-window data. On the four lab records as committed on the default branch at 2026-12-13T06:41:30Z, --window-snapshot prints exactly the same lines before and after this change: rogue 1 of 30 days, review 7 of 30, red-build 0 of 30, measured-blind 0 of 30, every lab GAPPED, none BROKEN, tamper control PASS. All 263 runs in those records read whole and are written in UTC with a Z suffix, so neither change alters any count on them.",
+  "analysis": {
+    "script": "experiments/forward-reproducibility-bound/analyse.mjs",
+    "rebind": {
+      "from": "df72d9bc67cfa5ded7639de222709f7ea49603e70433bd3889dba163aa34459d",
+      "to": "bb445e9d433f7755809a40b219ba6d3632960457c91666819c8031a2a748bd04"
+    },
+    "changes": [
+      {
+        "what": "A lab record that cannot be read is a failure, never zero runs",
+        "rule": "A lab's record counts only when it is read whole: a JSON object whose runs is an array of objects, each with a UTC ranAt. A missing or unreadable file, invalid JSON, a value that is not an object (JSON null included), runs missing or not an array, or a run that is not an object or has no UTC ranAt, fails every mode that reads lab records (--check, --window-snapshot and the mode that writes results.json), naming the lab and the problem; no coverage or verdict is printed and no results.json is written. A record whose runs array is read whole but holds no in-window run is still a gap, as before. The tamper control reads no lab record and is unaffected."
+      },
+      {
+        "what": "One timestamp convention: UTC",
+        "rule": "The frozen rule counts a run toward the day its ranAt's first 10 characters name, and the window is 30 whole UTC days. Both hold together only for a ranAt written in UTC: for such a time its first 10 characters are its UTC day. The analysis now requires that form (YYYY-MM-DDTHH:MM:SS, an optional fraction, then Z) and assigns each run to the day its first 10 characters name; a run is in the window exactly when that day is one of the window's 30 days, with no second test on the parsed instant. A ranAt with an offset, without a zone, or naming no real calendar time fails the analysis rather than being dropped or moved to another day."
+      },
+      {
+        "what": "A run through a linked path still runs the checks",
+        "rule": "The script ran its checks only when the path it was started by, resolved as written, equalled its own resolved file path. Node resolves symbolic links in the entry script's own path, so started through a linked directory the two differed: no check ran and the process exited 0, reporting nothing. Both paths are now compared after resolving symbolic links. An entry given as a URL, as Node's --entry-url starts a script, is parsed as one, so its scheme is read in any case (file:, FILE: and File: alike), and a file: URL is read as the file path it names. Any other entry must be an existing path; one that is neither (another scheme, a file: URL that names no file on this system, or a path that does not exist) fails the run rather than exiting 0 having checked nothing. The one exception is \"-\", which Node leaves as the entry when a script is read from stdin: it is not a path and such a script is never this one, so importing this script from it runs no check and is not refused. A run by the repository's own path, as the workflows start it, is unaffected."
+      },
+      {
+        "what": "Pins",
+        "rule": "analyse.mjs checks this amendment against its own pin (amendment.sha256) and against the pre-registration bytes it amends, and accepts only the script this rebind names, reached from the frozen analysis.sha256. The pre-registration still names the original script; with this amendment present, that script no longer passes the check."
+      }
+    ],
+    "workflowNote": "The window snapshot now also fails when a lab record cannot be read. The daily workflow's header and its snapshot step's name say so: the snapshot fails on a real BROKEN lab or a lab record it cannot read, never on a mere gap.",
+    "supersedes": "Amendment 01 says analyse.mjs stays byte-identical, and erratum 01 that the analysis script and its pin are unchanged. Both were true when written, and both records stay as published. From this amendment on, the analysis is the script this rebind names."
+  },
+  "unchanged": "The window [2026-12-07T00:00:00Z, 2027-01-06T00:00:00Z), the four labs, every metric, the decision rule (minCoverage 0.9; BROKEN, then GAPPED, then SOUND), the prediction, the stopping rule and the tamper control are unchanged. preregistration.json and preregistration.sha256 stay byte-identical."
+}
