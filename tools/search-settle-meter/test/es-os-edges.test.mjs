@@ -33,6 +33,14 @@ for (const [target, make, key] of [['elasticsearch', elasticsearchAdapter, 'ES_U
       assert.equal(count(s, /\/_search$/), 1, 'searched on after an unreadable answer');
       assert.deepEqual(r.scratch, { index: 'settle_meter_shape', removed: true });
     }
+    // a hit that cannot be read as any probe stops the run too
+    for (const hit of [null, {}, { _source: {} }, { _source: { probe: '0' } }, { _source: { probe: 0.5 } }]) {
+      const body = JSON.stringify({ timed_out: false, _shards: { failed: 0 }, hits: { hits: [hit] } });
+      const s = fake({ routes: (c) => (c.path.endsWith('/_search') ? reply(200, body) : undefined) });
+      const r = await run(mk(s, 'settle_meter_hit'), { giveUpMs: 50 });
+      assert.match(r.reason, new RegExp(`^${target} search answered HTTP 200 with a hit that carries no integer _source\\.probe`), body);
+      assert.deepEqual([r.timeouts, r.latenciesMs, count(s, /\/_search$/)], [[], [], 1]);
+    }
   });
 
   test(`${target}: a --poll-ms at or above half of the effective search.idle.after is refused before any probe (adapter and CLI)`, async () => {

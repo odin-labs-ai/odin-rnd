@@ -320,6 +320,11 @@ export function esFamilyAdapter(target, {
       if (typeof j?.timed_out !== 'boolean' || typeof j?._shards?.failed !== 'number' || !Array.isArray(j?.hits?.hits)) {
         throw new MeterError(`${target} search answered HTTP 200 without a readable search response (timed_out, _shards.failed, hits.hits)`);
       }
+      // A hit without an integer _source.probe (an index template that disables or filters _source) cannot be read
+      // as this probe or another, so it stops the run too, never a miss.
+      if (!j.hits.hits.every((h) => Number.isSafeInteger(h?._source?.probe))) {
+        throw new MeterError(`${target} search answered HTTP 200 with a hit that carries no integer _source.probe (is _source disabled or filtered on the index?)`);
+      }
       // A search that skipped a shard or timed out cannot tell "not yet refreshed" from "not searched".
       if (r.json?.timed_out === true || (r.json?._shards?.failed ?? 0) !== 0) {
         throw new MeterError(`${target} search reported a timeout or a failed shard, so a miss would not mean the write was not yet searchable`);
