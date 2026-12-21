@@ -216,9 +216,10 @@ export function tables({ plan, results, am }) {
     out['t-amendments'].links[id] = `../data/planted-fault-replay/amendment-${id}.json`;
   }
   const sc = pra.completionRuleSensitivity.scenarios;
-  // The H2 column reads both catch rules and both predicates of each: the guard text comes from the GM predicate and
-  // the dominance text from the DOM predicate itself. When the two rules' verdicts agree they print one value; when
-  // they disagree on any of verdict, GM and DOM, both, labelled by the rule.
+  // The H2 column reads both catch rules and both predicates of each. A rule's cell is its verdict, followed, only when
+  // its guard cells are MISSING (GM), by what its own DOM predicate says; DOM is not printed when GM is false. When the
+  // two rules' cells read the same they print one value; when they differ (in verdict, in GM, or in DOM while GM
+  // holds), both, labelled by the rule. A DOM difference with GM false for both rules is not shown.
   const h2cell = (verdict, p) => {
     assert.ok(typeof p.GM === 'boolean' && typeof p.DOM === 'boolean', 'the sensitivity H2 predicates GM and DOM are recorded for both catch rules');
     return `${verdict}${p.GM ? `; guard cells MISSING, DOM ${p.DOM ? 'holds' : 'does not hold'}` : ''}`;

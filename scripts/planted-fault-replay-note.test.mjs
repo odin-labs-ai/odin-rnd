@@ -652,8 +652,9 @@ test('the generator\'s table cells are the record\'s values for their row and co
     'Introduced unbound anchors': { Count: `none on ${iu.emptyList} subjects, some on ${iu.nonEmpty}, not computed on ${iu.null}` },
     ...Object.fromEntries(Object.entries(A.otherSubjectFlags).map(([k, v]) => [`${k} flags on other subjects`, { Count: `FP ${v.FP}, KNOWN-FAULT ${v['KNOWN-FAULT']}` }])) } };
   const sc = results.postReviewAdditions.completionRuleSensitivity.scenarios;
-  // "H2, both catch rules": each rule's verdict, and when its guard cells are MISSING, what its own DOM predicate says;
-  // one value when the two rules read the same, both (labelled) when they differ in verdict, GM or DOM.
+  // "H2, both catch rules": each rule's verdict, and only when its guard cells are MISSING (GM), what its own DOM
+  // predicate says; one value when the two rules' cells read the same, both (labelled) when they differ in verdict, in
+  // GM, or in DOM while GM holds. DOM is not printed when GM is false, so a DOM difference then is not shown.
   const h2one = (v, p) => (p.GM === true ? `${v}; guard cells MISSING, DOM ${p.DOM === true ? 'holds' : 'does not hold'}` : v);
   const h2c = x => {
     const lead = h2one(x.H2perCatchRule.leadBased, x.H2predicates.leadBased), every = h2one(x.H2perCatchRule.harmonised, x.H2predicates.harmonised);
