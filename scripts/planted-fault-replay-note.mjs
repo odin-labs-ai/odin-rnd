@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BLOCK_TAGS, decodeCharRefs, tokenize } from './html-text.mjs';
+import { decodeCharRefs, tokenize } from './html-text.mjs';
 
 export const DIR = 'experiments/planted-fault-replay';
 export const NOTE_PATH = 'site/journal/planted-fault-replay-results.html';
@@ -297,14 +297,13 @@ export const TEMPLATE_EXTRA_CHARS = ['·', '“', '”', '—', '↗', '←'];
 // A USD amount in the template is always "USD {{name}}" with name one of these USD-valued placeholders; "USD" before
 // any other placeholder (a count, say), with only spaces, punctuation or tags between, fails.
 export const USD_VALUES = ['usd', 'usdCap', 'usdRecorded', 'canaryC', 'canaryD', 'marginal', 'passSum', 'usdA'];
-// The USD check reads the template the way a reader's browser would, so nothing renders differently from what was
-// checked: every value placeholder stands for the value it renders as (a sentinel carrying its name; a table
-// placeholder becomes a space), the four allowed entities are decoded, and the check runs on BOTH the visible text
-// (tags tokenized out, block tags as a space) and every attribute value. "usd" binds the placeholder that follows it
-// across spaces and punctuation (a letter or digit stops it, so "the USD figure" and "USD, compliance" bind
-// nothing): that placeholder must be USD-valued and must not run into another number. And no two value placeholders
-// may sit with only "." or "," or nothing between them anywhere, in text or in an attribute: they would render as
-// one number no record holds.
+// The USD and adjacency checks read tags as joining text, decode the four allowed entities, and check every
+// attribute value too. The template is bounded to TEMPLATE_ELEMENTS, TEMPLATE_ATTRIBUTES and TEMPLATE_CLASSES,
+// with one title in the head and no inline styling: no hidden text or styling outside that bound may enter it.
+// The site stylesheet is trusted for those listed classes only. Every value placeholder becomes a sentinel
+// carrying its name; a table placeholder becomes a space. "usd" binds across spaces and punctuation until a letter
+// or digit: the following placeholder must be USD-valued. Two value placeholders may not sit with only ".", ","
+// or nothing between them, since they would render as one number no record holds.
 /** Throws on a USD binding that is not a USD amount, and on any two sentinels (or a sentinel and a digit) that would
  * render as one number, in one decoded string of template text or one attribute value. */
 function checkUsdText(text) {
@@ -328,18 +327,57 @@ function checkUsdBinding(template) {
   const attrValues = [];
   for (const t of tokenize(filled)) {
     if (t.kind === 'text') { visible += t.text; continue; }
-    if (BLOCK_TAGS.has(t.name)) visible += ' ';
     for (const [, v] of t.attrs) if (v !== null) attrValues.push(v);
   }
   for (const s of [visible, ...attrValues]) checkUsdText(decodeCharRefs(s, FOUR));
 }
-/** Throws unless the template passes every check above: characters, entities, digits and USD binding. */
+// The markup used by the committed template; additions need an explicit change here.
+export const TEMPLATE_ELEMENTS = Object.freeze([
+  '!doctype', 'html', 'head', 'meta', 'title', 'link', 'body', 'a', 'header', 'img', 'span', 'strong', 'nav', 'main',
+  'h1', 'p', 'article', 'h2', 'ul', 'li', 'em', 'h3', 'div', 'table', 'caption', 'footer',
+]);
+export const TEMPLATE_ATTRIBUTES = Object.freeze([
+  'lang', 'charset', 'name', 'content', 'rel', 'href', 'type', 'class', 'aria-label', 'src', 'width', 'height', 'alt',
+  'id', 'role', 'tabindex',
+]);
+export const TEMPLATE_CLASSES = Object.freeze([
+  'skip', 'site-header', 'dark-surface', 'wordmark', 'brand-name', 'brand-rnd', 'source-link', 'article-shell',
+  'article-back', 'article-header', 'article-meta', 'article-body', 'table-scroll', 'article-note', 'site-footer',
+  'footer-brand', 'technical',
+]);
+/** Throws unless characters, entities, digits, USD binding and adjacency pass. Tags read as joining text; only
+ * TEMPLATE_ELEMENTS, TEMPLATE_ATTRIBUTES and TEMPLATE_CLASSES may enter the template, with one title in the head
+ * and no inline styling, so it holds no hidden text or styling outside that bound. The site stylesheet is trusted
+ * for those listed classes only. */
 export function checkTemplate(template) {
   checkPlaceholderBraces(template);
   for (const [i, c] of [...template].entries()) {
     assert.ok(c === '\n' || (c >= ' ' && c <= '~') || TEMPLATE_EXTRA_CHARS.includes(c), `a character outside the template's set at ${i}: U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
   }
   for (const m of template.matchAll(/&[^;\s]*;?/g)) assert.ok(['&amp;', '&lt;', '&gt;', '&quot;'].includes(m[0]), `an entity outside &amp; &lt; &gt; &quot;: ${m[0]}`);
+  let head = false, body = false, titles = 0;
+  for (const t of tokenize(template)) {
+    if (t.kind !== 'tag') continue;
+    assert.ok(t.name !== 'style' && !t.attrs.some(([n]) => n.toLowerCase() === 'style'), 'the template uses inline styling: styling the USD and adjacency checks cannot see must not enter the template');
+    assert.ok(TEMPLATE_ELEMENTS.includes(t.name), `the template uses the element <${t.name}>, outside TEMPLATE_ELEMENTS: markup the USD and adjacency checks cannot read as displayed text must not enter the template`);
+    if (t.name === 'head') head = !t.closing;
+    if (t.name === 'body' && !t.closing) body = true;
+    if (t.name === 'title' && !t.closing) {
+      titles++;
+      assert.ok(head && !body && titles === 1, 'the template has a title element outside the head');
+    }
+    if (t.name === '!doctype') continue;
+    for (const [name, value] of t.attrs) {
+      const n = name.toLowerCase();
+      assert.ok(TEMPLATE_ATTRIBUTES.includes(n), `the template uses the attribute ${n}, outside TEMPLATE_ATTRIBUTES: markup the USD and adjacency checks cannot read as displayed text must not enter the template`);
+      if (n !== 'class') continue;
+      assert.ok(!value?.includes('{{'), 'the template has a placeholder inside a class value');
+      for (const c of (value ?? '').split(/\s+/).filter(Boolean)) {
+        assert.ok(TEMPLATE_CLASSES.includes(c), `the template uses the class ${c}, outside TEMPLATE_CLASSES: styling the USD and adjacency checks cannot see must not enter the template`);
+      }
+    }
+  }
+  assert.equal(titles, 1, 'the template must have exactly one title element in the head');
   checkTemplateDigits(template);
   checkUsdBinding(template);
 }

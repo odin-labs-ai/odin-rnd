@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { KIND_ORDER, PREREG_KIND } from './updates.mjs';
 import { KINDS } from './rnd-weekly.mjs';
 import { STAGE_LABELS } from '../site/assets/find.mjs';
-import { NOTE_PATH, TEMPLATE_DIGITS, TEMPLATE_PATH, assertNoteCurrent, checkNote, checkTemplate, checkTemplateDigits, loadRecords, renderNote, tables } from './planted-fault-replay-note.mjs';
+import { NOTE_PATH, TEMPLATE_ATTRIBUTES, TEMPLATE_CLASSES, TEMPLATE_DIGITS, TEMPLATE_ELEMENTS, TEMPLATE_PATH, assertNoteCurrent, checkNote, checkTemplate, checkTemplateDigits, loadRecords, renderNote, tables } from './planted-fault-replay-note.mjs';
 import { BLOCK_TAGS, decodeCharRefs, textOf, tokenize } from './html-text.mjs';
 
 const DIR = 'experiments/planted-fault-replay';
@@ -742,6 +742,22 @@ test('the template passes its own checks: characters, entities, braces, USD bind
   const recs = loadRecords();
   const prose = 'engine A and B costs are recorded at USD {{usdA}}.';
   for (const [name, edited, why] of [
+    ['script text', template.replace('</article>', '<p>USD <script>x</script>{{defects}}</p>' + '</article>'), /the template uses the element <script>, outside TEMPLATE_ELEMENTS/],
+    ['hidden text', template.replace('</article>', '<p>USD <span hidden>x</span>{{defects}}</p>' + '</article>'), /the template uses the attribute hidden, outside TEMPLATE_ATTRIBUTES/],
+    ['a title in the body', template.replace('</article>', '<p>USD <title>x</title>{{defects}}</p>' + '</article>'), /the template has a title element outside the head/],
+    ['template text', template.replace('</article>', '<p>USD <template>x</template>{{defects}}</p>' + '</article>'), /the template uses the element <template>, outside TEMPLATE_ELEMENTS/],
+    ['a hidden class', template.replace('</article>', '<p>USD <span class="sr-only">x</span>{{defects}}</p>' + '</article>'), /the template uses the class sr-only, outside TEMPLATE_CLASSES/],
+    ['aria-hidden text', template.replace('</article>', '<p>USD <span aria-hidden="true">x</span>{{defects}}</p>' + '</article>'), /the template uses the attribute aria-hidden, outside TEMPLATE_ATTRIBUTES/],
+    ['a class placeholder', template.replace('class="article-body"', 'class="{{defects}}"'), /a placeholder inside a class value/],
+    ['an inline style', template.replace('</article>', '<p STYLE="display:none">x</p>' + '</article>'), /the template uses inline styling/],
+    ['a style element', template.replace('</article>', '<style></style>' + '</article>'), /the template uses inline styling/],
+    ['no title', template.replace(/<title>.*?<\/title>/s, ''), /exactly one title element in the head/],
+    ['a second title in the head', template.replace('</head>', '<title>x</title></head>'), /the template has a title element outside the head/],
+    ['adjacency through block tags', template.replace('</article>', '<p>{{defects}}</p><p>{{controls}}</p>' + '</article>'), /they would render as one number/],
+    ['USD across a block boundary', template.replace('</article>', '<div>U<p>S</p>D {{defects}}</div>' + '</article>'), /not a USD amount/],
+    // the reviewer's two inputs: CSS makes a block tag inline, so "USD 39" and "3962" would display
+    ['USD joined by inline styling', template.replace('</article>', '<div>U<p style="display:inline">S</p>D {{defects}}</div>' + '</article>'), /the template uses inline styling/],
+    ['two placeholders joined by inline styling', template.replace('</article>', '<div>{{defects}}<p style="display:inline">{{controls}}</p></div>' + '</article>'), /the template uses inline styling/],
     ['an invisible joiner inside USD', template.replace(prose, 'engine A and B costs are recorded at US\u034fD {{defects}}.'), /a character outside the template's set/],
     ['a no-break space', template.replace(prose, 'engine A and B costs are recorded at USD\u00a0{{usdA}}.'), /a character outside the template's set/],
     ['a control character', template.replace(prose, 'engine A and B costs are recorded at US\u0000D {{usdA}}.'), /a character outside the template's set/],
@@ -770,6 +786,18 @@ test('the template passes its own checks: characters, entities, braces, USD bind
     try { page = renderNote(edited, recs); } catch { page = note; }
     assert.throws(() => checkNote(page, edited, recs), why, `checkNote fails for the template's reason: ${name}`);
   }
+});
+
+test('the markup allowlists are exactly what the committed template uses', () => {
+  const tags = tokenize(template).filter(t => t.kind === 'tag' && !t.closing);
+  const attrs = tags.filter(t => t.name !== '!doctype').flatMap(t => t.attrs);
+  const unique = xs => [...new Set(xs)];
+  assert.deepEqual([TEMPLATE_ELEMENTS, TEMPLATE_ATTRIBUTES, TEMPLATE_CLASSES], [
+    unique(tags.map(t => t.name)),
+    unique(attrs.map(([n]) => n.toLowerCase())),
+    unique(attrs.filter(([n]) => n.toLowerCase() === 'class').flatMap(([, v]) => v.split(/\s+/).filter(Boolean))),
+  ]);
+  for (const list of [TEMPLATE_ELEMENTS, TEMPLATE_ATTRIBUTES, TEMPLATE_CLASSES]) assert.ok(Object.isFrozen(list));
 });
 
 test('the template states no number of its own: outside its placeholders every digit is an allowlisted identifier', () => {
@@ -803,6 +831,11 @@ test('the shared tokenizer reads quoted ">" as attribute text and refuses an unt
   assert.deepEqual(tokenize('<a title="x > y" href=\'z\'>t</a>').map(t => (t.kind === 'text' ? t.text : [t.name, t.closing, t.attrs])),
     [['a', false, [['title', 'x > y'], ['href', 'z']]], 't', ['a', true, []]]);
   assert.equal(textOf('a<p>b</p>c<em>d</em>e'), 'a b cde');
+  // one decoding pass: a reference's output is never read again ("&#x26;#48;" displays "&#48;", not "0")
+  assert.equal(decodeCharRefs('&#x26;#48;'), '&#48;');
+  assert.equal(decodeCharRefs('&amp;#48;'), '&#48;');
+  assert.equal(decodeCharRefs('&#38;lt;'), '&lt;');
+  assert.equal(decodeCharRefs('&#48;&#x31;&amp;'), '01&');
   assert.equal(textOf('1 < 2'), '1 < 2', 'a "<" before a space starts no tag');
   for (const bad of ['text <p class="x', 'text <p', '<a title=\'x>']) assert.throws(() => tokenize(bad), /an unterminated/, bad);
   // the reviewer's CodeQL shape: a pattern that strips "<...>" once leaves a tag behind; the tokenizer leaves none

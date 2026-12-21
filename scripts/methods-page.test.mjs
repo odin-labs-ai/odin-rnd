@@ -74,6 +74,8 @@ test('the paragraph on privately registered plans names exactly the experiments 
   // and a digit from another script
   assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026&#48;’s plan')), /EXP 0260 is not filed/);
   assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026&#x30;’s plan')), /EXP 0260 is not filed/);
+  assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 02&#x26;#54;’s plan')), /EXP 02 is not filed/);
+  assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 02&amp;#54;’s plan')), /EXP 02 is not filed/);
   assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026<span>0</span>’s plan')), /EXP 0260 is not filed/);
   assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 02٦’s plan')), /written in ASCII digits/);
   const p = /<p id="registered-privately">([^]*?)<\/p>/.exec(html)[0];
