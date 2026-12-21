@@ -81,9 +81,9 @@ export function textOf(html, blockTags = BLOCK_TAGS) {
 /** The named character references the pages use. */
 export const NAMED_REFS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', thinsp: '\u2009' };
 
-/** Every character reference in text decoded in one pass: numeric (&#NN; and &#xHH;) and the named ones `named`
- * maps; an unknown named one becomes `unknown` (a digit-group mark, so an unknown spacing entity can never separate
- * a number from its continuation). */
+/** Decodes references written with their ';' in one pass: numeric (&#NN; and &#xHH;) and the named ones `named`
+ * maps; an unknown named one becomes `unknown`. A reference without its ';' is left as written although a browser
+ * may still decode it, so a caller that must read text as displayed refuses those itself. */
 export function decodeCharRefs(text, named = NAMED_REFS, unknown = '\u202f') {
   return String(text).replace(/&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));/gi, (_, h, d, n) => {
     if (h !== undefined) return String.fromCodePoint(parseInt(h, 16));

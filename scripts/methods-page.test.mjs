@@ -44,8 +44,10 @@ test('the methods page is in the sitemap and linked from the experiment list', (
 
 const WORD = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
 /** Throws unless the page's registered-privately paragraph names exactly the experiments PREREG_KIND files as Registered
- * privately, with a matching count word. The ids are read from the paragraph's text as a reader sees it: tags read by
- * the shared tokenizer and every character reference decoded, so "EXP 026&#48;" is read as the EXP 0260 it displays.
+ * privately, with a matching count word. The ids are read with tags read by the shared tokenizer and the references
+ * decodeCharRefs decodes (those ending in ';'). The paragraph may use only &amp;, &lt;, &gt;, &quot;, &nbsp; and &thinsp;.
+ * Any other reference, or one without its ';' (which a browser may still show as a character), fails rather than
+ * being guessed at.
  * Every experiment id is read greedily (EXP, any spacing, every following numeric character), so a longer id such as
  * EXP 0260 is read as itself and fails, never as EXP 026; a digit from another script fails as well. */
 function checkRegisteredPrivately(page) {
@@ -61,6 +63,10 @@ function checkRegisteredPrivately(page) {
   assert.deepEqual([...new Set(ids)].sort(), mapped, 'the paragraph and scripts/updates.mjs PREREG_KIND name the same experiments');
   const count = WORD[mapped.length];
   assert.ok(m[1].startsWith(`${count[0].toUpperCase()}${count.slice(1)} experiment${mapped.length === 1 ? ' sits' : 's sit'} between the two`), 'its count matches');
+  for (const ref of m[1].matchAll(/&(?=[#A-Za-z])/g)) {
+    const rest = m[1].slice(ref.index);
+    assert.match(rest, /^&(?:amp|lt|gt|quot|nbsp|thinsp);/, `${rest.match(/^\S+/)[0]}: a character reference the check does not read`);
+  }
   return m[1];
 }
 
@@ -80,6 +86,14 @@ test('the paragraph on privately registered plans names exactly the experiments 
   assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 02٦’s plan')), /written in ASCII digits/);
   const p = /<p id="registered-privately">([^]*?)<\/p>/.exec(html)[0];
   assert.throws(() => checkRegisteredPrivately(html.replace(p, p.replaceAll('EXP 023', 'it'))), /name the same experiments/);
+  // must fail: references outside the six allowed names, including ones without a semicolon
+  assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026&#48’s plan')), /a character reference the check does not read/);
+  assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026&#x30’s plan')), /a character reference the check does not read/);
+  assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026&sup2’s plan')), /a character reference the check does not read/);
+  assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026&sup2;’s plan')), /a character reference the check does not read/);
+  assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026&#8203;0’s plan')), /a character reference the check does not read/);
+  assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026&amp’s plan')), /a character reference the check does not read/);
+  assert.doesNotThrow(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026’s plan &amp; notes')));
 });
 
 test('the paragraph\'s EXP 023 times are the ones the EXP 023 note states, and its intervals are computed from them', () => {
