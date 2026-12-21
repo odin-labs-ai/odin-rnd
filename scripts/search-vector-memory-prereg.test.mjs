@@ -57,6 +57,7 @@ test('refuses a scenario without its gate, a missing scenario, and an unknown ve
   refuses(t, r => { delete r.scenarios[3].gate; return r; }, /field scenarios/);
   refuses(t, r => { r.scenarios = r.scenarios.slice(0, 4); return r; }, /exactly S1\.\.S5/);
   refuses(t, r => { r.scenarios[0].verdicts.push('best-overall'); return r; }, /not in the vocabulary/);
+  refuses(t, r => { r.scenarios[3].verdicts = ['leads:<arm>', 'no-leader', 'invalid']; return r; }, /S4: its verdicts/);
 });
 
 test('refuses an overall winner or a combined score anywhere in the record', t => {

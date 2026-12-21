@@ -26,7 +26,11 @@ export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const ARMS = ['elasticsearch', 'opensearch', 'mongodb-atlas-local', 'pgvector-exact', 'pgvector-hnsw'];
 export const SCENARIOS = ['S1', 'S2', 'S3', 'S4', 'S5'];
 export const HOST = 'a dedicated cloud host used by nothing else';
-const VERDICTS = new Set(['leads:<arm>', 'no-leader', 'conforms', 'does-not-conform', 'invalid']);
+// The verdict vocabulary each scenario may use: a comparison (S1, S2) can name a leader; a conformance check (S3-S5)
+// can only say whether each arm or pair conforms. Neither kind can be scored across scenarios.
+const COMPARE = ['leads:<arm>', 'no-leader', 'invalid'];
+const CONFORM = ['conforms', 'does-not-conform', 'invalid'];
+export const VOCABULARY = { S1: COMPARE, S2: COMPARE, S3: CONFORM, S4: CONFORM, S5: CONFORM };
 // Vector settings live once, at workload.vectors. An arm that names any of these would be loading its own vectors.
 const PER_ARM_FORBIDDEN = ['dimension', 'dims', 'vectors', 'metric', 'elementType', 'embedding', 'model'];
 
@@ -109,7 +113,7 @@ export function validate(record, root = '.', { ledger = copies } = {}) {
 
   // The scenarios: exactly S1..S5, each with its gate and a per-scenario verdict vocabulary; no overall winner.
   assert.deepEqual(record.scenarios.map(s => s.id), SCENARIOS, 'scenarios: exactly S1..S5, in order');
-  for (const s of record.scenarios) for (const v of s.verdicts) assert.ok(VERDICTS.has(v), `scenario ${s.id}: verdict ${v} is not in the vocabulary`);
+  for (const s of record.scenarios) assert.deepEqual(s.verdicts, VOCABULARY[s.id], `scenario ${s.id}: its verdicts are not in the vocabulary for its kind`);
   for (const [k, path] of keys(record)) assert.ok(!/overall|winner|composite|totalScore/i.test(k), `${path}: no overall winner and no combined score`);
   assert.ok(record.scenarios.find(s => s.id === 'S2').gate.includes('pgvector-exact'), 'S2: the exact arm calibrates the ground truth');
   assert.match(record.scenarios.find(s => s.id === 'S5').canonicalForm ?? '', /float32/, 'S5: the canonical form fixes the vector bytes');
