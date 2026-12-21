@@ -62,11 +62,11 @@ for (const { target, make, distribution } of FLAVORS) {
     assert.equal(r.details.refreshInterval, '1s (default)');
     assert.equal(r.details.searchIdleAfter, '30s (default)');
     assert.match(r.details.writeRefresh, /no refresh parameter/);
-    assert.match(renderText(r), /index refresh: refresh_interval 1s \(default\), search\.idle\.after 30s \(default\); writes carry no refresh parameter/);
+    assert.match(renderText(r), /index refresh \(effective settings, read back from the index\): refresh_interval 1s \(default\), search\.idle\.after 30s \(default\); writes carry no refresh parameter/);
     // an interval set on the index is reported as such, not as the default
     const own = fakeSearchServer({ distribution, ownSettings: { 'index.refresh_interval': '5s' } });
     const o = await run(make({ uri: URI, dims: 4, index: 'settle_meter_own', fetchImpl: own.fetch }), { n: 1 });
-    assert.equal(o.details.refreshInterval, '5s (set on the index)');
+    assert.equal(o.details.refreshInterval, '5s (set on the index, not by this tool: an index template or another client)');
   });
 
   test(`${target}: a probe is a kNN _search filtered on the probe id, never a GET by id`, async () => {
@@ -139,11 +139,10 @@ for (const { target, make, distribution } of FLAVORS) {
     assert.match(r.reason, /\(HTTP 400 mapper_parsing_exception\)/);
   });
 
-  test(`${target}: a failed teardown is exit 1 with no suggested settle, and the index is named as left in place`, async () => {
+  test(`${target}: a teardown the server refused is exit 1 with no suggested settle, and the index is named as left in place`, async () => {
     for (const fail of [
-      () => ({ status: 500, text: async () => '{"error":{"type":"internal_server_error","reason":"' + HOST + '"}}' }),
-      () => ({ status: 200, text: async () => '{"acknowledged":false}' }),
-      () => { throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`connect ECONNREFUSED ${HOST}`), { code: 'ECONNREFUSED' }) }); },
+      () => ({ status: 403, text: async () => '{"error":{"type":"security_exception","reason":"' + HOST + '"}}' }),
+      () => ({ status: 429, text: async () => '{"error":{"type":"es_rejected_execution_exception"}}' }),
     ]) {
       const s = fakeSearchServer({ distribution, routes: (c) => (c.method === 'DELETE' ? fail() : undefined) });
       const r = await run(make({ uri: URI, dims: 4, index: 'settle_meter_stuck', fetchImpl: s.fetch }));
@@ -260,13 +259,13 @@ for (const { target, make, distribution } of FLAVORS) {
       assert.equal(await main(['--target', target, '--n', '3', '--poll-ms', '1', '--connection-file', file], { env: {}, ...io, fetchImpl: ok.fetch }), 0, err.join('\n'));
       const text = out.join('\n');
       assert.match(text, new RegExp(`search-settle-meter: ${target} \\(${target}\\)`));
-      assert.match(text, /index refresh: refresh_interval 1s \(default\)/);
+      assert.match(text, /index refresh \(effective settings, read back from the index\): refresh_interval 1s \(default\)/);
       assert.match(text, /scratch removed by this run's teardown: index settle_meter_/);
       assert.deepEqual(leaks(text + err.join('\n')), []);
       const bad = fakeSearchServer({ distribution, routes: (c) => (c.method === 'DELETE' ? { status: 500, text: async () => '{}' } : undefined) });
       out.length = 0;
       assert.equal(await main(['--target', target, '--n', '2', '--poll-ms', '1', '--connection-file', file], { env: {}, ...io, fetchImpl: bad.fetch }), 1);
-      assert.match(out.join('\n'), /verdict: ERROR: the run's teardown did not complete \(could not remove the scratch index/);
+      assert.match(out.join('\n'), /verdict: ERROR: the run's teardown did not complete \(delete outcome not confirmed: check whether index settle_meter_\w+ still exists/);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 }

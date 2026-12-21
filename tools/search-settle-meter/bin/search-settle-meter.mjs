@@ -11,11 +11,15 @@
 // option are refused with exit 2 before any file or database work):
 //   --target atlas|pgvector|elasticsearch|opensearch|simulated   which adapter (required)
 //   --n N                 probes, a positive integer (default 50)
-//   --poll-ms MS          search poll interval, 1 to 2147483647 (default 25)
+//   --poll-ms MS          search poll interval, 1 to 2147483647 (default 25); elasticsearch / opensearch: must stay
+//                         below the index's search.idle.after (default 30s) while refresh_interval is at its default,
+//                         checked after the index is created and before any probe (exit 1)
 //   --give-up-ms MS       per-probe timeout, 0 to 2147483647 (default 120000)
 //   --dims D              vector dimensions, a positive integer (default 64; pgvector: at most 2000, the HNSW limit;
 //                         atlas: at most 8192, the documented numDimensions limit; elasticsearch: at most 4096, the
-//                         documented dense_vector dims limit; opensearch: at most 16000, the documented knn_vector limit)
+//                         documented indexed dense_vector dims limit from 8.11, and 1024 before 8.8, 2048 before 8.11,
+//                         checked against the server version before the create (exit 1); opensearch: at most 16000,
+//                         the documented knn_vector limit)
 //   --seed S              vector seed, a non-negative integer (default 1)
 //   --expect-max-ms MS    gate: exit 3 when p95 lag exceeds MS
 //   --connection-file F   KEY=VALUE file with ATLAS_URI=, PG_URI=, ES_URI= or OS_URI= (else the env vars, see README;
@@ -29,7 +33,9 @@
 //
 // Exit: 0 OK · 1 incomplete/error (including a setup or a write that did not finish in time, a search that failed
 // after its give-up time, and a teardown that failed or did not finish; for elasticsearch / opensearch that includes
-// a scratch index this run created that could not be removed) · 2 usage (including --dims above the
+// a scratch index this run created that could not be removed, a delete whose outcome is unknown (the report says to
+// check whether the index still exists), a search answered 200 without a readable search response, --dims above
+// the server version's cap, and a --poll-ms at or above search.idle.after) · 2 usage (including --dims above the
 // target's limit), output file (an existing one without --overwrite, a connection file, a non-regular file) or
 // connection configuration (a connection string on argv, two connection sources, no connection, an empty, unusable
 // or non-regular connection setting, a scheme the target does not support, a URI that names no host, for pgvector

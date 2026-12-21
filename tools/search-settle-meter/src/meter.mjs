@@ -17,7 +17,8 @@
 //                              after setup and copied into the report. A proposed name that was never acquired (or
 //                              belonged to someone else, or to a concurrent run) is never reported as scratch to remove.
 //                              It carries `removed: true` once the adapter's own teardown removed the object, and
-//                              `gone: true` when that removal found it already gone (removed by something else).
+//                              `gone: true` when that removal found it already gone (removed by something else), and
+//                              `deletion: 'not confirmed'` while a removal was sent but its result is unknown.
 //
 // Lag for a probe = time from write acknowledged to the first search that returns it. A probe whose search does
 // not return it within giveUpMs is a timeout, never a silently dropped sample: each search and each poll sleep is
@@ -76,7 +77,8 @@ export async function measureSettle(adapter, {
   try {
     const tSetup = now();
     // Above the Atlas adapter's own 600 s index-ready wait, so a slow but healthy index build keeps its own message.
-    const s = await within(adapter.setup(), setupTimeoutMs);
+    // pollMs: the elasticsearch / opensearch adapters check it against the index's search.idle.after.
+    const s = await within(adapter.setup({ pollMs }), setupTimeoutMs);
     if (s === LATE) throw new MeterError(`setup did not finish within ${setupTimeoutMs} ms, so the run stopped`);
     setupDone = true;
     report.setupMs = now() - tSetup;
@@ -175,7 +177,7 @@ export function renderText(r) {
   ];
   if (r.indexReadyMs !== undefined) lines.push(`  index create -> queryable: ${r.indexReadyMs} ms (paid once per index build)`);
   // The refresh schedule the lag was measured under (elasticsearch / opensearch), so the receipt names it.
-  if (r.details?.refreshInterval !== undefined) lines.push(`  index refresh: refresh_interval ${r.details.refreshInterval}, search.idle.after ${r.details.searchIdleAfter}; writes carry no refresh parameter`);
+  if (r.details?.refreshInterval !== undefined) lines.push(`  index refresh (effective settings, read back from the index): refresh_interval ${r.details.refreshInterval}, search.idle.after ${r.details.searchIdleAfter}; writes carry no refresh parameter`);
   const ms = (x) => Math.round(x * 10) / 10; // display only: one decimal
   if (s) lines.push(`  write -> searchable lag: p50 ${ms(s.p50)} ms, p95 ${ms(s.p95)} ms, p99 ${ms(s.p99)} ms, max ${ms(s.max)} ms (min ${ms(s.min)}; includes the round-trip of the search that found it)`);
   // Printed whenever a probe was searched, also when every search timed out (no latency summary then). The count is
@@ -194,13 +196,17 @@ export function renderText(r) {
     // elasticsearch / opensearch: the delete was answered "index not found", so the index is not there to remove.
     const { gone, ...name } = r.scratch;
     lines.push(`  scratch already gone at teardown (removed by something other than this run; nothing to remove): ${Object.entries(name).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  } else if (r.scratch?.deletion === 'not confirmed') {
+    // elasticsearch / opensearch: the delete was sent but its result is unknown (it may still be carried out).
+    const { deletion, ...name } = r.scratch;
+    lines.push(`  scratch delete outcome not confirmed: check whether ${Object.entries(name).map(([k, v]) => `${k} ${v}`).join(', ')} still exists (this run created it; the delete may still be carried out)`);
   } else if (r.scratch?.removed) {
     const { removed, ...name } = r.scratch;
     lines.push(`  scratch removed by this run's teardown: ${Object.entries(name).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   } else if (r.scratch) lines.push(`  scratch left in place (remove it when done): ${Object.entries(r.scratch).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   if (r.timeouts.length) lines.push(`  timeouts: ${r.timeouts.length} (${r.timeouts.slice(0, 10).join(', ')}${r.timeouts.length > 10 ? ', ...' : ''})`);
   // A failed scratch-index removal (elasticsearch / opensearch, over stateless HTTP) leaves no connection open.
-  if (r.teardownError) lines.push(`  teardown: ${r.teardownError}${/^could not remove the scratch index /.test(r.teardownError) ? '' : ' (the connection may still be open)'}`);
+  if (r.teardownError) lines.push(`  teardown: ${r.teardownError}${/^(could not remove the scratch index |delete outcome not confirmed: )/.test(r.teardownError) ? '' : ' (the connection may still be open)'}`);
   lines.push(`  verdict: ${r.verdict}: ${r.reason}`);
   return lines.join('\n');
 }

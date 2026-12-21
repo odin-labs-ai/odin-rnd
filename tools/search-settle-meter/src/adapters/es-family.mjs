@@ -2,15 +2,18 @@
 // dependency). One shared implementation; src/adapters/elasticsearch.mjs and opensearch.mjs are thin entry points.
 //
 // What is measured: each write is an index request with NO refresh parameter (never refresh=true or wait_for), so a
-// document becomes searchable only when the index refreshes on its own schedule. The index is created without a
-// refresh_interval of its own, so the store's default applies, and setup reads the effective refresh_interval and
-// search.idle.after back (include_defaults) into the report: the receipt says which refresh schedule was measured.
+// document becomes searchable only when the index refreshes on its own schedule. The create body sets no
+// refresh_interval, but a matching index template can, so setup reads the effective refresh_interval and
+// search.idle.after back (include_defaults) into the report, each labelled as the default or as set on the index.
 // Both engines document that while refresh_interval is NOT set explicitly, a shard that has seen no search for
 // search.idle.after (default 30s) stops refreshing in the background until the next search arrives, which then waits
 // for a refresh:
 //   https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules
 //   https://docs.opensearch.org/latest/install-and-configure/configuring-opensearch/index-settings/
-// The meter searches every --poll-ms, so a shard of this run is not search idle while probes run.
+// A search after such an idle period times a forced refresh, not the index's schedule. So while refresh_interval is
+// at its default, setup refuses (before any probe) a --poll-ms at or above the effective search.idle.after, or an
+// idle setting that is not a duration; and a probe refuses to search once the time since the previous search (or the
+// create) reached it, as a slow write or search can cause. Either refusal stops the run (ERROR, exit 1).
 //
 // probe() runs the engine's kNN search restricted to the probe id by a term filter (never a GET by id, which reads
 // the document from the translog/primary and would not measure the search path). A hit means the document was in a
@@ -22,7 +25,9 @@
 // index as not confirmed, for inspection only. Unlike the atlas and pgvector adapters, teardown REMOVES the scratch
 // index, and only that one: a single DELETE of the exact name this run confirmed creating (the name is validated to
 // hold no wildcard or comma). An unconfirmed name is never deleted. A delete that fails or is not acknowledged makes
-// the teardown fail (the meter then reports ERROR, exit 1) and the report names the index as left in place. A delete
+// the teardown fail (the meter then reports ERROR, exit 1). Only a definite refusal (4xx other than 408) leaves the
+// index in place; any other failure (200 not acknowledged, 408, 5xx, a transport error or timeout) may still be
+// carried out, so the report says "delete outcome not confirmed: check whether index <name> still exists". A delete
 // answered 404 index_not_found_exception means the index was already gone (removed by something other than this
 // run): the report says so (`gone`, never `removed` and never left in place) and the run is still ERROR, because
 // something removed the measured index during the run.
@@ -56,8 +61,13 @@ export const INDEX_NAME = /^[a-z0-9][a-z0-9_]{0,99}$/;
 export const requestTimeoutFor = (giveUpMs) => Math.min(TIMER_MAX, Math.max(30_000, Math.ceil(giveUpMs) + 10_000) + 60_000);
 
 // Documented dimension limits (primary docs, read 2026-12-21):
-// Elasticsearch dense_vector `dims`: "Can't exceed 4096."
-//   https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector
+// Elasticsearch dense_vector `dims` for indexed vectors depends on the server version: "Can't exceed 1024 for indexed
+// vectors" up to 8.7; the 8.8 to 8.10 pages keep that text and add, in technical preview, "can be extended up to
+// 2048"; from 8.11 "Can't exceed 4096". maxDims is the newest cap; setup checks --dims against the cap of the
+// version the server reports, before the create (versionDimsProblem).
+//   https://www.elastic.co/guide/en/elasticsearch/reference/8.7/dense-vector.html
+//   https://www.elastic.co/guide/en/elasticsearch/reference/8.9/dense-vector.html
+//   https://www.elastic.co/guide/en/elasticsearch/reference/8.11/dense-vector.html
 // OpenSearch knn_vector `dimension`: "Valid values are in the [1, 16,000] range", and the engine comparison table
 // lists 16,000 for Lucene/HNSW:
 //   https://docs.opensearch.org/latest/mappings/supported-field-types/knn-vector/
@@ -66,12 +76,13 @@ export const FLAVORS = {
   elasticsearch: {
     label: 'Elasticsearch',
     maxDims: 4096,
-    limitText: 'the most Elasticsearch documents for dense_vector dims',
+    limitText: 'the most Elasticsearch documents for indexed dense_vector dims, from 8.11; 1024 before 8.8 and 2048 before 8.11, checked against the server version before the create',
     // index_options is pinned to plain hnsw: the default varies by version and licence (int8_hnsw, bbq_hnsw,
     // bbq_disk, some with a dims floor), so a pinned type keeps the receipt comparable across the supported versions.
     // Lowest supported version: 8.4, the first whose _search takes the knn option with a filter (8.0 to 8.3 had only
-    // the _knn_search endpoint); dims above 2048 need 8.11 (the 8.10 dense_vector page says "Can't exceed 2048", the
-    // 8.11 page 4096). An older server refuses the create or the search, which stops the run with that HTTP error.
+    // the _knn_search endpoint). An older server refuses the create or the search, which stops the run with that HTTP
+    // error. Dims above 1024 need 8.8 and above 2048 need 8.11 (see the doc URLs above); versionDimsProblem refuses
+    // them on an older server before anything is created.
     // m and ef_construction are sent at their documented defaults (16, 100): up to at least 8.11 the docs mark both
     // Required whenever index_options is given ("all of its properties must be defined" on the 8.4 page).
     //   https://www.elastic.co/guide/en/elasticsearch/reference/8.4/knn-search.html
@@ -89,6 +100,16 @@ export const FLAVORS = {
       _source: ['probe'],
       knn: { field: 'embedding', query_vector: vector, k: 1, num_candidates: 10, filter: { term: { probe: id } } },
     }),
+    // null, or the refusal when --dims is above the indexed dims cap of the server's version (doc URLs above).
+    versionDimsProblem: (number, dims) => {
+      if (dims <= 1024) return null;
+      const m = /^(\d+)\.(\d+)(?:[.-]|$)/.exec(number ?? '');
+      const caps = '(1024 before 8.8, 2048 before 8.11, 4096 from 8.11)';
+      if (!m) return `refused: --dims ${dims} is above 1024 and the server's version number could not be read, so it cannot be shown to be within that version's indexed dense_vector limit ${caps}. Nothing was created.`;
+      const [maj, min] = [Number(m[1]), Number(m[2])];
+      const cap = maj > 8 || (maj === 8 && min >= 11) ? 4096 : maj === 8 && min >= 8 ? 2048 : 1024;
+      return dims <= cap ? null : `refused: Elasticsearch ${maj}.${min} indexes dense_vector with at most ${cap} dims ${caps}; --dims ${dims} is above it. Nothing was created.`;
+    },
     // The root endpoint of OpenSearch carries version.distribution "opensearch"; Elasticsearch carries none. Both
     // carry version.number, so a 200 JSON answer from some other service is not taken for a search server.
     isServer: (v) => typeof v?.number === 'string' && v.distribution === undefined,
@@ -147,10 +168,17 @@ function transportFailure(target, step, e) {
   return driverFailure(target, step, { name: e?.name, code: e?.cause?.code ?? e?.code });
 }
 
+// A duration setting as the servers write it (30s, 500ms, 1m), in ms; null for anything else (a bare number, -1).
+const UNIT_MS = { nanos: 1e-6, micros: 1e-3, ms: 1, s: 1e3, m: 6e4, h: 36e5, d: 864e5 };
+export function durationMs(v) {
+  const m = /^(\d+(?:\.\d+)?)(nanos|micros|ms|s|m|h|d)$/.exec(v ?? '');
+  return m ? Number(m[1]) * UNIT_MS[m[2]] : null;
+}
+
 export function esFamilyAdapter(target, {
   uri, dims, index = `settle_meter_${Date.now().toString(36)}_${Math.floor(Math.random() * 36 ** 4).toString(36)}`,
   fetchImpl = globalThis.fetch, setupStepTimeoutMs = 30_000, writeTimeoutMs = 30_000,
-  searchTimeoutMs = requestTimeoutFor(120_000), teardownTimeoutMs = 8_000,
+  searchTimeoutMs = requestTimeoutFor(120_000), teardownTimeoutMs = 8_000, now = Date.now,
 } = {}) {
   const f = FLAVORS[target];
   if (!f) throw new Error('unknown target (known: elasticsearch, opensearch)');
@@ -158,7 +186,11 @@ export function esFamilyAdapter(target, {
   if (dimsProblemFor(target, dims)) throw new Error(dimsProblemFor(target, dims));
   if (typeof fetchImpl !== 'function') throw new Error('this Node has no built-in fetch; the elasticsearch and opensearch targets need Node 22');
   let conn = null;
-  let created = null; // null | { index, creation: 'not confirmed' } | { index } | { index, removed: true } | { index, gone: true }
+  // null | { index, creation: 'not confirmed' } | { index } | { index, removed: true } | { index, gone: true }
+  //   | { index, deletion: 'not confirmed' }
+  let created = null;
+  let idleMs = null; // the search-idle window the probes stay inside; null when refresh_interval is set on the index
+  let lastSearchAt = 0;
 
   async function call(step, method, path, body, timeoutMs) {
     const headers = body === undefined ? conn.headers : { ...conn.headers, 'content-type': 'application/json' };
@@ -184,7 +216,7 @@ export function esFamilyAdapter(target, {
   // Screened before the suffix is added: a value that is not plain is reported by a fixed label, never printed.
   function setting(entry, key) {
     const own = entry?.settings?.[key];
-    if (own !== undefined) return `${plain(own) ?? NOT_PLAIN} (set on the index)`;
+    if (own !== undefined) return `${plain(own) ?? NOT_PLAIN} (set on the index, not by this tool: an index template or another client)`;
     const dflt = entry?.defaults?.[key];
     return dflt !== undefined ? `${plain(dflt) ?? NOT_PLAIN} (default)` : 'not reported by the server';
   }
@@ -194,16 +226,20 @@ export function esFamilyAdapter(target, {
     teardownAlways: true, // a setup that failed after the create still removes the index this run created
     get createdScratch() { return created; },
     init,
-    async setup() {
+    // pollMs: the meter's poll interval (src/meter.mjs passes it), for the search-idle check.
+    async setup({ pollMs } = {}) {
       init();
       const root = await call('setup', 'GET', '/', undefined, setupStepTimeoutMs);
       if (root.status !== 200) throw httpFailure(target, 'setup', root.status, root.json);
       const version = root.json?.version;
       if (!f.isServer(version)) throw new MeterError(f.wrongServer);
+      const dimsVersion = f.versionDimsProblem?.(plain(version.number), dims);
+      if (dimsVersion) throw new MeterError(dimsVersion);
       // Named before the create is sent: a create the server carried out but whose reply was lost still leaves the
       // name in the report, as not confirmed (inspection only, never deleted).
       created = { index, creation: 'not confirmed' };
       const t0 = Date.now();
+      lastSearchAt = now();
       const c = await call('setup', 'PUT', `/${index}`, f.createBody(dims), setupStepTimeoutMs);
       if (c.status === 200) {
         created = { index };
@@ -229,6 +265,14 @@ export function esFamilyAdapter(target, {
       const s = await call('setup', 'GET', `/${index}/_settings?include_defaults=true&flat_settings=true`, undefined, setupStepTimeoutMs);
       if (s.status !== 200) throw httpFailure(target, 'setup', s.status, s.json);
       const entry = s.json?.[index];
+      // Search idle applies only while refresh_interval is not set on the index (see the header).
+      if (entry?.settings?.['index.refresh_interval'] === undefined) {
+        idleMs = durationMs(plain(entry?.settings?.['index.search.idle.after'] ?? entry?.defaults?.['index.search.idle.after']));
+        if (idleMs === null) throw new MeterError('refused: the index\'s search.idle.after could not be read as a duration, so the searches cannot be kept inside it. No probe was written.');
+        if (typeof pollMs === 'number' && pollMs >= idleMs) {
+          throw new MeterError(`refused: --poll-ms ${pollMs} is at or above the index's search.idle.after (${idleMs} ms): the shard could go search idle and a search would time a forced refresh; use a lower --poll-ms. No probe was written.`);
+        }
+      }
       return {
         indexReadyMs,
         details: {
@@ -254,8 +298,20 @@ export function esFamilyAdapter(target, {
       }
     },
     async probe(id, vector) {
+      if (idleMs !== null) {
+        const at = now();
+        if (at - lastSearchAt >= idleMs) {
+          throw new MeterError(`${target} search: ${Math.round(at - lastSearchAt)} ms passed since the previous search of this run (or the create), at or above search.idle.after (${idleMs} ms); the shard may be search idle, so the run stopped`);
+        }
+        lastSearchAt = at;
+      }
       const r = await call('search', 'POST', `/${index}/_search`, f.searchBody(id, vector), searchTimeoutMs);
       if (r.status !== 200) throw httpFailure(target, 'search', r.status, r.json);
+      // A 200 that is not a search response cannot tell a miss from an unreadable answer: it stops the run.
+      const j = r.json;
+      if (typeof j?.timed_out !== 'boolean' || typeof j?._shards?.failed !== 'number' || !Array.isArray(j?.hits?.hits)) {
+        throw new MeterError(`${target} search answered HTTP 200 without a readable search response (timed_out, _shards.failed, hits.hits)`);
+      }
       // A search that skipped a shard or timed out cannot tell "not yet refreshed" from "not searched".
       if (r.json?.timed_out === true || (r.json?._shards?.failed ?? 0) !== 0) {
         throw new MeterError(`${target} search reported a timeout or a failed shard, so a miss would not mean the write was not yet searchable`);
@@ -265,14 +321,16 @@ export function esFamilyAdapter(target, {
     },
     async teardown() {
       // Only an index whose create THIS run confirmed, by its exact name; an unconfirmed one is never deleted.
-      if (!created || created.creation !== undefined || created.removed || created.gone) return;
+      if (!created || created.creation !== undefined || created.removed || created.gone || created.deletion) return;
+      // Named before the DELETE is sent, like the create: a delete cut off by any deadline has an unknown outcome.
+      created = { index, deletion: 'not confirmed' };
+      const unknown = (why) => new MeterError(`delete outcome not confirmed: check whether index ${index} still exists (${why})`);
       let r;
       try {
         r = await call('teardown', 'DELETE', `/${index}`, undefined, teardownTimeoutMs);
       } catch (e) {
         // `call` already reduced a transport error to a MeterError naming its class and code only.
-        const why = String(e?.message ?? '').replace(/; the driver's message.*$/, '');
-        throw new MeterError(`could not remove the scratch index ${index} (${why}); remove it by hand`);
+        throw unknown(String(e?.message ?? '').replace(/; the driver's message.*$/, ''));
       }
       if (r.status === 404 && r.json?.error?.type === 'index_not_found_exception') {
         // The server says the index does not exist: not left in place, and not removed by this run either. If the
@@ -283,7 +341,12 @@ export function esFamilyAdapter(target, {
       if (r.status !== 200 || r.json?.acknowledged !== true) {
         const type = r.json?.error?.type;
         const shown = typeof type === 'string' && ERROR_TYPE.test(type) ? ` ${type}` : '';
-        throw new MeterError(`could not remove the scratch index ${index} (HTTP ${r.status}${shown}${r.status === 200 ? ', not acknowledged' : ''}); remove it by hand`);
+        // A definite refusal (4xx other than 408) deleted nothing; anything else may still be carried out.
+        if (r.status >= 400 && r.status < 500 && r.status !== 408) {
+          created = { index };
+          throw new MeterError(`could not remove the scratch index ${index} (HTTP ${r.status}${shown}); remove it by hand`);
+        }
+        throw unknown(`HTTP ${r.status}${shown}${r.status === 200 ? ', not acknowledged' : ''}`);
       }
       created = { index, removed: true };
     },
