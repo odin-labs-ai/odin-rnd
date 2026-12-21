@@ -10,10 +10,13 @@
 // for a refresh:
 //   https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules
 //   https://docs.opensearch.org/latest/install-and-configure/configuring-opensearch/index-settings/
-// A search after such an idle period times a forced refresh, not the index's schedule. So while refresh_interval is
-// at its default, setup refuses (before any probe) a --poll-ms at or above the effective search.idle.after, or an
-// idle setting that is not a duration; and a probe refuses to search once the time since the previous search (or the
-// create) reached it, as a slow write or search can cause. Either refusal stops the run (ERROR, exit 1).
+// A search after such an idle period times a forced refresh, not the index's schedule. The server judges idleness by
+// when each search reaches the shard, on a coarse clock, so the client keeps a margin: the limit is HALF of the
+// effective search.idle.after. While refresh_interval is at its default, setup refuses (before any probe) a --poll-ms
+// at or above that limit, or an idle setting that is not a duration; and a probe stops the run when the time from
+// sending the previous search (or the create) reaches the limit, checked before this search is sent and again when
+// its answer arrives (the latest it can have reached the shard). The margin assumes the server's clock and queueing
+// err by less than half the window. Either refusal stops the run (ERROR, exit 1) without counting that search.
 //
 // probe() runs the engine's kNN search restricted to the probe id by a term filter (never a GET by id, which reads
 // the document from the translog/primary and would not measure the search path). A hit means the document was in a
@@ -52,6 +55,8 @@ const ERROR_TYPE = /^[a-z_]{1,80}$/;
 export const PLAIN_VALUE = /^[0-9A-Za-z._-]{1,40}$/;
 const NOT_PLAIN = 'not a plain value (the server answered something else; not printed)';
 const plain = (v) => (typeof v === 'string' && PLAIN_VALUE.test(v) ? v : null);
+// The version block of a root endpoint: a numeric version number (9.0.0, 8.15.0-SNAPSHOT) and a Lucene version.
+const SERVER_VERSION = (v) => /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(v?.number ?? '') && typeof v?.lucene_version === 'string';
 // Lower case, starting with a letter or digit, no wildcard, comma or other character with meaning in an index path.
 export const INDEX_NAME = /^[a-z0-9][a-z0-9_]{0,99}$/;
 
@@ -111,9 +116,11 @@ export const FLAVORS = {
       return dims <= cap ? null : `refused: Elasticsearch ${maj}.${min} indexes dense_vector with at most ${cap} dims ${caps}; --dims ${dims} is above it. Nothing was created.`;
     },
     // The root endpoint of OpenSearch carries version.distribution "opensearch"; Elasticsearch carries none. Both
-    // carry version.number, so a 200 JSON answer from some other service is not taken for a search server.
-    isServer: (v) => typeof v?.number === 'string' && v.distribution === undefined,
-    wrongServer: 'refused: the server is not Elasticsearch (its root endpoint names another distribution, or no version number); use --target opensearch for OpenSearch. Nothing was created.',
+    // carry a numeric version.number and a lucene_version (SERVER_VERSION). This screens out an answer not shaped
+    // like that root endpoint; it does not prove the server's identity: a service that copies the shape passes, and
+    // its create or search then fails with its own HTTP error.
+    isServer: (v) => SERVER_VERSION(v) && v.distribution === undefined,
+    wrongServer: 'refused: the server is not Elasticsearch (its root endpoint names another distribution, or no numeric version number and Lucene version); use --target opensearch for OpenSearch. Nothing was created.',
   },
   opensearch: {
     label: 'OpenSearch',
@@ -134,8 +141,8 @@ export const FLAVORS = {
       _source: ['probe'],
       query: { knn: { embedding: { vector, k: 1, filter: { term: { probe: id } } } } },
     }),
-    isServer: (v) => typeof v?.number === 'string' && v.distribution === 'opensearch',
-    wrongServer: 'refused: the server is not OpenSearch (its root endpoint does not name the opensearch distribution and a version number); use --target elasticsearch for Elasticsearch. Nothing was created.',
+    isServer: (v) => SERVER_VERSION(v) && v.distribution === 'opensearch',
+    wrongServer: 'refused: the server is not OpenSearch (its root endpoint does not name the opensearch distribution, a numeric version number and a Lucene version); use --target elasticsearch for Elasticsearch. Nothing was created.',
   },
 };
 
@@ -189,8 +196,10 @@ export function esFamilyAdapter(target, {
   // null | { index, creation: 'not confirmed' } | { index } | { index, removed: true } | { index, gone: true }
   //   | { index, deletion: 'not confirmed' }
   let created = null;
-  let idleMs = null; // the search-idle window the probes stay inside; null when refresh_interval is set on the index
-  let lastSearchAt = 0;
+  let idleMs = null; // the index's search.idle.after; null when refresh_interval is set on the index
+  let lastSearchAt = 0; // when the previous search (or the create) was sent
+  const gapProblem = (at, phase) => (idleMs === null || at - lastSearchAt < idleMs / 2 ? null
+    : new MeterError(`${target} search: ${Math.round(at - lastSearchAt)} ms from sending the previous search of this run (or the create) to this search ${phase}, at or above half of search.idle.after (${idleMs} ms); the shard may have been search idle, so the run stopped without counting it`));
 
   async function call(step, method, path, body, timeoutMs) {
     const headers = body === undefined ? conn.headers : { ...conn.headers, 'content-type': 'application/json' };
@@ -269,8 +278,8 @@ export function esFamilyAdapter(target, {
       if (entry?.settings?.['index.refresh_interval'] === undefined) {
         idleMs = durationMs(plain(entry?.settings?.['index.search.idle.after'] ?? entry?.defaults?.['index.search.idle.after']));
         if (idleMs === null) throw new MeterError('refused: the index\'s search.idle.after could not be read as a duration, so the searches cannot be kept inside it. No probe was written.');
-        if (typeof pollMs === 'number' && pollMs >= idleMs) {
-          throw new MeterError(`refused: --poll-ms ${pollMs} is at or above the index's search.idle.after (${idleMs} ms): the shard could go search idle and a search would time a forced refresh; use a lower --poll-ms. No probe was written.`);
+        if (typeof pollMs === 'number' && pollMs >= idleMs / 2) {
+          throw new MeterError(`refused: --poll-ms ${pollMs} is at or above half of the index's search.idle.after (${idleMs} ms): the shard could go search idle and a search would time a forced refresh; use a lower --poll-ms. No probe was written.`);
         }
       }
       return {
@@ -298,15 +307,14 @@ export function esFamilyAdapter(target, {
       }
     },
     async probe(id, vector) {
-      if (idleMs !== null) {
-        const at = now();
-        if (at - lastSearchAt >= idleMs) {
-          throw new MeterError(`${target} search: ${Math.round(at - lastSearchAt)} ms passed since the previous search of this run (or the create), at or above search.idle.after (${idleMs} ms); the shard may be search idle, so the run stopped`);
-        }
-        lastSearchAt = at;
-      }
+      const sent = now();
+      const before = gapProblem(sent, 'being sent');
+      if (before) throw before;
       const r = await call('search', 'POST', `/${index}/_search`, f.searchBody(id, vector), searchTimeoutMs);
       if (r.status !== 200) throw httpFailure(target, 'search', r.status, r.json);
+      const after = gapProblem(now(), 'answering');
+      if (after) throw after;
+      lastSearchAt = sent;
       // A 200 that is not a search response cannot tell a miss from an unreadable answer: it stops the run.
       const j = r.json;
       if (typeof j?.timed_out !== 'boolean' || typeof j?._shards?.failed !== 'number' || !Array.isArray(j?.hits?.hits)) {

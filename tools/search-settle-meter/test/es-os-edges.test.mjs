@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { measureSettle, renderText } from '../src/meter.mjs';
 import { elasticsearchAdapter } from '../src/adapters/elasticsearch.mjs';
+import { FLAVORS } from '../src/adapters/es-family.mjs';
 import { opensearchAdapter } from '../src/adapters/opensearch.mjs';
 import { main } from '../bin/search-settle-meter.mjs';
 import { fakeSearchServer } from './es-fake-fetch.mjs';
@@ -34,16 +35,16 @@ for (const [target, make, key] of [['elasticsearch', elasticsearchAdapter, 'ES_U
     }
   });
 
-  test(`${target}: a --poll-ms at or above the effective search.idle.after is refused before any probe (adapter and CLI)`, async () => {
-    for (const [idle, pollMs] of [['30s', 30000], ['10s', 15000], ['500ms', 500], ['1m', 60000]]) {
+  test(`${target}: a --poll-ms at or above half of the effective search.idle.after is refused before any probe (adapter and CLI)`, async () => {
+    for (const [idle, pollMs] of [['30s', 15000], ['10s', 5000], ['500ms', 250], ['1m', 30000]]) {
       const s = fake({ defaults: { 'index.refresh_interval': '1s', 'index.search.idle.after': idle } });
       const r = await run(mk(s, 'settle_meter_idle'), { pollMs });
-      assert.match(r.reason, new RegExp(`^refused: --poll-ms ${pollMs} is at or above the index's search\\.idle\\.after`), idle);
+      assert.match(r.reason, new RegExp(`^refused: --poll-ms ${pollMs} is at or above half of the index's search\\.idle\\.after`), idle);
       assert.equal(count(s, /\/(_doc\/|_search$)/), 0, 'a probe was written or searched');
       assert.deepEqual(r.scratch, { index: 'settle_meter_idle', removed: true });
     }
     // below it runs; an interval set on the index turns search idle off, so the window does not apply
-    assert.equal((await run(mk(fake(), 'settle_meter_below'), { pollMs: 29999 })).exitCode, 0);
+    assert.equal((await run(mk(fake(), 'settle_meter_below'), { pollMs: 14999 })).exitCode, 0);
     assert.equal((await run(mk(fake({ ownSettings: { 'index.refresh_interval': '1s' } }), 'settle_meter_own'), { pollMs: 30000 })).exitCode, 0);
     // an idle setting that is missing or not a duration is refused
     for (const defaults of [{ 'index.refresh_interval': '1s' }, { 'index.refresh_interval': '1s', 'index.search.idle.after': '30' }]) {
@@ -53,20 +54,33 @@ for (const [target, make, key] of [['elasticsearch', elasticsearchAdapter, 'ES_U
     }
     const s = fake();
     const out = [];
-    const code = await main(['--target', target, '--n', '1', '--poll-ms', '30000'], { env: { [key]: URI }, log: (m) => out.push(m), err: (m) => out.push(m), fetchImpl: s.fetch });
+    const code = await main(['--target', target, '--n', '1', '--poll-ms', '15000'], { env: { [key]: URI }, log: (m) => out.push(m), err: (m) => out.push(m), fetchImpl: s.fetch });
     assert.equal(code, 1);
-    assert.match(out.join('\n'), /verdict: ERROR: refused: --poll-ms 30000 is at or above the index's search\.idle\.after \(30000 ms\)/);
+    assert.match(out.join('\n'), /verdict: ERROR: refused: --poll-ms 15000 is at or above half of the index's search\.idle\.after \(30000 ms\)/);
     assert.equal(count(s, /\/_doc\//), 0);
     assert.deepEqual(leaks(out.join('\n')), []);
   });
 
-  test(`${target}: a gap between two searches that reaches search.idle.after stops the run`, async () => {
-    let clock = 0;
-    const s = fake({ visibleAfterSearches: 1, routes: (c) => { if (c.path.endsWith('/_search')) clock += 31000; } });
-    const r = await run(mk(s, 'settle_meter_gap', { now: () => clock }), { n: 1 });
-    assert.equal(r.verdict, 'ERROR');
-    assert.match(r.reason, /31000 ms passed since the previous search of this run.*at or above search\.idle\.after \(30000 ms\)/);
-    assert.equal(count(s, /\/_search$/), 1);
+  test(`${target}: a search that may have met a search-idle shard stops the run uncounted (half of search.idle.after, before sending or at the answer)`, async () => {
+    for (const [step, ms, searches, phase] of [[/\/_search$/, 15000, 1, 'answering'], [/\/_doc\//, 15000, 0, 'being sent'], [/\/_search$/, 14999, 1, null]]) {
+      let clock = 0;
+      const s = fake({ routes: (c) => { if (step.test(c.path)) clock += ms; } });
+      const r = await run(mk(s, 'settle_meter_gap', { now: () => clock }), { n: 1 });
+      assert.equal(count(s, /\/_search$/), searches);
+      if (!phase) { assert.equal(r.exitCode, 0, r.reason); continue; }
+      assert.equal(r.verdict, 'ERROR');
+      assert.deepEqual(r.latenciesMs, [], 'a search that may have met an idle shard was counted');
+      assert.match(r.reason, new RegExp(`${ms} ms from sending the previous search of this run \\(or the create\\) to this search ${phase}, at or above half of search\\.idle\\.after \\(30000 ms\\)`));
+    }
+  });
+
+  test(`${target}: a root answer without a numeric version number and a Lucene version is refused before the create`, async () => {
+    const os = target === 'opensearch' ? { distribution: 'opensearch' } : {};
+    for (const v of [{ number: 'main', lucene_version: '9.12.0' }, { number: '9.0.0' }, { number: '9', lucene_version: '9.12.0' }]) {
+      const s = fake({ routes: (c) => (c.path === '/' ? reply(200, JSON.stringify({ version: { ...os, ...v } })) : undefined) });
+      assert.match((await run(mk(s, 'settle_meter_root'))).reason, /^refused: the server is not .*Nothing was created\.$/, JSON.stringify(v));
+      assert.deepEqual(s.calls.map((c) => c.method), ['GET']);
+    }
   });
 
   test(`${target}: the receipt reports the effective refresh settings and labels one not set by this tool`, async () => {
@@ -117,10 +131,9 @@ test('elasticsearch: --dims is checked against the server version before the cre
     assert.deepEqual(s.calls.map((c) => c.method), ['GET'], `${version} ${dims}`);
     assert.equal(r.scratch, undefined);
   }
-  // a version number that does not parse: above 1024 is refused, up to 1024 runs
-  const odd = () => fakeSearchServer({ routes: (c) => (c.path === '/' ? reply(200, '{"version":{"number":"main"}}') : undefined) });
-  assert.match((await es(odd(), 1025)).reason, /^refused: --dims 1025 is above 1024 and the server's version number could not be read/);
-  assert.equal((await es(odd(), 1024)).exitCode, 0);
+  // a version number that does not parse (the root check refuses it first): above 1024 is refused, up to 1024 is not
+  assert.match(FLAVORS.elasticsearch.versionDimsProblem(null, 1025), /^refused: --dims 1025 is above 1024 and the server's version number could not be read/);
+  assert.equal(FLAVORS.elasticsearch.versionDimsProblem(null, 1024), null);
   // OpenSearch has no version-dependent cap here
   const os = fakeSearchServer({ distribution: 'opensearch', version: '2.11.0' });
   assert.equal((await run(opensearchAdapter({ uri: URI, dims: 4096, index: 'settle_meter_os', fetchImpl: os.fetch }), { n: 1, dims: 4096 })).exitCode, 0);

@@ -12,8 +12,8 @@
 //   --target atlas|pgvector|elasticsearch|opensearch|simulated   which adapter (required)
 //   --n N                 probes, a positive integer (default 50)
 //   --poll-ms MS          search poll interval, 1 to 2147483647 (default 25); elasticsearch / opensearch: must stay
-//                         below the index's search.idle.after (default 30s) while refresh_interval is at its default,
-//                         checked after the index is created and before any probe (exit 1)
+//                         below half of the index's search.idle.after (default 30s) while refresh_interval is at its
+//                         default, checked after the index is created and before any probe (exit 1)
 //   --give-up-ms MS       per-probe timeout, 0 to 2147483647 (default 120000)
 //   --dims D              vector dimensions, a positive integer (default 64; pgvector: at most 2000, the HNSW limit;
 //                         atlas: at most 8192, the documented numDimensions limit; elasticsearch: at most 4096, the
@@ -35,8 +35,8 @@
 // after its give-up time, and a teardown that failed or did not finish; for elasticsearch / opensearch that includes
 // a scratch index this run created that could not be removed, a delete whose outcome is unknown (the report says to
 // check whether the index still exists), a search answered 200 without a readable search response, --dims above
-// the server version's cap, and a --poll-ms at or above search.idle.after) · 2 usage (including --dims above the
-// target's limit), output file (an existing one without --overwrite, a connection file, a non-regular file) or
+// the server version's cap, a --poll-ms at or above half of search.idle.after, and a gap between searches that
+// reaches it) · 2 usage (including --dims above the target's limit), output file (an existing one without --overwrite, a connection file, a non-regular file) or
 // connection configuration (a connection string on argv, two connection sources, no connection, an empty, unusable
 // or non-regular connection setting, a scheme the target does not support, a URI that names no host, for pgvector
 // a URI without exactly one host, port and database or with a query parameter other than host/port/sslmode, for

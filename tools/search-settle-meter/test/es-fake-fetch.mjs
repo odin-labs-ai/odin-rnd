@@ -29,7 +29,7 @@ export function fakeSearchServer({
     if (custom !== undefined) return custom;
     const parts = u.pathname.split('/').filter(Boolean);
     if (call.method === 'GET' && parts.length === 0) {
-      return reply(200, { name: 'node', version: distribution === 'opensearch' ? { distribution: 'opensearch', number: version } : { number: version } });
+      return reply(200, { name: 'node', version: { ...(distribution === 'opensearch' ? { distribution: 'opensearch' } : {}), number: version, lucene_version: '9.12.0' } });
     }
     if (call.method === 'PUT' && parts.length === 1) {
       if (state.indices.has(parts[0])) return reply(400, { error: { type: 'resource_already_exists_exception', reason: `index [${parts[0]}] already exists` }, status: 400 });
