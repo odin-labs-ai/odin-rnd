@@ -870,6 +870,10 @@ test('the shared tokenizer reads quoted ">" as attribute text and refuses an unt
   assert.equal(decodeCharRefs('&#38;lt;'), '&lt;');
   assert.equal(decodeCharRefs('&#48;&#x31;&amp;'), '01&');
   assert.equal(decodeCharRefs('&sup2;'), ' ');
+  assert.equal(decodeCharRefs('&constructor;'), ' ');
+  assert.equal(decodeCharRefs('&toString;'), ' ');
+  assert.equal(decodeCharRefs('&__proto__;'), '&__proto__;', 'a name must start with a letter, as in HTML');
+  assert.equal(decodeCharRefs('&hasOwnProperty;'), '\u202f');
   assert.equal(decodeCharRefs('&frac12;x'), ' x');
   assert.equal(textOf('1 < 2'), '1 < 2', 'a "<" before a space starts no tag');
   for (const bad of ['text <p class="x', 'text <p', '<a title=\'x>']) assert.throws(() => tokenize(bad), /an unterminated/, bad);

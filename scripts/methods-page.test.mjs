@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { PREREG_KIND } from './updates.mjs';
-import { decodeCharRefs, textOf } from './html-text.mjs';
+import { decodeCharRefs, textOf, tokenize } from './html-text.mjs';
 
 // The methods page (site/methods/index.html) explains how the lab works by citing files in this repository. A cite
 // that no longer exists is a claim the page can no longer back, so every repository path it names must exist, and
@@ -44,18 +44,41 @@ test('the methods page is in the sitemap and linked from the experiment list', (
 
 const WORD = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
 /** Throws unless the page's registered-privately paragraph names exactly the experiments PREREG_KIND files as Registered
- * privately, with a matching count word. The paragraph is plain text (no markup) and may use only &amp;, &lt;, &gt;,
+ * privately, with a matching count word. Tokens locate the unique decoded first id on a real tag, outside elements
+ * that hide or reinterpret its contents. Its opening tag must be literal and its content a single text token.
+ * The paragraph is plain text (no markup) and may use only &amp;, &lt;, &gt;,
  * &quot;, &nbsp; and &thinsp;. A tag, a comment or any other reference, including one without its ';', fails rather
  * than being read in a way that may differ from a browser.
  * Every experiment id is read greedily (EXP, any spacing, every following numeric character), so a longer id such as
  * EXP 0260 is read as itself and fails, never as EXP 026; a digit from another script fails as well. */
 function checkRegisteredPrivately(page) {
   assert.equal((page.match(/registered-privately/gi) ?? []).length, 1, 'exactly one registered-privately paragraph');
-  const m = /<p id="registered-privately">([^]*?)<\/p>/.exec(page);
-  assert.ok(m, 'the page has the registered-privately paragraph');
+  const tokens = tokenize(page);
+  const hidden = new Set(['script', 'style', 'title', 'textarea', 'template', 'noscript', 'iframe', 'xmp', 'noembed', 'noframes']);
+  const depth = new Map();
+  const matches = [];
+  for (const [i, t] of tokens.entries()) {
+    if (t.kind !== 'tag' || !/^[a-z]/.test(t.name)) continue;
+    const id = t.attrs.find(([name]) => name.toLowerCase() === 'id');
+    if (id && decodeCharRefs(id[1] ?? '') === 'registered-privately') {
+      matches.push({ i, hidden: [...depth.values()].some(n => n > 0) });
+    }
+    if (hidden.has(t.name)) depth.set(t.name, Math.max(0, (depth.get(t.name) ?? 0) + (t.closing ? -1 : 1)));
+  }
+  assert.equal(matches.length, 1, 'exactly one registered-privately paragraph');
+  const { i, hidden: insideHidden } = matches[0];
+  const opening = tokens[i];
+  assert.ok(!insideHidden && !opening.closing && opening.name === 'p' && opening.raw === '<p id="registered-privately">',
+    'exactly one registered-privately paragraph');
+  assert.ok(opening, 'the page has the registered-privately paragraph');
+  const rest = tokens.slice(i + 1).map(t => t.kind === 'text' ? t.text : t.raw).join('');
+  const end = rest.indexOf('</p>');
+  assert.ok(end > 0, 'the registered-privately paragraph is plain text');
+  // Read the full source first so malformed content keeps its existing failure message.
+  const source = rest.slice(0, end);
   // Refuse comments and bogus comments before reading ids across them.
-  assert.doesNotMatch(m[1], /<[!?]|<\/(?![A-Za-z])/, 'the registered-privately paragraph is plain text');
-  const text = decodeCharRefs(textOf(m[1]));
+  assert.doesNotMatch(source, /<[!?]|<\/(?![A-Za-z])/, 'the registered-privately paragraph is plain text');
+  const text = decodeCharRefs(textOf(source));
   const ids = (text.match(/EXP[\s\u00a0\u2009\u202f]*\p{N}+/gu) ?? []).map(id => {
     assert.doesNotMatch(id.match(/\p{N}+$/u)[0], /[^0-9]/, `${id}: an experiment id is written in ASCII digits`);
     return `EXP ${id.match(/\p{N}+$/u)[0]}`;
@@ -64,13 +87,16 @@ function checkRegisteredPrivately(page) {
   for (const id of ids) assert.ok(mapped.includes(id), `${id} is not filed as Registered privately`);
   assert.deepEqual([...new Set(ids)].sort(), mapped, 'the paragraph and scripts/updates.mjs PREREG_KIND name the same experiments');
   const count = WORD[mapped.length];
-  assert.ok(m[1].startsWith(`${count[0].toUpperCase()}${count.slice(1)} experiment${mapped.length === 1 ? ' sits' : 's sit'} between the two`), 'its count matches');
-  for (const ref of m[1].matchAll(/&(?=[#A-Za-z])/g)) {
-    const rest = m[1].slice(ref.index);
+  assert.ok(source.startsWith(`${count[0].toUpperCase()}${count.slice(1)} experiment${mapped.length === 1 ? ' sits' : 's sit'} between the two`), 'its count matches');
+  for (const ref of source.matchAll(/&(?=[#A-Za-z])/g)) {
+    const rest = source.slice(ref.index);
     assert.match(rest, /^&(?:amp|lt|gt|quot|nbsp|thinsp);/, `${rest.match(/^\S+/)[0]}: a character reference the check does not read`);
   }
-  assert.doesNotMatch(m[1], /</, 'the registered-privately paragraph is plain text');
-  return m[1];
+  assert.doesNotMatch(source, /</, 'the registered-privately paragraph is plain text');
+  assert.ok(tokens[i + 1]?.kind === 'text' && tokens[i + 2]?.kind === 'tag' &&
+    tokens[i + 2].closing && tokens[i + 2].name === 'p' && tokens[i + 2].raw === '</p>',
+  'the registered-privately paragraph is plain text');
+  return source;
 }
 
 test('the paragraph on privately registered plans names exactly the experiments the feed files as Registered privately', () => {
@@ -97,6 +123,15 @@ test('the paragraph on privately registered plans names exactly the experiments 
     '<!--<p id="registered-privately">Two experiments sit between the two: EXP 023, EXP 026.</p>-->' +
     '<p id="registered-privately">Two experiments sit between the two: EXP 023, EXP 0260.</p>')),
   /exactly one registered-privately paragraph/);
+  assert.throws(() => checkRegisteredPrivately(html.replace(p,
+    '<!--<p id="registered-privately">Two experiments sit between the two: EXP 023, EXP 026.</p>-->' +
+    '<p id="registered&#45;privately">Two experiments sit between the two: EXP 023, EXP 0260.</p>')),
+  /exactly one registered-privately paragraph/);
+  assert.throws(() => checkRegisteredPrivately(html.replace(p, p.replace('registered-privately', 'registered&#45;privately'))),
+    /exactly one registered-privately paragraph/);
+  const before = html.includes('</main>') ? '</main>' : '</body>';
+  assert.throws(() => checkRegisteredPrivately(html.replace(p, '').replace(before, `<template>${p}</template>${before}`)),
+    /exactly one registered-privately paragraph/);
   assert.throws(() => checkRegisteredPrivately('<!-- REGISTERED-PRIVATELY -->' + html), /exactly one registered-privately paragraph/);
   assert.throws(() => checkRegisteredPrivately(html.replace(p, p.replaceAll('EXP 023', 'it'))), /name the same experiments/);
   // must fail: references outside the six allowed names, including ones without a semicolon

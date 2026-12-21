@@ -108,7 +108,7 @@ export function textOf(html, blockTags = BLOCK_TAGS) {
 }
 
 /** The named character references the pages use. */
-export const NAMED_REFS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', thinsp: '\u2009' };
+export const NAMED_REFS = Object.freeze({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', thinsp: '\u2009' });
 
 /** Decodes references written with their ';' in one pass: numeric (&#NN; and &#xHH;) and the named ones `named`
  * maps; an unknown named one becomes `unknown`. A reference without its ';' is left as written although a browser
@@ -117,6 +117,7 @@ export function decodeCharRefs(text, named = NAMED_REFS, unknown = '\u202f') {
   return String(text).replace(/&(?:#x([0-9a-f]+)|#(\d+)|([a-z][a-z0-9]*));/gi, (_, h, d, n) => {
     if (h !== undefined) return String.fromCodePoint(parseInt(h, 16));
     if (d !== undefined) return String.fromCodePoint(Number(d));
-    return named[n.toLowerCase()] ?? unknown;
+    const key = n.toLowerCase();
+    return Object.hasOwn(named, key) ? named[key] : unknown;
   });
 }
