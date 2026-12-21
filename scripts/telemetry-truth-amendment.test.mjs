@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { experiment, isCalendarDate, renderEvidence, renderProviderBrief, siteReader, withheldBy } from './lab-pages.mjs';
 import { amendmentsBeside, renderRecordPage } from './site-records.mjs';
 import { BROKER_PATTERNS } from './provider-terms.mjs';
+import { HOME_LATEST } from './updates.mjs';
 
 const dir = 'experiments/telemetry-truth';
 const sha = file => createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -251,9 +252,13 @@ test('the updates feed links the EXP 015 amendment itself, not the pre-registrat
   const entry = feed.updates.find(u => u.key === 'exp-015-amendment-01');
   assert.ok(entry, 'the amendment is in the feed');
   assert.equal(entry.href, 'data/telemetry-truth/amendment-01.json');
-  for (const [page, up] of [['site/index.html', './'], ['site/updates/index.html', '../']]) {
-    const item = readFileSync(page, 'utf8').split('<li class="update-item"').find(li => li.includes('AMENDMENT · EXP 015'));
-    assert.ok(item?.includes(`<a href="${up}data/telemetry-truth/amendment-01.json">`), `${page} links the amendment`);
+  // The updates page lists every entry; the home page only the latest HOME_LATEST, so it carries the amendment only
+  // while the amendment is among them (newer updates push it off), and then it must link the amendment itself.
+  const onHome = feed.updates.slice(0, HOME_LATEST).includes(entry);
+  const itemOf = page => readFileSync(page, 'utf8').split('<li class="update-item"').find(li => li.includes('AMENDMENT · EXP 015'));
+  if (!onHome) assert.equal(itemOf('site/index.html'), undefined, 'the home page shows the amendment only while it is among the latest updates');
+  for (const [page, up] of [...(onHome ? [['site/index.html', './']] : []), ['site/updates/index.html', '../']]) {
+    assert.ok(itemOf(page)?.includes(`<a href="${up}data/telemetry-truth/amendment-01.json">`), `${page} links the amendment`);
   }
 });
 
