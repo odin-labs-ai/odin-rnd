@@ -17,7 +17,8 @@ const pinOf = name => readFileSync(`${DIR}/${name}.sha256`, 'utf8').trim().split
 const json = name => JSON.parse(readFileSync(`${DIR}/${name}.json`, 'utf8'));
 const note = readFileSync(NOTE, 'utf8');
 // noteHas(s): the note contains s, and where s starts or ends with a digit, letter or . / - _, the note's neighbouring
-// character is not one of those and not a digit group (",000"), so "is 26" never matches "is 260" and "of 41" never "of 410".
+// character is not a letter, digit or _, nor a . / - , ' or digit-group mark joined to one (",000"), so "is 26" never
+// matches "is 260" or "is 26.5" and "of 41" never "of 410"; a sentence-ending "." ("is 26.") still matches.
 const TOKEN = /[A-Za-z0-9_./-]/;
 // plain(x): an approximation of the text a reader sees (not an HTML renderer): the shared quote-aware tokenizer
 // (scripts/html-text.mjs) reads the tags — a tag whose full name is in BLOCK_TAGS (the note's block and table tags)
