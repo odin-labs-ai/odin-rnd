@@ -26,8 +26,8 @@ const TOKEN = /[A-Za-z0-9_./-]/;
 // number). Then every character reference written with its ';' is decoded; one without it (such as "&#48", which a
 // browser may still show as "0") is left as written (an unknown named one becomes a digit-group mark, so an unknown
 // spacing entity can never separate a number from its continuation), no-break or thin spaces are kept as one
-// digit-group mark (U+202F) so "38&#8239;000" or "38&nbsp;000" still reads as one number, and other whitespace runs
-// become one space.
+// digit-group mark (U+202F) so "38&#8239;000" or "38&nbsp;000" still reads as one number, and runs of space, tab,
+// CR and LF become one space (other whitespace, such as a form feed, is kept as written).
 // sameRows(got, want, id): a generated table's rows, as [row header, cells] pairs, are exactly want's, in order. Row
 // labels must be unique first: compared as an object, a duplicate label would silently overwrite an earlier row.
 function sameRows(got, want, id) {
