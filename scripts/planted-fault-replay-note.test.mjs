@@ -848,6 +848,8 @@ test('the shared tokenizer reads quoted ">" as attribute text and refuses an unt
   assert.equal(decodeCharRefs('&amp;#48;'), '&#48;');
   assert.equal(decodeCharRefs('&#38;lt;'), '&lt;');
   assert.equal(decodeCharRefs('&#48;&#x31;&amp;'), '01&');
+  assert.equal(decodeCharRefs('&sup2;'), ' ');
+  assert.equal(decodeCharRefs('&frac12;x'), ' x');
   assert.equal(textOf('1 < 2'), '1 < 2', 'a "<" before a space starts no tag');
   for (const bad of ['text <p class="x', 'text <p', '<a title=\'x>']) assert.throws(() => tokenize(bad), /an unterminated/, bad);
   // the reviewer's CodeQL shape: a pattern that strips "<...>" once leaves a tag behind; the tokenizer leaves none

@@ -85,7 +85,7 @@ export const NAMED_REFS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nb
  * maps; an unknown named one becomes `unknown`. A reference without its ';' is left as written although a browser
  * may still decode it, so a caller that must read text as displayed refuses those itself. */
 export function decodeCharRefs(text, named = NAMED_REFS, unknown = '\u202f') {
-  return String(text).replace(/&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));/gi, (_, h, d, n) => {
+  return String(text).replace(/&(?:#x([0-9a-f]+)|#(\d+)|([a-z][a-z0-9]*));/gi, (_, h, d, n) => {
     if (h !== undefined) return String.fromCodePoint(parseInt(h, 16));
     if (d !== undefined) return String.fromCodePoint(Number(d));
     return named[n.toLowerCase()] ?? unknown;
