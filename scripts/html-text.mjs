@@ -1,8 +1,7 @@
-// Reading markup as text, the way the generated-note checks need it. One quote-aware tokenizer, shared by the note
-// generator and its tests, so no check removes tags with a pattern: a single-pass pattern can leave tag pieces
-// behind (CodeQL js/incomplete-multi-character-sanitization) and reads attribute values and quoted '>' wrong.
-// A '<' starts a tag only before a letter, '/', '!' or '?'; a tag that never closes, or a quoted value that never
-// closes, is a parse error and throws, never text.
+// Read markup for the generated-note checks, not as a full HTML renderer. Real tags start with '<' or '</' and an
+// ASCII letter and honour quotes. Comments end at '-->' or '--!>', or immediately at '<!-->' or '<!--->'. Other
+// '<!' and '<?' forms and '</' before a non-letter end at the first '>'; quotes in those forms are refused.
+// Comments and bogus comments are tag tokens. Missing ends throw; other '<' characters stay text.
 import assert from 'node:assert/strict';
 
 const TAG_START = /[A-Za-z/!?]/;
@@ -39,8 +38,12 @@ function tagToken(raw) {
   return { kind: 'tag', name: name.toLowerCase(), closing, attrs, raw };
 }
 
-/** Tokenizes html into { kind: 'text', text } and { kind: 'tag', name, closing, attrs, raw } tokens, honouring
- * quoted attribute values (a '>' inside one is text, not the tag's end). Throws on an unterminated tag or quote. */
+/** Tokenizes html into text and tag tokens. Real tags ('<' or '</' plus an ASCII letter) honour quoted values.
+ * Comments end at the first '-->' or '--!>', or immediately for '<!-->' and '<!--->', ignoring quotes; their name
+ * is '!--', with no attributes. Other '<!' and '<?' forms and '</' before a non-letter end at the first '>',
+ * ignoring quotes, but any quote in those tokens throws. The former read a lowercased name after '<' up to HTML
+ * whitespace, '/' or '>', and keep attributes (including 'html' in '<!doctype html>');
+ * the latter have name '/' and no attributes. Neither is closing. Missing comment, tag or quote ends throw. */
 export function tokenize(html) {
   const s = String(html), out = [];
   let i = 0;
@@ -49,6 +52,31 @@ export function tokenize(html) {
     if (lt < 0) { out.push({ kind: 'text', text: s.slice(i) }); break; }
     if (lt > i) out.push({ kind: 'text', text: s.slice(i, lt) });
     if (!TAG_START.test(s[lt + 1] ?? '')) { out.push({ kind: 'text', text: '<' }); i = lt + 1; continue; }
+    if (s.startsWith('<!--', lt)) {
+      let end;
+      if (s.startsWith('<!-->', lt)) end = lt + 5;
+      else if (s.startsWith('<!--->', lt)) end = lt + 6;
+      else {
+        const close = /--!?>/g;
+        close.lastIndex = lt + 4;
+        const match = close.exec(s);
+        assert.ok(match, `an unterminated comment at ${lt}: ${JSON.stringify(s.slice(lt, lt + 40))}`);
+        end = close.lastIndex;
+      }
+      out.push({ kind: 'tag', name: '!--', closing: false, attrs: [], raw: s.slice(lt, end) });
+      i = end;
+      continue;
+    }
+    const bogusEnd = s[lt + 1] === '/' && !/[A-Za-z]/.test(s[lt + 2] ?? '');
+    if (s[lt + 1] === '!' || s[lt + 1] === '?' || bogusEnd) {
+      const end = s.indexOf('>', lt + 2);
+      assert.ok(end >= 0, `an unterminated tag at ${lt}: ${JSON.stringify(s.slice(lt, lt + 40))}`);
+      const raw = s.slice(lt, end + 1);
+      assert.doesNotMatch(raw, /["']/, `a quote in a declaration or bogus comment at ${lt}: ${JSON.stringify(raw)}`);
+      out.push(bogusEnd ? { kind: 'tag', name: '/', closing: false, attrs: [], raw } : tagToken(raw));
+      i = end + 1;
+      continue;
+    }
     let quote = '', j = lt + 1;
     for (; j < s.length; j++) {
       const c = s[j];
@@ -66,9 +94,10 @@ export function tokenize(html) {
 // The block and table tags of the notes: a browser breaks text there, so two amounts across one are two numbers.
 export const BLOCK_TAGS = new Set(['article', 'caption', 'div', 'h2', 'h3', 'li', 'p', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul']);
 
-/** The visible text of html, entities NOT decoded: text tokens joined, a tag whose full name is in blockTags becomes
+/** The text the tokenizer reads, entities NOT decoded: comments and bogus comments are removed where HTML ends
+ * them. This is not a full HTML renderer. Text tokens are joined; a tag whose full name is in blockTags becomes
  * a space, every other tag nothing, so text separated only by inline tags stays joined ("38,<span>000</span>" reads
- * as one number). Throws (through tokenize) on an unterminated tag or quote. */
+ * as one number). Throws on missing comment, tag or quote ends, or quotes in declarations or bogus comments. */
 export function textOf(html, blockTags = BLOCK_TAGS) {
   let out = '';
   for (const t of tokenize(html)) {

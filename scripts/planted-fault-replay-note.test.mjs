@@ -744,6 +744,8 @@ test('the template passes its own checks: characters, entities, braces, USD bind
   const recs = loadRecords();
   const prose = 'engine A and B costs are recorded at USD {{usdA}}.';
   for (const [name, edited, why] of [
+    ['a comment', template.replace('</article>', '<!-- x --></article>'), /the template uses the element <!-->, outside TEMPLATE_ELEMENTS/],
+    ['a bogus closing tag', template.replace('</article>', '</ p></article>'), /the template uses the element <\/>, outside TEMPLATE_ELEMENTS/],
     ['a placeholder before an identifier digit', template.replace('</article>', '<p>{{defects}}0/0</p>' + '</article>'), /runs into a digit/],
     ['a placeholder after an identifier digit', template.replace('</article>', '<p>0/0{{defects}}</p>' + '</article>'), /runs into a digit/],
     ['a placeholder before a decimal digit', template.replace('</article>', '<p>{{defects}}.5 faults</p>' + '</article>'), /runs into a digit/],
@@ -843,6 +845,25 @@ test('the shared tokenizer reads quoted ">" as attribute text and refuses an unt
   assert.deepEqual(tokenize('<a title="x > y" href=\'z\'>t</a>').map(t => (t.kind === 'text' ? t.text : [t.name, t.closing, t.attrs])),
     [['a', false, [['title', 'x > y'], ['href', 'z']]], 't', ['a', true, []]]);
   assert.equal(textOf('a<p>b</p>c<em>d</em>e'), 'a b cde');
+  assert.equal(textOf('EXP 026<!-- > -->0'), 'EXP 0260');
+  assert.equal(textOf("<!-- ' -->x '>"), "x '>");
+  assert.equal(textOf('a<!-->b'), 'ab');
+  assert.equal(textOf('a<!--->b'), 'ab');
+  assert.equal(textOf('a<!-- x --!>b'), 'ab');
+  assert.equal(textOf('a</ p>b'), 'ab');
+  assert.equal(tokenize('a</ p>b')[1].name, '/');
+  assert.equal(textOf('a</>b'), 'ab');
+  assert.throws(() => tokenize('a<!-- x'), /an unterminated comment/);
+  assert.throws(() => tokenize("a<!x ' >b"));
+  assert.deepEqual(tokenize("<!-- ' -->")[0], { kind: 'tag', name: '!--', closing: false, attrs: [], raw: "<!-- ' -->" });
+  assert.deepEqual(tokenize('</ p>')[0], { kind: 'tag', name: '/', closing: false, attrs: [], raw: '</ p>' });
+  assert.deepEqual(tokenize('<!DOCTYPE html>')[0], { kind: 'tag', name: '!doctype', closing: false, attrs: [['html', null]], raw: '<!DOCTYPE html>' });
+  assert.equal(tokenize('<?NAME>')[0].name, '?name');
+  assert.equal(textOf('a<!x>b<?x>c'), 'abc');
+  assert.equal(textOf('a<!-- x --!>b-->c'), 'ab-->c');
+  assert.equal(textOf('a<!-- x -->b--!>c'), 'ab--!>c');
+  for (const bad of ["<!x '>", '<?x " >', "</ '>"]) assert.throws(() => tokenize(bad), /a quote/);
+  for (const bad of ['<!x', '<?x', '</ p']) assert.throws(() => tokenize(bad), /an unterminated tag/);
   // one decoding pass: a reference's output is never read again ("&#x26;#48;" displays "&#48;", not "0")
   assert.equal(decodeCharRefs('&#x26;#48;'), '&#48;');
   assert.equal(decodeCharRefs('&amp;#48;'), '&#48;');

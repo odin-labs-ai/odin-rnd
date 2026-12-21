@@ -50,8 +50,11 @@ const WORD = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eigh
  * Every experiment id is read greedily (EXP, any spacing, every following numeric character), so a longer id such as
  * EXP 0260 is read as itself and fails, never as EXP 026; a digit from another script fails as well. */
 function checkRegisteredPrivately(page) {
+  assert.equal((page.match(/registered-privately/gi) ?? []).length, 1, 'exactly one registered-privately paragraph');
   const m = /<p id="registered-privately">([^]*?)<\/p>/.exec(page);
   assert.ok(m, 'the page has the registered-privately paragraph');
+  // Refuse comments and bogus comments before reading ids across them.
+  assert.doesNotMatch(m[1], /<[!?]|<\/(?![A-Za-z])/, 'the registered-privately paragraph is plain text');
   const text = decodeCharRefs(textOf(m[1]));
   const ids = (text.match(/EXP[\s\u00a0\u2009\u202f]*\p{N}+/gu) ?? []).map(id => {
     assert.doesNotMatch(id.match(/\p{N}+$/u)[0], /[^0-9]/, `${id}: an experiment id is written in ASCII digits`);
@@ -90,6 +93,11 @@ test('the paragraph on privately registered plans names exactly the experiments 
   assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026<b></b>’s plan')), /the registered-privately paragraph is plain text/);
   assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 02٦’s plan')), /written in ASCII digits/);
   const p = /<p id="registered-privately">([^]*?)<\/p>/.exec(html)[0];
+  assert.throws(() => checkRegisteredPrivately(html.replace(p,
+    '<!--<p id="registered-privately">Two experiments sit between the two: EXP 023, EXP 026.</p>-->' +
+    '<p id="registered-privately">Two experiments sit between the two: EXP 023, EXP 0260.</p>')),
+  /exactly one registered-privately paragraph/);
+  assert.throws(() => checkRegisteredPrivately('<!-- REGISTERED-PRIVATELY -->' + html), /exactly one registered-privately paragraph/);
   assert.throws(() => checkRegisteredPrivately(html.replace(p, p.replaceAll('EXP 023', 'it'))), /name the same experiments/);
   // must fail: references outside the six allowed names, including ones without a semicolon
   assert.throws(() => checkRegisteredPrivately(html.replace('EXP 026’s plan', 'EXP 026&#48’s plan')), /a character reference the check does not read/);
