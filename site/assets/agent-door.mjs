@@ -38,7 +38,10 @@ if (!trigger || typeof panel?.showModal !== 'function' || !CSS.supports('selecto
   for (const choice of panel.querySelectorAll('details')) {
     const prompt = choice.querySelector('textarea');
     const status = choice.querySelector('[role="status"]');
-    choice.querySelector('summary').addEventListener('click', () => { acts++; clear(); });
+    // The click comes at once; the toggle event later, but also when find-in-page opens a choice without a click.
+    const moved = () => { acts++; clear(); };
+    choice.querySelector('summary').addEventListener('click', moved);
+    choice.addEventListener('toggle', moved);
     choice.querySelector('.agent-copy').addEventListener('click', async () => {
       const mine = ++acts, current = () => mine === acts && panel.open && choice.open;
       clear();

@@ -122,13 +122,16 @@ test('without a clipboard, Copy selects the prompt of its own choice', async () 
   assert.equal(choices[1].status.shown.options.block, 'nearest');
 });
 
-test('reopening the panel focuses the Copy button of the choice left open, and survives both being closed', () => {
+test('reopening the panel focuses the Copy button of the choice left open, and opens with both closed', async () => {
   const door = page();
   door.openChoice(1);
   door.trigger.dispatchEvent(new Event('click'));
   assert.equal(door.document.activeElement, door.choices[1].copy);
   door.openChoice(-1);
-  assert.doesNotThrow(() => door.trigger.dispatchEvent(new Event('click')));
+  door.panel.close();
+  await settled();
+  door.trigger.dispatchEvent(new Event('click'));
+  assert.equal(door.panel.open, true, 'it opens with both choices closed');
 });
 
 test('a choice whose Copy button is below the fold reopens at the top of the panel, with its heading focused', () => {
@@ -164,6 +167,7 @@ test('a pending copy does nothing once its choice or the panel was closed, even 
     ['panel closed and opened', async door => { door.panel.close(); await settled(); door.trigger.dispatchEvent(new Event('click')); }, 'tool copy'],
     ['choice closed', door => door.openChoice(-1), 'tool copy'],
     ['choice closed and opened', door => { door.openChoice(-1); door.openChoice(0); }, 'tool copy'],
+    ['closed and opened by find-in-page, without a click', ({ choices: [choice] }) => { for (const open of [false, true]) { choice.open = open; choice.dispatchEvent(new Event('toggle')); } }, 'tool copy'],
     ['other choice and back', door => { door.openChoice(1); door.openChoice(0); }, 'tool copy'],
   ]) for (const end of ['resolve', 'reject']) {
     const { writes, door } = pendingCopies(), [choice] = door.choices;
