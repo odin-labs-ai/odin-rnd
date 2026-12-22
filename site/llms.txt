@@ -28,7 +28,7 @@ Show me an Odin R&D check catching a planted bug, on this computer.
 
 1. Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. Then wait for my yes.
 2. Check that git is installed and that "node --version" says v22. If not, stop and tell me.
-3. In a new folder, outside my own projects, run:
+3. In a new folder, outside my own projects, run these one at a time. If one fails, stop and show me its output:
 
 git clone --depth 1 https://github.com/odin-labs-ai/odin-rnd
 cd odin-rnd/tools/agent-checks-mcp

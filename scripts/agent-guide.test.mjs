@@ -74,6 +74,9 @@ test('the recorded demo is read from its committed receipt, and a receipt that d
   assert.deepEqual(demo.correctApp.checks.filter(check => check.status !== 'PASS'), []);
   assert.deepEqual(demo.plantedBug.checks.filter(check => check.status !== 'PASS'), [{ id: 'top-groups', status: 'FAIL' }]);
   assert.equal(demo.exitCode, 0);
+  // The prompt runs the demo without a task; the receipt names one. They are the same run while that is the default.
+  const [, task] = demo.command.match(/^node demo\.mjs --task (t\d+)$/);
+  assert.ok(readFileSync('tools/agent-checks-mcp/demo.mjs', 'utf8').includes(`values.task ?? '${task}'`), 'the recorded task is the demo\'s default');
   assert.throws(() => recordedDemo(receipt.replace('-> RED', '-> GREEN')), { message: 'agent guide: the demo receipt does not show GREEN, then RED' });
   assert.throws(() => recordedDemo(receipt.replace(demo.recordedAt, '')), { message: 'agent guide: the header of the demo receipt is missing from the recorded data' });
   assert.throws(() => recordedDemo(receipt.replace(/^exit .*$/m, '')), { message: 'agent guide: the exit code of the demo receipt is missing from the recorded data' });
