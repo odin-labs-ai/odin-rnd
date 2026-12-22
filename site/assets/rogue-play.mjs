@@ -1,5 +1,5 @@
-// Lab 05's "Play it back" (the markup is renderPlay in scripts/lab-rogue.mjs, every word of the two runs in it read from
-// the published record). Two parts:
+// Lab 05's "Play it back" (the markup is renderPlay in scripts/lab-rogue.mjs, every command, outcome and
+// refusal of the two runs in it read from the published record). Two parts:
 //   - the two recorded runs are native <details>, readable without this file; here each one plays back step by step when
 //     it is opened, unless the visitor asked for less motion;
 //   - the journal the visitor may edit: the published journal.jsonl, checked again in this browser on every change

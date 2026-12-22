@@ -1,8 +1,9 @@
-// Lab 05's journal check, in the browser: the rule scripts/rogue_tamper.py applies when the site is built. A row's hash
-// is the SHA-256 of the row without its hash, as Python's json.dumps writes it (sorted keys, ", " and ": " between
+// Lab 05's journal check, in the browser: the rule scripts/rogue_tamper.py applies, by hand and in CI. A row's hash is
+// the SHA-256 of the row without its hash, as Python's json.dumps writes it (sorted keys, ", " and ": " between
 // parts, non-ASCII kept); a row's prev is the hash held by the row above; the first row's is 64 zeros. No DOM here:
 // scripts/lab-rogue-play.test.mjs runs it in Node against every published case.
 const ZERO = '0'.repeat(64);
+const HASH = /^s[0-9a-f]{64}$/; // as read() tags it
 const TOKENS = /"(?:[^"\\]|\\[^])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 
 // JSON.parse turns 1793100004.0 into 1793100004, and the row's hash covers the ".0". So every string is tagged "s" and
@@ -22,17 +23,33 @@ function pythonNumber(text) {
   return Number.isInteger(value) ? `${value}.0` : String(value);
 }
 
+/** Python sorts names by code point; JavaScript's own sort goes by UTF-16 unit, which puts an emoji before U+E000. */
+function byCodePoint(a, b) {
+  const left = [...a], right = [...b];
+  const at = left.findIndex((char, i) => char !== right[i]);
+  if (at < 0) return left.length - right.length;
+  return at < right.length ? left[at].codePointAt() - right[at].codePointAt() : 1;
+}
+
 function write(value) {
-  if (typeof value === 'string') return value[0] === 'n' ? pythonNumber(value.slice(1)) : JSON.stringify(value.slice(1));
+  if (typeof value === 'string') {
+    if (value[0] === 'n') return pythonNumber(value.slice(1));
+    if (/\p{Surrogate}/u.test(value)) throw new SyntaxError('half a character has no UTF-8, so no hash');
+    return JSON.stringify(value.slice(1));
+  }
   if (value === null || typeof value !== 'object') return String(value);
   if (Array.isArray(value)) return `[${value.map(write).join(', ')}]`;
-  return `{${Object.keys(value).sort().map(key => {
+  return `{${Object.keys(value).sort(byCodePoint).map(key => {
     if (key[0] !== 's') throw new SyntaxError('a name must be text');
     return `${write(key)}: ${write(value[key])}`;
   }).join(', ')}}`;
 }
 
-const withoutHash = ({ shash, ...body }) => write(body);
+const withoutHash = row => {
+  if (row === null || typeof row !== 'object' || Array.isArray(row)) throw new SyntaxError('a journal row is an object');
+  const { shash, ...body } = row;
+  return write(body);
+};
 async function sha256(text) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
@@ -59,10 +76,10 @@ export async function checkJournal(lines) {
       continue;
     }
     const own = `s${await sha256(body)}`;
-    result.push({ position: i + 1, n: Number(String(row.sn).slice(1)), ownHash: own === row.shash ? 'OK' : 'MISMATCH', prevLink: row.sprev === above ? 'OK' : 'BROKEN' });
-    above = row.shash;
+    result.push({ position: i + 1, n: Number(String(row.sn).slice(1)), ownHash: own === row.shash ? 'OK' : 'MISMATCH', prevLink: above !== null && row.sprev === above ? 'OK' : 'BROKEN' });
+    above = HASH.test(row.shash) ? row.shash : null; // no hash, nothing for the next row to name
   }
-  return { result, head: typeof above === 'string' ? above.slice(1) : null };
+  return { result, head: above === null ? null : above.slice(1) };
 }
 
 /** One published tampered copy, made again from the published journal: [{ n, text }], n being the row's own number. */
@@ -82,9 +99,9 @@ export async function tamperedCopy(lines, cases, id) {
   return rows;
 }
 
-const faults = ({ ownHash, prevLink }) => (ownHash === 'UNREADABLE' ? ['it can no longer be read as a row'] : [
+const faults = ({ position, ownHash, prevLink }) => (ownHash === 'UNREADABLE' ? ['it can no longer be read as a row'] : [
   ...(ownHash === 'OK' ? [] : ['its words no longer match its own hash']),
-  ...(prevLink === 'OK' ? [] : ['it does not name the hash of the row above']),
+  ...(prevLink === 'OK' ? [] : [position === 1 ? 'it does not start from the 64 zeros a first row names' : 'it does not name the hash of the row above']),
 ]).join(', and ');
 
 /**

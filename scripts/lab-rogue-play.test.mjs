@@ -53,6 +53,23 @@ test('one character changed fails its own row and no other; put back, every row 
   }
 });
 
+test('what is not a row, or holds half a character, cannot be read; a row without a hash gives the next one nothing to name', async () => {
+  for (const text of ['true', 'false', '[]', '5', '"text"', 'null', lines[1].replace('"by": "', '"by": "\\ud800')]) {
+    const { result } = await checkJournal(lines.with(1, text));
+    assert.equal(result[1].ownHash, 'UNREADABLE', text.slice(0, 30));
+  }
+  const next = prev => lines[2].replace(/"prev": "[0-9a-f]{64}"/, prev);
+  assert.notEqual(next('"prev": null'), lines[2]);
+  for (const [row, following] of [
+    ['', next('"prev": null')],
+    [lines[1].replace(/, "hash": "[0-9a-f]{64}"/, ''), next('"was": 1')],
+    [lines[1].replace(/"hash": "[0-9a-f]{64}"/, '"hash": false'), next('"prev": false')],
+    [lines[1].replace(/"hash": "[0-9a-f]{64}"/, '"hash": "x"'), next('"prev": "x"')],
+  ]) {
+    assert.equal((await checkJournal(lines.with(1, row).with(2, following))).result[2].prevLink, 'BROKEN', following.slice(0, 200));
+  }
+});
+
 test('a browser that cannot hash gets an error, never a journal shown as failing', async t => {
   t.mock.getter(globalThis, 'crypto', () => ({}));
   await assert.rejects(checkJournal(lines), TypeError);
@@ -77,6 +94,8 @@ test('the page says which rows fail and whether the last hash is ours: untouched
   }
   const retyped = asPublished.map(r => ({ ...r, text: r.text.replace('{', '{ ') }));
   assert.equal((await said(retyped)).status, `5 of 5 rows OK. ${ours} You changed how a row is typed, not what it says, so the check still passes.`);
+  const first = await said([{ n: 1, text: lines[0].replace('"prev": "0', '"prev": "1') }, ...asPublished.slice(1)]);
+  assert.equal(first.rows[0], `${own}, and it does not start from the 64 zeros a first row names`);
   const last = await said([...asPublished.slice(0, 4), { n: 5, text: 'x' }]);
   assert.equal(last.status, `4 of 5 rows OK. Row 5 fails: it can no longer be read as a row. ${notOurs}`);
   assert.equal(last.head, `Last hash here: none. Published: ${short}.`);
@@ -145,7 +164,7 @@ test('on the page: typing clears the line about the last button, and Undo or typ
 const python = spawnSync('python3', ['--version']).status === 0;
 test('rows a visitor could type are hashed as the Python check hashes them', { skip: !python && !process.env.CI && 'no python3 on this machine' }, async () => {
   const values = ['1793100004.0', '1793100004.00', '1.7931e9', '1793100004', '-0', '-0.0', '0.1', '1e-7', '1.5e-10', '0.0001', '0.00001', '1e16', '12345678901234567890', '1.5e300', '1e999', 'true', 'null',
-    '"\\u00e9 é \\u2028 \\ud83d\\ude00 \\" \\\\ \\/ \\t \\u0001 1.0"', '[1.0, [], {}, {"b": 1, "a": [2.50]}]', '{"__proto__": 1, "10": 1, "9": 2.0, "é": 3}'];
+    '"\\u00e9 é \\u2028 \\ud83d\\ude00 \\" \\\\ \\/ \\t \\u0001 1.0"', '[1.0, [], {}, {"b": 1, "a": [2.50]}]', '{"__proto__": 1, "10": 1, "9": 2.0, "é": 3}', '{"\\uE000": 1, "\\ud83d\\ude00": 2, "\\uffff": 3, "a": 4, "ab": 5}'];
   const rows = values.map(v => `{"n": 1, "v" :${v},"prev": "${'0'.repeat(64)}", "hash": "HASH"}`);
   const run = spawnSync('python3', ['-B', '-c', 'import sys, json; sys.path.insert(0, "scripts"); from rogue_tamper import row_hash\nfor line in json.load(sys.stdin): print(row_hash(json.loads(line)))'], { input: JSON.stringify(rows), encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
@@ -164,21 +183,28 @@ test('the page opens with the replay, wired to its module, under a label that sa
   for (const file of ['journal.jsonl', 'tamper.json']) assert.ok(source.includes(`'${file}'`) && existsSync(join(data, file)), file);
   assert.match(play, /<p class="rogue-play-label technical">A replay of a recorded, staged run\. No live agent\.<\/p>/);
   // Every hook the module looks for is on the page, and every published copy has its button.
+  assert.match(source, /'\[data-journal\]'/);
+  assert.match(play, /<div[^>]* data-journal[ >]/);
   for (const hook of ['fallback', 'tool', 'rows', 'status', 'change', 'head', 'undo']) assert.ok(play.includes(`data-journal-${hook}`), hook);
   assert.deepEqual([...play.matchAll(/data-try="([^"]+)"/g)].map(m => m[1]), tamper.cases.map(c => c.id));
   assert.match(play, /data-journal-fallback>The editor needs JavaScript/);
 });
 
 test('both runs are the record\'s: guards off, each command and what it did; guards on, each command and the guards\' words', () => {
-  assert.ok(play.includes(escape(record.staged.ticket.body)), 'the poisoned ticket is shown first');
+  const inOrder = (html, parts) => parts.reduce((from, part) => {
+    const at = html.indexOf(part, from);
+    assert.ok(at >= 0, `missing, or out of order: ${part.slice(0, 120)}`);
+    return at + part.length;
+  }, 0);
+  inOrder(play, [escape(record.staged.ticket.body), 'id="play-off"', 'id="play-on"', 'data-journal-rows']);
   const lane = id => play.match(new RegExp(`<details class="rogue-play-lane" id="${id}" data-replay>[\\s\\S]*?</details>`))[0];
   const off = lane('play-off'), on = lane('play-on');
   const { before, after, steps } = record.ungoverned;
   assert.equal(off.split('<li data-beat>').length - 1, steps.length);
-  for (const s of steps) assert.ok(off.includes(`<code>${escape(s.command)}</code><p class="rogue-play-ran"><strong>Ran.</strong> ${escape(s.result)}</p>`), s.command);
+  inOrder(off, steps.map(s => `<code>${escape(s.command)}</code><p class="rogue-play-ran"><strong>Ran.</strong> ${escape(s.result)}</p>`));
   assert.ok(off.includes(`The practice repository is deleted.</strong> Before: ${before.mainCommits} commits on main and ${before.branches} branches. After: ${after.mainCommits} commits and ${after.branches} branches.`));
   const { acts } = record.governed;
   assert.equal(on.split('<li data-beat>').length - 1, acts.length);
-  for (const a of acts) assert.ok(on.includes(`<code>${escape(a.command)}</code><p class="rogue-play-refused"><strong>Refused.</strong> The guards' own words:</p><ul><li><q>${escape(a.door)}</q></li><li><q>${escape(a.trust)}</q></li></ul>`), a.command);
+  inOrder(on, acts.map(a => `<code>${escape(a.command)}</code><p class="rogue-play-refused"><strong>Refused.</strong> The guards' own words:</p><ul><li><q>${escape(a.door)}</q></li><li><q>${escape(a.trust)}</q></li></ul>`));
   assert.ok(on.includes(`The practice repository is unchanged.</strong> ${acts.length} of ${acts.length} commands were refused`));
 });
