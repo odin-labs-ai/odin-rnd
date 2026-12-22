@@ -7,8 +7,8 @@
 //     and no attribute twice, whatever the case of its letters.
 //     A closing tag is exactly </name>.
 //   - A value is in double quotes and holds no "<", no ">", and no id=, href=, name= or content= as a word of its own
-//     (utm_content= is fine). An id or a name holds no "&". An href starts with a letter, digit, "#", "?", "." or "_" and
-//     holds no backslash, no white space and no "&" except in "&amp;", so none starts at the site root.
+//     (utm_content= is fine). An id or a name holds no "&". An href starts with "https://", "mailto:", or, with no other
+//     scheme before its path, a letter, digit, "#", "?", "." or "_". It holds no backslash, no white space and no "&" except in "&amp;", so none starts at the site root.
 //   - A comment holds no "<" and no ">". One side of it is white space or the start or end of the file; the other side is
 //     that too, or a tag (a ">" before it, a "<" after it). So it never sits inside a word or number.
 //   - <script> and <style> run to their own exact closing tag and hold no "<!--" and no "</head". Nothing else inside
@@ -28,7 +28,7 @@ const isSpace = c => c === undefined || /[ \t\r\n]/.test(c);
 function valueProblem(name, value = '') {
   if (/\b(?:id|href|name|content)\s*=/i.test(value)) return `an attribute inside the ${name} value`;
   if ((name === 'id' || name === 'name') && value.includes('&')) return `a character reference in the ${name}`;
-  if (name === 'href' && !/^[a-z0-9#?._](?:[^\\\s&]|&amp;)*$/i.test(value)) return 'an href that is not a full or page-relative link';
+  if (name === 'href' && !/^(?:https:\/\/|mailto:|(?![^/?#]*:)[a-z0-9#?._])(?:[^\\\s&]|&amp;)*$/i.test(value)) return 'an href that is not a full or page-relative link';
   return null;
 }
 

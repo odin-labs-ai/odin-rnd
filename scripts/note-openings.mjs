@@ -59,7 +59,7 @@ const STATES = /\b(?:refuted|supported|establish(?:es|ed)?|corrections?|correcte
 // These keep a block in view even when it matches PROVENANCE.
 const LOST = /\b(?:lost|inconclusive|incomplete|refused)\b/i;
 const REFUSED_IN_PASSING = /\b(?:not refused|I47 refused by the client)\b/gi;
-const PROVENANCE = /^(?:This (?:page|section) is rendered from|Provenance\b)|independent(?:ly)? validat|\bmatching (?:record )?hash/i;
+const PROVENANCE = /^(?:This (?:page|section) is rendered from|Provenance\b)|independent(?:ly)? validat|(?<![\w-])matching (?:record )?hash/i;
 const cites = fragment => {
   const text = blockText(fragment);
   if (!IDENTIFIER.test(text) && !RUN_LINK.test(fragment)) return false;
