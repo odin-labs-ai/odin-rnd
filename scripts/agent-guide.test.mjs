@@ -62,30 +62,15 @@ test('every other value the guide prints is required too: scores, run list and r
   }
 });
 
-test('the recorded demo is read from its committed receipt, and a receipt that does not show green then red stops the guide', () => {
-  const receipt = readFileSync('tools/agent-checks-mcp/receipts/2026-12-09/demo-t07-probe.txt', 'utf8');
-  const demo = recordedDemo();
-  assert.ok(receipt.startsWith(`$ ${demo.command} (in tools/agent-checks-mcp, node v${demo.node}, ${demo.recordedAt})\n`));
-  // The checks of each app, in order, against that app's own part of the receipt.
-  const parts = receipt.split('=== reference app ').slice(1);
-  for (const [i, run] of [demo.correctApp, demo.plantedBug].entries()) {
-    assert.deepEqual(run.checks.map(({ id, status }) => status.padEnd(8) + id), parts[i].split('\n').filter(line => /^(PASS|FAIL|NOT RUN)/.test(line)));
-    assert.ok(parts[i].includes(`\nverdict: ${run.verdict}  (`));
-  }
-  assert.deepEqual([demo.correctApp, demo.plantedBug].map(run => run.checks.map(check => check.status).join(' ')), ['PASS PASS PASS', 'PASS PASS FAIL']);
-  assert.equal(demo.exitCode, 0);
-  assert.equal(demoCommands.at(-1), demo.command, 'the prompt runs the recorded command');
-  const twice = receipt.lastIndexOf('running-sum');
-  for (const bad of [
-    receipt.replace('-> RED', '-> GREEN'), receipt.replace('-> GREEN', '-> NOT GREEN'), receipt.replace('-> RED', '-> NOT RED'), receipt.replace('-> RED', '-> ERRORED'),
-    receipt.replace('3/3 checks', '0/3 checks'), receipt.replace('2/3 checks', '2/4 checks'),
-    receipt.replace('(correct)', 'with defect "rownumber"'), receipt.replace('with defect "rownumber"', '(correct)'),
-    receipt.replace('FAIL    top-groups', 'NOT RUN top-groups'), receipt.replace('PASS    top-groups', 'PASS    daily-counts'), receipt.slice(0, twice) + 'other-check' + receipt.slice(twice + 11),
-    receipt.replace('PASS    top-groups', 'PASS    top-groups\nFAIL    extra_check'), receipt.replace(/^verdict: 3.*$/m, '$&\nverdict: 0/3 checks pass -> RED  (0 s)'),
-  ]) {
-    assert.notEqual(bad, receipt);
-    assert.throws(() => recordedDemo(bad), { message: 'agent guide: the demo receipt does not show the same checks GREEN on the correct app, then RED with a planted bug' });
-  }
-  assert.throws(() => recordedDemo(receipt.replace(demo.recordedAt, '')), { message: 'agent guide: the header of the demo receipt is missing from the recorded data' });
-  assert.throws(() => recordedDemo(receipt.replace(/^exit .*$/m, '')), { message: 'agent guide: the exit code of the demo receipt is missing from the recorded data' });
+test('the recorded demo is what its committed receipt says, and a changed receipt stops the guide', () => {
+  const path = 'tools/agent-checks-mcp/receipts/2026-12-09/demo-t07-probe.txt', receipt = readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
+  const checks = last => [{ id: 'daily-counts', status: 'PASS' }, { id: 'running-sum', status: 'PASS' }, { id: 'top-groups', status: last }];
+  assert.deepEqual(recordedDemo(), {
+    command: 'node demo.mjs --task t07', node: '22.22.2', recordedAt: '2026-12-10T23:08:56Z',
+    correctApp: { checks: checks('PASS'), verdict: '3/3 checks pass -> GREEN' },
+    plantedBug: { checks: checks('FAIL'), verdict: '2/3 checks pass -> RED' },
+    exitCode: 0, receiptUrl: 'https://github.com/odin-labs-ai/odin-rnd/blob/main/' + path,
+  });
+  assert.equal(demoCommands.at(-1), recordedDemo().command, 'the prompt runs the recorded command');
+  for (const bad of ['', receipt + ' ', receipt.replace('-> RED', '-> GREEN')]) assert.throws(() => recordedDemo(bad), /the demo receipt changed/);
 });

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -43,26 +44,19 @@ The demo runs the same checks on a correct example app, then on the same app wit
 
 const demoReceiptPath = 'tools/agent-checks-mcp/receipts/2026-12-09/demo-t07-probe.txt';
 
-/** The recorded run of that demo, read from its committed receipt: never typed by hand. */
-export function recordedDemo(receipt = readFileSync(new URL('../' + demoReceiptPath, import.meta.url), 'utf8')) {
-  const match = (pattern, what) => required(pattern.exec(receipt), what + ' of the demo receipt');
-  const [, command, node, recordedAt] = match(/^\$ (node demo\.mjs[^(\n]*?) \(in tools\/agent-checks-mcp, node v([\d.]+), (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\)$/m, 'the header');
-  // Every check must have run, each verdict must follow from its own check lines, and both runs must hold the same checks.
-  const runs = receipt.split(/^=== reference app /m).slice(1).map((run, i) => {
-    const checks = [...run.matchAll(/^(PASS|FAIL|NOT RUN)\b *(.*)$/gm)].map(([, status, id]) => ({ id, status }));
-    const passed = checks.filter(check => check.status === 'PASS').length;
-    const verdict = `${passed}/${checks.length} checks pass -> ${passed === checks.length ? 'GREEN' : 'RED'}`;
-    const said = run.match(/^verdict: .*$/gm) ?? [];
-    const labelled = run.startsWith(['(correct): ', 'with defect "'][i]);
-    return { checks, verdict, holds: labelled && checks.every(check => check.status !== 'NOT RUN') && said.length === 1 && said[0].startsWith(`verdict: ${verdict}  (`) };
-  });
-  const ids = runs.map(run => run.checks.map(check => check.id).join());
-  if (runs.length !== 2 || !runs.every(run => run.holds) || !runs[0].verdict.endsWith('GREEN') || !runs[1].verdict.endsWith('RED')
-    || ids[0] !== ids[1] || new Set(ids[0].split(',')).size !== runs[0].checks.length) {
-    throw new Error('agent guide: the demo receipt does not show the same checks GREEN on the correct app, then RED with a planted bug');
+const demoReceiptSha256 = '2433b75c8c77a712c6fa7848256dcc94cd1881823e7bf838abdea1d9172b91f9';
+
+/** The recorded run of that demo, read from its committed receipt: never typed by hand. A receipt that differs by one byte is refused. */
+export function recordedDemo(receipt = readFileSync(new URL('../' + demoReceiptPath, import.meta.url), 'utf8').replaceAll('\r\n', '\n')) {
+  if (createHash('sha256').update(receipt).digest('hex') !== demoReceiptSha256) {
+    throw new Error('agent guide: the demo receipt changed. Read it again, then update what the page says about it');
   }
-  const [correctApp, plantedBug] = runs.map(({ checks, verdict }) => ({ checks, verdict }));
-  const exitCode = Number(match(/^exit (\d+), wall /m, 'the exit code')[1]);
+  const [, command, node, recordedAt] = /^\$ (node demo\.mjs .*?) \(in \S+, node v([\d.]+), (\S+Z)\)$/m.exec(receipt);
+  const [correctApp, plantedBug] = receipt.split(/^=== reference app /m).slice(1).map(run => ({
+    checks: [...run.matchAll(/^(PASS|FAIL) +(\S+)$/gm)].map(([, status, id]) => ({ id, status })),
+    verdict: /^verdict: (.+?) +\(/m.exec(run)[1],
+  }));
+  const exitCode = Number(/^exit (\d+), wall /m.exec(receipt)[1]);
   return { command, node, recordedAt, correctApp, plantedBug, exitCode, receiptUrl: source + '/blob/main/' + demoReceiptPath };
 }
 

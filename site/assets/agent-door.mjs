@@ -38,9 +38,9 @@ if (!trigger || typeof panel?.showModal !== 'function' || !CSS.supports('selecto
   for (const choice of panel.querySelectorAll('details')) {
     const prompt = choice.querySelector('textarea');
     const status = choice.querySelector('[role="status"]');
-    choice.addEventListener('toggle', () => { acts++; clear(); });
+    choice.querySelector('summary').addEventListener('click', () => { acts++; clear(); });
     choice.querySelector('.agent-copy').addEventListener('click', async () => {
-      const mine = ++acts, current = () => mine === acts && choice.open;
+      const mine = ++acts, current = () => mine === acts && panel.open && choice.open;
       clear();
       try {
         await navigator.clipboard.writeText(prompt.value);

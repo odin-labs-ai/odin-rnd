@@ -14,11 +14,13 @@ function page({ modalSelector = true, showModal = true, navigator = {}, demoCopy
   // The panel is 700 px tall on screen; copyBottom is where each Copy button ends when the panel is at its top.
   const choice = (name, value, copyBottom) => {
     const parts = { summary: node(name + ' summary'), copy: Object.assign(node(name + ' copy'), { getBoundingClientRect: () => ({ bottom: copyBottom }) }), prompt: Object.assign(node(name + ' prompt'), { value, select() { this.selected = true; } }), status: { textContent: '', scrollIntoView(options) { this.shown = { text: this.textContent, options }; } } };
-    return Object.assign(new EventTarget(), parts, { open: false, querySelector: selector => ({ textarea: parts.prompt, '.agent-copy': parts.copy, '[role="status"]': parts.status })[selector] });
+    return Object.assign(new EventTarget(), parts, { open: false, querySelector: selector => ({ textarea: parts.prompt, '.agent-copy': parts.copy, '[role="status"]': parts.status, summary: parts.summary })[selector] });
   };
   const choices = [choice('tool', 'Read llms.txt', 300), choice('demo', 'Run the demo', demoCopyBottom)];
   // One choice open at a time, as <details name> does.
-  const openChoice = i => { choices.forEach((each, at) => { if (each.open !== (at === i)) { each.open = at === i; each.dispatchEvent(new Event('toggle')); } }); }, opened = () => choices.find(each => each.open);
+  // As in a browser, the click on a choice's heading comes first and the choice opens or closes after it. -1 closes the open one.
+  const opened = () => choices.find(each => each.open);
+  const openChoice = i => { (choices[i] ?? opened())?.summary.dispatchEvent(new Event('click')); choices.forEach((each, at) => { each.open = at === i; }); };
   openChoice(0);
   const { copy } = choices[0];
   const outside = node('outside');
@@ -32,9 +34,11 @@ function page({ modalSelector = true, showModal = true, navigator = {}, demoCopy
     querySelectorAll: selector => ({ details: choices, '[role="status"]': choices.map(({ status }) => status), '.agent-controls': controls })[selector],
     removeAttribute: name => attributes.delete(name),
     contains: element => inside.has(element),
-    close() { this.dispatchEvent(new Event('close')); },
+    // As in a browser, the close event comes a moment after the panel has closed.
+    open: false,
+    close() { this.open = false; setImmediate(() => this.dispatchEvent(new Event('close'))); },
   });
-  if (showModal) panel.showModal = () => {};
+  if (showModal) panel.showModal = () => { panel.open = true; };
   document.querySelector = selector => ({ '.agent-open': trigger, '#agent-panel': panel })[selector] ?? null;
   const CSS = { supports: query => query === 'selector(:modal)' && modalSelector };
   runInNewContext(source, { document, CSS, navigator });
@@ -58,29 +62,33 @@ for (const [name, options] of [['without :modal', { modalSelector: false }], ['w
   });
 }
 
-test('closing returns focus to the trigger only when the trigger opened the panel and focus was left unplaced', () => {
+test('closing returns focus to the trigger only when the trigger opened the panel and focus was left unplaced', async () => {
   const door = page();
   door.trigger.dispatchEvent(new Event('click'));
   assert.equal(door.document.activeElement, door.copy, 'opening focuses Copy');
   door.document.activeElement = door.document.body;
   door.panel.close();
+  await settled();
   assert.equal(door.document.activeElement, door.trigger, 'focus left on body goes back to the trigger');
 
   door.trigger.dispatchEvent(new Event('click'));
   door.document.activeElement = door.outside;
   door.panel.close();
+  await settled();
   assert.equal(door.document.activeElement, door.outside, 'focus a script moved elsewhere stays there');
 
   door.document.activeElement = door.document.body;
   door.panel.close();
+  await settled();
   assert.equal(door.document.activeElement, door.document.body, 'a close the trigger did not open moves no focus');
 });
 
 const settled = () => new Promise(resolve => setImmediate(resolve));
+const openPage = options => { const door = page(options); door.trigger.dispatchEvent(new Event('click')); return door; };
 
 test('each Copy button copies the prompt of its own choice and reports beside it', async () => {
   const copied = [];
-  const { choices, openChoice } = page({ navigator: { clipboard: { writeText: async text => { copied.push(text); } } } });
+  const { choices, openChoice } = openPage({ navigator: { clipboard: { writeText: async text => { copied.push(text); } } } });
   for (const [i, { copy, prompt }] of choices.entries()) {
     openChoice(i);
     copy.dispatchEvent(new Event('click'));
@@ -92,7 +100,7 @@ test('each Copy button copies the prompt of its own choice and reports beside it
 });
 
 test('a message is gone once its choice was closed and opened again', async () => {
-  const { choices: [choice], openChoice } = page();
+  const { choices: [choice], openChoice } = openPage();
   choice.copy.dispatchEvent(new Event('click'));
   await settled();
   assert.match(choice.status.textContent, /^Text selected/);
@@ -101,7 +109,7 @@ test('a message is gone once its choice was closed and opened again', async () =
 });
 
 test('without a clipboard, Copy selects the prompt of its own choice', async () => {
-  const { choices, document, openChoice } = page();
+  const { choices, document, openChoice } = openPage();
   openChoice(1);
   choices[1].copy.dispatchEvent(new Event('click'));
   await settled();
@@ -134,35 +142,37 @@ test('a choice whose Copy button is below the fold reopens at the top of the pan
 
 const pendingCopies = () => {
   const writes = [];
-  return { writes, door: page({ navigator: { clipboard: { writeText: () => new Promise((resolve, reject) => writes.push({ resolve, reject })) } } }) };
+  return { writes, door: openPage({ navigator: { clipboard: { writeText: () => new Promise((resolve, reject) => writes.push({ resolve, reject })) } } }) };
 };
 
-test('of two copies pending in one choice only the newest reports, whichever ends first and however the older one ends', async () => {
-  for (const older of ['resolve', 'reject']) for (const order of [[0, 1], [1, 0]]) {
+test('of two copies pending in one choice only the newest reports, whichever ends first and however each ends', async () => {
+  for (const older of ['resolve', 'reject']) for (const newer of ['resolve', 'reject']) for (const order of [[0, 1], [1, 0]]) {
     const { writes, door: { choices: [choice] } } = pendingCopies();
     for (let i = 0; i < 2; i++) choice.copy.dispatchEvent(new Event('click'));
-    const said = [];
-    for (const at of order) { writes[at][at ? 'resolve' : older](); await settled(); said.push(choice.status.textContent); }
-    assert.deepEqual(said, order[0] ? ['Copied', 'Copied'] : ['', 'Copied'], `${older}, ${order}`);
-    assert.equal(choice.prompt.selected, undefined, 'the older copy selects nothing');
+    const said = []; // every message written after both copies started
+    Object.defineProperty(choice.status, 'textContent', { get: () => said.at(-1) ?? '', set: text => { said.push(text); } });
+    for (const at of order) { writes[at][at ? newer : older](); await settled(); }
+    assert.deepEqual(said.map(text => text.split('.')[0]), [newer === 'resolve' ? 'Copied' : 'Text selected'], `${older}, ${newer}, ${order}`);
+    assert.equal(choice.prompt.selected, newer === 'resolve' ? undefined : true, 'only a refused newest copy selects the prompt');
   }
 });
 
 test('a pending copy does nothing once its choice or the panel was closed, even if it is open again', async () => {
-  for (const [what, act] of [
-    ['panel closed', door => door.panel.close()],
-    ['panel closed and opened', door => { door.panel.close(); door.trigger.dispatchEvent(new Event('click')); }],
-    ['choice closed', door => door.openChoice(-1)],
-    ['other choice and back', door => { door.openChoice(1); door.openChoice(0); }],
+  for (const [what, act, focus] of [
+    ['panel closed, close event still to come', door => door.panel.close(), 'trigger'],
+    ['panel closed', async door => { door.panel.close(); await settled(); }, 'trigger'],
+    ['panel closed and opened', async door => { door.panel.close(); await settled(); door.trigger.dispatchEvent(new Event('click')); }, 'tool copy'],
+    ['choice closed', door => door.openChoice(-1), 'tool copy'],
+    ['choice closed and opened', door => { door.openChoice(-1); door.openChoice(0); }, 'tool copy'],
+    ['other choice and back', door => { door.openChoice(1); door.openChoice(0); }, 'tool copy'],
   ]) for (const end of ['resolve', 'reject']) {
     const { writes, door } = pendingCopies(), [choice] = door.choices;
-    door.trigger.dispatchEvent(new Event('click'));
     choice.copy.dispatchEvent(new Event('click'));
-    act(door);
-    const focused = door.document.activeElement;
+    const done = act(door);
+    if (done) await done;
     writes[0][end]();
     await settled();
     assert.deepEqual([choice.status.textContent, choice.prompt.selected, choice.status.shown], ['', undefined, undefined], `${what}, ${end}`);
-    assert.equal(door.document.activeElement, focused, `${what}, ${end}: focus stays`);
+    assert.equal(door.document.activeElement.name, focus, `${what}, ${end}: focus`);
   }
 });

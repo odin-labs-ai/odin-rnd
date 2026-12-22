@@ -383,7 +383,7 @@ test('the agent handoff is readable before JavaScript and discoverable without r
   // Each choice holds one prompt, its own, with one Copy button and one status line: the script pairs them by choice.
   const choices = [...panel.matchAll(/<details name="agent-job"[^>]*>([\s\S]*?)<\/details>/g)].map(([, choice]) => choice);
   assert.deepEqual(choices.map(choice => [...choice.matchAll(/<textarea id="([^"]+)"/g)].map(([, id]) => id)), [['agent-prompt'], ['agent-demo-prompt']]);
-  for (const choice of choices) for (const part of ['class="agent-copy"', '<span role="status" aria-live="polite">']) assert.equal(choice.split(part).length, 2, part);
+  for (const choice of choices) for (const part of [/<textarea\b/g, /\bagent-copy\b/g, /\brole="status"/g]) assert.equal(choice.match(part)?.length, 1, String(part));
   assert.match(panel, /For agents: <a href="llms\.txt">llms\.txt<\/a> · <a href="agents\.json">agents\.json<\/a>/);
   assert.match(home, /<link rel="alternate" type="text\/plain" href="llms.txt" title="Site summary for agents">/);
   // No flash: pages that can enhance hide the inline panel before first paint; a failed module reveals it again.
@@ -430,7 +430,8 @@ test('the planted-bug job is one text everywhere, asks before installing, and it
   const part = options => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options }).format(at);
   assert.equal(shown, `${part({ day: 'numeric', month: 'long', year: 'numeric' })}, ${part({ hour: '2-digit', minute: '2-digit' })} UTC`);
   const lines = run => [...run.checks.map(({ id, status }) => status.padEnd(8) + id), 'verdict: ' + run.verdict].join('\n');
-  assert.deepEqual([...panel.matchAll(/<pre>([^<]*)<\/pre>/g)].map(m => text(m[1])), [lines(recorded.correctApp), lines(recorded.plantedBug)]);
+  assert.deepEqual([...panel.matchAll(/<h4>([^<]*)<\/h4>\s*<pre>([^<]*)<\/pre>/g)].map(([, app, output]) => [app, text(output)]),
+    [['Correct app', lines(recorded.correctApp)], ['Same app, one planted bug', lines(recorded.plantedBug)]]);
   assert.ok(panel.includes(`exits with code ${recorded.exitCode} `));
   assert.ok(panel.includes(`href="${recorded.receiptUrl}"`));
   assert.ok(readFileSync(recorded.receiptUrl.split('/blob/main/')[1], 'utf8').includes(recorded.recordedAt), 'the linked file is the receipt');
