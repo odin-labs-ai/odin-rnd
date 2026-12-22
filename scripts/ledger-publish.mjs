@@ -92,7 +92,7 @@ export function checkDist(checked, dist = 'dist') {
 
 // Studies published WITHOUT a pre-registration (odin-rnd #42, #43). They get an experiment number so they can be
 // cited, and the ledger says in its stage that they were not pre-registered: their method and data are published,
-// but no question, metric or decision rule was frozen before they ran. Decision of record 2026-10-23
+// but no plan was published before they ran (EXP 013 and EXP 014 froze theirs locally). Decision of record 2026-10-23
 // (vp-grow-odin-r-d bundle-1 WO-02): numbered in merge order, after EXP 012. Each entry lives in
 // site/data/<slug>/ledger-entry.json; the ledger refuses one that sits beside a pre-registration.
 export const repoBlob = path => `https://github.com/odin-labs-ai/odin-rnd/blob/main/${path}`;

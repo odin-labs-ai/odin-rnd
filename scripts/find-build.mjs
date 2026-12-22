@@ -52,7 +52,7 @@ export function renderFindList(items) {
     const rows = group.map(item => {
       const stage = STAGE_LABELS[item.stage] ?? item.stage;
       const outcome = OUTCOME_LABELS[item.outcome];
-      return `<li><a href="../${escape(item.href)}">${escape(item.title)}</a><span>${escape(stage)}${outcome ? `, ${outcome}` : ''} <time datetime="${escape(item.date)}">${escape(item.date)}</time></span></li>`;
+      return `<li><a href="../${escape(item.href)}">${escape(item.title)}</a><span>${escape(stage)}${item.preregistered === false ? ', not pre-registered' : ''}${outcome ? `, ${outcome}` : ''} <time datetime="${escape(item.date)}">${escape(item.date)}</time></span></li>`;
     }).join('\n');
     return `<h2 id="find-${type}">${heading}</h2>\n<ul class="find-static-list">\n${rows}\n</ul>`;
   }).filter(Boolean).join('\n');

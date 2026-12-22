@@ -245,6 +245,19 @@ html:not(.agent-door-js) #floor .watch-film { visibility: visible !important; }
 .film-motion { position: absolute; top: 16px; right: var(--home-gutter); padding: 0 12px; min-height: 44px; border: 1px solid #afc7b8; border-radius: 3px; background: #102019ec; color: #fff; font: 500 15px/1.25 var(--display); cursor: pointer; }
 .film-motion:focus-visible { outline: 3px solid white; outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .film-background, .film-motion { display: none; } }
+/* Three questions with their measured answers, straight under the film: ruled columns, one column on a phone. */
+#floor .home-answers { max-width: none; margin: 0; padding: clamp(28px, 3vw, 52px) var(--home-gutter) 0; scroll-margin-top: 16px; color: #ecf5ec; }
+#floor .home-answers h2 { margin: 0 0 22px; color: inherit; font: 600 clamp(29px, 3vw, 48px)/1.06 var(--display); letter-spacing: -.04em; }
+.home-answers ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px clamp(22px, 3vw, 52px); margin: 0; padding: 0; list-style: none; }
+.home-answers li { display: flex; flex-direction: column; padding-top: 16px; border-top: 1px solid #638373; }
+#floor .home-answers h3 { margin: 0; font: 600 clamp(20px, 1.7vw, 26px)/1.25 var(--display); color: #efffee; }
+#floor .home-answers p { margin: 12px 0 0; font-size: 17px; line-height: 1.5; color: #d7e7da; }
+#floor .home-answers .answer-text strong { color: #a7f3d0; }
+#floor .home-answers .lab-limit { font-size: 15px; color: #b8cec1; }
+#floor .home-answers .answer-source { margin-top: auto; padding-top: 8px; font-size: 15px; }
+#floor .home-answers a { display: inline-flex; align-items: center; gap: .35em; min-height: 44px; margin: 0; color: #d0f1df; text-underline-offset: 4px; }
+#floor .home-answers a:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+@media (max-width: 900px) { .home-answers ul { grid-template-columns: minmax(0, 1fr); } }
 #floor .entry-evidence h2 { margin: 0 0 22px; color: inherit; font: 600 clamp(29px, 3vw, 48px)/1.06 var(--display); letter-spacing: -.04em; }
 .entry-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
 .entry-tools article { border-top: 1px solid #638373; padding-top: 16px; }

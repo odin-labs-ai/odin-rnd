@@ -164,6 +164,8 @@ export function buildIndex({ ledger, updates, notes, labs, tools, guides = [], t
     const date = dates.length ? [...dates].sort().at(-1) : note?.date ?? fallbackDay(e);
     items.push({
       type: 'experiment', id: `exp-${String(n).padStart(3, '0')}`, title: e.title, date, stage: ledgerStage(e.stage),
+      // The ledger's stage says so in words; without this the experiments page and Find showed the result alone.
+      ...(/ · not pre-registered$/.test(e.stage) ? { preregistered: false } : {}),
       ...(outcomeOf.has(e.id) ? { outcome: outcomeOf.get(e.id) } : {}),
       topics: topicsOf(topics.experiments, e.id, e.id), summary: e.status, href,
     });
