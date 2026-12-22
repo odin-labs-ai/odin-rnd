@@ -39,8 +39,10 @@ if (!trigger || typeof panel?.showModal !== 'function' || !CSS.supports('selecto
       clear();
       try {
         await navigator.clipboard.writeText(prompt.value);
+        clear(); // another choice's copy may have finished while this one waited
         status.textContent = 'Copied';
       } catch {
+        clear();
         // The prompt can be taller than a phone: keep the page still, then show the message that says what to do.
         prompt.focus({ preventScroll: true });
         prompt.select();

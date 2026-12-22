@@ -118,3 +118,11 @@ test('a choice whose Copy button is below the fold reopens at the top of the pan
   assert.equal(door.panel.scrollTop, 0);
   assert.equal(door.document.activeElement, door.choices[1].summary);
 });
+
+test('two copies pending at once end with one message, beside the last one copied', async () => {
+  const finish = [];
+  const { choices } = page({ navigator: { clipboard: { writeText: () => new Promise(resolve => finish.push(resolve)) } } });
+  for (const { copy } of choices) copy.dispatchEvent(new Event('click'));
+  for (const done of finish) { done(); await settled(); }
+  assert.deepEqual(choices.map(({ status }) => status.textContent), ['', 'Copied']);
+});

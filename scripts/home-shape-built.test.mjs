@@ -407,13 +407,13 @@ test('the planted-bug job is one text everywhere, asks before installing, and it
   assert.equal(text(/<textarea id="agent-demo-prompt"[^>]* readonly>([^<]*)<\/textarea>/.exec(panel)[1]), demoPrompt);
   assert.equal(JSON.parse(readFileSync(join(dist, 'agents.json'), 'utf8')).demo.prompt, demoPrompt);
   assert.ok(readFileSync(join(dist, 'llms.txt'), 'utf8').includes('```text\n' + demoPrompt + '\n```'));
-  assert.match(panel, /<label for="agent-demo-prompt">Needs Node 22 and git, and downloads the whole public odin-rnd repository\./);
+  assert.match(panel, /<label for="agent-demo-prompt">Needs Node 22 and git, and downloads the whole public odin-rnd repository, which can be slow on a weak connection\./);
   assert.match(demoPrompt, /says v22/);
-  const ask = demoPrompt.indexOf('Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included. Then wait for my yes.');
+  const ask = demoPrompt.indexOf('Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. Then wait for my yes.');
   assert.ok(ask > 0 && demoCommands.every(command => demoPrompt.indexOf(command) > ask), 'it asks before the first command');
   // The size warning is true: a plain clone of the whole repository, which holds the films and the data.
   assert.equal(demoCommands[0], 'git clone --depth 1 https://github.com/odin-labs-ai/odin-rnd');
-  assert.ok(readFileSync(join(dist, 'llms.txt'), 'utf8').includes('It downloads the whole public odin-rnd repository, films and data included.'));
+  assert.ok(readFileSync(join(dist, 'llms.txt'), 'utf8').includes('It downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection.'));
   for (const folder of ['site/assets/home-film', 'site/data']) assert.ok(readdirSync(folder).length > 0, folder);
   // The commands are the tool's own: its pinned pnpm and its demo script.
   const tool = JSON.parse(readFileSync('tools/agent-checks-mcp/package.json', 'utf8'));

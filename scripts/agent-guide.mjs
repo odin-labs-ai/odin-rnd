@@ -31,7 +31,7 @@ export const demoCommands = [
 ];
 export const demoPrompt = `Show me an Odin R&D check catching a planted bug, on this computer.
 
-1. Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included. Then wait for my yes.
+1. Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. Then wait for my yes.
 2. Check that git is installed and that "node --version" says v22. If not, stop and tell me.
 3. In a new folder, outside my own projects, run:
 
@@ -134,7 +134,7 @@ export function renderLlms(guide) {
   }
   const { recorded } = guide.demo;
   lines.push('', '## ' + guide.demo.name, '',
-    `Needs ${guide.demo.requires}. A person can paste this prompt to an agent. It downloads the whole public odin-rnd repository, films and data included. An agent must ask before it downloads or installs anything.`, '',
+    `Needs ${guide.demo.requires}. A person can paste this prompt to an agent. It downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. An agent must ask before it downloads or installs anything.`, '',
     '```text', guide.demo.prompt, '```', '',
     `[Recorded ${recorded.recordedAt}](${recorded.receiptUrl}) with \`${recorded.command}\` on Node ${recorded.node}: correct app ${recorded.correctApp.verdict}; planted bug ${recorded.plantedBug.verdict} (${recorded.plantedBug.checks.filter(check => check.status === 'FAIL').map(check => check.id).join(', ')} failed); exit ${recorded.exitCode}.`);
   lines.push('', '## Work with the lab', '',
