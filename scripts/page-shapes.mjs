@@ -3,7 +3,8 @@
 // plain markup, so every page in site/ and dist/ must be written in the one form below. Anything else stops the build.
 //   - The file may start with <!doctype html>. After that every "<" starts a tag, a closing tag or a comment.
 //   - A tag is <name attribute="value" attribute>, or the same closed with "/>". Names are lower-case ASCII letters and
-//     digits (attributes also "-"), plus the SVG attributes viewBox and pathLength. White space before each attribute.
+//     digits (attributes also "-"), plus the SVG attributes viewBox and pathLength. White space before each attribute,
+//     and no attribute twice.
 //     A closing tag is exactly </name>.
 //   - A value is in double quotes and holds no "<", no ">", and no id=, href=, name= or content= as a word of its own
 //     (utm_content= is fine). An id or a name holds no "&". An href starts with a letter, digit, "#", "?", "." or "_" and
@@ -44,8 +45,10 @@ export function pageShapeProblem(source, { template = false } = {}) {
     const [, tag, attributes = '', , , comment] = m, end = TOKEN.lastIndex;
     const before = isSpace(html[at - 1]), after = isSpace(html[end]);
     if (comment !== undefined && !(before && (after || html[end] === '<')) && !(after && at === tagEnd)) return refuse(at, 'a comment that touches text, or has a tag on both sides');
+    const seen = new Set();
     for (const [, name, value] of attributes.matchAll(new RegExp(ATTRIBUTE, 'g'))) {
-      const what = valueProblem(name, value);
+      const what = seen.has(name) ? `a second ${name} on one tag` : valueProblem(name, value);
+      seen.add(name);
       if (what) return refuse(at, what);
     }
     if (comment === undefined) tagEnd = end;

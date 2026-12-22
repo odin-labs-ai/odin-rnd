@@ -616,7 +616,7 @@ export function elementEnd(html, at) {
 const BEFORE_NUMBER = /(?:^|(?<!&\p{L}*)[\p{L}.,:)·] |(?:^| )[(\["“‘])$/u;
 /** Whether `text` holds `quote` at a place where it states the same number. A quote that does not start with a letter
  *  counts only after BEFORE_NUMBER: '2 percent' is not found in '12 percent', '1.2 percent', '−2 percent', '$2 percent',
- *  '1-2 percent' or '&minus;2 percent'. A quote that ends with a digit may not precede a digit, nor a '.' or ',' that
+ *  '1-2 percent' or '&minus;2 percent'. A quote that ends with a digit, or a digit and a '.' or ',', may not precede a digit, nor a '.' or ',' that
  *  itself touches a digit; any other mark after it ('1' in '1-2') is not checked. A sign or currency written as a word
  *  ('minus 2') is not checked either, and neither is a word before a quote that starts with a letter ('one of six' is
  *  found in 'none of six'). Input contract: `text` is blockText() of the repo's own page and `quote` comes from
@@ -626,6 +626,7 @@ export function quotedIn(text, quote) {
   for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1)) {
     const end = at + quote.length;
     if (!/^\p{L}/u.test(quote) && !BEFORE_NUMBER.test(text.slice(0, at))) continue;
+    if (/[0-9][.,]$/.test(quote) && digit(text[end])) continue;
     if (digit(quote.at(-1)) && (digit(text[end]) || (/[.,]/.test(text[end] ?? '') && digit(text[end + 1])))) continue;
     return true;
   }

@@ -19,7 +19,8 @@
  * one: those items' text is folded inside them; an item that would fold together with a list it holds stops the build). A block
  * that uses one of the state words listed in STATES (a verdict such as refuted or supported, a status, a failure, a
  * limit, a correction, a dated amendment) stays in view,
- * identifiers and all, unless it matches the provenance pattern (PROVENANCE); a block that states its result in words
+ * identifiers and all, unless it matches the provenance pattern (PROVENANCE), and even then when it says lost,
+ * inconclusive, incomplete or refused (LOST); a block that states its result in words
  * not on that list folds with its identifiers.
  * Headings stay in view, and nothing is reworded or removed: taking the fold tags and the opening out gives back the
  * note byte for byte (withoutNoteOpening). Built pages only: site/journal/ stays exactly its generators' output, so

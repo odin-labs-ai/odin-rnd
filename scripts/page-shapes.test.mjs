@@ -18,6 +18,7 @@ const REFUSED = {
     '1<!--x-->2', '1<!--x--> 2', '1 <!--x-->2', '1.<!--x-->2', '1,<!--x-->234', '𐐀<!--x-->a', '1 <!--x--><!--y-->2', '1<b><!--x-->2</b>', '<b>1</b><!--x--><b>2</b>', 'a<!--X-->b', '2 ><!--x--> 1',
   ],
   'an attribute inside the title value': ['<p title="see id=">', '<p title="name= ">', '<p title="CONTENT=">', '<a title="see href=plan.html">', '<p title="?id=3">'],
+  'a second href on one tag': ['<a href="other.html" href="plan.html">'],
   'a character reference in the id': ['<p id="in&#45;short">'],
   'an href that is not a full or page-relative link': ['/plan.html', '//example.org/', '\\plan.html', 'a\\plan.html', ' /plan.html', '&#47;plan.html', 'a&#92;plan.html', 'plan&Tab;.html', ''].map(h => `<a href="${h}">`).concat('<area href="/plan.html">', '<link href="/icon.svg">', '<a href>'),
   'a <script> without its exact closing tag, or with a comment or </head in it': ['<script>x', '<script>x</script ', '<script>x</script >', '<script>x</SCRIPT>', '<script>"<!--"</script>', '<script>"</head>"</script>', '<script>"</header>"</script>'],

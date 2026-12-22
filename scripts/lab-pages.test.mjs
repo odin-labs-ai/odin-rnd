@@ -405,6 +405,8 @@ test('a quote that starts with a number is found only after a word, the listed p
   for (const text of ['2 percent.', 'It moved 2 percent.', 'It moved (2 percent).', 'Result: 2 percent.', '−2 percent, then 2 percent.']) assert.equal(quotedIn(text, '2 percent'), true, text);
   assert.equal(quotedIn('It moved −2 percent.', '−2 percent'), true, 'a quote that carries its own sign');
   assert.equal(quotedIn('It moved 1.5 percent.', '.5 percent'), false, 'a quote that starts inside a number');
+  assert.equal(quotedIn('It moved 1.2 percent.', 'It moved 1.'), false, 'a quote that ends inside a number');
+  assert.equal(quotedIn('It moved 1. Then it stopped.', 'It moved 1.'), true, 'a full stop after a number');
   assert.equal(quotedIn('A re-run passed.', 'run passed'), true, 'words are not numbers');
 });
 
