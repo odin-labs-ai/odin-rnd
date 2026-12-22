@@ -124,8 +124,8 @@ test('as built: the answers sit between the hero and the tool results, and each 
   const dist = join(builtCopy(), 'dist');
   const home = readFileSync(join(dist, 'index.html'), 'utf8');
   const at = home.indexOf('id="answers"');
-  const film = home.indexOf('class="film-entrance"');
-  assert.ok(film >= 0 && film < at && at < home.indexOf('id="tool-results"'), 'after the hero, before any tool');
+  const heroEnd = home.indexOf('class="film-motion"'); // the last thing in the hero, after its heading
+  assert.ok(home.indexOf('id="hero-title"') < heroEnd && heroEnd < at && at < home.indexOf('id="tool-results"'), 'after the hero, before any tool');
   const items = [...home.slice(at, home.indexOf('id="tool-results"')).matchAll(/<li><h3>([^<]+\?)<\/h3>([\s\S]*?)<\/li>/g)];
   assert.equal(items.length, 3, 'three questions');
   assert.equal(items.length, SAME_FIGURES.length);
