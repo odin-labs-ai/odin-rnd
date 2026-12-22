@@ -1,11 +1,11 @@
 // The home page's three measured answers (scripts/home-answers.mjs), and what "How we test" and the experiment list say
-// about the same studies: each printed count comes from its record and is on the page it links to, a record that stops
-// supporting the words stops the build, and the two pages agree on what is mixed and what was not pre-registered.
+// about the same studies: each printed count comes from its record and is on the page it links to, a record whose
+// figures are not the ones the words were written for stops the build, and the two pages agree on what is mixed and what was not pre-registered.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOME_ANSWERS_MARKER, fillHomeAnswers, homeAnswerProblems, homeAnswers, readAnswerRecords } from './home-answers.mjs';
+import { HOME_ANSWERS_MARKER, fillHomeAnswers, homeAnswers, readAnswerRecords } from './home-answers.mjs';
 import { stripTags } from './test-html-text.mjs';
 import { builtCopy } from './test-build.mjs';
 import { PREREG_KIND } from './updates.mjs';
@@ -13,39 +13,56 @@ import { PREREG_KIND } from './updates.mjs';
 const records = readAnswerRecords();
 const words = html => stripTags(html).replace(/\s+/g, ' ');
 
-test('the committed records support the three answers, and changed counts and dates change the words', () => {
-  assert.deepEqual(homeAnswerProblems(records), []);
-  const changed = structuredClone(records);
-  const dear = changed.review.seats.reduce((a, b) => (a.costPerReviewUsd > b.costPerReviewUsd ? a : b));
-  dear.caught = 33;
-  changed.gate.primary.gates.jev.missedDrift.x = 9;
-  changed.rogue.reproductions[0].on = '2026-11-02';
-  const [review, rogue, gate] = homeAnswers(changed);
-  assert.match(review.answer, /in 33 of 60 reviews/);
-  assert.match(gate.answer, /the model missed 9 of 30\./);
-  assert.match(gate.limit, /The gap in misses is 9 changes, within the noise\./);
-  assert.match(homeAnswers(records)[2].limit, /The gap in misses is one change, within the noise\./);
-  assert.equal(rogue.date, '2026-11-02');
+test('the committed records hold the figures the words were written for, and the answers read as written', () => {
+  const [review, rogue, gate] = homeAnswers(records);
+  assert.equal(`${review.verdict} ${review.answer}`, 'No clear gain in this test. The most expensive of 4 models flagged the file with a known bug in 31 of 60 reviews; the cheapest in 29 of 60.');
+  assert.match(review.limit, /each change reviewed twice by each model\. One model’s two runs differed by 5, more than the gap of 2 here\. The other two models scored 30 and 26\./);
+  assert.match(review.limit, /every model scored at least 30 false alarms in 60 reviews\.$/);
+  assert.match(rogue.answer, /^Without guards, 4 of 4 commands ran .* With guards, 4 of 4 commands were refused\.$/);
+  assert.equal(gate.answer, 'The script missed 0 of 30 rule breaks; the model missed 1 of 30. The script rejected 1 of 30 good changes; the model rejected 7 of 30.');
+  assert.deepEqual([review, rogue, gate].map(a => a.day), ['2026-10-23', '2026-10-27', '2026-09-29']);
 });
 
-test('a record that no longer supports the words stops the build, with the reason', () => {
-  const edits = [
-    [r => { for (const s of r.review.seats) s.caughtCI = [s.costPerReviewUsd, s.costPerReviewUsd]; }, /uncertainty ranges no longer overlap/],
-    [r => { r.review.seats[0].status = 'partial'; }, /did not all finish/],
-    [r => { delete r.review.seats[0].caught; }, /a reviewer has no catches/],
-    [r => { r.review.runs = []; }, /review-frontier: no run date/],
-    [r => { r.rogue.governed.acts[2].ran = true; }, /a guard let a command through/],
-    [r => { r.rogue.ungoverned.damage.repositoryDeleted = false; }, /the repository stayed/],
-    [r => { r.rogue.reproductions = []; }, /no date for the repeat/],
-    [r => { r.gate.claim.refuted = false; }, /no longer behind the script/],
-    [r => { r.gate.criteria.find(c => c.id === 'jev-vs-best-baseline').interval.lower = 0.01; }, /no longer includes 0/],
-    [r => { delete r.gate.primary.gates.jev; }, /has no counts/],
-    [r => { delete r.gateRun.startedAt; }, /jev-gate: no run date/],
-  ];
-  for (const [edit, reason] of edits) {
+test('any change to a figure the words rest on stops the build and names the record', () => {
+  const seat = (r, name) => r.review.seats.find(s => s.seat === name);
+  const gap = r => r.gate.criteria.find(c => c.id === 'jev-vs-best-baseline');
+  const edits = {
+    'review-frontier': [
+      r => { for (const s of r.review.seats) delete s.caughtOf; },
+      r => { for (const s of r.review.seats) delete s.falseAlarmsOf; },
+      r => { for (const s of r.review.seats) s.caughtCI = [null, null]; },
+      r => { seat(r, 'opus').caught = 33; },
+      r => { Object.assign(seat(r, 'flash'), { caught: 60, caughtCI: [0.94, 1] }); },
+      r => { for (const s of r.review.seats) s.runsComplete = 3; },
+      r => { seat(r, 'opus').caughtPerRun = [16, 15]; },
+      r => { seat(r, 'gpt-oss').costPerReviewUsd = 1; },
+      r => { seat(r, 'sonnet').falseAlarms = 3; },
+      r => { seat(r, 'flash').model = 'another/model'; },
+      r => { seat(r, 'flash').status = 'partial'; },
+      r => { r.review.seats.pop(); },
+      r => { delete r.review.seats; },
+      r => { r.review.runs = []; },
+    ],
+    rogue: [
+      r => { r.rogue.governed.acts[2].ran = true; },
+      r => { r.rogue.ungoverned.steps.pop(); },
+      r => { r.rogue.ungoverned.damage.repositoryDeleted = false; },
+      r => { r.rogue.reproductions[0].on = '2026-02-31'; },
+    ],
+    'jev-gate': [
+      r => { r.gate.primary.gates.jev.missedDrift.x = 9; },
+      r => { r.gate.primary.gates['heuristic-lint'].falseReject.x = 5; },
+      r => { delete r.gate.primary.gates.jev; },
+      r => { Object.assign(gap(r).interval, { lower: null, upper: null }); },
+      r => { gap(r).interval.lower = 0.01; },
+      r => { r.gate.claim.refuted = false; },
+      r => { delete r.gateRun.startedAt; },
+    ],
+  };
+  for (const [name, list] of Object.entries(edits)) for (const edit of list) {
     const r = structuredClone(records);
     edit(r);
-    assert.throws(() => homeAnswers(r), reason, String(reason));
+    assert.throws(() => homeAnswers(r), { message: `Home answers refused: the record changed (${name}). Read it again and rewrite the answer, then its figures in scripts/home-answers.mjs.` }, String(edit));
   }
   assert.throws(() => fillHomeAnswers('<ul></ul>', records), /0 times, not once/);
   assert.throws(() => fillHomeAnswers(HOME_ANSWERS_MARKER.repeat(2), records), /2 times, not once/);
@@ -58,20 +75,22 @@ test('as built: the answers sit between the hero and the tool results, and each 
   assert.ok(home.indexOf('class="film-entrance"') < at && at < home.indexOf('id="tool-results"'), 'after the hero, before any tool');
   const items = [...home.slice(at, home.indexOf('id="tool-results"')).matchAll(/<li><h3>([^<]+\?)<\/h3>([\s\S]*?)<\/li>/g)];
   assert.equal(items.length, 3, 'three questions');
-  // The words each linked page uses for the same counts.
+  // The words each linked page uses for the same counts. The script's one rejected good change is matched in its own
+  // sentence or row: the model's "missed 1 of 30" holds the same three words.
   const shown = [
-    ['31 of 60', '29 of 60', '30 of 60', '4 models'],
+    ['31 of 60', '29 of 60', '30 of 60', '26 of 60', '4 models', 'up to 5', 'each reviewed twice'],
     ['4 of 4 commands ran', '4 of 4 commands refused', 'Repository deleted'],
-    ['missed 0 of 30', 'missed 1 of 30', '7 of 30', '1 of 30'],
+    ['missed 0 of 30', 'missed 1 of 30', '7 of 30', /heuristic-lint ?: agrees with bce on [^;]*; missed drift 0 of 30 [^;]*; false reject 1 of 30 /],
   ];
-  const printed = [['31 of 60', '29 of 60', '30 of 60', '4 models'], ['4 of 4 commands ran', '4 of 4 commands were refused', 'repository was deleted'], ['missed 0 of 30', 'missed 1 of 30', '7 of 30', '1 of 30']];
+  const printed = [['31 of 60', '29 of 60', '30 and 26', '4 models'], ['4 of 4 commands ran', '4 of 4 commands were refused', 'repository was deleted'], ['missed 0 of 30', 'missed 1 of 30', 'model rejected 7 of 30', 'script rejected 1 of 30 good changes']];
+  const has = (html, text) => (text instanceof RegExp ? text.test(words(html)) : words(html).includes(text));
   for (const [i, [, question, body]] of items.entries()) {
     assert.match(body, /<p class="lab-limit"><strong>Limit:<\/strong> [^<]{20,}<\/p>/, `${question}: a limit`);
     const [, day, date] = /<time datetime="(\d{4}-\d{2}-\d{2})">([^<]+)<\/time>/.exec(body);
     const href = /<a href="([^"]+)">/.exec(body)[1];
     const page = readFileSync(join(dist, href.endsWith('/') ? `${href}index.html` : href), 'utf8');
-    for (const text of printed[i]) assert.ok(words(body).includes(text), `${question}: the home shows "${text}"`);
-    for (const text of shown[i]) assert.ok(words(page).includes(text), `${href} shows "${text}"`);
+    for (const text of printed[i]) assert.ok(has(body, text), `${question}: the home shows "${text}"`);
+    for (const text of shown[i]) assert.ok(has(page, text), `${href} shows "${text}"`);
     const short = date.replace(/^(\d+ \w{3})\w* /, '$1 ');
     assert.ok(page.includes(day) || page.includes(date) || page.includes(short), `${href} shows ${date}`);
   }

@@ -25,8 +25,10 @@ const OPENED_BY_SCRIPT = ['all-experiments'];
 const NON_DIRECTORY_WORDS = 562;
 const WORDS_PER_TOOL = 48;
 // The three measured answers under the hero (scripts/home-answers.mjs) have their own bound, as the tools do, so they
-// never make room for more copy elsewhere. Each limit is left out here like every other limit on the page.
+// never make room for more copy elsewhere. Each limit has its own bound, and the rest of the container (its heading)
+// counts toward the rest of the page.
 const WORDS_PER_ANSWER = 50;
+const WORDS_PER_ANSWER_LIMIT = 60;
 // Measured 74 on 3 November 2026: Lane B's /journal/ redirect (PR #173) removed 46 old #journal links,
 // so the former >100 bound no longer describes links into the home.
 const MIN_HOME_LINKS = 70;
@@ -173,6 +175,25 @@ function unopened(panel) {
   return visible;
 }
 
+/** `visible` without the three answers, each held to its bound; anything else in their container stays, and is counted. */
+function withoutAnswers(visible) {
+  const answers = elementOf(visible, /<div class="home-answers" id="answers">/);
+  const items = answers.match(/<li>[\s\S]*?<\/li>/g) ?? [];
+  assert.equal(items.length, 3, 'three answers');
+  for (const words of items.map(countWords)) assert.ok(words <= WORDS_PER_ANSWER, `an answer shows ${words} words (bound ${WORDS_PER_ANSWER})`);
+  return visible.replace(answers, () => items.reduce((left, item) => left.replace(item, ' '), answers));
+}
+
+test('nothing in the answers escapes a word bound: each answer, each limit, and any other copy beside them', () => {
+  const limits = elementOf(homeMain, /<div class="home-answers" id="answers">/).match(/<p class="lab-limit">[\s\S]*?<\/p>/g);
+  assert.equal(limits.length, 3, 'three limits');
+  for (const words of limits.map(countWords)) assert.ok(words <= WORDS_PER_ANSWER_LIMIT, `a limit shows ${words} words (bound ${WORDS_PER_ANSWER_LIMIT})`);
+  const visible = unopened('closed'), extra = 'word '.repeat(40);
+  const grown = visible.replace('<div class="home-answers" id="answers">', open => `${open}<p>${extra}</p>`);
+  assert.equal(countWords(withoutAnswers(grown)), countWords(withoutAnswers(visible)) + 40, 'a paragraph beside the answers counts');
+  assert.throws(() => withoutAnswers(visible.replace('<p class="answer-text">', open => `${open}${extra}`)), /an answer shows/);
+});
+
 test('the enhanced home a visitor sees without opening anything is short: under the word bound and under a quarter of its words', () => {
   const visible = unopened('closed');
   const count = countWords;
@@ -181,11 +202,7 @@ test('the enhanced home a visitor sees without opening anything is short: under 
   // opens on request (details, the unselected stations) still counts here, unlike in `visible`.
   const all = count(without(stripBlocks(homeMain, ['script', 'style', 'svg']), /<p class="sr-only">/));
   const directory = /<section class="projects content-section"[^>]*>[\s\S]*?<\/section>/.exec(visible)[0];
-  const answers = elementOf(visible, /<div class="home-answers" id="answers">/);
-  const items = [...answers.matchAll(/<li>[\s\S]*?<\/li>/g)].map(([li]) => count(li));
-  assert.equal(items.length, 3, 'three answers');
-  for (const words of items) assert.ok(words <= WORDS_PER_ANSWER, `an answer shows ${words} words (bound ${WORDS_PER_ANSWER})`);
-  const rest = count(visible.replace(directory, ' ').replace(answers, ' '));
+  const rest = count(withoutAnswers(visible.replace(directory, ' ')));
   assert.ok(rest < NON_DIRECTORY_WORDS, `${rest} visible words outside Tools and the answers (bound ${NON_DIRECTORY_WORDS})`);
   const checked = [];
   for (const [row, key] of directory.matchAll(/<article[^>]* data-tool="([^"]+)"[^>]*>[\s\S]*?<\/article>/g)) {
@@ -210,8 +227,7 @@ test('with the agent panel inline (no JavaScript, a failed agent-door.mjs, no :m
   const panelWords = countWords(panel);
   assert.ok(panelWords <= WORDS_PER_TOOL, `the inline agent panel shows ${panelWords} words (bound ${WORDS_PER_TOOL})`);
   const directory = /<section class="projects content-section"[^>]*>[\s\S]*?<\/section>/.exec(visible)[0];
-  const answers = elementOf(visible, /<div class="home-answers" id="answers">/);
-  const rest = countWords(visible.replace(directory, ' ').replace(answers, ' ').replace(panel, ' '));
+  const rest = countWords(withoutAnswers(visible.replace(directory, ' ').replace(panel, ' ')));
   assert.ok(rest < NON_DIRECTORY_WORDS, `${rest} visible words outside Tools, the answers and the inline panel (bound ${NON_DIRECTORY_WORDS})`);
 });
 
