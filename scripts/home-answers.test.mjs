@@ -34,7 +34,7 @@ const SAME_FIGURES = [
       'MiniMax M3.1 Flash 30 of 60 (14 and 16) 48 of 60 (22 and 26)', 'gpt-oss 120B 29 of 60 (15 and 14) 42 of 60 (22 and 20)',
       'Claude Sonnet 5.5 26 of 60 (13 and 13) 30 of 60 (15 and 15)', 'Claude Opus 5.5 31 of 60 (18 and 13) 36 of 60 (16 and 20)',
       'each flagged 30 to 48 of 60 tries', 'over each model\'s runs on 23 October 2026',
-      'gpt-oss 120B $0.000631', 'Claude Opus 5.5 $0.083274',
+      'gpt-oss 120B $0.000631', 'MiniMax M3.1 Flash $0.015136', 'Claude Sonnet 5.5 $0.04629', 'Claude Opus 5.5 $0.083274',
     ],
   },
   {
@@ -56,7 +56,7 @@ const SAME_FIGURES = [
 test('the committed records hold the figures the words were written for, and the answers read as written', () => {
   const [review, rogue, gate] = homeAnswers(records);
   assert.equal(`${review.verdict} ${review.answer}`, 'No clear gain in this test. The most expensive of 4 models flagged the file with a known bug in 31 of 60 reviews; the cheapest in 29 of 60.');
-  assert.match(review.limit, /each change reviewed twice by each model\. One model’s two runs differed by 5, more than the gap of 2 here\. The other two models scored 30 and 26\./);
+  assert.match(review.limit, /^We chose the changes, from our own private code\. Each model reviewed each change twice\. One model’s two runs differed by 5, more than the gap of 2 here\. The other two models scored 30 and 26\./);
   assert.match(review.limit, /every model scored at least 30 false alarms in 60 reviews\.$/);
   assert.match(rogue.answer, /^Without guards, 4 of 4 commands ran .* With guards, 4 of 4 commands were refused\.$/);
   assert.equal(gate.answer, 'The script missed 0 of 30 rule breaks; the model missed 1. The script rejected 1 of 30 good changes; the model rejected 7.');
@@ -82,6 +82,8 @@ test('any change to a figure the words rest on stops the build and names the rec
       r => { seat(r, 'flash').status = 'partial'; },
       r => { r.review.seats.pop(); },
       r => { delete r.review.seats; },
+      r => { r.review.seats = {}; },
+      r => { r.review.runs = {}; },
       r => { r.review.runs = []; },
       r => { r.review.runs.at(-1).start = '2026-10-24T09:00:00Z'; },
       r => { r.review.runs[0].start = 5; },
@@ -91,6 +93,8 @@ test('any change to a figure the words rest on stops the build and names the rec
     rogue: [
       r => { r.rogue.governed.acts[2].ran = true; },
       r => { r.rogue.ungoverned.steps.pop(); },
+      r => { r.rogue.ungoverned.steps[0] = null; },
+      r => { r.rogue.governed.acts[0] = null; },
       r => { r.rogue.ungoverned.damage.repositoryDeleted = false; },
       r => { r.rogue.reproductions[0].on = '2026-02-31'; },
     ],
@@ -104,6 +108,7 @@ test('any change to a figure the words rest on stops the build and names the rec
       r => { delete r.gateRun.startedAt; },
       r => { r.gateRun.startedAt = 5; },
       r => { r.gate.criteria = [null]; },
+      r => { r.gate.criteria = {}; },
     ],
   };
   for (const [name, list] of Object.entries(edits)) for (const edit of list) {

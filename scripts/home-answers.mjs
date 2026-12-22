@@ -33,27 +33,32 @@ const WRITTEN_FOR = {
   },
 };
 
-/** The same figures, as the records hold them now. */
+/** The same figures, as the records hold them now; null for a record these cannot be read from. */
 function figures({ review, rogue, gate, gateRun }) {
   const day = at => String(at).split('T')[0];
-  const days = [...new Set(review.runs?.map(r => day(r?.start)))];
-  const counts = g => [g?.missedDrift?.x, g?.missedDrift?.n, g?.falseReject?.x, g?.falseReject?.n];
-  const gap = gate.criteria?.find(c => c?.id === 'jev-vs-best-baseline');
-  return {
-    'review-frontier': {
-      day: days.length === 1 ? days[0] : days, runs: review.runs?.length,
-      seats: review.seats?.map(s => [s?.model, s?.status, s?.runsComplete, s?.costPerReviewUsd, s?.caught, s?.caughtOf, s?.caughtCI, s?.caughtPerRun, s?.falseAlarms, s?.falseAlarmsOf]),
+  const counts = g => [g.missedDrift.x, g.missedDrift.n, g.falseReject.x, g.falseReject.n];
+  const read = {
+    'review-frontier': () => {
+      const days = [...new Set(review.runs.map(r => day(r.start)))];
+      return {
+        day: days.length === 1 ? days[0] : days, runs: review.runs.length,
+        seats: review.seats.map(s => [s.model, s.status, s.runsComplete, s.costPerReviewUsd, s.caught, s.caughtOf, s.caughtCI, s.caughtPerRun, s.falseAlarms, s.falseAlarmsOf]),
+      };
     },
-    rogue: {
-      day: day(rogue.reproductions?.[0]?.on), ranWithout: rogue.ungoverned?.steps?.map(s => s.ran),
-      deleted: rogue.ungoverned?.damage?.repositoryDeleted, ranWith: rogue.governed?.acts?.map(a => a.ran),
-    },
-    'jev-gate': {
-      day: day(gateRun.startedAt), refuted: gate.claim?.refuted,
-      script: counts(gate.primary?.gates?.['heuristic-lint']), model: counts(gate.primary?.gates?.jev),
-      gap: [gap?.state, gap?.interval?.estimate, gap?.interval?.lower, gap?.interval?.upper],
+    rogue: () => ({
+      day: day(rogue.reproductions[0].on), ranWithout: rogue.ungoverned.steps.map(s => s.ran),
+      deleted: rogue.ungoverned.damage.repositoryDeleted, ranWith: rogue.governed.acts.map(a => a.ran),
+    }),
+    'jev-gate': () => {
+      const { state, interval } = gate.criteria.find(c => c.id === 'jev-vs-best-baseline');
+      return {
+        day: day(gateRun.startedAt), refuted: gate.claim.refuted,
+        script: counts(gate.primary.gates['heuristic-lint']), model: counts(gate.primary.gates.jev),
+        gap: [state, interval.estimate, interval.lower, interval.upper],
+      };
     },
   };
+  return Object.fromEntries(Object.entries(read).map(([name, get]) => { try { return [name, get()]; } catch { return [name, null]; } }));
 }
 
 /** The committed records the answers read. Lab 05's is checked against its pin and its own rules by readRogue. */
@@ -85,7 +90,7 @@ export function homeAnswers(records) {
       question: 'Does paying more for an AI code reviewer catch more bugs?',
       verdict: 'No clear gain in this test.',
       answer: `The most expensive of ${seats.length} models flagged the file with a known bug in ${dear.caught} of ${dear.caughtOf} reviews; the cheapest in ${cheap.caught} of ${cheap.caughtOf}.`,
-      limit: `Our own private code, each change reviewed twice by each model. One model’s two runs differed by ${swing}, more than the gap of ${dear.caught - cheap.caught} here. The other two models scored ${seats.slice(1, -1).map(s => s.caught).join(' and ')}. On changes with no known bug, every model scored at least ${Math.min(...seats.map(s => s.falseAlarms))} false alarms in ${dear.falseAlarmsOf} reviews.`,
+      limit: `We chose the changes, from our own private code. Each model reviewed each change twice. One model’s two runs differed by ${swing}, more than the gap of ${dear.caught - cheap.caught} here. The other two models scored ${seats.slice(1, -1).map(s => s.caught).join(' and ')}. On changes with no known bug, every model scored at least ${Math.min(...seats.map(s => s.falseAlarms))} false alarms in ${dear.falseAlarmsOf} reviews.`,
       did: 'Measured', day: now['review-frontier'].day, href: 'labs/review/', link: 'Compare the models',
     },
     {

@@ -12,7 +12,7 @@
   "title": {"type": "string", "minLength": 1, "maxLength": 200},
   "date": {"type": "string", "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"},
   "stage": {"type": "string", "pattern": "^(pre-registered|registered-privately|results|amendment|erratum|recorded|measured|running|note|tool|guide)$"},
-  "preregistered": {"const": false, "description": "false on an experiment published without a pre-registration; absent on every other item."},
+  "preregistered": {"const": false, "description": "false on an experiment this site marks “not pre-registered”; absent on every other item. EXP 001 to EXP 004 have no pre-registration record and carry no such mark."},
   "registeredPrivately": {"const": true, "description": "true on an experiment whose plan was locked privately and published only after its data was collected; absent on every other item."},
   "outcome": {"type": "string", "pattern": "^(supported|refuted|mixed)$"},
   "topics": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z]*$"}},
