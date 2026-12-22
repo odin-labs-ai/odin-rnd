@@ -4,8 +4,7 @@
 // scripts/lab-rogue-play.test.mjs runs it in Node against every published case.
 const ZERO = '0'.repeat(64);
 const HASH = /^s[0-9a-f]{64}$/; // as read() tags it
-// A string that never closes is taken whole, so a long broken row is still read once from start to end.
-const TOKENS = /"(?:[^"\\]|\\[^])*(?:"|\\?$)|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+const TOKENS = /"(?:[^"\\]|\\[^])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 
 // JSON.parse turns 1793100004.0 into 1793100004, and the row's hash covers the ".0". So every string is tagged "s" and
 // every number becomes a string tagged "n" that keeps its own text; JSON.parse then does the reading. It reads the row
@@ -121,7 +120,7 @@ export function journalWords({ result, head }, { numbers, head: published, chang
       `${rows.length - failed} of ${rows.length} rows OK.`,
       ...rows.flatMap((why, i) => (why ? [`Row ${numbers[i]} fails: ${why}.`] : [])),
       same ? 'The last hash is the one we published.' : 'The last hash is not the one we published, so this is not our journal.',
-      ...(changed && same && !failed ? ['You changed how a row is typed, not what it says, so the check still passes.'] : []),
+      ...(changed && same && !failed ? ['The text differs from ours, but every row reads as the same data, so the check still passes.'] : []),
     ].join(' '),
     head: `Last hash here: ${head ? shown(head) : 'none'}. Published: ${shown(published)}.`,
   };

@@ -101,7 +101,7 @@ test('the page says which rows fail and whether the last hash is ours: untouched
     assert.equal(head, `Last hash here: ${tamper.cases.find(c => c.id === id).head.slice(0, 12)}…. Published: ${short}.`);
   }
   const retyped = asPublished.map(r => ({ ...r, text: r.text.replace('{', '{ ') }));
-  assert.equal((await said(retyped)).status, `5 of 5 rows OK. ${ours} You changed how a row is typed, not what it says, so the check still passes.`);
+  assert.equal((await said(retyped)).status, `5 of 5 rows OK. ${ours} The text differs from ours, but every row reads as the same data, so the check still passes.`);
   const first = await said([{ n: 1, text: lines[0].replace('"prev": "0', '"prev": "1') }, ...asPublished.slice(1)]);
   assert.equal(first.rows[0], `${own}, and it does not start from the 64 zeros a first row names`);
   // Two hashes that differ only after the first 12 characters are shown whole.
