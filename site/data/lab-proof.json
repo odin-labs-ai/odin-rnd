@@ -6,7 +6,7 @@
   "claims": [
     {
       "id": "proof-review-cost",
-      "headline": "The cheapest reviewer caught {cheapCaught} of {cheapOf} known defects",
+      "headline": "The cheapest reviewer caught a known defect in {cheapCaught} of {cheapOf} reviews",
       "record": "data/review-frontier/results.json",
       "note": "journal/review-frontier-results.html",
       "text": "At {cheapCost} per review. At {dearCost}, the most expensive caught {dearCaught}/{dearOf}. Uncertainty ranges overlapped.",
