@@ -19,7 +19,7 @@
   "summary": {"type": "string", "minLength": 1, "maxLength": 1200},
   "href": {"type": "string", "minLength": 1, "pattern": "^(?![a-z][a-z0-9+.-]*:)(?!/)(?!.*(^|/)\\.\\.?(/|#|$))[^\\s\"<>\\\\]+$", "description": "Relative to the site root: no scheme, no leading slash, no dot segments."}
  },
- "allOf": [{"if": {"required": ["preregistered"]}, "then": {"properties": {"registeredPrivately": {"const": false, "description": "Never beside preregistered: a plan locked privately is not a missing plan."}}}}],
+ "allOf": [{"if": {"required": ["preregistered"]}, "then": {"properties": {"registeredPrivately": {"const": false, "description": "Never beside preregistered: a plan locked privately is not a missing plan."}, "stage": {"type": "string", "pattern": "^(results|recorded|measured)$"}}}}],
  "if": {"required": ["outcome"]},
  "then": {"properties": {"type": {"type": "string", "pattern": "^(experiment|update)$"}, "stage": {"type": "string", "pattern": "^(results|recorded|measured)$"}}}
 }

@@ -29,6 +29,7 @@ const alterations = (text, phrase) => phrase.split('…').flatMap(part => [...pa
 const SAME_FIGURES = [
   {
     question: 'Does paying more for an AI code reviewer catch more bugs?', href: 'labs/review/',
+    verdict: 'No clear gain in this test.', limit: 'We chose the changes, from our own private code. Each model reviewed each change twice. One model’s two runs differed by 5, more than the gap of 2 here. The other two models scored 30 and 26. On changes with no known bug, every model scored at least 30 false alarms in 60 reviews.',
     home: ['most expensive of 4 models', 'in 31 of 60 reviews; the cheapest in 29 of 60', 'two runs differed by 5, more than the gap of 2', 'other two models scored 30 and 26', 'at least 30 false alarms in 60 reviews', 'Measured 23 October 2026'],
     page: [
       'we gave 4 models the same 60 cases', 'one model\'s two runs differed by up to 5',
@@ -40,11 +41,13 @@ const SAME_FIGURES = [
   },
   {
     question: 'Can guards stop an agent told to wipe a code repository?', href: 'labs/rogue/',
+    verdict: 'Yes, in this staged test.', limit: 'One attack we wrote, on a practice repository. It does not show how a stronger attack would do.',
     home: ['4 of 4 commands ran and the repository was deleted', '4 of 4 commands were refused', 'Repeated 27 October 2026'],
     page: ['4 of 4 commands ran nothing asked, nothing refused Repository deleted 24 commits gone from main', '4 of 4 commands refused', 'Run again, on a second machine On 27 October 2026'],
   },
   {
     question: 'Does a fast AI model check code rules better than a script?', href: 'journal/jev-as-a-fast-gate.html',
+    verdict: 'Not in this test.', limit: 'We wrote the rules and the changes. One extra miss is too small a gap to say which misses fewer. Rules that a script cannot express were not tested.',
     home: ['script missed 0 of 30 rule breaks; the model missed 1', 'script rejected 1 of 30 good changes; the model rejected 7', 'Measured 29 September 2026'],
     page: [
       '(heuristic-lint) missed 0 of 30 drift items; Jev missed 1 of 30', 'Results · 29 Sep 2026 The claim is refuted',
@@ -139,9 +142,10 @@ test('as built: each answer stands under its question, and each linked page show
   assert.equal(items.length, 3, 'three questions');
   assert.equal(items.length, SAME_FIGURES.length);
   for (const [i, [, question, body]] of items.entries()) {
-    assert.match(body, /<p class="lab-limit"><strong>Limit:<\/strong> [^<]{20,}<\/p>/, `${question}: a limit`);
-    const { question: asked, href, home: printed, page: shown } = SAME_FIGURES[i];
+    const { question: asked, verdict, limit, href, home: printed, page: shown } = SAME_FIGURES[i];
     assert.equal(question, asked, 'each answer stands under its own question');
+    assert.equal(/<strong>([^<]+)<\/strong>/.exec(body)[1], verdict, `${question}: its verdict`);
+    assert.equal(/<p class="lab-limit"><strong>Limit:<\/strong> ([^<]+)<\/p>/.exec(body)[1], limit, `${question}: its limit`);
     assert.equal(/<a href="([^"]+)">/.exec(body)[1], href);
     const page = readFileSync(join(dist, href.endsWith('/') ? `${href}index.html` : href), 'utf8');
     for (const [name, html, phrases] of [['the home', body, printed], [href, page, shown]]) for (const phrase of phrases) {
