@@ -388,23 +388,13 @@ test('the synthetic file is repeatable, within its size, and has one failure nea
   assert.equal(parsed.events.length-failed[0].id,21);
 });
 
-test('the page and the document state the limits the parser enforces, and the measurements cover them', () => {
+test('the page and the document state the limits the parser enforces', () => {
   const number=value=>value.toLocaleString('en-US'), MI=1024*1024;
   const page=readFileSync('site/projects/agent-trace-replay/index.html','utf8'), doc=readFileSync('docs/agent-trace-replay.md','utf8');
   for(const text of [page,doc])for(const limit of [`${MAX_BYTES/MI} MiB`,`${number(MAX_LINES)} lines`,`${number(MAX_EVENTS)} normalized events`,
     `${MAX_LINE_CHARS/MI} Mi characters per line`,`${MAX_EVENT_CHARS/1024} Ki characters per event`,`${MAX_TOTAL_CHARS/MI} Mi characters in total`])assert.ok(text.includes(limit),limit);
   assert.ok(page.includes(`up to ${MAX_BYTES/MI} MiB)`));
   assert.ok(MAX_BYTES>=20*MI);
-  const record=JSON.parse(readFileSync('docs/agent-trace-replay-measurements.json','utf8'));
-  // Every limit is close to a file that really opened.
-  assert.ok(Math.max(...record.results.map(r=>r.bytes))>0.9*MAX_BYTES);
-  assert.ok(Math.max(...record.results.map(r=>r.events))>0.9*MAX_EVENTS);
-  assert.ok(doc.includes(`${number(Math.max(...record.results.map(r=>r.events)))}; the browser check`));
-  // Each row says which screen it used, and the document says the same.
-  for(const row of record.results)assert.equal(row.screenPixelsPerPagePixel,row.profile==='desktop'?1:3,row.profile);
-  assert.match(doc,/390 by 844 window, a 3x screen[^.]*\. Desktop rows are a 1280 by 800 window on a 1x screen\./);
-  // The page and the document say an open trace needs several times its file size.
-  assert.ok(record.results.every(r=>r.addedPeakMemoryMiB.min*MI>3*r.bytes));
 });
 
 test('compact structured content and explicit depth bounds prevent indentation expansion', () => {

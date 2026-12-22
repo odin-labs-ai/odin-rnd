@@ -1,5 +1,5 @@
 // Bounded, read-only adapters for JSONL session records. Never execute tool content.
-// Measured limits: docs/agent-trace-replay-measurements.json says how they were chosen.
+// docs/agent-trace-replay.md (Measurements) says how these limits were chosen.
 export const MAX_BYTES = 64 * 1024 * 1024;
 export const MAX_LINES = 250000;
 export const MAX_LINE_CHARS = 8 * 1024 * 1024;
