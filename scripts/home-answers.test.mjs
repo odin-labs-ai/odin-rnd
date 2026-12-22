@@ -1,7 +1,7 @@
 // The home page's three measured answers (scripts/home-answers.mjs), and what "How we test" and the experiment list say
-// about the same studies: the listed figures are on the home page and, as counts, on the page it links to (a gap is checked as the two counts
-// it comes from), a record whose
-// figures are not the ones the words were written for stops the build, and the two pages agree on what is mixed and what was not pre-registered.
+// about the same studies: the listed figures are on the home page and, as counts, on the page it links to (a gap is
+// checked as the two counts it comes from); a record whose figures are not the ones the words were written for stops
+// the build; and the two pages agree on what is mixed and what was not pre-registered.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
