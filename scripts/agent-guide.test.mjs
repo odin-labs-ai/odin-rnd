@@ -80,7 +80,7 @@ test('the recorded demo is read from its committed receipt, and a receipt that d
     receipt.replace('-> RED', '-> GREEN'), receipt.replace('-> GREEN', '-> NOT GREEN'), receipt.replace('-> RED', '-> NOT RED'), receipt.replace('-> RED', '-> ERRORED'),
     receipt.replace('3/3 checks', '0/3 checks'), receipt.replace('2/3 checks', '2/4 checks'),
     receipt.replace('(correct)', 'with defect "rownumber"'), receipt.replace('with defect "rownumber"', '(correct)'),
-    receipt.replace('PASS    top-groups', 'PASS    daily-counts'), receipt.slice(0, twice) + 'other-check' + receipt.slice(twice + 11),
+    receipt.replace('FAIL    top-groups', 'NOT RUN top-groups'), receipt.replace('PASS    top-groups', 'PASS    daily-counts'), receipt.slice(0, twice) + 'other-check' + receipt.slice(twice + 11),
     receipt.replace('PASS    top-groups', 'PASS    top-groups\nFAIL    extra_check'), receipt.replace(/^verdict: 3.*$/m, '$&\nverdict: 0/3 checks pass -> RED  (0 s)'),
   ]) {
     assert.notEqual(bad, receipt);

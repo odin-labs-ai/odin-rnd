@@ -91,6 +91,15 @@ test('each Copy button copies the prompt of its own choice and reports beside it
   assert.deepEqual(copied, ['Read llms.txt', 'Run the demo']);
 });
 
+test('a message is gone once its choice was closed and opened again', async () => {
+  const { choices: [choice], openChoice } = page();
+  choice.copy.dispatchEvent(new Event('click'));
+  await settled();
+  assert.match(choice.status.textContent, /^Text selected/);
+  openChoice(1); openChoice(0);
+  assert.equal(choice.status.textContent, '');
+});
+
 test('without a clipboard, Copy selects the prompt of its own choice', async () => {
   const { choices, document, openChoice } = page();
   openChoice(1);

@@ -47,14 +47,14 @@ const demoReceiptPath = 'tools/agent-checks-mcp/receipts/2026-12-09/demo-t07-pro
 export function recordedDemo(receipt = readFileSync(new URL('../' + demoReceiptPath, import.meta.url), 'utf8')) {
   const match = (pattern, what) => required(pattern.exec(receipt), what + ' of the demo receipt');
   const [, command, node, recordedAt] = match(/^\$ (node demo\.mjs[^(\n]*?) \(in tools\/agent-checks-mcp, node v([\d.]+), (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\)$/m, 'the header');
-  // Each verdict must follow from its own check lines, and both runs must hold the same checks.
+  // Every check must have run, each verdict must follow from its own check lines, and both runs must hold the same checks.
   const runs = receipt.split(/^=== reference app /m).slice(1).map((run, i) => {
     const checks = [...run.matchAll(/^(PASS|FAIL|NOT RUN)\b *(.*)$/gm)].map(([, status, id]) => ({ id, status }));
     const passed = checks.filter(check => check.status === 'PASS').length;
     const verdict = `${passed}/${checks.length} checks pass -> ${passed === checks.length ? 'GREEN' : 'RED'}`;
     const said = run.match(/^verdict: .*$/gm) ?? [];
     const labelled = run.startsWith(['(correct): ', 'with defect "'][i]);
-    return { checks, verdict, holds: labelled && said.length === 1 && said[0].startsWith(`verdict: ${verdict}  (`) };
+    return { checks, verdict, holds: labelled && checks.every(check => check.status !== 'NOT RUN') && said.length === 1 && said[0].startsWith(`verdict: ${verdict}  (`) };
   });
   const ids = runs.map(run => run.checks.map(check => check.id).join());
   if (runs.length !== 2 || !runs.every(run => run.holds) || !runs[0].verdict.endsWith('GREEN') || !runs[1].verdict.endsWith('RED')
