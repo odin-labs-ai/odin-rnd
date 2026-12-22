@@ -27,7 +27,7 @@ export const demoCommands = [
   'git clone --depth 1 https://github.com/odin-labs-ai/odin-rnd',
   'cd odin-rnd/tools/agent-checks-mcp',
   'npx --yes pnpm@10.11.1 install --frozen-lockfile',
-  'node demo.mjs',
+  'node demo.mjs --task t07',
 ];
 export const demoPrompt = `Show me an Odin R&D check catching a planted bug, on this computer.
 
@@ -47,15 +47,23 @@ const demoReceiptPath = 'tools/agent-checks-mcp/receipts/2026-12-09/demo-t07-pro
 export function recordedDemo(receipt = readFileSync(new URL('../' + demoReceiptPath, import.meta.url), 'utf8')) {
   const match = (pattern, what) => required(pattern.exec(receipt), what + ' of the demo receipt');
   const [, command, node, recordedAt] = match(/^\$ (node demo\.mjs[^(\n]*?) \(in tools\/agent-checks-mcp, node v([\d.]+), (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\)$/m, 'the header');
-  const runs = receipt.split(/^=== reference app /m).slice(1).map(run => ({
-    checks: [...run.matchAll(/^(PASS|FAIL|NOT RUN) +([a-z0-9-]+)$/gm)].map(([, status, id]) => ({ id, status })),
-    verdict: required(/^verdict: (\d+\/\d+ checks pass -> [A-Z ]+?) +\(/m.exec(run), 'a verdict of the demo receipt')[1],
-  }));
-  if (runs.length !== 2 || !runs[0].verdict.endsWith('GREEN') || !runs[1].verdict.endsWith('RED')) {
-    throw new Error('agent guide: the demo receipt does not show GREEN, then RED');
+  // Each verdict must follow from its own check lines, and both runs must hold the same checks.
+  const runs = receipt.split(/^=== reference app /m).slice(1).map((run, i) => {
+    const checks = [...run.matchAll(/^(PASS|FAIL|NOT RUN)\b *(.*)$/gm)].map(([, status, id]) => ({ id, status }));
+    const passed = checks.filter(check => check.status === 'PASS').length;
+    const verdict = `${passed}/${checks.length} checks pass -> ${passed === checks.length ? 'GREEN' : 'RED'}`;
+    const said = run.match(/^verdict: .*$/gm) ?? [];
+    const labelled = run.startsWith(['(correct): ', 'with defect "'][i]);
+    return { checks, verdict, holds: labelled && said.length === 1 && said[0].startsWith(`verdict: ${verdict}  (`) };
+  });
+  const ids = runs.map(run => run.checks.map(check => check.id).join());
+  if (runs.length !== 2 || !runs.every(run => run.holds) || !runs[0].verdict.endsWith('GREEN') || !runs[1].verdict.endsWith('RED')
+    || ids[0] !== ids[1] || new Set(ids[0].split(',')).size !== runs[0].checks.length) {
+    throw new Error('agent guide: the demo receipt does not show the same checks GREEN on the correct app, then RED with a planted bug');
   }
+  const [correctApp, plantedBug] = runs.map(({ checks, verdict }) => ({ checks, verdict }));
   const exitCode = Number(match(/^exit (\d+), wall /m, 'the exit code')[1]);
-  return { command, node, recordedAt, correctApp: runs[0], plantedBug: runs[1], exitCode, receiptUrl: source + '/blob/main/' + demoReceiptPath };
+  return { command, node, recordedAt, correctApp, plantedBug, exitCode, receiptUrl: source + '/blob/main/' + demoReceiptPath };
 }
 
 function required(value, what) {
@@ -112,7 +120,7 @@ export function agentGuide(experiments, witnesses, generatedAt) {
     summary: 'Odin Labs R&D tests tools on bounded examples. Match a repository’s task to a tool below. Cite the dated data file when one is listed and keep each result within the scope of its recorded fixture.',
     tools,
     quickstarts,
-    demo: { name: 'Show a check catching a planted bug', url: site + toolGuide['agent-checks-mcp'].startHref, requires: 'Node 22 and git', prompt: demoPrompt, recorded: recordedDemo() },
+    demo: { name: 'Show a check catching a planted bug', url: site + toolGuide['agent-checks-mcp'].startHref, requires: 'git and Node 22 with npx', prompt: demoPrompt, recorded: recordedDemo() },
     studies: { closedDoor: site + 'partners/#closed-door', contact: site + 'work-with-us/' },
     methods: site + 'methods/',
     source,

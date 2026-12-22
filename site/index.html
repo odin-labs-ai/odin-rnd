@@ -73,7 +73,7 @@
           </details>
           <details name="agent-job">
             <summary>Show me a check catching a planted bug</summary>
-            <label for="agent-demo-prompt">Needs Node 22 and git, and downloads the whole public odin-rnd repository, which can be slow on a weak connection. Paste this into Claude, Codex or Cursor:</label>
+            <label for="agent-demo-prompt">Needs git and Node 22 with npx, and downloads the whole public odin-rnd repository, which can be slow on a weak connection. Paste this into Claude, Codex or Cursor:</label>
             <textarea id="agent-demo-prompt" rows="22" readonly>Show me an Odin R&amp;D check catching a planted bug, on this computer.
 
 1. Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. Then wait for my yes.
@@ -83,7 +83,7 @@
 git clone --depth 1 https://github.com/odin-labs-ai/odin-rnd
 cd odin-rnd/tools/agent-checks-mcp
 npx --yes pnpm@10.11.1 install --frozen-lockfile
-node demo.mjs
+node demo.mjs --task t07
 
 The demo runs the same checks on a correct example app, then on the same app with one planted bug.
 

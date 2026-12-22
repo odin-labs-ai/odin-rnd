@@ -380,7 +380,10 @@ test('the agent handoff is readable before JavaScript and discoverable without r
   // Two choices of one native accordion: usable without JavaScript, the first one open.
   assert.deepEqual([...panel.matchAll(/<details name="agent-job"( open)?>\s*<summary>([^<]+)<\/summary>/g)].map(([, open, label]) => [Boolean(open), label]),
     [[true, 'Which tool fits my repo?'], [false, 'Show me a check catching a planted bug']]);
-  assert.match(panel, /<span role="status" aria-live="polite">/);
+  // Each choice holds one prompt, its own, with one Copy button and one status line: the script pairs them by choice.
+  const choices = [...panel.matchAll(/<details name="agent-job"[^>]*>([\s\S]*?)<\/details>/g)].map(([, choice]) => choice);
+  assert.deepEqual(choices.map(choice => [...choice.matchAll(/<textarea id="([^"]+)"/g)].map(([, id]) => id)), [['agent-prompt'], ['agent-demo-prompt']]);
+  for (const choice of choices) for (const part of ['class="agent-copy"', '<span role="status" aria-live="polite">']) assert.equal(choice.split(part).length, 2, part);
   assert.match(panel, /For agents: <a href="llms\.txt">llms\.txt<\/a> · <a href="agents\.json">agents\.json<\/a>/);
   assert.match(home, /<link rel="alternate" type="text\/plain" href="llms.txt" title="Site summary for agents">/);
   // No flash: pages that can enhance hide the inline panel before first paint; a failed module reveals it again.
@@ -407,7 +410,7 @@ test('the planted-bug job is one text everywhere, asks before installing, and it
   assert.equal(text(/<textarea id="agent-demo-prompt"[^>]* readonly>([^<]*)<\/textarea>/.exec(panel)[1]), demoPrompt);
   assert.equal(JSON.parse(readFileSync(join(dist, 'agents.json'), 'utf8')).demo.prompt, demoPrompt);
   assert.ok(readFileSync(join(dist, 'llms.txt'), 'utf8').includes('```text\n' + demoPrompt + '\n```'));
-  assert.match(panel, /<label for="agent-demo-prompt">Needs Node 22 and git, and downloads the whole public odin-rnd repository, which can be slow on a weak connection\./);
+  assert.match(panel, /<label for="agent-demo-prompt">Needs git and Node 22 with npx, and downloads the whole public odin-rnd repository, which can be slow on a weak connection\./);
   assert.match(demoPrompt, /starts with v22/);
   const ask = demoPrompt.indexOf('Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. Then wait for my yes.');
   assert.ok(ask > 0 && demoCommands.every(command => demoPrompt.indexOf(command) > ask), 'it asks before the first command');
@@ -418,7 +421,7 @@ test('the planted-bug job is one text everywhere, asks before installing, and it
   // The commands are the tool's own: its pinned pnpm and its demo script.
   const tool = JSON.parse(readFileSync('tools/agent-checks-mcp/package.json', 'utf8'));
   assert.ok(demoCommands.includes(`npx --yes ${tool.packageManager} install --frozen-lockfile`));
-  assert.equal(demoCommands.at(-1), tool.scripts.demo);
+  assert.ok(demoCommands.at(-1).startsWith(tool.scripts.demo + ' --task '));
   // The example: every line and its time come from the receipt.
   const recorded = recordedDemo();
   const [, datetime, shown] = /<time datetime="([^"]+)">([^<]+)<\/time>/.exec(panel);

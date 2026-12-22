@@ -8,7 +8,7 @@ if (!trigger || typeof panel?.showModal !== 'function' || !CSS.supports('selecto
   document.documentElement.classList.remove('agent-door-js');
 } else {
   const statuses = panel.querySelectorAll('[role="status"]');
-  let acts = 0; // opening the panel and pressing Copy each start one; only the newest may report, in an open choice
+  let acts = 0; // pressing Copy, and opening or closing the panel or a choice, each count; only a copy that is still the newest may report
   const clear = () => { for (const status of statuses) status.textContent = ''; };
   panel.removeAttribute('open');
   for (const controls of panel.querySelectorAll('.agent-controls')) controls.hidden = false;
@@ -29,6 +29,7 @@ if (!trigger || typeof panel?.showModal !== 'function' || !CSS.supports('selecto
   // Move focus to the trigger only when the trigger opened the panel and, after the browser's own focus
   // restore, focus is left in the panel or on the page body; focus a script moved elsewhere stays where it is.
   panel.addEventListener('close', () => {
+    acts++;
     const focusUnplaced = panel.contains(document.activeElement) || document.activeElement === document.body;
     if (openedFromTrigger && focusUnplaced) trigger.focus({ preventScroll: true });
     openedFromTrigger = false;
@@ -37,6 +38,7 @@ if (!trigger || typeof panel?.showModal !== 'function' || !CSS.supports('selecto
   for (const choice of panel.querySelectorAll('details')) {
     const prompt = choice.querySelector('textarea');
     const status = choice.querySelector('[role="status"]');
+    choice.addEventListener('toggle', () => { acts++; });
     choice.querySelector('.agent-copy').addEventListener('click', async () => {
       const mine = ++acts, current = () => mine === acts && choice.open;
       clear();

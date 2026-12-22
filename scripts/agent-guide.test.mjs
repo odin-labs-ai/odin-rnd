@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { agentGuide, recordedDemo } from './agent-guide.mjs';
+import { agentGuide, recordedDemo, demoCommands } from './agent-guide.mjs';
 import { projects } from './witness-records.mjs';
 
 const experiments = {
@@ -66,18 +66,26 @@ test('the recorded demo is read from its committed receipt, and a receipt that d
   const receipt = readFileSync('tools/agent-checks-mcp/receipts/2026-12-09/demo-t07-probe.txt', 'utf8');
   const demo = recordedDemo();
   assert.ok(receipt.startsWith(`$ ${demo.command} (in tools/agent-checks-mcp, node v${demo.node}, ${demo.recordedAt})\n`));
-  for (const run of [demo.correctApp, demo.plantedBug]) {
-    assert.ok(receipt.includes(`verdict: ${run.verdict} `));
-    assert.equal(run.checks.length, 3);
-    for (const { id, status } of run.checks) assert.ok(receipt.includes(`\n${status.padEnd(8)}${id}\n`), id);
+  // The checks of each app, in order, against that app's own part of the receipt.
+  const parts = receipt.split('=== reference app ').slice(1);
+  for (const [i, run] of [demo.correctApp, demo.plantedBug].entries()) {
+    assert.deepEqual(run.checks.map(({ id, status }) => status.padEnd(8) + id), parts[i].split('\n').filter(line => /^(PASS|FAIL|NOT RUN)/.test(line)));
+    assert.ok(parts[i].includes(`\nverdict: ${run.verdict}  (`));
   }
-  assert.deepEqual(demo.correctApp.checks.filter(check => check.status !== 'PASS'), []);
-  assert.deepEqual(demo.plantedBug.checks.filter(check => check.status !== 'PASS'), [{ id: 'top-groups', status: 'FAIL' }]);
+  assert.deepEqual([demo.correctApp, demo.plantedBug].map(run => run.checks.map(check => check.status).join(' ')), ['PASS PASS PASS', 'PASS PASS FAIL']);
   assert.equal(demo.exitCode, 0);
-  // The prompt runs the demo without a task; the receipt names one. They are the same run while that is the default.
-  const [, task] = demo.command.match(/^node demo\.mjs --task (t\d+)$/);
-  assert.ok(readFileSync('tools/agent-checks-mcp/demo.mjs', 'utf8').includes(`values.task ?? '${task}'`), 'the recorded task is the demo\'s default');
-  assert.throws(() => recordedDemo(receipt.replace('-> RED', '-> GREEN')), { message: 'agent guide: the demo receipt does not show GREEN, then RED' });
+  assert.equal(demoCommands.at(-1), demo.command, 'the prompt runs the recorded command');
+  const twice = receipt.lastIndexOf('running-sum');
+  for (const bad of [
+    receipt.replace('-> RED', '-> GREEN'), receipt.replace('-> GREEN', '-> NOT GREEN'), receipt.replace('-> RED', '-> NOT RED'), receipt.replace('-> RED', '-> ERRORED'),
+    receipt.replace('3/3 checks', '0/3 checks'), receipt.replace('2/3 checks', '2/4 checks'),
+    receipt.replace('(correct)', 'with defect "rownumber"'), receipt.replace('with defect "rownumber"', '(correct)'),
+    receipt.replace('PASS    top-groups', 'PASS    daily-counts'), receipt.slice(0, twice) + 'other-check' + receipt.slice(twice + 11),
+    receipt.replace('PASS    top-groups', 'PASS    top-groups\nFAIL    extra_check'), receipt.replace(/^verdict: 3.*$/m, '$&\nverdict: 0/3 checks pass -> RED  (0 s)'),
+  ]) {
+    assert.notEqual(bad, receipt);
+    assert.throws(() => recordedDemo(bad), { message: 'agent guide: the demo receipt does not show the same checks GREEN on the correct app, then RED with a planted bug' });
+  }
   assert.throws(() => recordedDemo(receipt.replace(demo.recordedAt, '')), { message: 'agent guide: the header of the demo receipt is missing from the recorded data' });
   assert.throws(() => recordedDemo(receipt.replace(/^exit .*$/m, '')), { message: 'agent guide: the exit code of the demo receipt is missing from the recorded data' });
 });

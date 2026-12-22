@@ -14,11 +14,11 @@ function page({ modalSelector = true, showModal = true, navigator = {}, demoCopy
   // The panel is 700 px tall on screen; copyBottom is where each Copy button ends when the panel is at its top.
   const choice = (name, value, copyBottom) => {
     const parts = { summary: node(name + ' summary'), copy: Object.assign(node(name + ' copy'), { getBoundingClientRect: () => ({ bottom: copyBottom }) }), prompt: Object.assign(node(name + ' prompt'), { value, select() { this.selected = true; } }), status: { textContent: '', scrollIntoView(options) { this.shown = { text: this.textContent, options }; } } };
-    return { ...parts, open: false, querySelector: selector => ({ textarea: parts.prompt, '.agent-copy': parts.copy, '[role="status"]': parts.status })[selector] };
+    return Object.assign(new EventTarget(), parts, { open: false, querySelector: selector => ({ textarea: parts.prompt, '.agent-copy': parts.copy, '[role="status"]': parts.status })[selector] });
   };
   const choices = [choice('tool', 'Read llms.txt', 300), choice('demo', 'Run the demo', demoCopyBottom)];
   // One choice open at a time, as <details name> does.
-  const openChoice = i => { choices.forEach((each, at) => { each.open = at === i; }); }, opened = () => choices.find(each => each.open);
+  const openChoice = i => { choices.forEach((each, at) => { if (each.open !== (at === i)) { each.open = at === i; each.dispatchEvent(new Event('toggle')); } }); }, opened = () => choices.find(each => each.open);
   openChoice(0);
   const { copy } = choices[0];
   const outside = node('outside');
@@ -123,37 +123,37 @@ test('a choice whose Copy button is below the fold reopens at the top of the pan
   assert.equal(door.document.activeElement, door.choices[1].summary);
 });
 
-test('of two copies pending at once only the newest reports, whichever ends first and however the older one ends', async () => {
+const pendingCopies = () => {
+  const writes = [];
+  return { writes, door: page({ navigator: { clipboard: { writeText: () => new Promise((resolve, reject) => writes.push({ resolve, reject })) } } }) };
+};
+
+test('of two copies pending in one choice only the newest reports, whichever ends first and however the older one ends', async () => {
   for (const older of ['resolve', 'reject']) for (const order of [[0, 1], [1, 0]]) {
-    const writes = [];
-    const { choices, openChoice } = page({ navigator: { clipboard: { writeText: () => new Promise((resolve, reject) => writes.push({ resolve, reject })) } } });
-    for (const [i, { copy }] of choices.entries()) { openChoice(i); copy.dispatchEvent(new Event('click')); }
-    for (const at of order) { writes[at][at ? 'resolve' : older](); await settled(); }
-    assert.deepEqual(choices.map(({ status }) => status.textContent), ['', 'Copied'], `${older}, ${order}`);
-    assert.equal(choices[0].prompt.selected, undefined, 'the older copy selects nothing');
+    const { writes, door: { choices: [choice] } } = pendingCopies();
+    for (let i = 0; i < 2; i++) choice.copy.dispatchEvent(new Event('click'));
+    const said = [];
+    for (const at of order) { writes[at][at ? 'resolve' : older](); await settled(); said.push(choice.status.textContent); }
+    assert.deepEqual(said, order[0] ? ['Copied', 'Copied'] : ['', 'Copied'], `${older}, ${order}`);
+    assert.equal(choice.prompt.selected, undefined, 'the older copy selects nothing');
   }
 });
 
-test('a copy that ends after its choice was closed reports nothing and selects nothing', async () => {
-  for (const end of ['resolve', 'reject']) {
-    const write = {};
-    const { choices: [choice] } = page({ navigator: { clipboard: { writeText: () => new Promise((resolve, reject) => Object.assign(write, { resolve, reject })) } } });
+test('a pending copy does nothing once its choice or the panel was closed, even if it is open again', async () => {
+  for (const [what, act] of [
+    ['panel closed', door => door.panel.close()],
+    ['panel closed and opened', door => { door.panel.close(); door.trigger.dispatchEvent(new Event('click')); }],
+    ['choice closed', door => door.openChoice(-1)],
+    ['other choice and back', door => { door.openChoice(1); door.openChoice(0); }],
+  ]) for (const end of ['resolve', 'reject']) {
+    const { writes, door } = pendingCopies(), [choice] = door.choices;
+    door.trigger.dispatchEvent(new Event('click'));
     choice.copy.dispatchEvent(new Event('click'));
-    choice.open = false;
-    write[end]();
+    act(door);
+    const focused = door.document.activeElement;
+    writes[0][end]();
     await settled();
-    assert.deepEqual([choice.status.textContent, choice.prompt.selected], ['', undefined], end);
+    assert.deepEqual([choice.status.textContent, choice.prompt.selected, choice.status.shown], ['', undefined, undefined], `${what}, ${end}`);
+    assert.equal(door.document.activeElement, focused, `${what}, ${end}: focus stays`);
   }
-});
-
-test('a copy still pending when the panel is opened again reports nothing', async () => {
-  let refuse;
-  const { choices, trigger, panel } = page({ navigator: { clipboard: { writeText: () => new Promise((_, reject) => { refuse = reject; }) } } });
-  trigger.dispatchEvent(new Event('click'));
-  choices[0].copy.dispatchEvent(new Event('click'));
-  panel.close();
-  trigger.dispatchEvent(new Event('click'));
-  refuse();
-  await settled();
-  assert.deepEqual([choices[0].status.textContent, choices[0].prompt.selected], ['', undefined]);
 });
