@@ -13,11 +13,12 @@ import { PREREG_KIND } from './updates.mjs';
 const records = readAnswerRecords();
 const words = html => stripTags(html).replace(/\s+/g, ' ');
 
-/** A page's text without comments, head, scripts, styles, drawings and attributes; no space before punctuation. */
-const visibleText = html => words(stripBlocks(untilStable(html, /<!--[\s\S]*?-->/g, ' '), ['head', 'script', 'style', 'svg'])).replace(/ ([:;,.])/g, '$1');
+/** A page's text without comments, head, scripts, styles, drawings and attributes; no space before punctuation. Text that
+ *  the page hides in another way (a hidden attribute, a style rule, a closed fold) is still in it. */
+const pageText = html => words(stripBlocks(untilStable(html, /<!--[\s\S]*?-->/g, ' '), ['head', 'script', 'style', 'svg'])).replace(/ ([:;,.])/g, '$1');
 const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** `phrase` as whole words and numbers; "…" stands for the rest of one part of a row, up to its semicolon. */
-const finder = phrase => new RegExp(`(?<![\\w.])${phrase.split('…').map(literal).join('\\b[^;]*; ')}(?![\\w%]|[.,]\\d)`, 'g');
+const finder = phrase => new RegExp(`(?<![\\w.])${phrase.split('…').map(literal).join('(?![\\w%]|[.,]\\d)[^;]*; ')}(?![\\w%]|[.,]\\d)`, 'g');
 const shows = (text, phrase) => finder(phrase).test(text);
 /** `text` once per number in `phrase`, with that number changed everywhere the phrase stands. */
 const alterations = (text, phrase) => phrase.split('…').flatMap(part => [...part.matchAll(/\d+/g)].map(({ index }) =>
@@ -27,7 +28,7 @@ const alterations = (text, phrase) => phrase.split('…').flatMap(part => [...pa
 const SAME_FIGURES = [
   {
     href: 'labs/review/',
-    home: ['most expensive of 4 models', 'in 31 of 60 reviews; the cheapest in 29 of 60', 'two runs differed by 5', 'other two models scored 30 and 26', 'at least 30 false alarms in 60 reviews', 'Measured 23 October 2026'],
+    home: ['most expensive of 4 models', 'in 31 of 60 reviews; the cheapest in 29 of 60', 'two runs differed by 5, more than the gap of 2', 'other two models scored 30 and 26', 'at least 30 false alarms in 60 reviews', 'Measured 23 October 2026'],
     page: [
       'we gave 4 models the same 60 cases', 'one model\'s two runs differed by up to 5',
       'MiniMax M3.1 Flash 30 of 60 (14 and 16) 48 of 60 (22 and 26)', 'gpt-oss 120B 29 of 60 (15 and 14) 42 of 60 (22 and 20)',
@@ -82,6 +83,8 @@ test('any change to a figure the words rest on stops the build and names the rec
       r => { r.review.seats.pop(); },
       r => { delete r.review.seats; },
       r => { r.review.runs = []; },
+      r => { r.review.runs.at(-1).start = '2026-10-24T09:00:00Z'; },
+      r => { r.review.runs[0].start = 5; },
       r => { r.review.runs[0].start = '2026-10-230'; },
       r => { r.review.seats[1] = null; },
     ],
@@ -99,6 +102,7 @@ test('any change to a figure the words rest on stops the build and names the rec
       r => { gap(r).interval.lower = 0.01; },
       r => { r.gate.claim.refuted = false; },
       r => { delete r.gateRun.startedAt; },
+      r => { r.gateRun.startedAt = 5; },
       r => { r.gate.criteria = [null]; },
     ],
   };
@@ -126,7 +130,7 @@ test('as built: the answers sit between the hero and the tool results, and each 
     assert.equal(/<a href="([^"]+)">/.exec(body)[1], href);
     const page = readFileSync(join(dist, href.endsWith('/') ? `${href}index.html` : href), 'utf8');
     for (const [name, html, phrases] of [['the home', body, printed], [href, page, shown]]) for (const phrase of phrases) {
-      const text = visibleText(html);
+      const text = pageText(html);
       assert.ok(shows(text, phrase), `${name} shows "${phrase}"`);
       // Any one number in the phrase changed on the page, wherever the phrase stands, must fail the check.
       for (const altered of alterations(text, phrase)) assert.ok(!shows(altered, phrase), `${name}: "${phrase}" still found after a changed number`);
@@ -134,12 +138,14 @@ test('as built: the answers sit between the hero and the tool results, and each 
   }
 });
 
-test('the page check reads whole figures in visible text only', () => {
-  assert.ok(shows(visibleText('<p>rejected <b>7 of 30</b>.</p>'), 'rejected 7 of 30'));
+test('the page check reads whole figures, and not comments, attributes, the head or scripts', () => {
+  assert.ok(shows(pageText('<p>rejected <b>7 of 30</b>.</p>'), 'rejected 7 of 30'));
   for (const html of ['<p>17 of 30</p>', '<p>7 of 300</p>', '<p>7 of 30.5</p>', '<!-- 7 of 30 --><p>none</p>', '<p title="7 of 30">none</p>', '<head><title>7 of 30</title></head>', '<script>"7 of 30"</script>']) {
-    assert.ok(!shows(visibleText(html), '7 of 30'), html);
+    assert.ok(!shows(pageText(html), '7 of 30'), html);
   }
-  assert.ok(!shows(visibleText('<time datetime="2026-10-23">23 October 2026</time>'.replace('>23', '>24')), '23 October 2026'));
+  assert.ok(shows('of 52 of 60 (87%); missed 1 of 30', '52 of 60…missed 1 of 30'));
+  assert.ok(!shows('of 52 of 60.5; missed 1 of 30', '52 of 60…missed 1 of 30'));
+  assert.ok(!shows(pageText('<time datetime="2026-10-23">23 October 2026</time>'.replace('>23', '>24')), '23 October 2026'));
 });
 
 test('as built: "How we test" and the experiment list agree on mixed results, studies with no pre-registration record and private plans', { timeout: 600_000 }, () => {
@@ -158,6 +164,7 @@ test('as built: "How we test" and the experiment list agree on mixed results, st
   // The studies the page calls exploratory are the ones the list, and Find, mark.
   const exploratory = /The exploratory studies are ([^;]*);/.exec(methods)[1].match(/EXP \d{3}/g);
   assert.deepEqual(ids('NOT PRE-REGISTERED'), exploratory);
+  assert.deepEqual(/We call three studies [\s\S]*?No plan/.exec(methods)[0].match(/EXP \d{3}/g), exploratory);
   const items = JSON.parse(readFileSync(join(dist, 'data/index.json'), 'utf8')).items;
   assert.deepEqual(items.filter(i => i.preregistered === false).map(i => i.id.toUpperCase().replace('-', ' ')).sort(), exploratory);
   assert.doesNotMatch(words(methods), /For EXP 013 and EXP 014, nothing was fixed/);
@@ -175,6 +182,10 @@ test('as built: "How we test" and the experiment list agree on mixed results, st
   const exceptions = /<p id="plan-exceptions">([\s\S]*?)<\/p>/.exec(methods)[1];
   assert.deepEqual([...new Set(exceptions.match(/EXP \d{3}/g))].sort(), unplanned);
   assert.deepEqual(ids('REGISTERED PRIVATELY'), privately);
+  // Each is in the sentence that says why it is an exception.
+  const named = pattern => pattern.exec(exceptions)[1].match(/EXP \d{3}/g).sort();
+  assert.deepEqual(named(/exceptions\. (.*?) had plans that were locked privately/), privately);
+  assert.deepEqual(named(/after their data was collected\. (.*?) are marked “not pre-registered”/), exploratory);
   assert.deepEqual(items.filter(i => i.registeredPrivately).map(i => i.id.toUpperCase().replace('-', ' ')).sort(), privately);
 });
 

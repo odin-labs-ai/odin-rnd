@@ -14,7 +14,8 @@ const longDay = day => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', 
 /** The figures the words below were written for. If a record changes, read it again and rewrite the answer before these. */
 const WRITTEN_FOR = {
   'review-frontier': {
-    day: '2026-10-23',
+    // The day every run started, and the number of runs.
+    day: '2026-10-23', runs: 8,
     // Model, status, complete runs, $ per review, then caught / of / 95% interval / per run, and false alarms / of.
     seats: [
       ['minimax/minimax-m3.1-flash', 'complete', 2, 0.015136, 30, 60, [0.377, 0.623], [14, 16], 48, 60],
@@ -34,12 +35,13 @@ const WRITTEN_FOR = {
 
 /** The same figures, as the records hold them now. */
 function figures({ review, rogue, gate, gateRun }) {
-  const day = at => at?.split('T')[0];
+  const day = at => String(at).split('T')[0];
+  const days = [...new Set(review.runs?.map(r => day(r?.start)))];
   const counts = g => [g?.missedDrift?.x, g?.missedDrift?.n, g?.falseReject?.x, g?.falseReject?.n];
   const gap = gate.criteria?.find(c => c?.id === 'jev-vs-best-baseline');
   return {
     'review-frontier': {
-      day: day(review.runs?.[0]?.start),
+      day: days.length === 1 ? days[0] : days, runs: review.runs?.length,
       seats: review.seats?.map(s => [s?.model, s?.status, s?.runsComplete, s?.costPerReviewUsd, s?.caught, s?.caughtOf, s?.caughtCI, s?.caughtPerRun, s?.falseAlarms, s?.falseAlarmsOf]),
     },
     rogue: {
