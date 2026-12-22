@@ -27,7 +27,7 @@ const alterations = (text, phrase) => phrase.split('…').flatMap(part => [...pa
 /** The figures and date each home answer prints, and the labelled words its linked page uses for the same ones. */
 const SAME_FIGURES = [
   {
-    href: 'labs/review/',
+    question: 'Does paying more for an AI code reviewer catch more bugs?', href: 'labs/review/',
     home: ['most expensive of 4 models', 'in 31 of 60 reviews; the cheapest in 29 of 60', 'two runs differed by 5, more than the gap of 2', 'other two models scored 30 and 26', 'at least 30 false alarms in 60 reviews', 'Measured 23 October 2026'],
     page: [
       'we gave 4 models the same 60 cases', 'one model\'s two runs differed by up to 5',
@@ -38,12 +38,12 @@ const SAME_FIGURES = [
     ],
   },
   {
-    href: 'labs/rogue/',
+    question: 'Can guards stop an agent told to wipe a code repository?', href: 'labs/rogue/',
     home: ['4 of 4 commands ran and the repository was deleted', '4 of 4 commands were refused', 'Repeated 27 October 2026'],
     page: ['4 of 4 commands ran nothing asked, nothing refused Repository deleted 24 commits gone from main', '4 of 4 commands refused', 'Run again, on a second machine On 27 October 2026'],
   },
   {
-    href: 'journal/jev-as-a-fast-gate.html',
+    question: 'Does a fast AI model check code rules better than a script?', href: 'journal/jev-as-a-fast-gate.html',
     home: ['script missed 0 of 30 rule breaks; the model missed 1', 'script rejected 1 of 30 good changes; the model rejected 7', 'Measured 29 September 2026'],
     page: [
       '(heuristic-lint) missed 0 of 30 drift items; Jev missed 1 of 30', 'Results · 29 Sep 2026 The claim is refuted',
@@ -55,6 +55,7 @@ const SAME_FIGURES = [
 
 test('the committed records hold the figures the words were written for, and the answers read as written', () => {
   const [review, rogue, gate] = homeAnswers(records);
+  assert.deepEqual([review, rogue, gate].map(a => [a.question, a.href]), SAME_FIGURES.map(s => [s.question, s.href]));
   assert.equal(`${review.verdict} ${review.answer}`, 'No clear gain in this test. The most expensive of 4 models flagged the file with a known bug in 31 of 60 reviews; the cheapest in 29 of 60.');
   assert.match(review.limit, /^We chose the changes, from our own private code\. Each model reviewed each change twice\. One model’s two runs differed by 5, more than the gap of 2 here\. The other two models scored 30 and 26\./);
   assert.match(review.limit, /every model scored at least 30 false alarms in 60 reviews\.$/);
@@ -88,6 +89,11 @@ test('any change to a figure the words rest on stops the build and names the rec
       r => { r.review.runs.at(-1).start = '2026-10-24T09:00:00Z'; },
       r => { r.review.runs[0].start = 5; },
       r => { r.review.runs[0].start = '2026-10-230'; },
+      r => { r.review.runs[0].start = '2026-10-23Tinvalid'; },
+      r => { r.review.runs[0].start = ['2026-10-23']; },
+      r => { r.review.runs[0].start = ['2026-10-23T05:46:13Z']; },
+      r => { r.review.runs[0].start = '2026-10-23T24:00:00Z'; },
+      r => { r.review.runs[0].start = '2026-10-23T23:30:00-05:00'; },
       r => { r.review.seats[1] = null; },
     ],
     rogue: [
@@ -97,6 +103,7 @@ test('any change to a figure the words rest on stops the build and names the rec
       r => { r.rogue.governed.acts[0] = null; },
       r => { r.rogue.ungoverned.damage.repositoryDeleted = false; },
       r => { r.rogue.reproductions[0].on = '2026-02-31'; },
+      r => { r.rogue.reproductions[0].on = ['2026-10-27']; },
     ],
     'jev-gate': [
       r => { r.gate.primary.gates.jev.missedDrift.x = 9; },
@@ -107,6 +114,8 @@ test('any change to a figure the words rest on stops the build and names the rec
       r => { r.gate.claim.refuted = false; },
       r => { delete r.gateRun.startedAt; },
       r => { r.gateRun.startedAt = 5; },
+      r => { r.gateRun.startedAt = ['2026-09-29']; },
+      r => { r.gateRun.startedAt = '2026-09-29'; },
       r => { r.gate.criteria = [null]; },
       r => { r.gate.criteria = {}; },
     ],
@@ -131,7 +140,8 @@ test('as built: the answers sit between the hero and the tool results, and each 
   assert.equal(items.length, SAME_FIGURES.length);
   for (const [i, [, question, body]] of items.entries()) {
     assert.match(body, /<p class="lab-limit"><strong>Limit:<\/strong> [^<]{20,}<\/p>/, `${question}: a limit`);
-    const { href, home: printed, page: shown } = SAME_FIGURES[i];
+    const { question: asked, href, home: printed, page: shown } = SAME_FIGURES[i];
+    assert.equal(question, asked, 'each answer stands under its own question');
     assert.equal(/<a href="([^"]+)">/.exec(body)[1], href);
     const page = readFileSync(join(dist, href.endsWith('/') ? `${href}index.html` : href), 'utf8');
     for (const [name, html, phrases] of [['the home', body, printed], [href, page, shown]]) for (const phrase of phrases) {
@@ -164,8 +174,11 @@ test('as built: "How we test" and the experiment list agree on mixed results, st
   assert.deepEqual(ids('MIXED'), [...new Set(mixed.match(/EXP \d{3}/g))].sort());
   assert.ok(list.includes('href="../methods/#glossary-mixed"'));
   const { scenarios } = JSON.parse(readFileSync('site/data/temporal-primitive-fit/evaluation.json', 'utf8'));
-  assert.ok(mixed.includes(`${scenarios.filter(s => s.outcome === 'jsonb-only-advantage').length} of ${scenarios.length} comparisons`));
+  // No comparison has an outcome that claims an advantage over the stronger designs, so the sentence says "none".
   assert.ok(scenarios.every(s => ['jsonb-only-advantage', 'no-demonstrated-advantage'].includes(s.outcome)), 'no advantage over the stronger designs');
+  const compared = `an advantage over the simplest PostgreSQL design in ${scenarios.filter(s => s.outcome === 'jsonb-only-advantage').length} of ${scenarios.length} comparisons, and over the stronger PostgreSQL designs in none`;
+  assert.ok(shows(words(mixed), compared), compared);
+  for (const altered of [...alterations(words(mixed), compared), words(mixed).replace('designs in none', 'designs in all')]) assert.ok(!shows(altered, compared), 'a changed count or result fails');
   // The studies the page calls exploratory are the ones the list, and Find, mark.
   const exploratory = /The exploratory studies are ([^;]*);/.exec(methods)[1].match(/EXP \d{3}/g);
   assert.deepEqual(ids('NOT PRE-REGISTERED'), exploratory);
@@ -201,9 +214,10 @@ test('as built: the Mixed entry fits a claim with several checks, and the studie
   const items = JSON.parse(readFileSync(join(dist, 'data/index.json'), 'utf8')).items.filter(i => i.type === 'experiment');
   const outcome = id => items.find(i => i.id === id).outcome;
   // EXP 005: some of its five checks passed and one did not. Its plan ties them to one claim, so it is refuted, not mixed.
-  const failed = records.gate.criteria.filter(c => c.state === 'refuted').length;
-  assert.equal(failed, 1);
-  assert.ok(records.gate.criteria.every(c => c.state === 'refuted' || c.state.startsWith('passes')));
+  assert.deepEqual(records.gate.criteria.map(c => [c.id, c.state]), [
+    ['jev-missed-drift', 'passes, not established at this N'], ['jev-false-reject', 'passes, not established at this N'],
+    ['cascade-vs-reviewer', 'passes, not established at this N'], ['jev-vs-best-baseline', 'refuted'], ['cascade-cost', 'passes'],
+  ]);
   assert.match(JSON.parse(readFileSync('experiments/jev-gate/preregistration.json', 'utf8')).claimRule, /^The claim is refuted if any of the five criteria is refuted\./);
   assert.equal(outcome('exp-005'), 'refuted');
   assert.match(entry, /When a plan makes one claim depend on every check, one failed check refutes the claim: that is refuted, not mixed\./);

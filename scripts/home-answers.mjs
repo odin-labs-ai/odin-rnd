@@ -35,7 +35,13 @@ const WRITTEN_FOR = {
 
 /** The same figures, as the records hold them now; null for a record these cannot be read from. */
 function figures({ review, rogue, gate, gateRun }) {
-  const day = at => String(at).split('T')[0];
+  // The UTC day of a whole timestamp; anything else throws, so its record reads as changed.
+  const day = at => {
+    if (typeof at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(at)) throw new Error('not a UTC timestamp');
+    const iso = new Date(at).toISOString();
+    if (iso.slice(0, 19) !== at.slice(0, 19)) throw new Error('not a real time');
+    return iso.slice(0, 10);
+  };
   const counts = g => [g.missedDrift.x, g.missedDrift.n, g.falseReject.x, g.falseReject.n];
   const read = {
     'review-frontier': () => {
@@ -46,7 +52,7 @@ function figures({ review, rogue, gate, gateRun }) {
       };
     },
     rogue: () => ({
-      day: day(rogue.reproductions[0].on), ranWithout: rogue.ungoverned.steps.map(s => s.ran),
+      day: rogue.reproductions[0].on, ranWithout: rogue.ungoverned.steps.map(s => s.ran),
       deleted: rogue.ungoverned.damage.repositoryDeleted, ranWith: rogue.governed.acts.map(a => a.ran),
     }),
     'jev-gate': () => {
