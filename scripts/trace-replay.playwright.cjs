@@ -91,7 +91,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
 // The deviceScaleFactor option only scales the picture; the switch gives the page a real
 // dense screen, where the browser limits the height of one element. 390 by 844 window.
 for (const density of [1, 2, 3, 3.5]) {
-  test(`${density}x screen: every event of a file at the event limit can be reached and seen`, async t => {
+  test(`${density}x screen: the right rows show at the event limit`, async t => {
     const { MAX_EVENTS } = await import('../site/assets/trace-parser.mjs');
     const folder = mkdtempSync(join(tmpdir(), 'trace-dense-')), file = join(folder, 'limit.jsonl');
     const browser = await chromium.launch({ executablePath: process.env.RND_CHROMIUM || undefined, args: [`--force-device-scale-factor=${density}`, '--window-size=390,844'] });
@@ -133,10 +133,9 @@ for (const density of [1, 2, 3, 3.5]) {
     await position(MAX_EVENTS);
     await shows(MAX_EVENTS, true);
     for (let i = 1; i <= 6; i++) { await page.keyboard.press('ArrowUp'); await shows(MAX_EVENTS - i, true); }
-    for (const key of ['ArrowDown', 'PageUp', 'PageDown']) {
-      await page.keyboard.press(key);
-      await shows(await page.evaluate(() => Number(/\d+/.exec(document.getElementById('trace-position').textContent)[0])), true);
-    }
+    // Page Up moves a screenful, less one row.
+    const step = await page.evaluate(() => Math.floor(document.getElementById('trace-events').clientHeight / 60) - 1);
+    for (const [key, back] of [['ArrowDown', 5], ['PageUp', 5 + step], ['PageDown', 5]]) { await page.keyboard.press(key); await shows(MAX_EVENTS - back, true); }
     await page.keyboard.press('Home');
     await shows(1, true);
     await page.click('#trace-failure');
