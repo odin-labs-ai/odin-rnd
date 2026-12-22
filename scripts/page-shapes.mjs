@@ -4,7 +4,7 @@
 //   - The file may start with <!doctype html>. After that every "<" starts a tag, a closing tag or a comment.
 //   - A tag is <name attribute="value" attribute>, or the same closed with "/>". Names are lower-case ASCII letters and
 //     digits (attributes also "-"), plus the SVG attributes viewBox and pathLength. White space before each attribute,
-//     and no attribute twice.
+//     and no attribute twice, whatever the case of its letters.
 //     A closing tag is exactly </name>.
 //   - A value is in double quotes and holds no "<", no ">", and no id=, href=, name= or content= as a word of its own
 //     (utm_content= is fine). An id or a name holds no "&". An href starts with a letter, digit, "#", "?", "." or "_" and
@@ -47,8 +47,8 @@ export function pageShapeProblem(source, { template = false } = {}) {
     if (comment !== undefined && !(before && (after || html[end] === '<')) && !(after && at === tagEnd)) return refuse(at, 'a comment that touches text, or has a tag on both sides');
     const seen = new Set();
     for (const [, name, value] of attributes.matchAll(new RegExp(ATTRIBUTE, 'g'))) {
-      const what = seen.has(name) ? `a second ${name} on one tag` : valueProblem(name, value);
-      seen.add(name);
+      const what = seen.has(name.toLowerCase()) ? `a second ${name} on one tag` : valueProblem(name, value);
+      seen.add(name.toLowerCase());
       if (what) return refuse(at, what);
     }
     if (comment === undefined) tagEnd = end;
