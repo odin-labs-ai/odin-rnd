@@ -581,9 +581,8 @@ const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const decodeRefs = t => t.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, r) => (r[0] === '#' ? String.fromCodePoint(/^#x/i.test(r) ? parseInt(r.slice(2), 16) : Number(r.slice(1))) : NAMED[r.toLowerCase()] ?? m));
 
 /** The text a reader sees in an HTML fragment: block tags break words, inline tags do not; scripts, styles and drawings out.
- *  Input contract: the markup this repository's generators write. A comment becomes a space here, so '1<!--x-->2' would
- *  read '1 2' where a browser shows '12'; the build refuses a page with a letter or digit right before and
- *  right after a comment (scripts/page-shapes.mjs), but not a comment next to a tag ('1<b><!--x-->2</b>').
+ *  Input contract: the markup this repository's generators write. A comment becomes a space here, where a
+ *  browser shows nothing; the build refuses one with no white space beside it (scripts/page-shapes.mjs).
  *  The output is text for analysis, never written as HTML. The strip repeats until nothing changes, so a tag rebuilt
  *  from fragments is stripped too; a '<' left after that (an unclosed tag) becomes a space, so no "<" from raw markup
  *  survives; an escaped &lt; is decoded after that and stays, as text. */
@@ -612,21 +611,20 @@ export function elementEnd(html, at) {
   throw new Error(`unclosed <${name}> at ${at}`);
 }
 
-// A sign, a currency mark or a range hyphen just before a number.
-const NUMBER_MARK = /[\p{Sc}±−]\s?$|[-+‐‑–]$/u;
-/** Whether `text` holds `quote` at a place whose edges are not glued to more digits: '2 tests' is not found in
- *  '12 tests' or '1.2 tests'. Only the quote's two ends are checked: one that starts (ends) with a digit may not follow
- *  (precede) a digit, nor a '.' or ',' that itself touches a digit; a sentence-ending '.' after a quote is fine.
- *  A quote that starts with a digit may not follow a sign, a currency mark or a range hyphen either: '2 percent' is not
- *  found in '−2 percent', '$2 percent' or '1-2 percent', so an authored quote carries its sign or range itself. A mark
- *  after the quote ('1' in '1-2') is not checked. Input contract: `text` is blockText() of the repo's own page and
- *  `quote` comes from the repo's own openings. */
+// What may stand right before a number: nothing; a letter or one of . , : ) · and a space; or an opening bracket or quote
+// mark at the start or after a space. Not after "&" and letters, which may be a character reference decodeRefs left alone.
+const BEFORE_NUMBER = /(?:^|(?<!&\p{L}*)[\p{L}.,:)·] |(?:^| )[(\["“‘])$/u;
+/** Whether `text` holds `quote` at a place where it states the same number. A quote that does not start with a letter
+ *  counts only after BEFORE_NUMBER: '2 percent' is not found in '12 percent', '1.2 percent', '−2 percent', '$2 percent',
+ *  '1-2 percent' or '&minus;2 percent'. A quote that ends with a digit may not precede a digit, nor a '.' or ',' that
+ *  itself touches a digit; any other mark after it ('1' in '1-2') is not checked. A sign or currency written as a word
+ *  ('minus 2') is not checked either. Input contract: `text` is blockText() of the repo's own page and `quote` comes from
+ *  the repo's own openings. */
 export function quotedIn(text, quote) {
   const digit = c => c !== undefined && c >= '0' && c <= '9';
   for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1)) {
     const end = at + quote.length;
-    if (digit(quote[0]) && (digit(text[at - 1]) || (/[.,]/.test(text[at - 1] ?? '') && digit(text[at - 2])))) continue;
-    if (digit(quote[0]) && NUMBER_MARK.test(text.slice(Math.max(0, at - 2), at))) continue;
+    if (!/^\p{L}/u.test(quote) && !BEFORE_NUMBER.test(text.slice(0, at))) continue;
     if (digit(quote.at(-1)) && (digit(text[end]) || (/[.,]/.test(text[end] ?? '') && digit(text[end + 1])))) continue;
     return true;
   }
@@ -650,12 +648,14 @@ function renderSegments(read, part, ctx, where) {
     }
     return text;
   };
-  // The checks run per segment, so each segment must hold whole words and numbers: a join of two letters or two digits
-  // (['t', 'wo tests passed.'] reads 'two', the quotes '2' and '6' read '26') is refused.
-  let last = '';
+  // The checks run per segment, so no join may make a new word or number. Two segments touch only at a space, after an
+  // opening bracket or quote mark that follows a space, or before closing punctuation that ends its segment or has a
+  // space after it. A segment that starts with a digit also needs BEFORE_NUMBER in front ('− ' and '2' are refused).
+  let said = '';
   const joined = (html, text, at) => {
-    if (/^(?:\p{L}\p{L}|\p{N}\p{N})$/u.test(last + ([...text][0] ?? ''))) throw new Error(`${at}: joins the segment before it inside a word or number; keep each word and number in one segment`);
-    last = [...text].at(-1) ?? last;
+    const apart = !said || / $|(?:^| )[(\["“‘]$/.test(said) || /^(?: |[.,;:!?)\]”’"]+(?: |$))/.test(text);
+    if (!apart || (/^\p{N}/u.test(text) && !BEFORE_NUMBER.test(said))) throw new Error(`${at}: joins the segment before it inside a word or number; keep each word and number in one segment`);
+    said += text;
     return html;
   };
   return segments.map((seg, i) => {
@@ -666,7 +666,7 @@ function renderSegments(read, part, ctx, where) {
       return joined(link(escape(seg)), seg, at);
     }
     if (seg && typeof seg.quote === 'string') {
-      if (!seg.quote.trim()) throw new Error(`${at}: empty quote`);
+      if (!seg.quote || seg.quote !== seg.quote.trim()) throw new Error(`${at}: a quote is empty or has white space at an end`);
       if (!quotedIn(ctx.pageText, seg.quote)) throw new Error(`${at}: the page no longer says "${seg.quote}" (a quote must be the page's own words, verbatim)`);
       return joined(link(escape(seg.quote)), seg.quote, at);
     }
@@ -734,7 +734,7 @@ export function unfoldChecks(html) {
 
 /** The glossary entry ids that How we test (methods/index.html under `root`) holds. A build-time guard: it reads the
  *  methods page as the repo authors it. A <div id="glossary-…"> inside an HTML comment would count here; the build
- *  refuses a page with a tag inside a comment (scripts/page-shapes.mjs). */
+ *  refuses a tag inside a comment (scripts/page-shapes.mjs). */
 export function glossaryIds(root = 'site') {
   const page = readFileSync(join(root, 'methods/index.html'), 'utf8');
   return new Set([...page.matchAll(/<div id="glossary-([a-z0-9-]+)">/g)].map(m => m[1]));
@@ -742,7 +742,7 @@ export function glossaryIds(root = 'site') {
 
 /** `href` from the page at dist-relative `rel`, as a dist-relative file path (a folder link to its index.html).
  *  It resolves the page-relative hrefs the repo's generators write ('plan.html', '../journal/x.html'). A href from the
- *  site root ('/plan.html') would be read as page-relative; the build refuses one on an <a> (scripts/page-shapes.mjs). */
+ *  site root ('/plan.html') would be read as page-relative; the build refuses one (scripts/page-shapes.mjs). */
 export function resolveHref(rel, href) {
   const parts = rel.split('/').slice(0, -1);
   for (const seg of href.split('/')) { if (seg === '..') parts.pop(); else if (seg && seg !== '.') parts.push(seg); }

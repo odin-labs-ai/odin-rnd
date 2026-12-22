@@ -52,15 +52,15 @@ const RUN_LINK = /\/actions\/runs\/\d+/;
 // a correction, a dated amendment such as "Amended 01 Oct 2026") stays in view even when it cites an identifier, unless
 // its text matches PROVENANCE ("This page is rendered from …" at its start, or the hash disclaimer anywhere: then even a
 // dated amendment folds). Only these words count: a result stated in other words folds. "amended" counts only when a space and a digit follow it (in every committed note that is a date, "Amended 01 Oct 2026"),
-// so a pin line that says "the amended git call" folds. "refused" counts only where it states an outcome: after was, were,
-// is, are or been, after record, run, verdict, result or outcome, or at the start of the block or of a clause (after . : ;).
-// So "its record was refused" stays in view, and a probe line ("R28 ran, not refused, I47 refused by the client") folds.
-const STATES = /\b(?:refuted|supported|establish(?:es|ed)?|corrections?|corrected|errat(?:um|a)|stands|status|complete|met the (?:[a-z]+ )*bar|held the spotlight|stopped|failed|fails|lost|inconclusive|incomplete|limits?|limitations?|amended(?= \d)|(?<=(?:^|[.:;] |\b(?:was|were|is|are|been|records?|runs?|verdicts?|results?|outcomes?) ))refused)\b/i;
+// so a pin line that says "the amended git call" folds. "refused" always counts, except in the
+// two phrases of REFUSED_IN_PASSING, from the probe lines of the nina note ("R28 ran, not refused, I47 refused by the client").
+const STATES = /\b(?:refuted|supported|establish(?:es|ed)?|corrections?|corrected|errat(?:um|a)|stands|status|complete|met the (?:[a-z]+ )*bar|held the spotlight|stopped|failed|fails|lost|inconclusive|incomplete|limits?|limitations?|amended(?= \d)|refused)\b/i;
+const REFUSED_IN_PASSING = /\b(?:not refused|I47 refused by the client)\b/gi;
 const PROVENANCE = /^(?:This (?:page|section) is rendered from|Provenance\b)|independent(?:ly)? validat|matching (?:record )?hash/i;
 const cites = fragment => {
   const text = blockText(fragment);
   if (!IDENTIFIER.test(text) && !RUN_LINK.test(fragment)) return false;
-  return PROVENANCE.test(text) || !STATES.test(text);
+  return PROVENANCE.test(text) || !STATES.test(text.replace(REFUSED_IN_PASSING, ''));
 };
 const BLOCKS = /<(p|pre|table|dl|blockquote|figure)\b[^>]*>|<div class="table-scroll"[^>]*>/g;
 const LISTS = /<(ul|ol)\b[^>]*>/g;
@@ -97,7 +97,7 @@ export function foldNoteChecks(html, label = 'note') {
       items.push([start, elementEnd(html, start), m[0].length]);
     }
     if (!items.length) continue;
-    for (const [a, b] of items) if (/<[uo]l\b/.test(html.slice(a, b)) && cites(html.slice(a, b)) && !within([a, b], details)) throw new Error(`Note opening: ${label} has a list inside a list item that cites an identifier; write it as one flat list, or move the identifier out: "${blockText(html.slice(a, b)).slice(0, 80)}"`);
+    for (const [a, b] of items) if (/<[uo]l\b/i.test(html.slice(a, b)) && cites(html.slice(a, b)) && !within([a, b], details)) throw new Error(`Note opening: ${label} has a list inside a list item that cites an identifier; write it as one flat list, or move the identifier out: "${blockText(html.slice(a, b)).slice(0, 80)}"`);
     const citing = items.filter(([a, b]) => cites(html.slice(a, b)));
     if (citing.length === items.length) wraps.push([s, e]);
     else for (const [a, b, open] of citing) inner.push([a + open, b - '</li>'.length]);
