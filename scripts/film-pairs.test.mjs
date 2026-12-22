@@ -48,7 +48,7 @@ function distRun(files = {}, { written = wrote(), home = HOME_PAGE, lab = LAB_PA
     place(join(root, REAL.mp4), join(dist, REAL.mp4));
     const all = { 'index.html': home, 'labs/agent-space/index.html': lab, ...files };
     for (const [file, text] of Object.entries(all)) if (text !== null) { mkdirSync(join(dist, file, '..'), { recursive: true }); writeFileSync(join(dist, file), text); }
-    try { let result; for (let k = 0; k < passes; k++) result = addFilmFallbacks({ distDir: dist, root, written, home: HOME_FIXTURE }); return { result, home: readFileSync(join(dist, 'index.html'), 'utf8') }; } catch (error) { return { error }; }
+    try { let result; for (let k = 0; k < passes; k++) result = addFilmFallbacks({ distDir: dist, root, written, home: HOME_FIXTURE }); return { result, home: readFileSync(join(dist, 'index.html'), 'utf8') }; } catch (error) { return { error, home: home === null ? null : readFileSync(join(dist, 'index.html'), 'utf8') }; }
   } finally { rmSync(dist, { recursive: true, force: true }); }
 }
 function distRunWith(home) {
@@ -184,6 +184,12 @@ test('the home page carries its pinned player exactly once, and the dist pass ad
     assert.ifError(wrapped.error);
     assert.equal(wrapped.home.split(`<source src="${REAL.mp4}" type="video/mp4">`).length, 2, 'inserted once, inside the wrap');
   }
+});
+
+test('a pass refused by its scan of the built files leaves dist/index.html as it found it', () => {
+  const run = distRun({ 'labs/x/index.html': '<video src="f.webm"></video>' });
+  refused(run, /names a WebM outside the paired forms/, 'a stray WebM on another page');
+  assert.equal(run.home, HOME_PAGE, 'no MP4 source written');
 });
 
 test('a copy no page plays, and a WebM with no copy, are refused', () => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSERTS, blockText, fillClaim, frontierBlock, HOME_MARKER, num, pageLinks, placeHomeProof, renderEvidence, renderLabPages, planProblem, renderLabProof, renderOpening, renderProviderEconomics, siteReader, statesNumber } from './lab-pages.mjs';
+import { ASSERTS, blockText, fillClaim, frontierBlock, HOME_MARKER, num, pageLinks, placeHomeProof, renderEvidence, renderLabPages, planProblem, quotedIn, renderLabProof, renderOpening, renderProviderEconomics, siteReader, statesNumber } from './lab-pages.mjs';
 import { checkHomeProof } from './number-provenance.mjs';
 import { checkPage, recordProblem } from './number-provenance.mjs';
 import { createHash } from 'node:crypto';
@@ -399,12 +399,38 @@ test('an opening quote whose leading digit is glued to a preceding digit or deci
   assert.match(render('Of 12 runs, 2 tests passing.'), /2 tests passing/, 'a later standalone occurrence still counts');
 });
 
+// A number quoted without the sign, currency mark or range it follows would state another number.
+test('a quote that starts with a number is found only after a word, the listed punctuation or an opening mark', () => {
+  for (const mark of ['−', '- ', '+', '±', '∓', '$', '€ ', '\u{1E2FF} ', '1-', '1–', '1‒', '1.', '−(', '– ', '~', '<', '&minus;', '&minus; ', '&pound ', '&#x20AC ', '− (', '$ (', '− “']) assert.equal(quotedIn(`It moved ${mark}2 percent.`, '2 percent'), false, mark);
+  for (const text of ['2 percent.', 'It moved 2 percent.', 'It moved (2 percent).', 'Result: 2 percent.', '−2 percent, then 2 percent.']) assert.equal(quotedIn(text, '2 percent'), true, text);
+  assert.equal(quotedIn('It moved −2 percent.', '−2 percent'), true, 'a quote that carries its own sign');
+  assert.equal(quotedIn('It moved 1.5 percent.', '.5 percent'), false, 'a quote that starts inside a number');
+  assert.equal(quotedIn('It moved 1.2 percent.', 'It moved 1.'), false, 'a quote that ends inside a number');
+  for (const [text, quote] of [['1.\uFF12 percent', '1.'], ['2\uFF13 percent', '2'], ['2.\uFF13 percent', '2']]) assert.equal(quotedIn(text, quote), false, `${text}: a digit in another script`);
+  assert.equal(quotedIn('It moved 1. Then it stopped.', 'It moved 1.'), true, 'a full stop after a number');
+  assert.equal(quotedIn('A re-run passed.', 'run passed'), true, 'words are not numbers');
+});
+
+// The number check reads each segment on its own, so a join may not make a new word or number.
+test('an opening refuses segments that join inside a word or number', () => {
+  const q = quote => ({ quote }), value = { value: { source: 'data/review-frontier/results.json#/spend/reviews', format: 'int' } };
+  const why = segments => renderOpening(siteReader('site'), 'journal/x.html', { short: 'We asked. We answered.', found: ['It passed.'], why: segments, limit: 'Our own cases.' }, { pageText: 'It ran 2 of 6 tests. A . sign', up: '../' });
+  for (const segments of [['t', 'wo tests passed.'], ['e\u0301', 'lan'], [q('2'), q('6')], ['It', q('ran')], [q('2'), value], [q('2'), '.', q('6')], [q('2'), ',', q('6')], [q('2'), q('.'), q('6')], [q('2'), '-', q('6')], ['−', q('2')], ['− ', q('2')], ['$', q('2')], [q('2'), 'x as many.']]) {
+    assert.throws(() => why(segments), /joins the segment before it inside a word or number/, JSON.stringify(segments));
+  }
+  // A bracket in front of the number does not hide the sign before it.
+  for (const quote of ['(2 percent)', '((2 percent))', '( 2 percent )']) assert.throws(() => renderOpening(siteReader('site'), 'journal/x.html', { short: 'We asked. We answered.', found: ['It passed.'], why: ['− ', q(quote)], limit: 'Our own cases.' }, { pageText: `It moved ${quote}.`, up: '../' }), /joins the segment before it inside a word or number/);
+  for (const segments of [['It ran ', q('2'), ' tests.'], ['It ran', ' ', 'well.'], ['It ran (', q('2'), ').'], ['It ran ', q('2'), ', then ', value, '.']]) assert.ok(why(segments), JSON.stringify(segments));
+  assert.throws(() => why([q('2 ')]), /white space at an end/);
+});
+
 // A plan/result link must be a real anchor: an href inside an HTML comment is not a link (PR #371 review).
 test('pageLinks counts only <a> anchors outside HTML comments', () => {
   const rel = 'journal/result.html';
   const target = 'journal/plan.html';
   assert.equal(pageLinks('<p>See the plan.</p><!-- <a href="plan.html">the plan</a> -->', rel, target), false, 'a commented-out anchor is no link');
   assert.equal(pageLinks('<p>See <a class="x" href="plan.html">the plan</a>.</p>', rel, target), true, 'a real anchor is a link');
+  for (const tag of ['script', 'style', 'title', 'textarea']) assert.equal(pageLinks(`<${tag}>const s = '<a href="plan.html">Plan</a>';</${tag}><p>none</p>`, rel, target), false, `an anchor inside <${tag}>`);
   const blob = 'https://github.com/odin-labs-ai/odin-rnd/blob/main/experiments/review-frontier/preregistration.json';
   assert.equal(pageLinks(`<!-- <a href="${blob}">the plan</a> -->`, rel, 'data/review-frontier/preregistration.json'), false, 'a commented-out GitHub anchor is no link');
   assert.equal(pageLinks(`<a href="${blob}">the plan</a>`, rel, 'data/review-frontier/preregistration.json'), true, 'a GitHub anchor is a link');

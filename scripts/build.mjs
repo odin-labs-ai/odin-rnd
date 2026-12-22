@@ -340,3 +340,7 @@ if (process.env.RND_PUBLIC_DOMAIN) {
   const problems = checkPublicationClaims();
   if (problems.length) throw new Error('Publication claims refused:\n' + problems.join('\n'));
 }
+// Every page in site/ and dist/ must be in the one plain HTML form that the string matches above are written for
+// (scripts/page-shapes.mjs). Last: this build writes no page after it.
+const { requirePageShapes } = await import('./page-shapes.mjs');
+requirePageShapes(['site', 'dist']);

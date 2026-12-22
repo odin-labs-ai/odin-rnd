@@ -140,8 +140,8 @@ test('each built page marks its own section current in the header, and only that
 // "site-footer-x"), and its Partners link to this site's own partners/ page, relative to the page as the header pass
 // writes it (SITE_ORIGIN on the 404 page), never any URL that merely ends in partners/ (review be20adea item 17).
 // Input contract: partnersLinks and partnersAnchors count the anchor text shape the header pass writes into the pages
-// this repository builds, by splitting the footer string. They do not parse HTML, so an anchor inside a comment or in
-// another attribute shape still counts; hand-written adversarial markup is out of scope for this build-time check.
+// this repository builds, by splitting the footer string. They do not parse HTML: an anchor inside a comment would
+// count, and the build refuses a tag inside a comment (scripts/page-shapes.mjs).
 const siteFooterOf = html => html.match(/<footer class="site-footer(?:"|\s[^"]*")[\s\S]*?<\/footer>/)?.[0];
 const prefixOf = rel => (rel === '404.html' ? SITE_ORIGIN : '../'.repeat(rel.split('/').length - 1));
 const partnersLinks = (footer, rel) => footer.split(`<a href="${prefixOf(rel)}partners/">Partners</a>`).length - 1;
