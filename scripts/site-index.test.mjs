@@ -152,6 +152,12 @@ test('buildIndex refuses what it cannot place', () => {
   broken(f => { f.pages.add('labs/zzz/index.html'); }, /the lab page labs\/zzz\/index\.html, which no lab item lists/);
   broken(f => { f.pages.add('projects/zzz/index.html'); }, /the tool page projects\/zzz\/index\.html, which no tool item lists/);
   broken(f => { f.notes[1].title = 'Why &amp; how'; }, /note-why's title holds a character reference/);
+  // A plan locked privately is not a missing plan: one item may not carry both marks.
+  broken(f => { f.ledger[2].stage += ' · not pre-registered'; f.updates[1].kind = 'Registered privately'; }, /exp-005 does not match scripts\/schemas\/site-index\.schema\.json/);
+  for (const [stage, wrong] of [['results', false], ['recorded', false], ['measured', false], ['pre-registered', true], ['registered-privately', true]]) {
+    const item = { type: 'experiment', id: 'exp-099', title: 'A study', date: '2026-10-01', stage, preregistered: false, topics: ['gates'], summary: 'It ran.', href: 'journal/gate.html' };
+    assert.equal(validate(schema, item).length > 0, wrong, `${stage} beside "not pre-registered"`);
+  }
   broken(f => { f.labs[0].title = 'x'.repeat(201); }, /lab-01 does not match scripts\/schemas\/site-index\.schema\.json/);
   const exempt = fixture();
   exempt.pages.add('labs/runs/index.html');

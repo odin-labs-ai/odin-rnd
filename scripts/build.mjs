@@ -14,6 +14,7 @@ import { apiOrigin } from '../site/assets/activity.mjs';
 import { agentGuide, writeAgentGuide } from './agent-guide.mjs';
 import { factoryFloor } from './floor.mjs';
 import { fillHomeScores } from './home-scores.mjs';
+import { fillHomeAnswers } from './home-answers.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { validateProvenance } from './recording-provenance.mjs';
@@ -107,6 +108,8 @@ apiOrigin(intakeConfig.apiOrigin);
 let html = readFileSync('site/index.html', 'utf8');
 // The hero's scores and dates, each field checked where it is written (scripts/home-scores.mjs, review be20adea item 13).
 html = fillHomeScores(html, report, witnesses.reports);
+// Three questions with their measured answers, before the tools, read from the committed records (scripts/home-answers.mjs).
+html = fillHomeAnswers(html);
 html = html.replace('<!--FLOOR-->', factoryFloor());
 html = html.replace('<!--STATION_LINKS-->', renderStationLinks());
 html = html.replace('<!--STATION_EXHIBITS-->', renderStations(report,witnesses.reports));

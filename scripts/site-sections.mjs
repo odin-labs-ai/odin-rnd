@@ -185,13 +185,15 @@ export function renderProjectsIndex(items, home = '') {
   });
 }
 
-/** The kind label of an experiment row: "EXP 007 · Results · Supported" (the outcome only where the index has one). */
+/** The kind label of an experiment row: "EXP 007 · Results · Supported" (the outcome only where the index has one), with
+ *  "Not pre-registered" where the ledger says so ("EXP 014 · Results · Not pre-registered · Mixed"), and "Registered privately" where its plan was published only
+ *  after its data was collected. */
 export function experimentKind(item) {
   const stage = STAGE_WORDS[item.stage];
   if (!stage) throw new Error(`Section pages: ${item.id} has stage "${item.stage}", which has no label`);
   const outcome = item.outcome ? OUTCOME_WORDS[item.outcome] : null;
   if (item.outcome && !outcome) throw new Error(`Section pages: ${item.id} has outcome "${item.outcome}", which has no label`);
-  return [experimentLabel(item.id), stage, outcome].filter(Boolean).join(' · ');
+  return [experimentLabel(item.id), stage, item.preregistered === false ? 'Not pre-registered' : null, item.registeredPrivately ? 'Registered privately' : null, outcome].filter(Boolean).join(' · ');
 }
 
 /**
@@ -207,7 +209,7 @@ export function addAllExperiments(html, items, relPrefix, label = EXPERIMENTS_PA
   const experiments = ofType(items, 'experiment').sort((a, b) => b.id.localeCompare(a.id));
   if (!experiments.length) throw new Error('Section pages: the site index has no experiments');
   const rows = experiments.map(e => row({ href: `${relPrefix}${e.href}`, date: e.date, kind: experimentKind(e), title: e.title, summary: e.summary, where: e.id })).join('');
-  const section = `<section class="company-section company-width updates-all" id="${ALL_EXPERIMENTS_ID}" aria-labelledby="${ALL_EXPERIMENTS_ID}-title"><h2 id="${ALL_EXPERIMENTS_ID}-title">All experiments</h2><p class="company-lead">The experiments on this site by number, the latest at the top, each with its question, where it stands and the page that records it.</p><ol class="update-list">${rows}</ol></section>\n  `;
+  const section = `<section class="company-section company-width updates-all" id="${ALL_EXPERIMENTS_ID}" aria-labelledby="${ALL_EXPERIMENTS_ID}-title"><h2 id="${ALL_EXPERIMENTS_ID}-title">All experiments</h2><p class="company-lead">The experiments on this site by number, the latest at the top, each with its question, where it stands and the page that records it. <a href="${relPrefix}methods/#glossary-mixed">What “mixed” means</a>.</p><ol class="update-list">${rows}</ol></section>\n  `;
   return html.replace('</main>', `${section}</main>`);
 }
 
