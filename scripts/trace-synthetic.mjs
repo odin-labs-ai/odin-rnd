@@ -17,7 +17,7 @@ function random(seed) {
   };
 }
 
-/** Yields JSON lines totalling at most `bytes`. One tool result, 20 lines before the end, is flagged as failed. */
+/** Yields at most `bytes` (64 KiB or more) of JSON lines. One tool result, 20 lines before the end, is flagged as failed. */
 export function* syntheticLines(bytes) {
   const next = random(20261222);
   const words = count => Array.from({ length: count }, () => WORDS[Math.floor(next() * WORDS.length)]).join(' ');
