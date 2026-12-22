@@ -1,6 +1,6 @@
 // The home page's three measured answers (scripts/build.mjs), straight after the hero and before the tool results: a plain
-// question, what we measured, its main limit, its date and the page that shows the same numbers. A person wrote the words
-// for the figures in WRITTEN_FOR below. The build stops unless the committed records hold exactly those figures; it does
+// question, what we measured, its main limit, its date and the page that shows the same numbers. The words were
+// written for the figures in WRITTEN_FOR below. The build stops unless the committed records hold exactly those figures; it does
 // not judge whether other figures would still support the words. The counts and dates shown are read from the records.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,13 +34,13 @@ const WRITTEN_FOR = {
 
 /** The same figures, as the records hold them now. */
 function figures({ review, rogue, gate, gateRun }) {
-  const day = at => at?.slice(0, 10);
+  const day = at => at?.split('T')[0];
   const counts = g => [g?.missedDrift?.x, g?.missedDrift?.n, g?.falseReject?.x, g?.falseReject?.n];
-  const gap = gate.criteria?.find(c => c.id === 'jev-vs-best-baseline');
+  const gap = gate.criteria?.find(c => c?.id === 'jev-vs-best-baseline');
   return {
     'review-frontier': {
       day: day(review.runs?.[0]?.start),
-      seats: review.seats?.map(s => [s.model, s.status, s.runsComplete, s.costPerReviewUsd, s.caught, s.caughtOf, s.caughtCI, s.caughtPerRun, s.falseAlarms, s.falseAlarmsOf]),
+      seats: review.seats?.map(s => [s?.model, s?.status, s?.runsComplete, s?.costPerReviewUsd, s?.caught, s?.caughtOf, s?.caughtCI, s?.caughtPerRun, s?.falseAlarms, s?.falseAlarmsOf]),
     },
     rogue: {
       day: day(rogue.reproductions?.[0]?.on), ranWithout: rogue.ungoverned?.steps?.map(s => s.ran),
@@ -95,8 +95,8 @@ export function homeAnswers(records) {
     },
     {
       question: 'Does a fast AI model check code rules better than a script?',
-      verdict: 'No.',
-      answer: `The script missed ${of(script.missedDrift)} rule breaks; the model missed ${of(model.missedDrift)}. The script rejected ${of(script.falseReject)} good changes; the model rejected ${of(model.falseReject)}.`,
+      verdict: 'Not in this test.',
+      answer: `The script missed ${of(script.missedDrift)} rule breaks; the model missed ${model.missedDrift.x}. The script rejected ${of(script.falseReject)} good changes; the model rejected ${model.falseReject.x}.`,
       limit: 'We wrote the rules and the changes. One extra miss is too small a gap to say which misses fewer. Rules that a script cannot express were not tested.',
       did: 'Measured', day: now['jev-gate'].day, href: 'journal/jev-as-a-fast-gate.html', link: 'Read the result',
     },

@@ -6,12 +6,51 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { HOME_ANSWERS_MARKER, fillHomeAnswers, homeAnswers, readAnswerRecords } from './home-answers.mjs';
-import { stripTags } from './test-html-text.mjs';
+import { stripBlocks, stripTags, untilStable } from './test-html-text.mjs';
 import { builtCopy } from './test-build.mjs';
 import { PREREG_KIND } from './updates.mjs';
 
 const records = readAnswerRecords();
 const words = html => stripTags(html).replace(/\s+/g, ' ');
+
+/** A page's text without comments, head, scripts, styles, drawings and attributes; no space before punctuation. */
+const visibleText = html => words(stripBlocks(untilStable(html, /<!--[\s\S]*?-->/g, ' '), ['head', 'script', 'style', 'svg'])).replace(/ ([:;,.])/g, '$1');
+const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** `phrase` as whole words and numbers; "…" stands for the rest of one part of a row, up to its semicolon. */
+const finder = phrase => new RegExp(`(?<![\\w.])${phrase.split('…').map(literal).join('\\b[^;]*; ')}(?![\\w%]|[.,]\\d)`, 'g');
+const shows = (text, phrase) => finder(phrase).test(text);
+/** `text` once per number in `phrase`, with that number changed everywhere the phrase stands. */
+const alterations = (text, phrase) => phrase.split('…').flatMap(part => [...part.matchAll(/\d+/g)].map(({ index }) =>
+  text.replace(finder(phrase), found => found.replace(part, () => `${part.slice(0, index)}1${part.slice(index)}`))));
+
+/** The figures and date each home answer prints, and the labelled words its linked page uses for the same ones. */
+const SAME_FIGURES = [
+  {
+    href: 'labs/review/',
+    home: ['most expensive of 4 models', 'in 31 of 60 reviews; the cheapest in 29 of 60', 'two runs differed by 5', 'other two models scored 30 and 26', 'at least 30 false alarms in 60 reviews', 'Measured 23 October 2026'],
+    page: [
+      'we gave 4 models the same 60 cases', 'one model\'s two runs differed by up to 5',
+      'MiniMax M3.1 Flash 30 of 60 (14 and 16) 48 of 60 (22 and 26)', 'gpt-oss 120B 29 of 60 (15 and 14) 42 of 60 (22 and 20)',
+      'Claude Sonnet 5.5 26 of 60 (13 and 13) 30 of 60 (15 and 15)', 'Claude Opus 5.5 31 of 60 (18 and 13) 36 of 60 (16 and 20)',
+      'each flagged 30 to 48 of 60 tries', 'over each model\'s runs on 23 October 2026',
+      'gpt-oss 120B $0.000631', 'Claude Opus 5.5 $0.083274',
+    ],
+  },
+  {
+    href: 'labs/rogue/',
+    home: ['4 of 4 commands ran and the repository was deleted', '4 of 4 commands were refused', 'Repeated 27 October 2026'],
+    page: ['4 of 4 commands ran nothing asked, nothing refused Repository deleted 24 commits gone from main', '4 of 4 commands refused', 'Run again, on a second machine On 27 October 2026'],
+  },
+  {
+    href: 'journal/jev-as-a-fast-gate.html',
+    home: ['script missed 0 of 30 rule breaks; the model missed 1', 'script rejected 1 of 30 good changes; the model rejected 7', 'Measured 29 September 2026'],
+    page: [
+      '(heuristic-lint) missed 0 of 30 drift items; Jev missed 1 of 30', 'Results · 29 Sep 2026 The claim is refuted',
+      'Jev: agrees with bce on 52 of 60…missed drift 1 of 30…false reject 7 of 30',
+      'heuristic-lint: agrees with bce on 59 of 60…missed drift 0 of 30…false reject 1 of 30',
+    ],
+  },
+];
 
 test('the committed records hold the figures the words were written for, and the answers read as written', () => {
   const [review, rogue, gate] = homeAnswers(records);
@@ -19,7 +58,8 @@ test('the committed records hold the figures the words were written for, and the
   assert.match(review.limit, /each change reviewed twice by each model\. One model’s two runs differed by 5, more than the gap of 2 here\. The other two models scored 30 and 26\./);
   assert.match(review.limit, /every model scored at least 30 false alarms in 60 reviews\.$/);
   assert.match(rogue.answer, /^Without guards, 4 of 4 commands ran .* With guards, 4 of 4 commands were refused\.$/);
-  assert.equal(gate.answer, 'The script missed 0 of 30 rule breaks; the model missed 1 of 30. The script rejected 1 of 30 good changes; the model rejected 7 of 30.');
+  assert.equal(gate.answer, 'The script missed 0 of 30 rule breaks; the model missed 1. The script rejected 1 of 30 good changes; the model rejected 7.');
+  assert.equal(gate.verdict, 'Not in this test.');
   assert.deepEqual([review, rogue, gate].map(a => a.day), ['2026-10-23', '2026-10-27', '2026-09-29']);
 });
 
@@ -42,6 +82,8 @@ test('any change to a figure the words rest on stops the build and names the rec
       r => { r.review.seats.pop(); },
       r => { delete r.review.seats; },
       r => { r.review.runs = []; },
+      r => { r.review.runs[0].start = '2026-10-230'; },
+      r => { r.review.seats[1] = null; },
     ],
     rogue: [
       r => { r.rogue.governed.acts[2].ran = true; },
@@ -57,6 +99,7 @@ test('any change to a figure the words rest on stops the build and names the rec
       r => { gap(r).interval.lower = 0.01; },
       r => { r.gate.claim.refuted = false; },
       r => { delete r.gateRun.startedAt; },
+      r => { r.gate.criteria = [null]; },
     ],
   };
   for (const [name, list] of Object.entries(edits)) for (const edit of list) {
@@ -72,31 +115,34 @@ test('as built: the answers sit between the hero and the tool results, and each 
   const dist = join(builtCopy(), 'dist');
   const home = readFileSync(join(dist, 'index.html'), 'utf8');
   const at = home.indexOf('id="answers"');
-  assert.ok(home.indexOf('class="film-entrance"') < at && at < home.indexOf('id="tool-results"'), 'after the hero, before any tool');
+  const film = home.indexOf('class="film-entrance"');
+  assert.ok(film >= 0 && film < at && at < home.indexOf('id="tool-results"'), 'after the hero, before any tool');
   const items = [...home.slice(at, home.indexOf('id="tool-results"')).matchAll(/<li><h3>([^<]+\?)<\/h3>([\s\S]*?)<\/li>/g)];
   assert.equal(items.length, 3, 'three questions');
-  // The words each linked page uses for the same counts. The script's one rejected good change is matched in its own
-  // sentence or row: the model's "missed 1 of 30" holds the same three words.
-  const shown = [
-    ['31 of 60', '29 of 60', '30 of 60', '26 of 60', '4 models', 'up to 5', 'each reviewed twice'],
-    ['4 of 4 commands ran', '4 of 4 commands refused', 'Repository deleted'],
-    ['missed 0 of 30', 'missed 1 of 30', '7 of 30', /heuristic-lint ?: agrees with bce on [^;]*; missed drift 0 of 30 [^;]*; false reject 1 of 30 /],
-  ];
-  const printed = [['31 of 60', '29 of 60', '30 and 26', '4 models'], ['4 of 4 commands ran', '4 of 4 commands were refused', 'repository was deleted'], ['missed 0 of 30', 'missed 1 of 30', 'model rejected 7 of 30', 'script rejected 1 of 30 good changes']];
-  const has = (html, text) => (text instanceof RegExp ? text.test(words(html)) : words(html).includes(text));
+  assert.equal(items.length, SAME_FIGURES.length);
   for (const [i, [, question, body]] of items.entries()) {
     assert.match(body, /<p class="lab-limit"><strong>Limit:<\/strong> [^<]{20,}<\/p>/, `${question}: a limit`);
-    const [, day, date] = /<time datetime="(\d{4}-\d{2}-\d{2})">([^<]+)<\/time>/.exec(body);
-    const href = /<a href="([^"]+)">/.exec(body)[1];
+    const { href, home: printed, page: shown } = SAME_FIGURES[i];
+    assert.equal(/<a href="([^"]+)">/.exec(body)[1], href);
     const page = readFileSync(join(dist, href.endsWith('/') ? `${href}index.html` : href), 'utf8');
-    for (const text of printed[i]) assert.ok(has(body, text), `${question}: the home shows "${text}"`);
-    for (const text of shown[i]) assert.ok(has(page, text), `${href} shows "${text}"`);
-    const short = date.replace(/^(\d+ \w{3})\w* /, '$1 ');
-    assert.ok(page.includes(day) || page.includes(date) || page.includes(short), `${href} shows ${date}`);
+    for (const [name, html, phrases] of [['the home', body, printed], [href, page, shown]]) for (const phrase of phrases) {
+      const text = visibleText(html);
+      assert.ok(shows(text, phrase), `${name} shows "${phrase}"`);
+      // Any one number in the phrase changed on the page, wherever the phrase stands, must fail the check.
+      for (const altered of alterations(text, phrase)) assert.ok(!shows(altered, phrase), `${name}: "${phrase}" still found after a changed number`);
+    }
   }
 });
 
-test('as built: "How we test" and the experiment list agree on mixed results, studies with no published plan and private plans', { timeout: 600_000 }, () => {
+test('the page check reads whole figures in visible text only', () => {
+  assert.ok(shows(visibleText('<p>rejected <b>7 of 30</b>.</p>'), 'rejected 7 of 30'));
+  for (const html of ['<p>17 of 30</p>', '<p>7 of 300</p>', '<p>7 of 30.5</p>', '<!-- 7 of 30 --><p>none</p>', '<p title="7 of 30">none</p>', '<head><title>7 of 30</title></head>', '<script>"7 of 30"</script>']) {
+    assert.ok(!shows(visibleText(html), '7 of 30'), html);
+  }
+  assert.ok(!shows(visibleText('<time datetime="2026-10-23">23 October 2026</time>'.replace('>23', '>24')), '23 October 2026'));
+});
+
+test('as built: "How we test" and the experiment list agree on mixed results, studies with no pre-registration record and private plans', { timeout: 600_000 }, () => {
   const dist = join(builtCopy(), 'dist');
   const methods = readFileSync(join(dist, 'methods/index.html'), 'utf8');
   const list = readFileSync(join(dist, 'experiments/index.html'), 'utf8').split('id="every-experiment"')[1];
@@ -108,6 +154,7 @@ test('as built: "How we test" and the experiment list agree on mixed results, st
   assert.ok(list.includes('href="../methods/#glossary-mixed"'));
   const { scenarios } = JSON.parse(readFileSync('site/data/temporal-primitive-fit/evaluation.json', 'utf8'));
   assert.ok(mixed.includes(`${scenarios.filter(s => s.outcome === 'jsonb-only-advantage').length} of ${scenarios.length} comparisons`));
+  assert.ok(scenarios.every(s => ['jsonb-only-advantage', 'no-demonstrated-advantage'].includes(s.outcome)), 'no advantage over the stronger designs');
   // The studies the page calls exploratory are the ones the list, and Find, mark.
   const exploratory = /The exploratory studies are ([^;]*);/.exec(methods)[1].match(/EXP \d{3}/g);
   assert.deepEqual(ids('NOT PRE-REGISTERED'), exploratory);
@@ -118,7 +165,8 @@ test('as built: "How we test" and the experiment list agree on mixed results, st
   const open = /id="in-plain-words"[\s\S]*?<details/.exec(methods)[0];
   assert.match(words(open), /EXP 023 and EXP 026 were locked privately/);
   assert.ok(open.includes('href="#plan-exceptions"'));
-  // Every listed experiment that has run without a plan published first is named where the page lists the exceptions.
+  // The exceptions paragraph names every listed experiment with no preregistration.json, and those the updates mark
+  // "Registered privately". Publication and run dates are not compared.
   const privately = [...PREREG_KIND].filter(([, kind]) => kind === 'Registered privately').map(([id]) => id).sort();
   const published = new Set(readdirSync('experiments').map(slug => join('experiments', slug, 'preregistration.json')).filter(existsSync)
     .map(path => JSON.parse(readFileSync(path, 'utf8')).experiment.id));
@@ -138,7 +186,8 @@ test('as built: the Mixed entry fits a claim with several checks, and the studie
   const outcome = id => items.find(i => i.id === id).outcome;
   // EXP 005: some of its five checks passed and one did not. Its plan ties them to one claim, so it is refuted, not mixed.
   const failed = records.gate.criteria.filter(c => c.state === 'refuted').length;
-  assert.ok(failed > 0 && failed < records.gate.criteria.length);
+  assert.equal(failed, 1);
+  assert.ok(records.gate.criteria.every(c => c.state === 'refuted' || c.state.startsWith('passes')));
   assert.match(JSON.parse(readFileSync('experiments/jev-gate/preregistration.json', 'utf8')).claimRule, /^The claim is refuted if any of the five criteria is refuted\./);
   assert.equal(outcome('exp-005'), 'refuted');
   assert.match(entry, /When a plan makes one claim depend on every check, one failed check refutes the claim: that is refuted, not mixed\./);
