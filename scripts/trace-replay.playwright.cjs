@@ -17,6 +17,12 @@ const ask = target => target.evaluate(address => new Promise(resolve => {
   fetch(address).then(r => resolve(r.status), () => setTimeout(resolve, 2000, 'failed without a policy event'));
 }), probe);
 const refused = `enforce connect-src ${probe}`;
+const scripts = ['worker', 'parser'].map(name => new URL(`../../assets/trace-${name}.mjs`, url).href);
+// The page's status can change before the browser reports that the worker has ended.
+const noWorkers = async page => {
+  for (let i = 0; i < 250 && page.workers().length; i++) await page.waitForTimeout(20);
+  assert.equal(page.workers().length, 0);
+};
 
 const position = (page, event, total) => page.waitForFunction(t => document.getElementById('trace-position').textContent === t, `Event ${event} of ${total} matching events`);
 
@@ -52,7 +58,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await page.waitForFunction(() => /cancelled/.test(document.getElementById('trace-status').textContent));
     assert.equal(await page.isVisible('#trace-workbench'), false);
     assert.equal(await active(), 'trace-file');
-    assert.equal(page.workers().length, 0);
+    await noWorkers(page);
 
     await page.setInputFiles('#trace-file', file);
     await position(page, 1, lines);
@@ -76,13 +82,13 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scrolling');
 
     // Opening and searching a file requests only the viewer's own scripts.
-    for (const r of requests.slice(before)) assert.ok(r.url.startsWith('blob:') || /\/assets\/trace-(worker|parser)\.mjs$/.test(r.url), r.url);
+    for (const r of requests.slice(before)) assert.ok(r.url.startsWith(`blob:${new URL(url).origin}/`) || scripts.includes(r.url), r.url);
 
     // The browser itself refuses a request from the page and from its worker.
     assert.equal(await ask(page), refused);
     assert.equal(await ask(page.workers()[0]), refused);
     await page.click('#trace-clear');
-    assert.equal(page.workers().length, 0);
+    await noWorkers(page);
 
     assert.deepEqual(errors, []);
     const origin = new URL(url).origin;

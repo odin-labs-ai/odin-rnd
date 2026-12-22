@@ -34,8 +34,8 @@ function startWorker() {
   catch (error) { URL.revokeObjectURL(address); throw error; }
 }
 
-/** Open a file in a worker, or in the page when no worker can start. */
-export function openTrace(file, receive, start = startWorker) {
+/** Open a file in a worker, or in the page when no worker starts within `patience` ms or takes the file. */
+export function openTrace(file, receive, start = startWorker, patience = 10_000) {
   let stop, send;
   const inPage = () => {
     const trace = serveTrace(receive);
@@ -45,9 +45,10 @@ export function openTrace(file, receive, start = startWorker) {
   };
   try {
     const { worker, address } = start();
-    let opened = false, stopped = false;
-    send = message => worker.postMessage(message);
-    stop = () => { stopped = true; worker.terminate(); URL.revokeObjectURL(address); };
+    let opened = false, stopped = false, timer = 0;
+    // The viewer finishes its own step before it hears that a message could not be sent.
+    send = message => { try { worker.postMessage(message); } catch { Promise.resolve().then(() => fail()); } };
+    stop = () => { stopped = true; clearTimeout(timer); worker.terminate(); URL.revokeObjectURL(address); };
     const fail = event => {
       event?.preventDefault?.();
       if (stopped) return;
@@ -57,11 +58,14 @@ export function openTrace(file, receive, start = startWorker) {
     };
     worker.onmessage = ({ data }) => {
       if (stopped) return;
+      if (data.type === 'not-received') { opened = false; fail(); return; }
       if (data.type !== 'ready') { receive(data); return; }
+      clearTimeout(timer);
       URL.revokeObjectURL(address);
-      try { send({ type: 'open', file }); opened = true; } catch { fail(); }
+      try { worker.postMessage({ type: 'open', file }); opened = true; } catch { fail(); }
     };
     worker.onerror = worker.onmessageerror = fail;
+    timer = setTimeout(fail, patience);
   } catch { inPage(); }
   return { send: message => send(message), stop: () => stop() };
 }

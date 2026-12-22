@@ -51,7 +51,11 @@ export function writeSynthetic(path, mebibytes) {
   const write = () => {
     // One call may write only part of its bytes.
     const bytes = Buffer.from(batch);
-    for (let done = 0; done < bytes.length;) done += writeSync(out, bytes, done);
+    for (let done = 0; done < bytes.length;) {
+      const written = writeSync(out, bytes, done);
+      if (!written) throw new Error('The synthetic file could not be written: no bytes were taken.');
+      done += written;
+    }
     batch = '';
   };
   try {

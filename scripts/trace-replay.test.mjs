@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseTrace, createTraceReader, eventMatcher, MAX_BYTES, MAX_LINES, MAX_LINE_CHARS, MAX_EVENTS, MAX_EVENT_CHARS, MAX_TOTAL_CHARS, EXAMPLE } from '../site/assets/trace-parser.mjs';
 import { mountTraceViewer, openTrace, listHeight, listPinned, listRatio } from '../site/assets/trace-replay.mjs';
-import { serveTrace, CHUNK_BYTES } from '../site/assets/trace-worker.mjs';
+import { serveTrace, startWorkerSide, CHUNK_BYTES } from '../site/assets/trace-worker.mjs';
 import { syntheticLines, writeSynthetic } from './trace-synthetic.mjs';
 const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n');
 const claude = (type, content, extra = {}) => ({ type, message: { content }, ...extra });
@@ -268,7 +268,7 @@ test('a stopped or oversized file is read no further', async () => {
   let reads, messages;
   const run=async(chunks,open)=>{
     reads=0; messages=[];
-    open({size:chunks*CHUNK_BYTES,slice(){reads++;return {arrayBuffer:async()=>new Uint8Array(3)};}});
+    open({size:chunks*CHUNK_BYTES,slice(){return {arrayBuffer:async()=>{reads++;return new Uint8Array(3);}};}});
     await settle();
     return [reads,messages.map(m=>m.type)];
   };
@@ -278,7 +278,7 @@ test('a stopped or oversized file is read no further', async () => {
   }),[1,['progress']]);
   assert.deepEqual(await run(3,file=>{
     const trace=openTrace({...file,slice(){trace.stop();return file.slice();}},m=>messages.push(m),noWorker);
-  }),[1,[]]);
+  }),[0,[]]);
   assert.deepEqual(await run(65,file=>serveTrace(m=>messages.push(m)).handle({type:'open',file})),[0,['failed']]);
   assert.match(messages[0].message,/64 MiB/);
 });
@@ -431,6 +431,26 @@ test('the page reads the file itself when no worker can start, and says so when 
   const inPage=loaded(()=>({worker:refusing,address:'blob:none'}));
   refusing.onmessage({data:{type:'ready'}});
   assert.equal((await inPage).events,7);
+  // The worker got the message but not the file.
+  const deaf={terminate(){},postMessage(){}};
+  const unreceived=loaded(()=>({worker:deaf,address:'blob:none'}));
+  deaf.onmessage({data:{type:'ready'}}); deaf.onmessage({data:{type:'not-received'}});
+  assert.equal((await unreceived).events,7);
+  // The worker never says that it is ready.
+  let ended=0;
+  const silent=new Promise((resolve,reject)=>openTrace(file,m=>m.type==='loaded'?resolve(m):m.type==='failed'&&reject(m),()=>({worker:{terminate(){ended++;}},address:'blob:none'}),5));
+  assert.equal((await silent).events,7);
+  assert.equal(ended,1);
+  // A later message that cannot be sent is a failure, told after the caller's own step.
+  for(const type of ['filter','rows','event']){
+    const seen=[],worker={terminate(){},postMessage(m){if(m.type===type)throw new Error('cannot copy');}};
+    const trace=openTrace(file,m=>seen.push(m.type),()=>({worker,address:'blob:none'}));
+    worker.onmessage({data:{type:'ready'}});
+    trace.send({type});
+    assert.deepEqual(seen,[]);
+    await settle();
+    assert.deepEqual(seen,['failed'],type);
+  }
   for(const event of ['onerror','onmessageerror']){
     const seen=[],sent=[];let stopped=0;
     const worker={terminate(){stopped++;},postMessage(m){sent.push(m);}};
@@ -449,17 +469,22 @@ test('the page reads the file itself when no worker can start, and says so when 
   assert.deepEqual(after,[]);
 });
 
-test('a worker that cannot read the message with the file reports a failure', async t => {
+test('a worker says when it is ready, answers, and says when the message with the file did not arrive', async () => {
   const posted=[],listeners={};
-  Object.assign(globalThis,{WorkerGlobalScope:Object,postMessage:m=>posted.push(m),addEventListener:(type,run)=>{listeners[type]=run;}});
-  t.after(()=>{for(const name of ['WorkerGlobalScope','postMessage','addEventListener'])delete globalThis[name];});
-  await import('../site/assets/trace-worker.mjs?worker');
+  startWorkerSide({postMessage:m=>posted.push(m.type),addEventListener:(type,run)=>{listeners[type]=run;}});
+  assert.deepEqual(posted,['ready']);
   listeners.messageerror();
-  assert.deepEqual(posted,[{type:'ready'},{type:'failed'}]);
+  assert.deepEqual(posted,['ready','not-received']);
+  await listeners.message({data:{type:'open',file:new Blob([EXAMPLE])}});
+  assert.deepEqual(posted.slice(2),['progress','loaded']);
 });
 
 test('the synthetic file is repeatable, complete after partial writes, and has one failure near its end', t => {
   const folder=fs.mkdtempSync(join(tmpdir(),'trace-write-')), file=join(folder,'a.jsonl'), real=fs.writeSync;
+  t.mock.method(fs,'writeSync',()=>0);
+  syncBuiltinESMExports();
+  assert.throws(()=>writeSynthetic(file,1),/no bytes were taken/);
+  t.mock.restoreAll();
   t.mock.method(fs,'writeSync',(out,data,from=0)=>real(out,Buffer.from(data).subarray(from,from+50000)));
   syncBuiltinESMExports();
   t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();fs.rmSync(folder,{recursive:true});});

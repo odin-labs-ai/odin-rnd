@@ -21,7 +21,9 @@ export function serveTrace(post) {
       catch { throw new Error('File is not valid UTF-8. Choose a UTF-8 JSONL file.'); }
     };
     for (let offset = 0; offset < file.size && !stopped; offset += CHUNK_BYTES) {
-      const bytes = await file.slice(offset, offset + CHUNK_BYTES).arrayBuffer();
+      const part = file.slice(offset, offset + CHUNK_BYTES);
+      if (stopped) return;
+      const bytes = await part.arrayBuffer();
       if (stopped) return;
       reader.push(decode(bytes, { stream: true }));
       post({ type: 'progress', read: Math.min(offset + CHUNK_BYTES, file.size) });
@@ -79,9 +81,13 @@ export function serveTrace(post) {
   };
 }
 
-if (typeof WorkerGlobalScope !== 'undefined' && globalThis instanceof WorkerGlobalScope) {
-  const trace = serveTrace(message => postMessage(message));
-  addEventListener('message', event => trace.handle(event.data));
-  addEventListener('messageerror', () => postMessage({ type: 'failed' }));
-  postMessage({ type: 'ready' });
+/** Answer the page's messages in a worker, whose global object is `scope`. */
+export function startWorkerSide(scope) {
+  const trace = serveTrace(message => scope.postMessage(message));
+  scope.addEventListener('message', event => trace.handle(event.data));
+  // Only the message with the file can fail to arrive; the page then reads the file itself.
+  scope.addEventListener('messageerror', () => scope.postMessage({ type: 'not-received' }));
+  scope.postMessage({ type: 'ready' });
 }
+
+if (typeof WorkerGlobalScope !== 'undefined' && globalThis instanceof WorkerGlobalScope) startWorkerSide(globalThis);
