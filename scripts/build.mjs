@@ -340,3 +340,10 @@ if (process.env.RND_PUBLIC_DOMAIN) {
   const problems = checkPublicationClaims();
   if (problems.length) throw new Error('Publication claims refused:\n' + problems.join('\n'));
 }
+// Page shapes: the committed and the built pages hold none of the HTML shapes the string matches above would misread
+// (scripts/page-shapes.mjs; tests in scripts/page-shapes.test.mjs). Last, so it sees every finished page.
+{
+  const { checkPageShapes } = await import('./page-shapes.mjs');
+  const problems = checkPageShapes(['site', 'dist']);
+  if (problems.length) throw new Error('Page shapes refused:\n' + problems.join('\n'));
+}

@@ -89,6 +89,22 @@ test('the folds: a dated amendment stays in view with its identifiers; "amended"
   assert.doesNotMatch(visible, /The amended call/);
 });
 
+test('the folds: a run that was lost, refused, inconclusive or incomplete stays in view with its identifiers', () => {
+  for (const said of ['Its verdict was lost', 'The record was refused', 'Verdict: inconclusive', 'The run is incomplete']) {
+    const page = notePage(`<p>${said} (run 12345678901).</p>`);
+    assert.equal(foldNoteChecks(page), page, said);
+  }
+});
+
+test('the folds: a list inside a list item is refused when the item cites an identifier, and left alone when it does not', () => {
+  const hash = '55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851';
+  for (const item of [`A finding.<ul><li>A plain one.</li><li>Pinned at ${hash}.</li></ul>`, `Pinned at ${hash}.<ol><li>A plain one.</li></ol>`, `It failed.<ul><li>Pinned at ${hash}.</li></ul>`]) {
+    assert.throws(() => foldNoteChecks(notePage(`<ul><li>${item}</li></ul>`), 'journal/x.html'), /journal\/x\.html has a list inside a list item that cites an identifier/, item);
+  }
+  const plain = notePage('<ul><li>A finding.<ul><li>A plain one.</li></ul></li></ul>');
+  assert.equal(foldNoteChecks(plain), plain);
+});
+
 test('the folds: in a mixed list, an item whose whole content is one citing paragraph is folded, and unfolding gives the bytes back', () => {
   const page = notePage('<ul><li><p>Pinned at 55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851.</p></li><li>One plain item.</li></ul>');
   const out = foldNoteChecks(page);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSERTS, blockText, fillClaim, frontierBlock, HOME_MARKER, num, pageLinks, placeHomeProof, renderEvidence, renderLabPages, planProblem, renderLabProof, renderOpening, renderProviderEconomics, siteReader, statesNumber } from './lab-pages.mjs';
+import { ASSERTS, blockText, fillClaim, frontierBlock, HOME_MARKER, num, pageLinks, placeHomeProof, renderEvidence, renderLabPages, planProblem, quotedIn, renderLabProof, renderOpening, renderProviderEconomics, siteReader, statesNumber } from './lab-pages.mjs';
 import { checkHomeProof } from './number-provenance.mjs';
 import { checkPage, recordProblem } from './number-provenance.mjs';
 import { createHash } from 'node:crypto';
@@ -397,6 +397,24 @@ test('an opening quote whose leading digit is glued to a preceding digit or deci
   assert.throws(() => render('The run had 1.2 tests passing.'), /the page no longer says "2 tests passing"/);
   assert.match(render('The run had 2 tests passing.'), /2 tests passing/);
   assert.match(render('Of 12 runs, 2 tests passing.'), /2 tests passing/, 'a later standalone occurrence still counts');
+});
+
+// A number quoted without the sign, currency mark or range it follows would state another number.
+test('a quote that starts with a digit is refused after a sign, a currency mark or a range hyphen', () => {
+  for (const mark of ['−', '-', '+', '±', '$', '€', '€ ', '1-', '1–']) assert.equal(quotedIn(`It moved ${mark}2 percent.`, '2 percent'), false, mark);
+  for (const text of ['It moved 2 percent.', 'It moved (2 percent).', 'Result – 2 percent.', '−2 percent, then 2 percent.']) assert.equal(quotedIn(text, '2 percent'), true, text);
+  assert.equal(quotedIn('It moved −2 percent.', '−2 percent'), true, 'a quote that carries its own sign');
+  assert.equal(quotedIn('A re-run passed.', 'run passed'), true, 'words are not numbers');
+});
+
+// The number check reads each segment on its own, so a join may not make a new word or number.
+test('an opening refuses segments that join inside a word or number', () => {
+  const pageText = 'It ran 2 of 6 tests.';
+  const why = segments => renderOpening(siteReader('site'), 'journal/x.html', { short: 'We asked. We answered.', found: ['It passed.'], why: segments, limit: 'Our own cases.' }, { pageText, up: '../' });
+  for (const segments of [['t', 'wo tests passed.'], [{ quote: '2' }, { quote: '6' }], ['It', { quote: 'ran' }], [{ quote: '2' }, { value: { source: 'data/review-frontier/results.json#/spend/reviews', format: 'int' } }]]) {
+    assert.throws(() => why(segments), /why\[1\]: joins the segment before it inside a word or number/, JSON.stringify(segments));
+  }
+  for (const segments of [['It ran ', { quote: '2' }, ' tests.'], ['It ran', ' ', 'well.'], [{ quote: '2' }, 'x as many.'], ['It ran (', { quote: '2' }, ').']]) assert.ok(why(segments), JSON.stringify(segments));
 });
 
 // A plan/result link must be a real anchor: an href inside an HTML comment is not a link (PR #371 review).
