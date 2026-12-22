@@ -432,9 +432,14 @@ test('the planted-bug job is one text everywhere, asks before installing, and it
   const lines = run => [...run.checks.map(({ id, status }) => status.padEnd(8) + id), 'verdict: ' + run.verdict].join('\n');
   assert.deepEqual([...panel.matchAll(/<h4>([^<]*)<\/h4>\s*<pre>([^<]*)<\/pre>/g)].map(([, app, output]) => [app, text(output)]),
     [['Correct app', lines(recorded.correctApp)], ['Same app, one planted bug', lines(recorded.plantedBug)]]);
-  assert.ok(panel.includes(`exits with code ${recorded.exitCode} `));
+  // What the bug is comes from the demo app's own list of defects; how the run ended, from the receipt.
+  assert.match(readFileSync('tools/agent-checks-mcp/fixtures/reference-server.mjs', 'utf8'), /^  rownumber: 'top-conversations rank is the position \(1, 2, 3, 4\): ties do not share a rank',$/m);
+  const receipt = readFileSync(recorded.receiptUrl.split('/blob/main/')[1], 'utf8');
+  assert.match(receipt, /^=== reference app with defect "rownumber": /m);
+  assert.match(receipt, /^demo: as expected \(/m);
+  assert.ok(panel.includes(`<p>The planted bug: chats with the same number of messages do not share a rank. The demo ended “as expected”, with exit code ${recorded.exitCode}.</p>`));
   assert.ok(panel.includes(`href="${recorded.receiptUrl}"`));
-  assert.ok(readFileSync(recorded.receiptUrl.split('/blob/main/')[1], 'utf8').includes(recorded.recordedAt), 'the linked file is the receipt');
+  assert.ok(receipt.includes(recorded.recordedAt), 'the linked file is the receipt');
 });
 
 test('both agent guides cite the dated measurements in the published data, in directory order', () => {
