@@ -98,6 +98,7 @@ test('the folds: a run that was lost, refused, inconclusive or incomplete stays 
 });
 
 test('the folds: "not refused" and "I47 refused by the client" alone do not keep a block in view', () => {
+  for (const said of ['was not <em>refused</em>', 'was not&nbsp;refused']) assert.ok(foldNoteChecks(notePage(`<p>The call ${said} (run 12345678901).</p>`)).includes(CHECKED_OPEN), said);
   const cells = notePage('<table><tr><td>Run 12345678901</td><td>Not</td><td>Refused</td></tr></table>');
   assert.equal(foldNoteChecks(cells), cells, 'two cells do not make the phrase');
   for (const said of ['19/19 controls worked, R28 ran, not refused, I47 refused by the client', 'The call was not refused']) {
@@ -124,6 +125,7 @@ test('the folds: an item that would fold together with a list it holds is refuse
     const folded = notePage(`<details><summary>Records</summary><ul><li>${item}</li></ul></details>`);
     assert.equal(foldNoteChecks(folded), folded, 'already inside a fold');
   }
+  for (const html of ['<blockquote>Run 12345678901.<dl><dt>Finding</dt><dd>Plain finding.</dd></dl></blockquote>', '<ul><li>Run 12345678901.<dl><dt>Finding</dt><dd>Plain finding.</dd></dl></li></ul>']) assert.throws(() => foldNoteChecks(notePage(html), 'journal/x.html'), /journal\/x\.html has a list inside a (?:block|list item) that cites an identifier/, html);
   const quoted = notePage('<blockquote>Run 12345678901.<ul><li>Parent<ul><li>Plain finding.</li></ul></li></ul></blockquote>');
   assert.throws(() => foldNoteChecks(quoted, 'journal/x.html'), /journal\/x\.html has a list inside a block that cites an identifier/);
   const plain = notePage('<ul><li>A finding.<ul><li>A plain one.</li></ul></li></ul>');

@@ -586,7 +586,7 @@ const decodeRefs = t => t.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, r) => (r[
  *  The output is text for analysis, never written as HTML. The strip repeats until nothing changes, so a tag rebuilt
  *  from fragments is stripped too; a '<' left after that (an unclosed tag) becomes a space, so no "<" from raw markup
  *  survives; an escaped &lt; is decoded after that and stays, as text. */
-const BLOCK_TAG_RE = new RegExp(`</?(?:${BLOCK_TAGS})\\b[^>]*>`, 'gi');
+export const BLOCK_TAG_RE = new RegExp(`</?(?:${BLOCK_TAGS})\\b[^>]*>`, 'gi');
 export function blockText(html) {
   let text = String(html), before;
   do {
@@ -657,7 +657,7 @@ function renderSegments(read, part, ctx, where) {
   let said = '';
   const joined = (html, text, at) => {
     const apart = !said || / $|(?:^| )[(\["“‘]$/.test(said) || /^(?: |[.,;:!?)\]”’"]+(?: |$))/.test(text);
-    if (!apart || (/^[(\["“‘]*[.,]?\p{N}/u.test(text) && !BEFORE_NUMBER.test(said))) throw new Error(`${at}: joins the segment before it inside a word or number; keep each word and number in one segment`);
+    if (!apart || (/^(?:[(\["“‘][\s(\["“‘]*)?[.,]?\p{N}/u.test(text) && !BEFORE_NUMBER.test(said))) throw new Error(`${at}: joins the segment before it inside a word or number; keep each word and number in one segment`);
     said += text;
     return html;
   };

@@ -13,10 +13,11 @@
 //   - A comment holds no "<" and no ">". One side of it is white space or the start or end of the file; the other side is
 //     that too, or a tag (a ">" before it, a "<" after it). So it never sits inside a word or number.
 //   - <script> and <style> run to their own exact closing tag, and before it hold no "<" that is followed by a letter,
-//     "/" or "!". Nothing else inside them is checked. <title> and <textarea> hold no "<" at all. The text of other
+//     "/" or "!". Only the rule on written-out attributes below also reads them. <title> and <textarea> hold no "<" at all. The text of other
 //     elements that a browser may read as plain text, such as <noscript>, is read as tags.
 //   - No <template>, <iframe>, <object>, <embed>, <noembed>, <noframes>, <xmp> or <plaintext>, and no attribute whose
 //     name ends in id, href, name or content but is longer (data-id, data-grid) and that has a value.
+//   - No id=", href=", name=" or content=" in text, a comment, a script or a style.
 //   - An href has no empty path part ("a//b") and no encoded dot (%2e). A numeric character reference in text or in a
 //     value ends in a semicolon.
 // In site/ a build marker such as <!--X--> counts as white space, wherever it stands: the build fills it in, and the
@@ -28,9 +29,13 @@ import { join } from 'node:path';
 const DOCTYPE = '<!doctype html>', MARKER = /<!--[A-Z0-9_]+-->/g;
 const ATTRIBUTE = '[ \\t\\r\\n]+(viewBox|pathLength|[a-z][a-z0-9-]*)(?:="([^"<>]*)")?';
 const TOKEN = new RegExp(`<([a-z][a-z0-9]*)((?:${ATTRIBUTE})*)[ \\t\\r\\n]*/?>|</[a-z][a-z0-9]*>|<!--([^<>]*)-->`, 'y');
+// The accepted start of a tag that is refused further on, with the white space after it: the place to report.
+const TAG_START = new RegExp(`^(?:<[a-z][a-z0-9]*(?:${ATTRIBUTE}(?=[ \\t\\r\\n/>]))*(?:[ \\t\\r\\n]+(?=[^ \\t\\r\\n]))?)?`);
 // What these hold is not on the page, or is another page, but a string match reads it.
 const INERT = new Set(['template', 'iframe', 'object', 'embed', 'noembed', 'noframes', 'xmp', 'plaintext']);
 const BARE_REF = /&#(?!(?:[0-9]+|[xX][0-9a-fA-F]+);)/;
+// An attribute written out in text, a comment, a script or a style: a string match reads it as a real one.
+const WRITTEN_OUT = /(?<![\w-])(?:id|href|name|content)\s*=\s*"/i;
 const isSpace = c => c === undefined || /[ \t\r\n]/.test(c);
 
 function valueProblem(name, value) {
@@ -50,20 +55,23 @@ function valueProblem(name, value) {
 export function pageShapeProblem(source, { template = false, base = false } = {}) {
   const html = template ? source.replace(MARKER, ' ') : source;
   const refuse = (at, what) => `${html.slice(0, at).split('\n').length}: ${what}: ${html.slice(at, at + 80).split('\n')[0]}`;
-  const bareRef = (from, to) => { const i = html.slice(from, to).search(BARE_REF); return i < 0 ? null : refuse(from + i, 'a numeric character reference with no semicolon'); };
+  const find = (from, to, re, what) => { const i = html.slice(from, to).search(re); return i < 0 ? null : refuse(from + i, what); };
+  const writtenOut = (from, to) => find(from, to, WRITTEN_OUT, 'an attribute written out where there is no tag');
+  const inText = (from, to) => find(from, to, BARE_REF, 'a numeric character reference with no semicolon') ?? writtenOut(from, to);
   let textFrom = 0; // where the text not read yet starts
   let tagEnd = -1; // where the last tag ended: a ">" anywhere else is text
   for (let at = html.startsWith(DOCTYPE) ? DOCTYPE.length : 0; (at = html.indexOf('<', at)) >= 0; at = TOKEN.lastIndex) {
-    const inText = bareRef(textFrom, at);
-    if (inText) return inText;
+    const bad = inText(textFrom, at);
+    if (bad) return bad;
     TOKEN.lastIndex = at;
     const m = TOKEN.exec(html);
-    if (!m) return refuse(at, 'not a tag or comment in the accepted form');
+    if (!m) return refuse(at + TAG_START.exec(html.slice(at))[0].length, 'not a tag or comment in the accepted form');
     const [, tag, attributes = '', , , comment] = m, end = TOKEN.lastIndex;
     if (tag === 'base' && !base) return refuse(at, 'a <base>, which moves every link on the page');
     if (INERT.has(tag)) return refuse(at, `a <${tag}>, whose content is not on the page`);
     const before = isSpace(html[at - 1]), after = isSpace(html[end]);
     if (comment !== undefined && !(before && (after || html[end] === '<')) && !(after && at === tagEnd)) return refuse(at, 'a comment that touches text, or has a tag on both sides');
+    if (comment !== undefined && writtenOut(at, end)) return writtenOut(at, end);
     const seen = new Set();
     for (const { 0: whole, 1: name, 2: value, index } of attributes.matchAll(new RegExp(ATTRIBUTE, 'g'))) {
       const what = seen.has(name.toLowerCase()) ? `a second ${name} on one tag` : valueProblem(name, value);
@@ -74,12 +82,13 @@ export function pageShapeProblem(source, { template = false, base = false } = {}
     if (tag === 'script' || tag === 'style') {
       const stop = html.slice(end).search(/<[a-z\/!]/i);
       if (stop < 0 || !html.startsWith(`</${tag}>`, end + stop)) return refuse(at, `a <${tag}> without its exact closing tag, or with something like a tag or a comment in it`);
+      if (writtenOut(end, end + stop)) return writtenOut(end, end + stop);
       TOKEN.lastIndex = end + stop;
     }
     textFrom = TOKEN.lastIndex;
     if ((tag === 'title' || tag === 'textarea') && !new RegExp(`^[^<]*</${tag}>`).test(html.slice(end))) return refuse(at, `a <${tag}> with a tag in it, or not closed`);
   }
-  return bareRef(textFrom, html.length);
+  return inText(textFrom, html.length);
 }
 
 const htmlFiles = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e =>

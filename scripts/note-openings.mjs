@@ -33,7 +33,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { blockText, CHECKED_OPEN, CHECKED_SUMMARY, elementEnd, glossaryIds, pageLinks, renderOpening, siteReader, unfoldChecks } from './lab-pages.mjs';
+import { BLOCK_TAG_RE, blockText, CHECKED_OPEN, CHECKED_SUMMARY, elementEnd, glossaryIds, pageLinks, renderOpening, siteReader, unfoldChecks } from './lab-pages.mjs';
 
 export const NOTE_OPENINGS_CONFIG = 'data/note-openings.json';
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -58,16 +58,17 @@ const RUN_LINK = /\/actions\/runs\/\d+/;
 const STATES = /\b(?:refuted|supported|establish(?:es|ed)?|corrections?|corrected|errat(?:um|a)|stands|status|complete|met the (?:[a-z]+ )*bar|held the spotlight|stopped|failed|fails|lost|inconclusive|incomplete|limits?|limitations?|amended(?= \d)|refused)\b/i;
 // These keep a block in view even when it matches PROVENANCE.
 const LOST = /\b(?:lost|inconclusive|incomplete|refused|failed)\b/i;
-// Taken out of the raw fragment, so words in two table cells or paragraphs never make one of these phrases.
-const REFUSED_IN_PASSING = /\b(?:not\s+refused|I47\s+refused\s+by\s+the\s+client)\b/gi;
+// Read with a mark at every block tag, so words in two table cells or paragraphs never make one of these phrases.
+const REFUSED_IN_PASSING = /\b(?:not refused|I47 refused by the client)\b/gi;
 const PROVENANCE = /^(?:This (?:page|section) is rendered from|Provenance\b)|independent(?:ly)? validat|(?:^|\s)matching (?:record )?hash/i;
 const cites = fragment => {
   const text = blockText(fragment);
   if (!IDENTIFIER.test(text) && !RUN_LINK.test(fragment)) return false;
-  const said = blockText(fragment.replace(REFUSED_IN_PASSING, ''));
+  const said = blockText(fragment.replace(BLOCK_TAG_RE, '\u0001$&')).replace(REFUSED_IN_PASSING, '').replace(/[\s\u0001]+/g, ' ').trim();
   return !LOST.test(said) && (PROVENANCE.test(said) || !STATES.test(said));
 };
 const BLOCKS = /<(p|pre|table|dl|blockquote|figure)\b[^>]*>|<div class="table-scroll"[^>]*>/g;
+const INNER_LIST = /<(?:[uo]l|dl)\b/i;
 const LISTS = /<(ul|ol)\b[^>]*>/g;
 const HEADING = /<h[1-6]\b/i;
 
@@ -89,7 +90,7 @@ export function foldNoteChecks(html, label = 'note') {
   const spans = re => [...html.slice(from, to).matchAll(re)].map(m => [from + m.index, elementEnd(html, from + m.index)]);
   for (const [s, e] of spans(BLOCKS)) if (!HEADING.test(html.slice(s, e)) && cites(html.slice(s, e))) {
     // A list in such a block would fold with it, whatever its items say.
-    if (/<[uo]l\b/i.test(html.slice(s, e)) && !within([s, e], details)) throw new Error(`Note opening: ${label} has a list inside a block that cites an identifier; move the list or the identifier out: "${blockText(html.slice(s, e)).trim().slice(0, 80)}"`);
+    if (INNER_LIST.test(html.slice(s + 1, e)) && !within([s, e], details)) throw new Error(`Note opening: ${label} has a list inside a block that cites an identifier; move the list or the identifier out: "${blockText(html.slice(s, e)).trim().slice(0, 80)}"`);
     wraps.push([s, e]);
   }
   // The mixed-list rule (fold the whole list only when every item cites, else fold the citing items' text inside them)
@@ -106,7 +107,7 @@ export function foldNoteChecks(html, label = 'note') {
       items.push([start, elementEnd(html, start), m[0].length]);
     }
     if (!items.length) continue;
-    for (const [a, b] of items) if (/<[uo]l\b/i.test(html.slice(a, b)) && cites(html.slice(a, b)) && !within([a, b], details)) throw new Error(`Note opening: ${label} has a list inside a list item that cites an identifier; write it as one flat list, or move the identifier out: "${blockText(html.slice(a, b)).slice(0, 80)}"`);
+    for (const [a, b] of items) if (INNER_LIST.test(html.slice(a, b)) && cites(html.slice(a, b)) && !within([a, b], details)) throw new Error(`Note opening: ${label} has a list inside a list item that cites an identifier; write it as one flat list, or move the identifier out: "${blockText(html.slice(a, b)).slice(0, 80)}"`);
     const citing = items.filter(([a, b]) => cites(html.slice(a, b)));
     if (citing.length === items.length) wraps.push([s, e]);
     else for (const [a, b, open] of citing) inner.push([a + open, b - '</li>'.length]);

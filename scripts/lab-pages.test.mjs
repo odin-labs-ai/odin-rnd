@@ -419,7 +419,7 @@ test('an opening refuses segments that join inside a word or number', () => {
     assert.throws(() => why(segments), /joins the segment before it inside a word or number/, JSON.stringify(segments));
   }
   // A bracket in front of the number does not hide the sign before it.
-  for (const quote of ['(2 percent)', '((2 percent))']) assert.throws(() => renderOpening(siteReader('site'), 'journal/x.html', { short: 'We asked. We answered.', found: ['It passed.'], why: ['− ', q(quote)], limit: 'Our own cases.' }, { pageText: `It moved ${quote}.`, up: '../' }), /joins the segment before it inside a word or number/);
+  for (const quote of ['(2 percent)', '((2 percent))', '( 2 percent )']) assert.throws(() => renderOpening(siteReader('site'), 'journal/x.html', { short: 'We asked. We answered.', found: ['It passed.'], why: ['− ', q(quote)], limit: 'Our own cases.' }, { pageText: `It moved ${quote}.`, up: '../' }), /joins the segment before it inside a word or number/);
   for (const segments of [['It ran ', q('2'), ' tests.'], ['It ran', ' ', 'well.'], ['It ran (', q('2'), ').'], ['It ran ', q('2'), ', then ', value, '.']]) assert.ok(why(segments), JSON.stringify(segments));
   assert.throws(() => why([q('2 ')]), /white space at an end/);
 });

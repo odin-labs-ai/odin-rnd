@@ -23,6 +23,7 @@ const REFUSED = {
   'a second pathlength on one tag': ['<path pathLength="1" pathlength="2">'],
   ...Object.fromEntries(['template', 'iframe', 'object', 'embed', 'noembed', 'noframes', 'xmp', 'plaintext'].map(tag => [`a <${tag}>, whose content is not on the page`, [`<${tag}><a href="plan.html">Plan</a></${tag}>`]])),
   ...Object.fromEntries(['data-id', 'data-href', 'data-name', 'data-content', 'data-grid'].map(name => [`${name}, which a string match reads as the attribute it ends with`, [`<p ${name}="in-short">`]])),
+  'an attribute written out where there is no tag': ['<!-- id="opening-why" -->', '<!-- see href="https://doi.org/10.1/x" -->', '<p>id="in-short"</p>', `<script>const s = 'name="x"';</script>`, '<style>a[href="x"] { color: red }</style>'],
   'an href with an encoded dot': ['<a href="./%2e%2e/../plan.html">', '<a href="a/%2E%2E/plan.html">'],
   'an href with an empty path part': ['<a href="other//../plan.html">', '<a href="https://example.org/a//b">'],
   'a numeric character reference with no semicolon': ['&#102used', '&#x20AC 2 percent', '&#;', '<p title="&#102used">', '<title>&#102used</title>', '&#102used\n<p id=x>'],
@@ -48,6 +49,7 @@ test('every shape outside the accepted form is refused, with its line', () => {
 });
 
 test('a refused attribute is reported on its own line', () => {
+  assert.match(pageShapeProblem(`<p>\n<a\n  class="x"\n  href='/plan.html'>`), /^4: not a tag or comment in the accepted form: href='/);
   assert.match(pageShapeProblem('<p>\n<a\n  class="x"\n  href="/plan.html">'), /^4: an href that is not a full or page-relative link: href="\/plan\.html">/);
 });
 
@@ -74,7 +76,7 @@ test('the call the build makes throws on a refused page and on a folder with no 
     writeFileSync(join(dir, 'a/notes.txt'), '<i id=x>');
     assert.throws(() => requirePageShapes([dir]), { message: `Page shapes refused:\n${dir}: no page to check` });
     writeFileSync(page, '<p>\n<i id=x>');
-    assert.throws(() => requirePageShapes(['site', dir]), { message: `Page shapes refused:\n${page}:2: not a tag or comment in the accepted form: <i id=x>` });
+    assert.throws(() => requirePageShapes(['site', dir]), { message: `Page shapes refused:\n${page}:2: not a tag or comment in the accepted form: id=x>` });
     writeFileSync(page, '<p>\n<i id="x">');
     requirePageShapes(['site', dir]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
