@@ -6,12 +6,12 @@
   "claims": [
     {
       "id": "proof-review-cost",
-      "headline": "The cheapest reviewer caught {cheapCaught} of {cheapOf} planted defects",
+      "headline": "The cheapest reviewer caught {cheapCaught} of {cheapOf} known defects",
       "record": "data/review-frontier/results.json",
       "note": "journal/review-frontier-results.html",
       "text": "At {cheapCost} per review. At {dearCost}, the most expensive caught {dearCaught}/{dearOf}. Uncertainty ranges overlapped.",
       "provenance": "False alarms on clean changes: cheapest {cheapFA}/{cheapClean}, most expensive {dearFA}/{dearClean}.",
-      "limit": "Repeat runs on private changes with planted defects. A catch meant flagging the right file.",
+      "limit": "Repeat runs on private changes we chose, with known defects. A catch meant flagging the right file.",
       "values": {
         "cheapFA": { "source": "data/review-frontier/results.json#/seats/1/falseAlarms", "format": "int" },
         "cheapClean": { "source": "data/review-frontier/results.json#/seats/1/falseAlarmsOf", "format": "int" },
