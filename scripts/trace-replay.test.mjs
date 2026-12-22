@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseTrace, matchingEvents, MAX_BYTES, MAX_LINES, MAX_EVENT_CHARS, MAX_TOTAL_CHARS, EXAMPLE } from '../site/assets/trace-parser.mjs';
-import { mountTraceViewer } from '../site/assets/trace-replay.mjs';
+import { parseTrace, createTraceReader, matchingEvents, MAX_BYTES, MAX_LINES, MAX_LINE_CHARS, MAX_EVENTS, MAX_EVENT_CHARS, MAX_TOTAL_CHARS, EXAMPLE } from '../site/assets/trace-parser.mjs';
+import { mountTraceViewer, openTrace } from '../site/assets/trace-replay.mjs';
+import { serveTrace, CHUNK_BYTES } from '../site/assets/trace-worker.mjs';
+import { syntheticLines } from './trace-synthetic.mjs';
 const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n');
 const claude = (type, content, extra = {}) => ({ type, message: { content }, ...extra });
 const codex = payload => ({ type: 'response_item', payload });
@@ -94,16 +96,16 @@ test('search combines kind with case-insensitive content, tool and id matching',
 });
 
 test('file byte bounds include multibyte text and line bounds include a trailing newline', () => {
-  assert.throws(() => parseTrace('x'.repeat(MAX_BYTES + 1)), /2 MiB/);
-  assert.throws(() => parseTrace('é'.repeat(MAX_BYTES / 2 + 1)), /2 MiB/);
+  assert.throws(() => parseTrace('x'.repeat(MAX_BYTES + 1)), /64 MiB/);
+  assert.throws(() => parseTrace('é'.repeat(MAX_BYTES / 2 + 1)), /64 MiB/);
   assert.equal(parseTrace('{}\n'.repeat(MAX_LINES)).records, MAX_LINES);
-  assert.throws(() => parseTrace('{}\n'.repeat(MAX_LINES + 1)), /10,000-line/);
+  assert.throws(() => parseTrace('{}\n'.repeat(MAX_LINES + 1)), /250,000-line/);
   assert.throws(() => parseTrace(null), /UTF-8/);
 });
 
 test('event expansion is bounded independently of source lines', () => {
-  const row = claude('assistant', Array.from({ length: 20001 }, (_, i) => ({ type: 'tool_use', name: 'A', id: String(i) })));
-  assert.throws(() => parseTrace(JSON.stringify(row)), /20,000-event/);
+  const row = claude('assistant', Array.from({ length: 100000 }, (_, i) => ({ type: 'tool_use', name: 'A', id: String(i) })));
+  assert.throws(() => parseTrace(jsonl([row, row, row])), /250,000-event/);
 });
 
 test('empty traces and non-text content cannot fabricate events or success', () => {
@@ -117,12 +119,18 @@ test('input markup stays data; the shipped viewer has no content-to-HTML or outb
   const markup = '<b>example markup</b>';
   assert.equal(parseTrace(jsonl([claude('user', markup)])).events[0].text, markup);
   const viewer = readFileSync('site/assets/trace-replay.mjs', 'utf8');
-  assert.doesNotMatch(viewer, /innerHTML|outerHTML|insertAdjacentHTML|\beval\s*\(|\bfetch\s*\(|sendBeacon|localStorage|sessionStorage|indexedDB|WebSocket/);
+  for (const file of ['trace-replay', 'trace-worker', 'trace-parser']) {
+    assert.doesNotMatch(readFileSync(`site/assets/${file}.mjs`, 'utf8'), /innerHTML|outerHTML|insertAdjacentHTML|\beval\s*\(|\bimport\s*\(|\bfetch\s*\(|XMLHttpRequest|EventSource|WebTransport|importScripts|sendBeacon|localStorage|sessionStorage|indexedDB|WebSocket/, file);
+  }
+  // Only a worker started from a blob address inherits the page's connection policy.
+  assert.equal(viewer.match(/new Worker\(/g).length, 1);
+  assert.match(viewer, /createObjectURL\(new Blob\(\[code\][^]*new Worker\(address, \{ type: 'module' \}\)/);
   assert.match(viewer, /node\.textContent = text/);
   assert.match(viewer, /version !== loadVersion/);
   const page = readFileSync('site/projects/agent-trace-replay/index.html', 'utf8');
   assert.match(page, /connect-src 'none'/);
-  assert.match(page, /script-src 'self'/);
+  assert.match(page, /script-src 'self';/);
+  assert.match(page, /worker-src 'self' blob:;/);
   assert.match(page, /id="trace-clear" type="button"/);
 });
 
@@ -135,57 +143,211 @@ test('Claude interleaved blocks preserve their recorded order and block referenc
   assert.deepEqual(parsed.events.map(e => [e.kind,e.block]), [['tool call',1],['assistant',2],['tool call',3],['assistant',4]]);
 });
 
-test('clear, failed loads and cancelled reads remove old content from the DOM', async () => {
-  class Element {
-    constructor(){this.children=[];this.value='';this.listeners={};this.attributes={};this._text='';}
-    set textContent(value){this._text=value;this.children=[];}
-    get textContent(){return this._text+this.children.map(c=>c.textContent).join('');}
-    append(...nodes){this.children.push(...nodes);}
-    replaceChildren(...nodes){this._text='';this.children=[...nodes];}
-    setAttribute(key,value){this.attributes[key]=value;}
-    addEventListener(key,handler){this.listeners[key]=handler;}
-    focus(){}
-    emit(key,event={}){return this.listeners[key](event);}
-  }
+// A small stand-in for the page: enough DOM for the viewer, no layout.
+class Element {
+  constructor(){this.children=[];this.value='';this.listeners={};this.attributes={};this._text='';this.style={};this.scrollTop=0;this.clientHeight=600;this.hidden=false;this.disabled=false;}
+  set textContent(value){this._text=value;this.children=[];}
+  get textContent(){return this._text+this.children.map(c=>c.textContent).join('');}
+  append(...nodes){for(const node of nodes)this.insertBefore(node,null);}
+  insertBefore(node,before){node.remove();node.parent=this;this.children.splice(before?this.children.indexOf(before):this.children.length,0,node);}
+  remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);this.parent=null;}
+  replaceChildren(...nodes){this._text='';for(const child of this.children)child.parent=null;this.children=[];this.append(...nodes);}
+  setAttribute(key,value){this.attributes[key]=value;}
+  removeAttribute(key){delete this.attributes[key];}
+  addEventListener(key,handler){this.listeners[key]=handler;}
+  focus(){Element.active=this;}
+  emit(key,event={}){return this.listeners[key]({preventDefault(){},...event});}
+}
+function mountFake(open){
+  Element.active=null;
   const nodes=new Map();
   const document={createElement:()=>new Element(),getElementById:id=>{
     if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);
-  }};
-  const get=id=>document.getElementById(id);
-    mountTraceViewer(document);
-    get('trace-example').emit('click');
-    assert.match(get('trace-detail').textContent,/synthetic-example/);
-    get('trace-clear').emit('click');
-    assert.equal(get('trace-detail').textContent,'');
-    assert.equal(get('trace-events').textContent,'');
-    assert.equal(get('trace-position').textContent,'');
+  },get activeElement(){return Element.active;}};
+  mountTraceViewer(document,open);
+  return id=>document.getElementById(id);
+}
+const until=async(check,what)=>{
+  for(let i=0;i<2000;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,5));}
+  assert.fail('Timed out: '+what);
+};
+const choose=(get,file)=>get('trace-file').emit('change',{target:{files:[file]}});
+const options=get=>get('trace-events').children[0].children;
+const selectedOption=get=>options(get).filter(o=>o.attributes['aria-selected']==='true');
+
+test('clear, failed loads and cancelled reads remove old content from the DOM', async () => {
+  const get=mountFake();
+  const shown=text=>until(()=>get('trace-detail').textContent.includes(text),text);
+  const status=pattern=>until(()=>pattern.test(get('trace-status').textContent),pattern);
+  const empty=()=>{
     assert.equal(get('trace-workbench').hidden,true);
-    get('trace-example').emit('click');
-    await get('trace-file').emit('change',{target:{files:[{size:MAX_BYTES+1,name:'large',arrayBuffer:()=>{throw new Error('must not read');}}]}});
-    assert.equal(get('trace-detail').textContent,'');
-    assert.match(get('trace-status').textContent,/2 MiB/);
-    const bytes=new TextEncoder().encode(jsonl([claude('user','valid')]));
-    bytes[bytes.indexOf('v'.charCodeAt(0))]=0xff;
-    const invalidFile=new File([bytes],'invalid.jsonl');
-    assert.match(await invalidFile.text(),/\ufffd/);
-    await get('trace-file').emit('change',{target:{files:[invalidFile]}});
-    assert.match(get('trace-status').textContent,/not valid UTF-8/);
-    assert.equal(get('trace-workbench').hidden,true);
-    assert.equal(get('trace-detail').textContent,'');
-    const valid=new TextEncoder().encode(EXAMPLE);
-    await get('trace-file').emit('change',{target:{files:[{size:valid.length,name:'valid.jsonl',arrayBuffer:async()=>valid.buffer}]}});
-    assert.match(get('trace-detail').textContent,/synthetic-example/);
-    let finish;
-    const pending=get('trace-file').emit('change',{target:{files:[{size:valid.length,name:'cancelled',
-      arrayBuffer:()=>new Promise(resolve=>{finish=()=>resolve(valid.buffer);}),
-      text:()=>new Promise(resolve=>{finish=()=>resolve(EXAMPLE);})}]}});
-    get('trace-clear').emit('click');
-    finish();await pending;
-    assert.equal(get('trace-workbench').hidden,true);
-    assert.equal(get('trace-detail').textContent,'');
-    assert.match(get('trace-status').textContent,/Cleared/);
+    for(const id of ['trace-detail','trace-events','trace-position','trace-summary','trace-window'])assert.equal(get(id).textContent,'',id);
+  };
+  get('trace-example').emit('click');
+  await shown('synthetic-example');
+  assert.equal(options(get).length,7);
+  get('trace-clear').emit('click');
+  empty();
+  get('trace-example').emit('click');
+  await shown('synthetic-example');
+  choose(get,{size:MAX_BYTES+1,name:'large',slice:()=>{throw new Error('must not read');}});
+  empty();
+  assert.match(get('trace-status').textContent,/64 MiB/);
+  const bytes=new TextEncoder().encode(jsonl([claude('user','valid')]));
+  bytes[bytes.indexOf('v'.charCodeAt(0))]=0xff;
+  choose(get,new File([bytes],'invalid.jsonl'));
+  await status(/not valid UTF-8/);
+  empty();
+  // A file cut off inside a character is not valid UTF-8 either.
+  choose(get,new File([new TextEncoder().encode(EXAMPLE),new Uint8Array([0xe2,0x82])],'cut.jsonl'));
+  await status(/not valid UTF-8/);
+  empty();
+  choose(get,new File([EXAMPLE],'valid.jsonl'));
+  await shown('synthetic-example');
+  let finish;
+  const slow={size:3*CHUNK_BYTES,name:'slow',slice:()=>({arrayBuffer:()=>new Promise(resolve=>{finish=()=>resolve(new TextEncoder().encode(EXAMPLE).buffer);})})};
+  for(const [button,message] of [['trace-clear',/Cleared/],['trace-cancel',/Reading cancelled/]]){
+    finish=null;
+    choose(get,slow);
+    await until(()=>finish,'the read to start');
+    assert.equal(get('trace-progress').hidden,false);
+    get(button).focus();
+    get(button).emit('click');
+    finish();
+    await new Promise(resolve=>setTimeout(resolve,30));
+    empty();
+    assert.equal(get('trace-progress').hidden,true);
+    assert.match(get('trace-status').textContent,message);
+  }
+  assert.equal(Element.active,get('trace-file'),'cancelling moves focus off the hidden Cancel button');
 });
 
+test('a trace read in pieces is the same trace, wherever the pieces are cut', async () => {
+  const source='\uFEFF'+[EXAMPLE.replaceAll('\n','\r\n'),'not JSON','',JSON.stringify(claude('user','é € 😀'))].join('\r\n');
+  const whole=parseTrace(source);
+  assert.equal(whole.events.at(-1).text,'é € 😀');
+  assert.equal(whole.malformed,1);
+  for(const size of [1,7,1000]){
+    const reader=createTraceReader();
+    for(let i=1;i<source.length;i+=size)reader.push(source.slice(i,i+size));
+    assert.deepEqual(reader.finish(),whole);
+  }
+  // Move a multi-byte character across the boundary between two file reads.
+  for(const shift of [1,2,3]){
+    const text='x'.repeat(shift)+'😀'.repeat(20000), rows=Array.from({length:20},()=>claude('user',text));
+    const messages=[],trace=serveTrace(message=>messages.push(message));
+    await trace.handle({type:'open',file:new Blob([jsonl(rows)])});
+    assert.ok(messages.filter(m=>m.type==='progress').length>1);
+    assert.equal(messages.at(-1).events,20);
+    await trace.handle({type:'filter',view:1,query:text,kind:'',select:0});
+    assert.equal(messages.at(-1).total,20);
+  }
+});
+
+test('one long line is refused, and a carriage return at the end of a file is not a record', () => {
+  assert.throws(()=>parseTrace('x'.repeat(MAX_LINE_CHARS+1)),/8 Mi-character/);
+  const reader=createTraceReader();
+  assert.throws(()=>{for(let i=0;i<=MAX_LINE_CHARS/CHUNK_BYTES;i++)reader.push('x'.repeat(CHUNK_BYTES));},/8 Mi-character/);
+  assert.equal(parseTrace('{}\r\n\r').records,1);
+});
+
+test('a long trace draws only a window, and every way of moving reaches the whole file', async () => {
+  const get=mountFake(), count=3000;
+  const rows=Array.from({length:count},(_,i)=>claude('assistant','message '+i));
+  rows[count-3]=claude('user',[{type:'tool_result',content:'planted',is_error:true}]);
+  choose(get,new File([jsonl(rows)],'long.jsonl'));
+  const list=get('trace-events'), at=text=>until(()=>get('trace-detail').textContent.includes(text)&&options(get).length>10,text);
+  const key=async(name,text)=>{list.emit('keydown',{key:name});await at(text);};
+  const checkWindow=index=>{
+    assert.ok(options(get).length<40,`${options(get).length} rows drawn`);
+    const [option,...others]=selectedOption(get);
+    assert.equal(others.length,0);
+    assert.equal(option.attributes['aria-posinset'],String(index+1));
+    assert.equal(option.attributes['aria-setsize'],String(count));
+    assert.equal(list.attributes['aria-activedescendant'],option.id);
+    const order=options(get).map(o=>Number(o.attributes['aria-posinset']));
+    assert.deepEqual(order,[...order].sort((a,b)=>a-b));
+  };
+  await at('message 0'); checkWindow(0);
+  assert.equal(get('trace-previous').disabled,true);
+  await key('ArrowDown','message 1'); checkWindow(1);
+  await key('PageDown','message 10');
+  await key('End','message '+(count-1)); checkWindow(count-1);
+  assert.equal(get('trace-next').disabled,true);
+  await key('Home','message 0');
+  // Scrolling away keeps the selected row available to a screen reader.
+  list.scrollTop=60*1500; list.emit('scroll');
+  await until(()=>options(get).some(o=>o.id==='trace-row-1500'),'row 1500');
+  checkWindow(0);
+  get('trace-next').focus();
+  list.emit('keydown',{key:'End'}); await at('message '+(count-1));
+  assert.equal(Element.active,get('trace-position'),'a button that becomes disabled hands its focus on');
+  get('trace-search').value='MESSAGE 2990'; get('trace-search').emit('input');
+  await until(()=>get('trace-position').textContent==='Event 1 of 1 matching events','the search');
+  get('trace-kind').value='tool call'; get('trace-kind').emit('change');
+  await until(()=>get('trace-position').textContent==='No matching events','no match');
+  assert.match(get('trace-detail').textContent,/No event selected/);
+  get('trace-failure').emit('click');
+  await until(()=>get('trace-detail').textContent.includes('planted'),'the failure');
+  await until(()=>options(get).length>10,'rows'); checkWindow(count-3);
+  assert.equal(get('trace-search').value+get('trace-kind').value,'');
+  assert.match(get('trace-status').textContent,new RegExp('source line '+(count-2)));
+});
+
+test('a newer search replaces one that is still running', async () => {
+  const messages=[],trace=serveTrace(message=>messages.push(message));
+  await trace.handle({type:'open',file:new Blob([...syntheticLines(20*1024*1024)])});
+  const old=trace.handle({type:'filter',view:1,query:'no such text',kind:'',select:0});
+  await Promise.all([old,trace.handle({type:'filter',view:2,query:'synthetic-canary',kind:'',select:0})]);
+  assert.deepEqual(messages.filter(m=>m.type==='filtered').map(m=>[m.view,m.total]),[[2,1]]);
+  const before=messages.length;
+  await trace.handle({type:'rows',view:1,start:0,end:5});
+  assert.equal(messages.length,before,'a question about an older search gets no answer');
+});
+
+test('the page reads the file itself when no worker can start, and says so when a running one stops', async () => {
+  const file=new Blob([EXAMPLE]);
+  const loaded=start=>new Promise(resolve=>openTrace(file,m=>m.type==='loaded'&&resolve(m),start));
+  assert.equal((await loaded(()=>{throw new Error('no workers');})).events,7);
+  const broken={terminate(){},postMessage(){assert.fail('nothing may be sent before the worker is ready');}};
+  const pending=loaded(()=>({worker:broken,address:'blob:none'}));
+  broken.onerror({});
+  assert.equal((await pending).events,7);
+  const seen=[],sent=[];let stopped=0;
+  const worker={terminate(){stopped++;},postMessage(m){sent.push(m);}};
+  openTrace(file,m=>seen.push(m),()=>({worker,address:'blob:none'}));
+  worker.onmessage({data:{type:'ready'}});
+  assert.deepEqual(sent,[{type:'open',file}]);
+  worker.onerror({});
+  assert.equal(stopped,1);
+  assert.match(seen[0].message,/not have enough free memory/);
+});
+
+test('the synthetic file is repeatable, within its size, and has one failure near its end', () => {
+  const make=()=>[...syntheticLines(1024*1024)].join('');
+  const source=make();
+  assert.equal(source,make());
+  assert.ok(Buffer.byteLength(source)<=1024*1024);
+  const parsed=parseTrace(source), failed=parsed.events.filter(e=>e.failed);
+  assert.equal(failed.length,1);
+  assert.equal(failed[0].tool,'Read');
+  assert.equal(parsed.events.length-failed[0].id,21);
+});
+
+test('the page and the document state the limits the parser enforces, and the measurements cover them', () => {
+  const number=value=>value.toLocaleString('en-US'), MI=1024*1024;
+  const page=readFileSync('site/projects/agent-trace-replay/index.html','utf8'), doc=readFileSync('docs/agent-trace-replay.md','utf8');
+  for(const text of [page,doc])for(const limit of [`${MAX_BYTES/MI} MiB`,`${number(MAX_LINES)} lines`,`${number(MAX_EVENTS)} normalized events`,
+    `${MAX_LINE_CHARS/MI} Mi characters per line`,`${MAX_EVENT_CHARS/1024} Ki characters per event`,`${MAX_TOTAL_CHARS/MI} Mi characters in total`])assert.ok(text.includes(limit),limit);
+  assert.ok(page.includes(`up to ${MAX_BYTES/MI} MiB)`));
+  assert.ok(MAX_BYTES>=20*MI);
+  const record=JSON.parse(readFileSync('docs/agent-trace-replay-measurements.json','utf8'));
+  // Every limit is close to a file that really opened.
+  assert.ok(Math.max(...record.results.map(r=>r.bytes))>0.9*MAX_BYTES);
+  assert.ok(Math.max(...record.results.map(r=>r.events))>0.9*MAX_EVENTS);
+  // The page and the document say an open trace needs several times its file size.
+  assert.ok(record.results.every(r=>r.addedPeakMemoryMiB.min*MI>3*r.bytes));
+});
 
 test('compact structured content and explicit depth bounds prevent indentation expansion', () => {
   let input = Array(30000).fill(0);
@@ -206,12 +368,12 @@ test('normalized text and metadata bounds reject entire over-budget traces', () 
   assert.throws(()=>parseTrace(jsonl([claude('user','x'.repeat(MAX_EVENT_CHARS+1))])),/128 Ki-character/);
   const row=claude('assistant',[{type:'tool_use',name:'n'.repeat(70000),id:'i'.repeat(70000),input:{}}]);
   assert.throws(()=>parseTrace(jsonl([row])),/128 Ki-character/);
-  const repeated=claude('assistant',Array.from({length:18},()=>({type:'text',text:'a'})),{timestamp:'t'.repeat(120000)});
-  assert.throws(()=>parseTrace(jsonl([repeated])),/2 Mi-character/);
+  const repeated=claude('assistant',Array.from({length:560},()=>({type:'text',text:'a'})),{timestamp:'t'.repeat(120000)});
+  assert.throws(()=>parseTrace(jsonl([repeated])),/64 Mi-character/);
   const linked=[claude('assistant',[{type:'tool_use',name:'n'.repeat(120000),id:'long'}]),
-    ...Array.from({length:18},()=>claude('user',[{type:'tool_result',tool_use_id:'long',content:'value'}]))];
-  assert.throws(()=>parseTrace(jsonl(linked)),/2 Mi-character/);
-  assert.equal(MAX_TOTAL_CHARS,2*1024*1024);
+    ...Array.from({length:560},()=>claude('user',[{type:'tool_result',tool_use_id:'long',content:'value'}]))];
+  assert.throws(()=>parseTrace(jsonl(linked)),/64 Mi-character/);
+  assert.equal(MAX_TOTAL_CHARS,64*1024*1024);
 });
 
 test('Codex invented flags never classify an outcome; documented Claude flag does',()=>{
