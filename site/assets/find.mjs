@@ -386,6 +386,7 @@ function init(doc, win) {
       if (item.date) meta.append(element(doc, 'time', { datetime: String(item.date) }, String(item.date).slice(0, 10)));
       if (item.stage && stageLabel(item.stage) !== kind) meta.append(element(doc, 'span', {}, stageLabel(item.stage)));
       if (item.preregistered === false) meta.append(element(doc, 'span', {}, 'Not pre-registered'));
+      if (item.registeredPrivately) meta.append(element(doc, 'span', {}, 'Registered privately'));
       if (OUTCOME_LABELS[item.outcome]) meta.append(element(doc, 'span', { class: 'find-outcome' }, OUTCOME_LABELS[item.outcome]));
       return meta;
     }

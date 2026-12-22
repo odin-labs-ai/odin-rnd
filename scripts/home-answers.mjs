@@ -53,6 +53,9 @@ export function homeAnswerProblems({ review, rogue, gate, gateRun }) {
   const script = gate?.primary?.gates?.['heuristic-lint'], model = gate?.primary?.gates?.jev;
   if (![script, model].every(g => ['missedDrift', 'falseReject'].every(k => count(g?.[k]?.x) && count(g?.[k]?.n)))) problems.push('jev-gate: the script or the model has no counts');
   else need(gate.claim?.refuted === true && script.missedDrift.x < model.missedDrift.x && script.falseReject.x < model.falseReject.x, 'jev-gate: the model is no longer behind the script');
+  // The limit calls the gap in misses "within the noise": the record's own interval for that difference must include 0.
+  const gap = gate?.criteria?.find(c => c.id === 'jev-vs-best-baseline')?.interval;
+  need(gap?.lower <= 0 && gap?.upper >= 0, 'jev-gate: the interval of the gap in misses no longer includes 0');
   need(DAY.test(gateRun?.startedAt ?? ''), 'jev-gate: no run date');
   return problems;
 }
@@ -65,6 +68,7 @@ export function homeAnswers(records) {
   const { cheap, dear, flagged, seats } = reviewers(review);
   const steps = rogue.ungoverned.steps.length;
   const script = gate.primary.gates['heuristic-lint'], model = gate.primary.gates.jev;
+  const gap = model.missedDrift.x - script.missedDrift.x;
   const of = r => `${r.x} of ${r.n}`;
   return [
     {
@@ -85,7 +89,7 @@ export function homeAnswers(records) {
       question: 'Does a fast AI model check code rules better than a script?',
       verdict: 'No.',
       answer: `The script missed ${of(script.missedDrift)} rule breaks; the model missed ${of(model.missedDrift)}. The script rejected ${of(script.falseReject)} good changes; the model rejected ${of(model.falseReject)}.`,
-      limit: 'We wrote the rules and the changes. Rules that a script cannot express were not tested.',
+      limit: `We wrote the rules and the changes. The gap in misses is ${gap === 1 ? 'one change' : `${gap} changes`}, within the noise. Rules that a script cannot express were not tested.`,
       did: 'Measured', date: gateRun.startedAt, href: 'journal/jev-as-a-fast-gate.html', link: 'Read the result',
     },
   ];

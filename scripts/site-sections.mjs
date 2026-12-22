@@ -186,13 +186,14 @@ export function renderProjectsIndex(items, home = '') {
 }
 
 /** The kind label of an experiment row: "EXP 007 · Results · Supported" (the outcome only where the index has one), with
- *  "Not pre-registered" where the ledger says so ("EXP 014 · Results · Not pre-registered · Mixed"). */
+ *  "Not pre-registered" where the ledger says so ("EXP 014 · Results · Not pre-registered · Mixed"), and "Registered privately" where its plan was published only
+ *  after its data was collected. */
 export function experimentKind(item) {
   const stage = STAGE_WORDS[item.stage];
   if (!stage) throw new Error(`Section pages: ${item.id} has stage "${item.stage}", which has no label`);
   const outcome = item.outcome ? OUTCOME_WORDS[item.outcome] : null;
   if (item.outcome && !outcome) throw new Error(`Section pages: ${item.id} has outcome "${item.outcome}", which has no label`);
-  return [experimentLabel(item.id), stage, item.preregistered === false ? 'Not pre-registered' : null, outcome].filter(Boolean).join(' · ');
+  return [experimentLabel(item.id), stage, item.preregistered === false ? 'Not pre-registered' : null, item.registeredPrivately ? 'Registered privately' : null, outcome].filter(Boolean).join(' · ');
 }
 
 /**
