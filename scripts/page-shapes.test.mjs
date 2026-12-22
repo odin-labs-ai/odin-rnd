@@ -14,11 +14,14 @@ test('each shape the build\'s string matches would misread is refused, with its 
     [`<p id='in-short'>`, 'id is not written as id="…"'],
     ['<p id=in-short>', 'id is not written as id="…"'],
     ['<p id = "in-short">', 'id is not written as id="…"'],
+    ['<p ID="in-short">', 'id is not written as id="…"'],
+    ['<a HREF="plan.html">', 'href is not written as href="…"'],
+    [`<p = id='in-short'>`, 'a <p> tag with a part that is not an attribute'],
     [`<a class="x" href='plan.html'>`, 'href is not written as href="…"'],
     ['<meta name=description content="x">', 'name is not written as name="…"'],
     [`<meta name="description" content='x'>`, 'content is not written as content="…"'],
     ['<a href="/plan.html">', 'a link from the site root (/plan.html); write it relative to the page'],
-    ['<A class="x" HREF="//example.org/">', 'a link from the site root (//example.org/); write it relative to the page'],
+    ['<A class="x" href="//example.org/">', 'a link from the site root (//example.org/); write it relative to the page'],
     ['<!-- <div id="glossary-ghost"> -->', 'a tag inside a comment'],
     ['<!-- </p> -->', 'a tag inside a comment'],
     ['<!-- </head> -->', '</head> inside a comment'],
@@ -28,6 +31,9 @@ test('each shape the build\'s string matches would misread is refused, with its 
     ['<meta data-x="a > b" name="description" content="x">', `a raw ">" inside a meta tag's data-x; write &gt;`],
     ['<meta content="a > b" name="description">', `a raw ">" inside a meta tag's content; write &gt;`],
     [`<a title='see href="plan.html"'>`, 'href= inside the title attribute'],
+    ['<a title="see href=" class="plan.html">', 'href= inside the title attribute'],
+    [`<div data-copy='<p id="in-short">'>`, 'id= inside the data-copy attribute'],
+    ['<meta name="description" content="<!--X-->">', `a raw ">" inside a meta tag's content; write &gt;`],
     ['<p>a</p><!-- never closed', 'a comment that never closes'],
     ['<p title="never closed>', 'a <p> tag or quote that never closes'],
     ['<script>let a;', 'a <script> that never closes'],
@@ -37,11 +43,15 @@ test('each shape the build\'s string matches would misread is refused, with its 
 test('the shapes the pages use stay allowed: build markers, plain comments, script and style content, > outside a meta tag', () => {
   for (const html of [
     '<!doctype html><main id="main"><!--LAB_TILES--></main>', '<p>one <!-- a note: 2 > 1 --> two</p>', 'word<!--X--> word',
-    '<meta name="description" content="<!--FAILOVER_META_DESCRIPTION-->">', '<meta name="description" content="a &gt; b">',
+    '<meta name="description" content="a &gt; b">',
     `<script id="s">const a = "<a href='/x'>"; // <!-- <p id=x> -->\n</script>`, `<style>a[href='/x'] { color: red }</style>`,
     '<a href="plan.html" title="a > b">2 < 3</a>', '<a href="https://example.org/">x</a>', '<a href="#top">x</a>', '<link rel="icon" href="/icon.svg">',
     `<img alt='x' width=1 data-id=x>`, '<input name="q" hidden/>',
+    '<iframe src="https://example.org/embed?href=x&amp;id=3"></iframe>', '<form action="https://example.org/?id=">',
+    '<button data-copy="&lt;a href=&quot;https://example.org/&quot;&gt;">Copy</button>',
   ]) assert.deepEqual(problems(html), [], html);
+  // A template's markers are filled in by the build, so one inside a meta tag is fine in site/ and refused in dist/ (above).
+  assert.deepEqual(pageShapeProblems('<meta name="description" content="<!--FAILOVER_META_DESCRIPTION-->">', 'x.html', { template: true }), []);
   // After a script the page is read again.
   assert.equal(problems('<script>x</script><p id=x>').length, 1);
 });

@@ -90,19 +90,43 @@ test('the folds: a dated amendment stays in view with its identifiers; "amended"
 });
 
 test('the folds: a run that was lost, refused, inconclusive or incomplete stays in view with its identifiers', () => {
-  for (const said of ['Its verdict was lost', 'The record was refused', 'Verdict: inconclusive', 'The run is incomplete']) {
+  for (const said of ['Its verdict was lost', 'The record was refused', 'Both records were refused', 'Verdict: refused', 'Refused', 'It ran once. Refused at write time', 'Verdict: inconclusive', 'The run is incomplete']) {
     const page = notePage(`<p>${said} (run 12345678901).</p>`);
     assert.equal(foldNoteChecks(page), page, said);
   }
 });
 
-test('the folds: a list inside a list item is refused when the item cites an identifier, and left alone when it does not', () => {
+// Wordings from the two notes that use the word. "Not refused" is a probe that ran; it must not force a record line into view.
+test('the folds: "refused" in passing does not keep a block in view', () => {
+  for (const said of ['information R28 ran, not refused; 8 controls all worked', '19/19 controls worked, R28 ran, not refused, I47 refused by the client', 'The call was not refused', 'one per completed call, the refused one included', 'the scrubbed input, is_error, refused, the output sha256', 'The fence already refused outside path arguments']) {
+    const block = `<p>${said} (run 12345678901).</p>`, out = foldNoteChecks(notePage(block));
+    assert.ok(out.includes(`${CHECKED_OPEN}${block}`), said);
+  }
+});
+
+// The first probe line (15/16 controls) also says a control failed, so it stays in view by that word.
+test('the lost run on the nina note stays in view, and its probe lines stay folded', () => {
+  const html = foldNoteChecks(readFileSync('site/journal/nina-reviews-the-change.html', 'utf8'));
+  const folds = [...html.matchAll(/<details\b/g)].map(m => [m.index, elementEnd(html, m.index)]);
+  const inFold = at => folds.some(([a, b]) => a < at && at < b);
+  const lost = html.indexOf('its record was refused at write time and its verdict lost');
+  assert.ok(lost > 0 && !inFold(lost), 'the lost run is in view');
+  const probes = [...html.matchAll(/19\/19 controls worked, R28 ran, not refused/g)].map(m => m.index);
+  assert.ok(probes.length > 0 && probes.every(inFold), 'the probe lines are folded');
+});
+
+test('the folds: an item that would fold together with a list it holds is refused; one that stays in view is not', () => {
   const hash = '55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851';
-  for (const item of [`A finding.<ul><li>A plain one.</li><li>Pinned at ${hash}.</li></ul>`, `Pinned at ${hash}.<ol><li>A plain one.</li></ol>`, `It failed.<ul><li>Pinned at ${hash}.</li></ul>`]) {
+  for (const item of [`A finding.<ul><li>A plain one.</li><li>Pinned at ${hash}.</li></ul>`, `Pinned at ${hash}.<ol><li>A plain one.</li></ol>`]) {
     assert.throws(() => foldNoteChecks(notePage(`<ul><li>${item}</li></ul>`), 'journal/x.html'), /journal\/x\.html has a list inside a list item that cites an identifier/, item);
+    const folded = notePage(`<details><summary>Records</summary><ul><li>${item}</li></ul></details>`);
+    assert.equal(foldNoteChecks(folded), folded, 'already inside a fold');
   }
   const plain = notePage('<ul><li>A finding.<ul><li>A plain one.</li></ul></li></ul>');
   assert.equal(foldNoteChecks(plain), plain);
+  // The outer item states a failure and stays in view; only the nested list, which is all identifiers, folds.
+  const nested = `<ul><li>Pinned at ${hash}.</li></ul>`;
+  assert.ok(foldNoteChecks(notePage(`<ul><li>It failed.${nested}</li></ul>`)).includes(`<ul><li>It failed.${CHECKED_OPEN}${nested}`));
 });
 
 test('the folds: in a mixed list, an item whose whole content is one citing paragraph is folded, and unfolding gives the bytes back', () => {

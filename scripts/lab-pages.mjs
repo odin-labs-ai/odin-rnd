@@ -582,8 +582,8 @@ const decodeRefs = t => t.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, r) => (r[
 
 /** The text a reader sees in an HTML fragment: block tags break words, inline tags do not; scripts, styles and drawings out.
  *  Input contract: the markup this repository's generators write. A comment becomes a space here, so '1<!--x-->2' would
- *  read '1 2' where a browser shows '12'; the build refuses a page with a comment inside a word or number
- *  (scripts/page-shapes.mjs).
+ *  read '1 2' where a browser shows '12'; the build refuses a page with a letter or digit right before and
+ *  right after a comment (scripts/page-shapes.mjs), but not a comment next to a tag ('1<b><!--x-->2</b>').
  *  The output is text for analysis, never written as HTML. The strip repeats until nothing changes, so a tag rebuilt
  *  from fragments is stripped too; a '<' left after that (an unclosed tag) becomes a space, so no "<" from raw markup
  *  survives; an escaped &lt; is decoded after that and stays, as text. */

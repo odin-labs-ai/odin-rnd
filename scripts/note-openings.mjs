@@ -16,7 +16,7 @@
  * The same pass folds the record's identifiers out of the reading line, verbatim: every paragraph, table, block of code
  * or list in the note's body that cites a hash, a commit, a run id or the "matching hash is not independent validation"
  * text goes into a closed native <details> titled "How we checked" (a list keeps its items in view when only some cite
- * one: those items' text is folded inside them; an identifier in an item that holds another list stops the build). A block
+ * one: those items' text is folded inside them; an item that would fold together with a list it holds stops the build). A block
  * that uses one of the state words listed in STATES (a verdict such as refuted or supported, a status, a failure, a
  * limit, a correction, a dated amendment) stays in view,
  * identifiers and all, unless it matches the provenance pattern (PROVENANCE); a block that states its result in words
@@ -52,13 +52,14 @@ const RUN_LINK = /\/actions\/runs\/\d+/;
 // a correction, a dated amendment such as "Amended 01 Oct 2026") stays in view even when it cites an identifier, unless
 // its text matches PROVENANCE ("This page is rendered from …" at its start, or the hash disclaimer anywhere: then even a
 // dated amendment folds). Only these words count: a result stated in other words folds. "amended" counts only when a space and a digit follow it (in every committed note that is a date, "Amended 01 Oct 2026"),
-// so a pin line that says "the amended git call" folds.
-const STATES = /\b(?:refuted|supported|establish(?:es|ed)?|corrections?|corrected|errat(?:um|a)|stands|status|complete|met the (?:[a-z]+ )*bar|held the spotlight|stopped|failed|fails|lost|refused|inconclusive|incomplete|limits?|limitations?|amended(?= \d))\b/i;
+// so a pin line that says "the amended git call" folds. "refused" counts only where it states an outcome: after was, were,
+// is, are or been, after record, run, verdict, result or outcome, or at the start of the block or of a clause (after . : ;).
+// So "its record was refused" stays in view, and a probe line ("R28 ran, not refused, I47 refused by the client") folds.
+const STATES = /\b(?:refuted|supported|establish(?:es|ed)?|corrections?|corrected|errat(?:um|a)|stands|status|complete|met the (?:[a-z]+ )*bar|held the spotlight|stopped|failed|fails|lost|inconclusive|incomplete|limits?|limitations?|amended(?= \d)|(?<=(?:^|[.:;] |\b(?:was|were|is|are|been|records?|runs?|verdicts?|results?|outcomes?) ))refused)\b/i;
 const PROVENANCE = /^(?:This (?:page|section) is rendered from|Provenance\b)|independent(?:ly)? validat|matching (?:record )?hash/i;
-const identifies = fragment => IDENTIFIER.test(blockText(fragment)) || RUN_LINK.test(fragment);
 const cites = fragment => {
-  if (!identifies(fragment)) return false;
   const text = blockText(fragment);
+  if (!IDENTIFIER.test(text) && !RUN_LINK.test(fragment)) return false;
   return PROVENANCE.test(text) || !STATES.test(text);
 };
 const BLOCKS = /<(p|pre|table|dl|blockquote|figure)\b[^>]*>|<div class="table-scroll"[^>]*>/g;
@@ -84,7 +85,8 @@ export function foldNoteChecks(html, label = 'note') {
   for (const [s, e] of spans(BLOCKS)) if (!HEADING.test(html.slice(s, e)) && cites(html.slice(s, e))) wraps.push([s, e]);
   // The mixed-list rule (fold the whole list only when every item cites, else fold the citing items' text inside them)
   // reads a list's own top-level items. An item that holds another list would fold whole, plain nested items included,
-  // so such an item may not cite an identifier.
+  // so an item that would fold may not hold a list. One that stays in view (a state word, or no identifier) may: its
+  // nested list is read on its own. So may one already inside a <details>, which is never folded again.
   for (const [s, e] of spans(LISTS)) {
     const list = html.slice(s, e);
     if (HEADING.test(list)) continue;
@@ -95,7 +97,7 @@ export function foldNoteChecks(html, label = 'note') {
       items.push([start, elementEnd(html, start), m[0].length]);
     }
     if (!items.length) continue;
-    for (const [a, b] of items) if (/<[uo]l\b/.test(html.slice(a, b)) && identifies(html.slice(a, b))) throw new Error(`Note opening: ${label} has a list inside a list item that cites an identifier; write it as one flat list, or move the identifier out: "${blockText(html.slice(a, b)).slice(0, 80)}"`);
+    for (const [a, b] of items) if (/<[uo]l\b/.test(html.slice(a, b)) && cites(html.slice(a, b)) && !within([a, b], details)) throw new Error(`Note opening: ${label} has a list inside a list item that cites an identifier; write it as one flat list, or move the identifier out: "${blockText(html.slice(a, b)).slice(0, 80)}"`);
     const citing = items.filter(([a, b]) => cites(html.slice(a, b)));
     if (citing.length === items.length) wraps.push([s, e]);
     else for (const [a, b, open] of citing) inner.push([a + open, b - '</li>'.length]);
