@@ -16,7 +16,7 @@
 // In site/ a build marker such as <!--X--> counts as white space, wherever it stands: the build fills it in, and the
 // built page is checked. This reads the text of the file; it does not build a page the way a browser does. In CI the
 // leak screen writes to its own page after this gate has run.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const DOCTYPE = '<!doctype html>', MARKER = /<!--[A-Z0-9_]+-->/g;
@@ -36,29 +36,31 @@ function valueProblem(name, value = '') {
 export function pageShapeProblem(source, { template = false } = {}) {
   const html = template ? source.replace(MARKER, ' ') : source;
   const refuse = (at, what) => `${html.slice(0, at).split('\n').length}: ${what}: ${html.slice(at, at + 80).split('\n')[0]}`;
+  let tagEnd = -1; // where the last tag ended: a ">" anywhere else is text
   for (let at = html.startsWith(DOCTYPE) ? DOCTYPE.length : 0; (at = html.indexOf('<', at)) >= 0; at = TOKEN.lastIndex) {
     TOKEN.lastIndex = at;
     const m = TOKEN.exec(html);
     if (!m) return refuse(at, 'not a tag or comment in the accepted form');
     const [, tag, attributes = '', , , comment] = m, end = TOKEN.lastIndex;
     const before = isSpace(html[at - 1]), after = isSpace(html[end]);
-    if (comment !== undefined && !(before && (after || html[end] === '<')) && !(after && html[at - 1] === '>')) return refuse(at, 'a comment that touches text, or has a tag on both sides');
+    if (comment !== undefined && !(before && (after || html[end] === '<')) && !(after && at === tagEnd)) return refuse(at, 'a comment that touches text, or has a tag on both sides');
     for (const [, name, value] of attributes.matchAll(new RegExp(ATTRIBUTE, 'g'))) {
       const what = valueProblem(name, value);
       if (what) return refuse(at, what);
     }
+    if (comment === undefined) tagEnd = end;
     if (tag === 'script' || tag === 'style') {
-      const stop = html.slice(end).search(new RegExp(`<!--|</(?:head|${tag})`, 'i'));
+      const stop = html.slice(end).search(new RegExp(`<!--|</(?:head|${tag})(?![a-z0-9-])`, 'i'));
       if (stop < 0 || !html.startsWith(`</${tag}>`, end + stop)) return refuse(at, `a <${tag}> without its exact closing tag, or with a comment or </head in it`);
       TOKEN.lastIndex = end + stop;
     }
-    if ((tag === 'title' || tag === 'textarea') && !html.startsWith(`</${tag}>`, html.indexOf('<', end))) return refuse(at, `a <${tag}> with a tag in it, or not closed`);
+    if ((tag === 'title' || tag === 'textarea') && !new RegExp(`^[^<]*</${tag}>`).test(html.slice(end))) return refuse(at, `a <${tag}> with a tag in it, or not closed`);
   }
   return null;
 }
 
 const htmlFiles = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e =>
-  e.isDirectory() ? htmlFiles(join(dir, e.name)) : /\.html$/i.test(e.name) ? [join(dir, e.name)] : []);
+  statSync(join(dir, e.name)).isDirectory() ? htmlFiles(join(dir, e.name)) : /\.html$/i.test(e.name) ? [join(dir, e.name)] : []);
 
 /** Throws, naming each file and line, unless every page under each folder is in the accepted form; 'site' holds the
  *  templates. A folder with no page is a problem, never a pass. The build's last step. */
