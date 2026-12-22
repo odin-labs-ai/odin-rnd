@@ -89,7 +89,7 @@
     "name": "Show a check catching a planted bug",
     "url": "https://research.odin-labs.ai/projects/agent-checks-mcp/#first-step",
     "requires": "Node 22 and git",
-    "prompt": "Show me an Odin R&D check catching a planted bug, on this computer.\n\n1. Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. Then wait for my yes.\n2. Check that git is installed and that \"node --version\" says v22. If not, stop and tell me.\n3. In a new folder, outside my own projects, run these one at a time. If one fails, stop and show me its output:\n\ngit clone --depth 1 https://github.com/odin-labs-ai/odin-rnd\ncd odin-rnd/tools/agent-checks-mcp\nnpx --yes pnpm@10.11.1 install --frozen-lockfile\nnode demo.mjs\n\nThe demo runs the same checks on a correct example app, then on the same app with one planted bug.\n\n4. Quote the two verdict lines. Then tell me in plain words what was green, what was red and why, and the exit code of the last command. Expect green, then red, then exit code 0. If you see anything else, show me the exact output and do not fix it.",
+    "prompt": "Show me an Odin R&D check catching a planted bug, on this computer.\n\n1. Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. Then wait for my yes.\n2. Check that git and npx are installed and that \"node --version\" starts with v22. If not, stop and tell me.\n3. In a new folder, outside my own projects, run these one at a time. If one fails, stop and show me its output:\n\ngit clone --depth 1 https://github.com/odin-labs-ai/odin-rnd\ncd odin-rnd/tools/agent-checks-mcp\nnpx --yes pnpm@10.11.1 install --frozen-lockfile\nnode demo.mjs\n\nThe demo runs the same checks on a correct example app, then on the same app with one planted bug.\n\n4. Quote the two verdict lines. Then tell me in plain words what was green, what was red and why, and the exit code of the last command. Expect green, then red, then exit code 0. If you see anything else, show me the exact output and do not fix it.",
     "recorded": {
       "command": "node demo.mjs --task t07",
       "node": "22.22.2",
@@ -139,5 +139,5 @@
   "methods": "https://research.odin-labs.ai/methods/",
   "source": "https://github.com/odin-labs-ai/odin-rnd",
   "licence": "https://github.com/odin-labs-ai/odin-rnd/blob/main/LICENSE",
-  "generatedAt": "2026-12-22T14:10:49.902Z"
+  "generatedAt": "2026-12-22T14:34:58.578Z"
 }

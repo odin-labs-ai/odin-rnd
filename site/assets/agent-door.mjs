@@ -8,7 +8,7 @@ if (!trigger || typeof panel?.showModal !== 'function' || !CSS.supports('selecto
   document.documentElement.classList.remove('agent-door-js');
 } else {
   const statuses = panel.querySelectorAll('[role="status"]');
-  let acts = 0; // opening the panel and pressing Copy each start one; only the newest may report
+  let acts = 0; // opening the panel and pressing Copy each start one; only the newest may report, in an open choice
   const clear = () => { for (const status of statuses) status.textContent = ''; };
   panel.removeAttribute('open');
   for (const controls of panel.querySelectorAll('.agent-controls')) controls.hidden = false;
@@ -38,13 +38,13 @@ if (!trigger || typeof panel?.showModal !== 'function' || !CSS.supports('selecto
     const prompt = choice.querySelector('textarea');
     const status = choice.querySelector('[role="status"]');
     choice.querySelector('.agent-copy').addEventListener('click', async () => {
-      const mine = ++acts;
+      const mine = ++acts, current = () => mine === acts && choice.open;
       clear();
       try {
         await navigator.clipboard.writeText(prompt.value);
-        if (mine === acts) status.textContent = 'Copied';
+        if (current()) status.textContent = 'Copied';
       } catch {
-        if (mine !== acts) return;
+        if (!current()) return;
         // The prompt can be taller than a phone: keep the page still, then show the message that says what to do.
         prompt.focus({ preventScroll: true });
         prompt.select();

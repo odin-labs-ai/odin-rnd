@@ -14,7 +14,7 @@ function page({ modalSelector = true, showModal = true, navigator = {}, demoCopy
   // The panel is 700 px tall on screen; copyBottom is where each Copy button ends when the panel is at its top.
   const choice = (name, value, copyBottom) => {
     const parts = { summary: node(name + ' summary'), copy: Object.assign(node(name + ' copy'), { getBoundingClientRect: () => ({ bottom: copyBottom }) }), prompt: Object.assign(node(name + ' prompt'), { value, select() { this.selected = true; } }), status: { textContent: '', scrollIntoView(options) { this.shown = { text: this.textContent, options }; } } };
-    return { ...parts, querySelector: selector => ({ textarea: parts.prompt, '.agent-copy': parts.copy, '[role="status"]': parts.status })[selector] };
+    return { ...parts, open: true, querySelector: selector => ({ textarea: parts.prompt, '.agent-copy': parts.copy, '[role="status"]': parts.status })[selector] };
   };
   const choices = [choice('tool', 'Read llms.txt', 300), choice('demo', 'Run the demo', demoCopyBottom)];
   let open = choices[0];
@@ -127,6 +127,18 @@ test('of two copies pending at once only the newest reports, whichever ends firs
     for (const at of order) { writes[at][at ? 'resolve' : older](); await settled(); }
     assert.deepEqual(choices.map(({ status }) => status.textContent), ['', 'Copied'], `${older}, ${order}`);
     assert.equal(choices[0].prompt.selected, undefined, 'the older copy selects nothing');
+  }
+});
+
+test('a copy that ends after its choice was closed reports nothing and selects nothing', async () => {
+  for (const end of ['resolve', 'reject']) {
+    const write = {};
+    const { choices: [choice] } = page({ navigator: { clipboard: { writeText: () => new Promise((resolve, reject) => Object.assign(write, { resolve, reject })) } } });
+    choice.copy.dispatchEvent(new Event('click'));
+    choice.open = false;
+    write[end]();
+    await settled();
+    assert.deepEqual([choice.status.textContent, choice.prompt.selected], ['', undefined], end);
   }
 });
 
