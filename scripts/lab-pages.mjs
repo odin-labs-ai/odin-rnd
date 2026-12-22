@@ -756,10 +756,10 @@ const GITHUB_BLOB = 'https://github.com/odin-labs-ai/odin-rnd/blob/main/';
 
 /** Whether the page `html` at dist-relative `rel` links `target`: locally, or (a record) as its experiment file on GitHub. */
 export function pageLinks(html, rel, target) {
-  // Only an <a> anchor outside an HTML comment counts: a commented-out link is no link. This reads a double-quoted href
+  // Only an <a> anchor outside a comment, <script>, <style>, <title> and <textarea> counts. This reads a double-quoted href
   // and would take title='see href="plan.html"' for a link; the build refuses any other quoting, and href= inside
   // another attribute (scripts/page-shapes.mjs).
-  const hrefs = [...String(html).replace(/<!--[\s\S]*?-->/g, ' ').matchAll(/<a\b[^>]*?\shref="([^"]*)"/gi)].map(m => m[1]);
+  const hrefs = [...String(html).replace(/<!--[\s\S]*?-->|<(script|style|title|textarea)\b[\s\S]*?<\/\1>/gi, ' ').matchAll(/<a\b[^>]*?\shref="([^"]*)"/gi)].map(m => m[1]);
   const local = hrefs.map(h => decodeRefs(h.replace(/[?#][\s\S]*$/, ''))).filter(h => h && !/^[a-z][a-z0-9+.-]*:/i.test(h)).map(h => resolveHref(rel, h));
   if (local.includes(target)) return true;
   const exp = /^data\/([a-z0-9-]+)\/(preregistration|results)\.json$/.exec(target);

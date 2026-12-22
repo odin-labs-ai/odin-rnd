@@ -427,6 +427,7 @@ test('pageLinks counts only <a> anchors outside HTML comments', () => {
   const target = 'journal/plan.html';
   assert.equal(pageLinks('<p>See the plan.</p><!-- <a href="plan.html">the plan</a> -->', rel, target), false, 'a commented-out anchor is no link');
   assert.equal(pageLinks('<p>See <a class="x" href="plan.html">the plan</a>.</p>', rel, target), true, 'a real anchor is a link');
+  for (const tag of ['script', 'style', 'title', 'textarea']) assert.equal(pageLinks(`<${tag}>const s = '<a href="plan.html">Plan</a>';</${tag}><p>none</p>`, rel, target), false, `an anchor inside <${tag}>`);
   const blob = 'https://github.com/odin-labs-ai/odin-rnd/blob/main/experiments/review-frontier/preregistration.json';
   assert.equal(pageLinks(`<!-- <a href="${blob}">the plan</a> -->`, rel, 'data/review-frontier/preregistration.json'), false, 'a commented-out GitHub anchor is no link');
   assert.equal(pageLinks(`<a href="${blob}">the plan</a>`, rel, 'data/review-frontier/preregistration.json'), true, 'a GitHub anchor is a link');

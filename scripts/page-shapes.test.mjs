@@ -21,8 +21,11 @@ const REFUSED = {
   'a second href on one tag': ['<a href="other.html" href="plan.html">'],
   'a second viewbox on one tag': ['<svg viewBox="0 0 1 1" viewbox="0 0 2 2">'],
   'a second pathlength on one tag': ['<path pathLength="1" pathlength="2">'],
+  'id with no value': ['<div id>'],
+  'href with no value': ['<a href>'],
+  'a <base>, which moves every link on the page': ['<base href="https://example.org/">'],
   'a character reference in the id': ['<p id="in&#45;short">'],
-  'an href that is not a full or page-relative link': ['/plan.html', '//example.org/', '\\plan.html', 'a\\plan.html', ' /plan.html', '&#47;plan.html', 'a&#92;plan.html', 'plan&Tab;.html', 'plan&Amp;.html', 'HTTPS://example.org/', 'https:/plan.html', 'https:plan.html', 'http://example.org/', 'javascript:x', ''].map(h => `<a href="${h}">`).concat('<area href="/plan.html">', '<link href="/icon.svg">', '<a href>'),
+  'an href that is not a full or page-relative link': ['/plan.html', '//example.org/', '\\plan.html', 'a\\plan.html', ' /plan.html', '&#47;plan.html', 'a&#92;plan.html', 'plan&Tab;.html', 'plan&Amp;.html', 'HTTPS://example.org/', 'https:/plan.html', 'https:plan.html', 'http://example.org/', 'javascript:x', ''].map(h => `<a href="${h}">`).concat('<area href="/plan.html">', '<link href="/icon.svg">'),
   'a <script> without its exact closing tag, or with a comment or </head in it': ['<script>x', '<script>x</script ', '<script>x</script >', '<script>x</SCRIPT>', '<script>"<!--"</script>', '<script>"</head>"</script>', '<script>"</header>"</script>'],
   'a <title> with a tag in it, or not closed': ['<title></head></title>', '<title><a href="plan.html">x</a></title>', '<title>x', '<p></title></p><title>x'],
   'a <textarea> with a tag in it, or not closed': ['<textarea><p></textarea>'],
@@ -37,6 +40,7 @@ test('every shape outside the accepted form is refused, with its line', () => {
 });
 
 test('the shapes the pages use are accepted', () => {
+  assert.equal(pageShapeProblem('<base href="https://example.org/">', { base: true }), null, 'the 404 page');
   for (const html of [
     '<!doctype html>\n<html lang="en">', '<p>one <!-- a note --write --> two</p>', '<p>one</p> <!--x--><p>', '<p><!--x--> one</p>', '<!--x-->',
     '<meta name="description" content="a &gt; b">', '<a href="plan.html" title="a &gt; b">2 &lt; 3 > 1</a>', '<a\n  href="https://example.org/?utm_content=x">', '<a href="#top">', '<a href="../x.html">',

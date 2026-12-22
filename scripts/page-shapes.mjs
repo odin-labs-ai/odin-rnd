@@ -9,6 +9,7 @@
 //   - A value is in double quotes and holds no "<", no ">", and no id=, href=, name= or content= as a word of its own
 //     (utm_content= is fine). An id or a name holds no "&". An href starts with "https://", "mailto:", or, with no other
 //     scheme before its path, a letter, digit, "#", "?", "." or "_". It holds no backslash, no white space and no "&" except in "&amp;", so none starts at the site root.
+//     An id, href, name or content always has a value. Only 404.html may hold a <base>.
 //   - A comment holds no "<" and no ">". One side of it is white space or the start or end of the file; the other side is
 //     that too, or a tag (a ">" before it, a "<" after it). So it never sits inside a word or number.
 //   - <script> and <style> run to their own exact closing tag and hold no "<!--" and no "</head". Nothing else inside
@@ -25,7 +26,8 @@ const ATTRIBUTE = '[ \\t\\r\\n]+(viewBox|pathLength|[a-z][a-z0-9-]*)(?:="([^"<>]
 const TOKEN = new RegExp(`<([a-z][a-z0-9]*)((?:${ATTRIBUTE})*)[ \\t\\r\\n]*/?>|</[a-z][a-z0-9]*>|<!--([^<>]*)-->`, 'y');
 const isSpace = c => c === undefined || /[ \t\r\n]/.test(c);
 
-function valueProblem(name, value = '') {
+function valueProblem(name, value) {
+  if (value === undefined) return ['id', 'href', 'name', 'content'].includes(name) ? `${name} with no value` : null;
   if (/\b(?:id|href|name|content)\s*=/i.test(value)) return `an attribute inside the ${name} value`;
   if ((name === 'id' || name === 'name') && value.includes('&')) return `a character reference in the ${name}`;
   if (name === 'href' && !/^(?:https:\/\/|mailto:|(?![^/?#]*:)[A-Za-z0-9#?._])(?:[^\\\s&]|&amp;)*$/.test(value)) return 'an href that is not a full or page-relative link';
@@ -33,8 +35,8 @@ function valueProblem(name, value = '') {
 }
 
 /** The first shape in one page that is not the accepted form, as "line: what is wrong: the text there"; null if none.
- *  `template`: a page whose build markers are still to be filled in. */
-export function pageShapeProblem(source, { template = false } = {}) {
+ *  `template`: a page whose build markers are still to be filled in. `base`: the page may hold a <base>. */
+export function pageShapeProblem(source, { template = false, base = false } = {}) {
   const html = template ? source.replace(MARKER, ' ') : source;
   const refuse = (at, what) => `${html.slice(0, at).split('\n').length}: ${what}: ${html.slice(at, at + 80).split('\n')[0]}`;
   let tagEnd = -1; // where the last tag ended: a ">" anywhere else is text
@@ -43,6 +45,7 @@ export function pageShapeProblem(source, { template = false } = {}) {
     const m = TOKEN.exec(html);
     if (!m) return refuse(at, 'not a tag or comment in the accepted form');
     const [, tag, attributes = '', , , comment] = m, end = TOKEN.lastIndex;
+    if (tag === 'base' && !base) return refuse(at, 'a <base>, which moves every link on the page');
     const before = isSpace(html[at - 1]), after = isSpace(html[end]);
     if (comment !== undefined && !(before && (after || html[end] === '<')) && !(after && at === tagEnd)) return refuse(at, 'a comment that touches text, or has a tag on both sides');
     const seen = new Set();
@@ -72,7 +75,7 @@ export function requirePageShapes(folders) {
     const files = existsSync(folder) ? htmlFiles(folder).sort() : [];
     if (!files.length) return [`${folder}: no page to check`];
     return files.flatMap(file => {
-      const problem = pageShapeProblem(readFileSync(file, 'utf8'), { template: folder === 'site' });
+      const problem = pageShapeProblem(readFileSync(file, 'utf8'), { template: folder === 'site', base: file === join(folder, '404.html') });
       return problem ? [`${file}:${problem}`] : [];
     });
   });
