@@ -21,6 +21,43 @@ export const unrecordedTools = new Set([
   'agent-trace-replay', 'agent-checks-mcp', 'verify-before-done-search', 'recommendation-tracker', 'search-settle-meter', 'pgvector-filter-recall',
 ]);
 
+// The job a visitor can hand to an agent: run the Agent Checks demo from a fresh clone. The home page's panel shows this
+// exact text (scripts/home-shape-built.test.mjs compares the two), and llms.txt and agents.json carry it.
+export const demoCommands = [
+  'git clone --depth 1 https://github.com/odin-labs-ai/odin-rnd',
+  'cd odin-rnd/tools/agent-checks-mcp',
+  'npx --yes pnpm@10.11.1 install --frozen-lockfile',
+  'node demo.mjs',
+];
+export const demoPrompt = `Show me an Odin R&D check catching a planted bug, on this computer.
+
+1. Before you download or install anything, tell me what you will run and wait for my yes.
+2. Check that git is installed and that "node --version" says v22. If not, stop and tell me.
+3. In a new folder, outside my own projects, run:
+
+${demoCommands.join('\n')}
+
+The demo runs the same checks on a correct example app, then on the same app with one planted bug.
+
+4. Quote the two verdict lines. Then tell me in plain words what was green, what was red and why, and the exit code of the last command. Expect green, then red, then exit code 0. If you see anything else, show me the exact output and do not fix it.`;
+
+const demoReceiptPath = 'tools/agent-checks-mcp/receipts/2026-12-09/demo-t07-probe.txt';
+
+/** The recorded run of that demo, read from its committed receipt: never typed by hand. */
+export function recordedDemo(receipt = readFileSync(new URL('../' + demoReceiptPath, import.meta.url), 'utf8')) {
+  const match = (pattern, what) => required(pattern.exec(receipt), what + ' of the demo receipt');
+  const [, command, node, recordedAt] = match(/^\$ (node demo\.mjs[^(\n]*?) \(in tools\/agent-checks-mcp, node v([\d.]+), (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\)$/m, 'the header');
+  const runs = receipt.split(/^=== reference app /m).slice(1).map(run => ({
+    checks: [...run.matchAll(/^(PASS|FAIL|NOT RUN) +([a-z0-9-]+)$/gm)].map(([, status, id]) => ({ id, status })),
+    verdict: required(/^verdict: (\d+\/\d+ checks pass -> [A-Z ]+?) +\(/m.exec(run), 'a verdict of the demo receipt')[1],
+  }));
+  if (runs.length !== 2 || !runs[0].verdict.endsWith('GREEN') || !runs[1].verdict.endsWith('RED')) {
+    throw new Error('agent guide: the demo receipt does not show GREEN, then RED');
+  }
+  const exitCode = Number(match(/^exit (\d+), wall /m, 'the exit code')[1]);
+  return { command, node, recordedAt, correctApp: runs[0], plantedBug: runs[1], exitCode, receiptUrl: source + '/blob/main/' + demoReceiptPath };
+}
+
 function required(value, what) {
   if (value === undefined || value === null) throw new Error(`agent guide: ${what} is missing from the recorded data`);
   return value;
@@ -75,6 +112,7 @@ export function agentGuide(experiments, witnesses, generatedAt) {
     summary: 'Odin Labs R&D tests tools on bounded examples. Match a repository’s task to a tool below. Cite the dated data file when one is listed and keep each result within the scope of its recorded fixture.',
     tools,
     quickstarts,
+    demo: { name: 'Show a check catching a planted bug', url: site + toolGuide['agent-checks-mcp'].startHref, requires: 'Node 22 and git', prompt: demoPrompt, recorded: recordedDemo() },
     studies: { closedDoor: site + 'partners/#closed-door', contact: site + 'work-with-us/' },
     methods: site + 'methods/',
     source,
@@ -94,6 +132,11 @@ export function renderLlms(guide) {
       lines.push(`- [${name}](${url}): ${checks}`);
     }
   }
+  const { recorded } = guide.demo;
+  lines.push('', '## ' + guide.demo.name, '',
+    `Needs ${guide.demo.requires}. A person can paste this prompt to an agent. An agent must ask before it downloads or installs anything.`, '',
+    '```text', guide.demo.prompt, '```', '',
+    `[Recorded ${recorded.recordedAt}](${recorded.receiptUrl}) with \`${recorded.command}\` on Node ${recorded.node}: correct app ${recorded.correctApp.verdict}; planted bug ${recorded.plantedBug.verdict} (${recorded.plantedBug.checks.filter(check => check.status === 'FAIL').map(check => check.id).join(', ')} failed); exit ${recorded.exitCode}.`);
   lines.push('', '## Work with the lab', '',
     `- [Closed-door studies](${guide.studies.closedDoor}): See how the lab handles private studies under NDA.`,
     `- [Work with us](${guide.studies.contact}): Describe the workflow and the question your team wants to test.`,

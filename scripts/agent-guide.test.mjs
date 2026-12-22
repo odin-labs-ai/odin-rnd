@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentGuide } from './agent-guide.mjs';
+import { readFileSync } from 'node:fs';
+import { agentGuide, recordedDemo } from './agent-guide.mjs';
 import { projects } from './witness-records.mjs';
 
 const experiments = {
@@ -59,4 +60,21 @@ test('every other value the guide prints is required too: scores, run list and r
   for (const [exp, records, what] of cases) {
     assert.throws(() => agentGuide(exp, records, 'x'), { message: `agent guide: ${what} is missing from the recorded data` }, what);
   }
+});
+
+test('the recorded demo is read from its committed receipt, and a receipt that does not show green then red stops the guide', () => {
+  const receipt = readFileSync('tools/agent-checks-mcp/receipts/2026-12-09/demo-t07-probe.txt', 'utf8');
+  const demo = recordedDemo();
+  assert.ok(receipt.startsWith(`$ ${demo.command} (in tools/agent-checks-mcp, node v${demo.node}, ${demo.recordedAt})\n`));
+  for (const run of [demo.correctApp, demo.plantedBug]) {
+    assert.ok(receipt.includes(`verdict: ${run.verdict} `));
+    assert.equal(run.checks.length, 3);
+    for (const { id, status } of run.checks) assert.ok(receipt.includes(`\n${status.padEnd(8)}${id}\n`), id);
+  }
+  assert.deepEqual(demo.correctApp.checks.filter(check => check.status !== 'PASS'), []);
+  assert.deepEqual(demo.plantedBug.checks.filter(check => check.status !== 'PASS'), [{ id: 'top-groups', status: 'FAIL' }]);
+  assert.equal(demo.exitCode, 0);
+  assert.throws(() => recordedDemo(receipt.replace('-> RED', '-> GREEN')), { message: 'agent guide: the demo receipt does not show GREEN, then RED' });
+  assert.throws(() => recordedDemo(receipt.replace(demo.recordedAt, '')), { message: 'agent guide: the header of the demo receipt is missing from the recorded data' });
+  assert.throws(() => recordedDemo(receipt.replace(/^exit .*$/m, '')), { message: 'agent guide: the exit code of the demo receipt is missing from the recorded data' });
 });

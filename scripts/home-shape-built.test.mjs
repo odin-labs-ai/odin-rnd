@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { agentGuide, renderLlms, unrecordedTools, witnessMeasures } from './agent-guide.mjs';
+import { agentGuide, demoCommands, demoPrompt, recordedDemo, renderLlms, unrecordedTools, witnessMeasures } from './agent-guide.mjs';
 import { projects } from './witness-records.mjs';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -143,7 +143,8 @@ const countWords = html => stripTags(html).split(/\s+/).filter(Boolean).length;
  */
 function unopened(panel) {
   let visible = stripBlocks(homeMain, ['script', 'style', 'svg']);
-  for (let at = visible.search(/<details\b/); at >= 0; at = visible.search(/<details\b/)) visible = visible.slice(0, at) + ' ' + visible.slice(elementEnd(visible, at));
+  // A disclosure that starts open (the agent panel's first choice) is read; every closed one is not.
+  visible = without(visible, /<details\b(?![^>]*\sopen\b)[^>]*>/);
   if (panel === 'closed') {
     // On the enhanced home both dialogs are closed until requested.
     visible = stripBlocks(visible, ['dialog']);
@@ -376,6 +377,9 @@ test('the agent handoff is readable before JavaScript and discoverable without r
   assert.match(panel, /<label for="agent-prompt">Paste this into Claude, Codex or Cursor:<\/label>/);
   assert.match(panel, /<textarea id="agent-prompt"[^>]* readonly>Read https:\/\/research\.odin-labs\.ai\/llms\.txt and tell me which Odin tool fits my repo\.<\/textarea>/);
   assert.match(panel, /<div class="agent-controls" hidden>/);
+  // Two choices of one native accordion: usable without JavaScript, the first one open.
+  assert.deepEqual([...panel.matchAll(/<details name="agent-job"( open)?>\s*<summary>([^<]+)<\/summary>/g)].map(([, open, label]) => [Boolean(open), label]),
+    [[true, 'Which tool fits my repo?'], [false, 'Show me a check catching a planted bug']]);
   assert.match(panel, /<span role="status" aria-live="polite">/);
   assert.match(panel, /For agents: <a href="llms\.txt">llms\.txt<\/a> · <a href="agents\.json">agents\.json<\/a>/);
   assert.match(home, /<link rel="alternate" type="text\/plain" href="llms.txt" title="Site summary for agents">/);
@@ -395,6 +399,34 @@ test('the agent handoff is readable before JavaScript and discoverable without r
   assert.ok(entrance > 0 && panelAt > elementEnd(home, entrance), 'the agent panel follows the film entrance, outside it');
   assert.ok(panelAt < home.indexOf('<dialog class="home-film-player"'), 'the agent panel comes before the film player');
   assert.match(css, /html:not\(\.agent-door-js\) #floor \.watch-film \{ visibility: visible !important; \}/);
+});
+
+test('the planted-bug job is one text everywhere, asks before installing, and its example is the committed receipt', () => {
+  const panel = /<dialog open id="agent-panel"[^>]*>([\s\S]*?)<\/dialog>/.exec(home)[1];
+  const text = html => html.replaceAll('&gt;', '>').replaceAll('&lt;', '<').replaceAll('&amp;', '&');
+  assert.equal(text(/<textarea id="agent-demo-prompt"[^>]* readonly>([^<]*)<\/textarea>/.exec(panel)[1]), demoPrompt);
+  assert.equal(JSON.parse(readFileSync(join(dist, 'agents.json'), 'utf8')).demo.prompt, demoPrompt);
+  assert.ok(readFileSync(join(dist, 'llms.txt'), 'utf8').includes('```text\n' + demoPrompt + '\n```'));
+  assert.match(panel, /<label for="agent-demo-prompt">Needs Node 22 and git\./);
+  assert.match(demoPrompt, /says v22/);
+  const ask = demoPrompt.indexOf('Before you download or install anything, tell me what you will run and wait for my yes.');
+  assert.ok(ask > 0 && demoCommands.every(command => demoPrompt.indexOf(command) > ask), 'it asks before the first command');
+  // The commands are the tool's own: its pinned pnpm and its demo script.
+  const tool = JSON.parse(readFileSync('tools/agent-checks-mcp/package.json', 'utf8'));
+  assert.ok(demoCommands.includes(`npx --yes ${tool.packageManager} install --frozen-lockfile`));
+  assert.equal(demoCommands.at(-1), tool.scripts.demo);
+  // The example: every line and its time come from the receipt.
+  const recorded = recordedDemo();
+  const [, datetime, shown] = /<time datetime="([^"]+)">([^<]+)<\/time>/.exec(panel);
+  assert.equal(datetime, recorded.recordedAt);
+  const at = new Date(recorded.recordedAt);
+  const part = options => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options }).format(at);
+  assert.equal(shown, `${part({ day: 'numeric', month: 'long', year: 'numeric' })}, ${part({ hour: '2-digit', minute: '2-digit' })} UTC`);
+  const lines = run => [...run.checks.map(({ id, status }) => status.padEnd(8) + id), 'verdict: ' + run.verdict].join('\n');
+  assert.deepEqual([...panel.matchAll(/<pre>([^<]*)<\/pre>/g)].map(m => text(m[1])), [lines(recorded.correctApp), lines(recorded.plantedBug)]);
+  assert.ok(panel.includes(`exits with code ${recorded.exitCode} `));
+  assert.ok(panel.includes(`href="${recorded.receiptUrl}"`));
+  assert.ok(readFileSync(recorded.receiptUrl.split('/blob/main/')[1], 'utf8').includes(recorded.recordedAt), 'the linked file is the receipt');
 });
 
 test('both agent guides cite the dated measurements in the published data, in directory order', () => {
