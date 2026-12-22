@@ -86,7 +86,11 @@ export function foldNoteChecks(html, label = 'note') {
   const wraps = []; // [start, end] of a whole element
   const inner = []; // [start, end] of a list item's content
   const spans = re => [...html.slice(from, to).matchAll(re)].map(m => [from + m.index, elementEnd(html, from + m.index)]);
-  for (const [s, e] of spans(BLOCKS)) if (!HEADING.test(html.slice(s, e)) && cites(html.slice(s, e))) wraps.push([s, e]);
+  for (const [s, e] of spans(BLOCKS)) if (!HEADING.test(html.slice(s, e)) && cites(html.slice(s, e))) {
+    // A list in such a block would fold with it, whatever its items say.
+    if (/<[uo]l\b/i.test(html.slice(s, e)) && !within([s, e], details)) throw new Error(`Note opening: ${label} has a list inside a block that cites an identifier; move the list or the identifier out: "${blockText(html.slice(s, e)).trim().slice(0, 80)}"`);
+    wraps.push([s, e]);
+  }
   // The mixed-list rule (fold the whole list only when every item cites, else fold the citing items' text inside them)
   // reads a list's own top-level items. An item that holds another list would fold whole, plain nested items included,
   // so an item that would fold may not hold a list. One that stays in view (a state word, or no identifier) may: its

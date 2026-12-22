@@ -122,6 +122,8 @@ test('the folds: an item that would fold together with a list it holds is refuse
     const folded = notePage(`<details><summary>Records</summary><ul><li>${item}</li></ul></details>`);
     assert.equal(foldNoteChecks(folded), folded, 'already inside a fold');
   }
+  const quoted = notePage('<blockquote>Run 12345678901.<ul><li>Parent<ul><li>Plain finding.</li></ul></li></ul></blockquote>');
+  assert.throws(() => foldNoteChecks(quoted, 'journal/x.html'), /journal\/x\.html has a list inside a block that cites an identifier/);
   const plain = notePage('<ul><li>A finding.<ul><li>A plain one.</li></ul></li></ul>');
   assert.equal(foldNoteChecks(plain), plain);
   // The outer item states a failure and stays in view; only the nested list, which is all identifiers, folds.

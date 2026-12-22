@@ -99,8 +99,9 @@ test('no private id: no item key, no CI run id, no repository name, on the page,
     assert.doesNotMatch(text, /\bwi-[a-z]|\bho-(ci|pr|issue)/, `${name}: an item key`);
     // The record's own run anchors (runAnchor: lab, class, a 14-digit time, its hash) are masked whole, as hashes are.
     const anchored = (record.runs ?? []).map(runAnchor).reduce((t, a) => t.split(a).join('RUN'), text);
-    // So is each run's short hash where the page prints it: twelve hex characters can hold eight digits in a row.
-    const masked = (record.runs ?? []).reduce((t, r) => t.split(`<code>${r.recordHash.slice(0, 12)}</code>`).join('HASH'), anchored.replace(/\b[0-9a-f]{40,64}\b/g, ''));
+    // So is each run's short hash where the page prints it, after the word "record": twelve hex characters can hold
+    // eight digits in a row. The same digits anywhere else still fail.
+    const masked = (record.runs ?? []).reduce((t, r) => t.split(`record <code>${r.recordHash.slice(0, 12)}</code>`).join('HASH'), anchored.replace(/\b[0-9a-f]{40,64}\b/g, ''));
     assert.doesNotMatch(masked, /\d{8,}/, `${name}: a run id or another long number`);
     assert.doesNotMatch(text, /odin-(next|labs|website|sales)|wo06|hq_eval|agent_space/i, `${name}: a private repository, path or file name`);
     assert.ok(!namesRestricted(text, { anyWindow: true }), `${name}: a restricted name, even inside a longer word`);

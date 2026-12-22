@@ -401,7 +401,7 @@ test('an opening quote whose leading digit is glued to a preceding digit or deci
 
 // A number quoted without the sign, currency mark or range it follows would state another number.
 test('a quote that starts with a number is found only after a word, the listed punctuation or an opening mark', () => {
-  for (const mark of ['−', '- ', '+', '±', '∓', '$', '€ ', '\u{1E2FF} ', '1-', '1–', '1‒', '1.', '−(', '– ', '~', '<', '&minus;', '&minus; ', '&pound ', '&#x20AC ']) assert.equal(quotedIn(`It moved ${mark}2 percent.`, '2 percent'), false, mark);
+  for (const mark of ['−', '- ', '+', '±', '∓', '$', '€ ', '\u{1E2FF} ', '1-', '1–', '1‒', '1.', '−(', '– ', '~', '<', '&minus;', '&minus; ', '&pound ', '&#x20AC ', '− (', '$ (', '− “']) assert.equal(quotedIn(`It moved ${mark}2 percent.`, '2 percent'), false, mark);
   for (const text of ['2 percent.', 'It moved 2 percent.', 'It moved (2 percent).', 'Result: 2 percent.', '−2 percent, then 2 percent.']) assert.equal(quotedIn(text, '2 percent'), true, text);
   assert.equal(quotedIn('It moved −2 percent.', '−2 percent'), true, 'a quote that carries its own sign');
   assert.equal(quotedIn('It moved 1.5 percent.', '.5 percent'), false, 'a quote that starts inside a number');
@@ -417,6 +417,8 @@ test('an opening refuses segments that join inside a word or number', () => {
   for (const segments of [['t', 'wo tests passed.'], ['e\u0301', 'lan'], [q('2'), q('6')], ['It', q('ran')], [q('2'), value], [q('2'), '.', q('6')], [q('2'), ',', q('6')], [q('2'), q('.'), q('6')], [q('2'), '-', q('6')], ['−', q('2')], ['− ', q('2')], ['$', q('2')], [q('2'), 'x as many.']]) {
     assert.throws(() => why(segments), /joins the segment before it inside a word or number/, JSON.stringify(segments));
   }
+  // A bracket in front of the number does not hide the sign before it.
+  assert.throws(() => renderOpening(siteReader('site'), 'journal/x.html', { short: 'We asked. We answered.', found: ['It passed.'], why: ['− ', q('(2 percent)')], limit: 'Our own cases.' }, { pageText: 'It moved (2 percent).', up: '../' }), /joins the segment before it inside a word or number/);
   for (const segments of [['It ran ', q('2'), ' tests.'], ['It ran', ' ', 'well.'], ['It ran (', q('2'), ').'], ['It ran ', q('2'), ', then ', value, '.']]) assert.ok(why(segments), JSON.stringify(segments));
   assert.throws(() => why([q('2 ')]), /white space at an end/);
 });
