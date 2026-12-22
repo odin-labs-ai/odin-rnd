@@ -304,6 +304,7 @@ test('a slow answer or search shows no old event as the new one, and says why th
   const off=()=>[get('trace-previous').disabled,get('trace-next').disabled,state('trace-events')['aria-disabled']];
   assert.deepEqual(off(),[true,true,'true']);
   assert.match(get('trace-status').textContent,/Searching.*when the search ends/);
+  assert.match(readFileSync('site/assets/trace-replay.css','utf8'),/\.trace-detail\[aria-busy=true\]>\*\{visibility:hidden\}/);
   await release();
   assert.deepEqual(off(),[true,false,'false']);
   assert.equal(get('trace-status').textContent,'Search finished.');

@@ -3,8 +3,8 @@ import { serveTrace, CHUNK_BYTES } from './trace-worker.mjs';
 
 const ROW_HEIGHT = 60; // Matches .trace-events [role=option] in trace-replay.css.
 const SPARE_ROWS = 8;
-// Browsers place what they draw with 32-bit floats, which hold every whole number up to here.
-// Rows further down, in screen pixels, would lose slices of their text, so a pinned box holds them.
+// 32-bit floats hold every whole number up to here. Rows drawn further down, in screen
+// pixels, would lose slices of their text, so a pinned box holds them.
 const MAX_EXACT_POSITION = 2 ** 24;
 // Chromium ends an element at about 33.5 million screen pixels, and Firefox lets go of the
 // pinned box at about 8.9 million page pixels.
@@ -144,8 +144,7 @@ function rowNode(row) {
   return node;
 }
 
-// Rows that stay in view keep their node, so a screen reader keeps its place. The selected
-// row stays too, because the list names it as its active option.
+// Rows in view keep their node, so a screen reader keeps its place; so does the selected row.
 function drawRows() {
   const wanted = new Map(rows);
   if (selectedRow?.index === selected) wanted.set(selected, selectedRow);
@@ -308,7 +307,11 @@ list.addEventListener('focus', () => byId('trace-position').setAttribute('aria-l
 list.addEventListener('blur', () => byId('trace-position').setAttribute('aria-live', 'polite'));
 byId('trace-failure').addEventListener('click', () => {
   const failed = firstFailure;
-  if (!failed) { announce('No explicit Claude tool failure found. Codex outcomes are not classified; no flag does not establish success.'); return; }
+  if (!failed) {
+    const tell = () => announce('No explicit Claude tool failure found. Codex outcomes are not classified; no flag does not establish success.');
+    if (searching) afterFilter = tell; else tell();
+    return;
+  }
   byId('trace-search').value = ''; byId('trace-kind').value = '';
   filter(failed.id, () => {
     byId('trace-position').focus();
