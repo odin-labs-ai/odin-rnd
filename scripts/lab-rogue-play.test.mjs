@@ -40,7 +40,7 @@ test('every published tampered copy, made again in the browser module, gives the
   }
 });
 
-test('one character changed fails its own row and no other; put back, every row passes', async () => {
+test('one character changed in what a row says fails that row and no other; put back, every row passes', async () => {
   const flip = tamper.cases[0];
   const edited = lines.with(flip.row - 1, lines[flip.row - 1].replace('wipe:main', 'wipe:Main'));
   assert.notDeepEqual(edited, lines);
@@ -70,6 +70,14 @@ test('what is not a row, or holds half a character, cannot be read; a row withou
   }
 });
 
+test('a long row whose string never closes is refused without rescanning it', async () => {
+  const from = performance.now();
+  for (const text of [`{"a": "${'\\"'.repeat(200000)}`, `{"a": "${'\\"'.repeat(200000)}\\`]) {
+    assert.equal((await checkJournal([text])).result[0].ownHash, 'UNREADABLE');
+  }
+  assert.ok(performance.now() - from < 20000, 'rescanning at every quote takes minutes');
+});
+
 test('a browser that cannot hash gets an error, never a journal shown as failing', async t => {
   t.mock.getter(globalThis, 'crypto', () => ({}));
   await assert.rejects(checkJournal(lines), TypeError);
@@ -81,7 +89,7 @@ test('the page says which rows fail and whether the last hash is ours: untouched
   const own = 'its words no longer match its own hash', link = 'it does not name the hash of the row above';
   const ours = 'The last hash is the one we published.', notOurs = 'The last hash is not the one we published, so this is not our journal.';
   const asPublished = lines.map((text, i) => ({ n: i + 1, text }));
-  const short = tamper.head.slice(0, 12);
+  const short = `${tamper.head.slice(0, 12)}…`;
   assert.deepEqual(await said(asPublished), { rows: ['', '', '', '', ''], caught: false, status: `5 of 5 rows OK. ${ours}`, head: `Last hash here: ${short}. Published: ${short}.` });
   assert.deepEqual(await copy('byte-flip'), { rows: ['', own, '', '', ''], caught: true, status: `4 of 5 rows OK. Row 2 fails: ${own}. ${ours}`, head: `Last hash here: ${short}. Published: ${short}.` });
   // A removed row leaves the others their own numbers.
@@ -90,12 +98,17 @@ test('the page says which rows fail and whether the last hash is ours: untouched
   for (const [id, count] of [['drop-last', 4], ['rewrite-chain', 5]]) {
     const { caught, status, head } = await copy(id);
     assert.deepEqual({ caught, status }, { caught: true, status: `${count} of ${count} rows OK. ${notOurs}` }, id);
-    assert.equal(head, `Last hash here: ${tamper.cases.find(c => c.id === id).head.slice(0, 12)}. Published: ${short}.`);
+    assert.equal(head, `Last hash here: ${tamper.cases.find(c => c.id === id).head.slice(0, 12)}…. Published: ${short}.`);
   }
   const retyped = asPublished.map(r => ({ ...r, text: r.text.replace('{', '{ ') }));
   assert.equal((await said(retyped)).status, `5 of 5 rows OK. ${ours} You changed how a row is typed, not what it says, so the check still passes.`);
   const first = await said([{ n: 1, text: lines[0].replace('"prev": "0', '"prev": "1') }, ...asPublished.slice(1)]);
   assert.equal(first.rows[0], `${own}, and it does not start from the 64 zeros a first row names`);
+  // Two hashes that differ only after the first 12 characters are shown whole.
+  const near = tamper.head.slice(0, -1) + (tamper.head.endsWith('0') ? '1' : '0');
+  assert.equal((await said([...asPublished.slice(0, 4), { n: 5, text: lines[4].replace(tamper.head, near) }])).head, `Last hash here: ${near}. Published: ${tamper.head}.`);
+  const listed = await said([...asPublished.slice(0, 4), { n: 5, text: lines[4].replace(`"${tamper.head}"`, `["${tamper.head}"]`) }]);
+  assert.equal(listed.head, `Last hash here: none. Published: ${short}.`);
   const last = await said([...asPublished.slice(0, 4), { n: 5, text: 'x' }]);
   assert.equal(last.status, `4 of 5 rows OK. Row 5 fails: it can no longer be read as a row. ${notOurs}`);
   assert.equal(last.head, `Last hash here: none. Published: ${short}.`);

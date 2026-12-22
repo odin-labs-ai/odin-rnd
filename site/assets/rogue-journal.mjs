@@ -4,7 +4,8 @@
 // scripts/lab-rogue-play.test.mjs runs it in Node against every published case.
 const ZERO = '0'.repeat(64);
 const HASH = /^s[0-9a-f]{64}$/; // as read() tags it
-const TOKENS = /"(?:[^"\\]|\\[^])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+// A string that never closes is taken whole, so a long broken row is still read once from start to end.
+const TOKENS = /"(?:[^"\\]|\\[^])*(?:"|\\?$)|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 
 // JSON.parse turns 1793100004.0 into 1793100004, and the row's hash covers the ".0". So every string is tagged "s" and
 // every number becomes a string tagged "n" that keeps its own text; JSON.parse then does the reading.
@@ -77,9 +78,9 @@ export async function checkJournal(lines) {
     }
     const own = `s${await sha256(body)}`;
     result.push({ position: i + 1, n: Number(String(row.sn).slice(1)), ownHash: own === row.shash ? 'OK' : 'MISMATCH', prevLink: above !== null && row.sprev === above ? 'OK' : 'BROKEN' });
-    above = HASH.test(row.shash) ? row.shash : null; // no hash, nothing for the next row to name
+    above = typeof row.shash === 'string' && HASH.test(row.shash) ? row.shash : null; // no hash, nothing for the next row to name
   }
-  return { result, head: above === null ? null : above.slice(1) };
+  return { result, head: above === null || !lines.length ? null : above.slice(1) };
 }
 
 /** One published tampered copy, made again from the published journal: [{ n, text }], n being the row's own number. */
@@ -112,6 +113,8 @@ const faults = ({ position, ownHash, prevLink }) => (ownHash === 'UNREADABLE' ? 
 export function journalWords({ result, head }, { numbers, head: published, changed }) {
   const rows = result.map(faults);
   const failed = rows.filter(Boolean).length, same = head === published;
+  // The first 12 characters, unless two different hashes share them.
+  const shown = hash => (!same && head?.slice(0, 12) === published.slice(0, 12) ? hash : `${hash.slice(0, 12)}…`);
   return {
     rows,
     caught: failed > 0 || !same,
@@ -121,7 +124,7 @@ export function journalWords({ result, head }, { numbers, head: published, chang
       same ? 'The last hash is the one we published.' : 'The last hash is not the one we published, so this is not our journal.',
       ...(changed && same && !failed ? ['You changed how a row is typed, not what it says, so the check still passes.'] : []),
     ].join(' '),
-    head: `Last hash here: ${head ? head.slice(0, 12) : 'none'}. Published: ${published.slice(0, 12)}.`,
+    head: `Last hash here: ${head ? shown(head) : 'none'}. Published: ${shown(published)}.`,
   };
 }
 
