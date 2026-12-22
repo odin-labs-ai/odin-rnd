@@ -48,7 +48,7 @@ test('one character changed in what a row says fails that row and no other; put 
   assert.deepEqual(failing(await checkJournal(edited.map(l => l.replace('wipe:Main', 'wipe:main')))), []);
   // A row's own hash edited breaks that row and the link of the row after it; a row that is no longer JSON fails, not throws.
   assert.deepEqual(failing(await checkJournal(lines.with(1, lines[1].replace('"hash": "b', '"hash": "c')))), [2, 3]);
-  for (const broken of [lines[1].slice(1), '', 'null', '[]', lines[1].replace('"n": 2', '"n": 02'), lines[1].replace('"n": 2', '2: 2'), lines[1].replace(', ', ',\n')]) {
+  for (const broken of [lines[1].slice(1), '', 'null', '[]', lines[1].replace('"n": 2', '"n": 02'), lines[1].replace('"n": 2', '2: 2'), lines[1].replace('"n": 2', '"n": {2: 2}, "n": 2'), lines[1].replace(', ', ',\n')]) {
     assert.deepEqual(failing(await checkJournal(lines.with(1, broken))), [2, 3], broken.slice(0, 30));
   }
 });

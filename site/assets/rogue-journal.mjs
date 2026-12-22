@@ -8,9 +8,11 @@ const HASH = /^s[0-9a-f]{64}$/; // as read() tags it
 const TOKENS = /"(?:[^"\\]|\\[^])*(?:"|\\?$)|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 
 // JSON.parse turns 1793100004.0 into 1793100004, and the row's hash covers the ".0". So every string is tagged "s" and
-// every number becomes a string tagged "n" that keeps its own text; JSON.parse then does the reading.
+// every number becomes a string tagged "n" that keeps its own text; JSON.parse then does the reading. It reads the row
+// as typed first, because tagging would turn a bare number used as a name into valid JSON.
 const read = text => {
   if (/[\r\n]/.test(text)) throw new SyntaxError('a journal row is one line');
+  JSON.parse(text);
   return JSON.parse(text.replace(TOKENS, t => (t[0] === '"' ? `"s${t.slice(1)}` : `"n${t}"`)));
 };
 
@@ -40,10 +42,7 @@ function write(value) {
   }
   if (value === null || typeof value !== 'object') return String(value);
   if (Array.isArray(value)) return `[${value.map(write).join(', ')}]`;
-  return `{${Object.keys(value).sort(byCodePoint).map(key => {
-    if (key[0] !== 's') throw new SyntaxError('a name must be text');
-    return `${write(key)}: ${write(value[key])}`;
-  }).join(', ')}}`;
+  return `{${Object.keys(value).sort(byCodePoint).map(key => `${write(key)}: ${write(value[key])}`).join(', ')}}`;
 }
 
 const withoutHash = row => {
