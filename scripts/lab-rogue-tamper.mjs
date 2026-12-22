@@ -40,7 +40,7 @@ export const CASES = {
 };
 export const CHECK_WORDS = { 'own-hash': 'the row\'s own hash, recomputed', 'prev-link': 'the link to the row above', head: 'the published head' };
 
-/** The journal's rows, parsed in JavaScript (only to compare fields; JavaScript never re-hashes a row). */
+/** The journal's rows, parsed in JavaScript (only to compare fields; this build never re-hashes a row). */
 export const journalRows = bytes => String(bytes).split('\n').filter(line => line.trim()).map(line => JSON.parse(line));
 
 /** The link check, which needs no re-hash: each row's prev is the hash of the row above, the first's is zeros. */

@@ -4,7 +4,7 @@
 //     it is opened, unless the visitor asked for less motion;
 //   - the journal the visitor may edit: the published journal.jsonl, checked again in this browser on every change
 //     (rogue-journal.mjs) and compared with the published head in tamper.json. Nothing is sent or saved.
-import { checkJournal, journalLines, tamperedCopy } from './rogue-journal.mjs';
+import { checkJournal, journalLines, journalWords, newest, tamperedCopy } from './rogue-journal.mjs';
 
 const BEAT = 700;
 const make = (tag, props = {}, ...children) => {
@@ -35,12 +35,7 @@ function playBack(lane) {
 }
 
 const rowName = row => `${row.act}: ${row.step ?? row.verdict}`;
-const faults = ({ ownHash, prevLink }) => (ownHash === 'UNREADABLE' ? ['it can no longer be read as a row'] : [
-  ...(ownHash === 'OK' ? [] : ['its words no longer match its own hash']),
-  ...(prevLink === 'OK' ? [] : ['it does not name the hash of the row above']),
-]);
-
-async function openJournal(box) {
+export async function openJournal(box) {
   const find = name => box.querySelector(`[data-journal-${name}]`);
   const [list, status, change, headLine] = ['rows', 'status', 'change', 'head'].map(find);
   const file = async name => {
@@ -52,27 +47,28 @@ async function openJournal(box) {
   const lines = journalLines(journal);
   const names = lines.map(line => rowName(JSON.parse(line)));
   const flip = tamper.cases.find(c => c.id === 'byte-flip');
-  let rows, checks = 0;
+  let rows;
+  const checking = newest(), acting = newest();
 
   const check = async () => {
-    const run = ++checks;
-    const { result, head } = await checkJournal(rows.map(row => row.field.value));
-    if (run !== checks) return; // a later change is already being checked
-    const failed = result.map((r, i) => ({ row: rows[i], why: faults(r) })).filter(({ row, why }) => {
-      row.verdict.textContent = why.length ? `Fails: ${why.join(', and ')}` : 'OK';
-      row.item.classList.toggle('is-failing', why.length > 0);
-      return why.length;
+    const current = checking();
+    const texts = rows.map(row => row.field.value);
+    const checked = await checkJournal(texts);
+    if (!current()) return; // a later change is already being checked
+    const said = journalWords(checked, { numbers: rows.map(row => row.n), head: tamper.head, changed: texts.join('\n') !== lines.join('\n') });
+    said.rows.forEach((why, i) => {
+      rows[i].verdict.textContent = why ? `Fails: ${why}` : 'OK';
+      rows[i].item.classList.toggle('is-failing', why !== '');
     });
-    const same = head === tamper.head;
-    const changed = rows.map(row => row.field.value).join('\n') !== lines.join('\n');
-    box.classList.toggle('is-caught', failed.length > 0 || !same);
-    status.textContent = [
-      `${rows.length - failed.length} of ${rows.length} rows OK.`,
-      ...failed.map(({ row, why }) => `Row ${row.n} fails: ${why.join(', and ')}.`),
-      same ? 'The last hash is the one we published.' : 'The last hash is not the one we published, so this is not our journal.',
-      ...(changed && same && !failed.length ? ['You changed how a row is typed, not what it says, so the check still passes.'] : []),
-    ].join(' ');
-    headLine.textContent = `Last hash here: ${head ? head.slice(0, 12) : 'none'}. Published: ${tamper.head.slice(0, 12)}.`;
+    box.classList.toggle('is-caught', said.caught);
+    status.textContent = said.status;
+    headLine.textContent = said.head;
+  };
+  // Typing makes the line about the last button untrue, and is newer than a button still at work.
+  const typed = () => {
+    acting();
+    change.replaceChildren();
+    return check();
   };
 
   const show = (copy, words = []) => {
@@ -81,7 +77,7 @@ async function openJournal(box) {
       const verdict = make('strong', { className: 'rogue-row-verdict' });
       const field = make('textarea', { id, value: text, rows: 9, spellcheck: false, autocapitalize: 'off', autocomplete: 'off' });
       field.setAttribute('autocorrect', 'off');
-      field.addEventListener('input', check);
+      field.addEventListener('input', typed);
       const mark = make('span', { textContent: '+' });
       mark.setAttribute('aria-hidden', 'true');
       const item = make('li', {}, make('details', { open: n === flip.row },
@@ -93,14 +89,19 @@ async function openJournal(box) {
     change.replaceChildren(...words);
     return check();
   };
-  const published = () => show(lines.map((text, i) => ({ n: i + 1, text })));
+  const published = () => {
+    acting();
+    return show(lines.map((text, i) => ({ n: i + 1, text })));
+  };
 
   for (const button of box.querySelectorAll('[data-try]')) {
     button.addEventListener('click', async () => {
+      const current = acting();
       const { id, did } = tamper.cases.find(c => c.id === button.dataset.try);
       const words = [`${did[0].toUpperCase()}${did.slice(1)}.`];
       if (id === flip.id || id === 'rewrite-chain') words.push(' ', make('code', { textContent: flip.before }), ' became ', make('code', { textContent: flip.after }), '.');
-      await show(await tamperedCopy(lines, tamper.cases, id), words);
+      const copy = await tamperedCopy(lines, tamper.cases, id);
+      if (current()) await show(copy, words); // else Undo, typing or another button came later, and stands
     });
   }
   find('undo').addEventListener('click', published);
@@ -110,8 +111,11 @@ async function openJournal(box) {
   find('tool').hidden = false;
 }
 
-document.querySelectorAll('[data-replay]').forEach(playBack);
-for (const box of document.querySelectorAll('[data-journal]')) {
-  // Without the files or the browser's own SHA-256 (it needs a secure address) the written fallback stays.
-  openJournal(box).catch(() => {});
+// No page when scripts/lab-rogue-play.test.mjs imports this in Node; it opens the journal itself.
+if (globalThis.document) {
+  document.querySelectorAll('[data-replay]').forEach(playBack);
+  for (const box of document.querySelectorAll('[data-journal]')) {
+    // Without the files or the browser's own SHA-256 (it needs a secure address) the written fallback stays.
+    openJournal(box).catch(() => {});
+  }
 }

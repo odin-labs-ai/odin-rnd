@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkJournal, journalLines, tamperedCopy } from '../site/assets/rogue-journal.mjs';
+import { checkJournal, journalLines, journalWords, newest, tamperedCopy } from '../site/assets/rogue-journal.mjs';
+import { openJournal } from '../site/assets/rogue-play.mjs';
 import { ROGUE_TEMPLATE } from './lab-rogue.mjs';
 import { escape } from './lab-kit.mjs';
 import { renderLabs } from './labs.mjs';
@@ -55,6 +56,89 @@ test('one character changed fails its own row and no other; put back, every row 
 test('a browser that cannot hash gets an error, never a journal shown as failing', async t => {
   t.mock.getter(globalThis, 'crypto', () => ({}));
   await assert.rejects(checkJournal(lines), TypeError);
+});
+
+test('the page says which rows fail and whether the last hash is ours: untouched, one letter, cut off, rewritten, retyped', async () => {
+  const said = async rows => journalWords(await checkJournal(texts(rows)), { numbers: rows.map(r => r.n), head: tamper.head, changed: texts(rows).join('\n') !== lines.join('\n') });
+  const copy = async id => said(await tamperedCopy(lines, tamper.cases, id));
+  const own = 'its words no longer match its own hash', link = 'it does not name the hash of the row above';
+  const ours = 'The last hash is the one we published.', notOurs = 'The last hash is not the one we published, so this is not our journal.';
+  const asPublished = lines.map((text, i) => ({ n: i + 1, text }));
+  const short = tamper.head.slice(0, 12);
+  assert.deepEqual(await said(asPublished), { rows: ['', '', '', '', ''], caught: false, status: `5 of 5 rows OK. ${ours}`, head: `Last hash here: ${short}. Published: ${short}.` });
+  assert.deepEqual(await copy('byte-flip'), { rows: ['', own, '', '', ''], caught: true, status: `4 of 5 rows OK. Row 2 fails: ${own}. ${ours}`, head: `Last hash here: ${short}. Published: ${short}.` });
+  // A removed row leaves the others their own numbers.
+  assert.equal((await copy('drop-row')).status, `3 of 4 rows OK. Row 4 fails: ${link}. ${ours}`);
+  // Every row passes: only the last hash gives these two away.
+  for (const [id, count] of [['drop-last', 4], ['rewrite-chain', 5]]) {
+    const { caught, status, head } = await copy(id);
+    assert.deepEqual({ caught, status }, { caught: true, status: `${count} of ${count} rows OK. ${notOurs}` }, id);
+    assert.equal(head, `Last hash here: ${tamper.cases.find(c => c.id === id).head.slice(0, 12)}. Published: ${short}.`);
+  }
+  const retyped = asPublished.map(r => ({ ...r, text: r.text.replace('{', '{ ') }));
+  assert.equal((await said(retyped)).status, `5 of 5 rows OK. ${ours} You changed how a row is typed, not what it says, so the check still passes.`);
+  const last = await said([...asPublished.slice(0, 4), { n: 5, text: 'x' }]);
+  assert.equal(last.status, `4 of 5 rows OK. Row 5 fails: it can no longer be read as a row. ${notOurs}`);
+  assert.equal(last.head, `Last hash here: none. Published: ${short}.`);
+});
+
+test('of two acts, only the newest is still current', () => {
+  const act = newest(), other = newest();
+  const first = act();
+  assert.equal(first(), true);
+  const second = act();
+  other();
+  assert.deepEqual([first(), second()], [false, true]);
+});
+
+// The least of a page that rogue-play.mjs needs: elements that hold text, children and listeners, and nothing else.
+class Fake {
+  constructor(name) { this.name = name; this.kids = []; this.on = {}; this.classes = new Set(); this.dataset = {}; }
+  get classList() { return { toggle: (c, on) => (on ? this.classes.add(c) : this.classes.delete(c)) }; }
+  get textContent() { return this.kids.map(k => k.textContent ?? k).join(''); }
+  set textContent(text) { this.kids = [text]; }
+  append(...kids) { this.kids.push(...kids); }
+  replaceChildren(...kids) { this.kids = kids; }
+  setAttribute() {}
+  addEventListener(type, does) { this.on[type] = does; }
+  matches(selector) { return this.classes.has(selector.slice(1)); }
+  all(name) { return this.kids.flatMap(k => (k instanceof Fake ? [...(k.name === name ? [k] : []), ...k.all(name)] : [])); }
+}
+
+test('on the page: typing clears the line about the last button, and Undo or typing wins over a button still at work', async t => {
+  const hooks = Object.fromEntries(['rows', 'status', 'change', 'head', 'undo', 'fallback', 'tool'].map(name => [name, new Fake(name)]));
+  const tries = Object.fromEntries(tamper.cases.map(({ id }) => [id, Object.assign(new Fake('button'), { dataset: { try: id } })]));
+  const box = Object.assign(new Fake('box'), { querySelector: s => hooks[s.match(/^\[data-journal-(\w+)\]$/)[1]], querySelectorAll: () => Object.values(tries) });
+  const had = { document: globalThis.document, fetch: globalThis.fetch };
+  t.after(() => Object.assign(globalThis, had));
+  globalThis.document = { createElement: name => new Fake(name) };
+  globalThis.fetch = async url => ({ ok: true, text: async () => readFileSync(url, 'utf8') });
+  await openJournal(box);
+  assert.deepEqual([hooks.tool.hidden, hooks.fallback.hidden], [false, true], 'the editor opens');
+  const fields = () => hooks.rows.all('textarea'), journal = () => fields().map(f => f.value);
+  const passes = '5 of 5 rows OK. The last hash is the one we published.';
+  assert.deepEqual(journal(), lines);
+  assert.equal(hooks.status.textContent, passes);
+
+  await tries['byte-flip'].on.click();
+  assert.match(hooks.status.textContent, /^4 of 5 rows OK\. Row 2 fails/);
+  assert.match(hooks.change.textContent, /wipe:main became .*wipe:Main\.$/);
+  fields()[1].value = lines[1]; // the letter put back by hand
+  await fields()[1].on.input();
+  assert.equal(hooks.status.textContent, passes);
+  assert.equal(hooks.change.textContent, '', 'nothing is changed any more, so nothing says it is');
+
+  await Promise.all([tries['rewrite-chain'].on.click(), hooks.undo.on.click()]);
+  assert.deepEqual(journal(), lines, 'Undo came last');
+  assert.deepEqual([hooks.status.textContent, hooks.change.textContent], [passes, '']);
+
+  const pending = tries['rewrite-chain'].on.click();
+  fields()[0].value += ' ';
+  await Promise.all([pending, fields()[0].on.input()]);
+  assert.deepEqual(journal(), lines.with(0, `${lines[0]} `), 'typing came last');
+
+  await Promise.all([tries['rewrite-chain'].on.click(), tries['drop-last'].on.click()]);
+  assert.deepEqual(journal(), lines.slice(0, 4), 'the second button came last');
 });
 
 // CI has python3 (ubuntu-latest); a machine without it skips locally, never in CI.

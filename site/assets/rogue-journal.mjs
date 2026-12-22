@@ -81,3 +81,38 @@ export async function tamperedCopy(lines, cases, id) {
   }
   return rows;
 }
+
+const faults = ({ ownHash, prevLink }) => (ownHash === 'UNREADABLE' ? ['it can no longer be read as a row'] : [
+  ...(ownHash === 'OK' ? [] : ['its words no longer match its own hash']),
+  ...(prevLink === 'OK' ? [] : ['it does not name the hash of the row above']),
+]).join(', and ');
+
+/**
+ * What the page says of a checked journal: `rows`, why each row fails ('' when it passes), whether the change is
+ * `caught`, the `status` sentences and the `head` line. `numbers` are the rows' own numbers, `head` the published last
+ * hash, and `changed` whether any text differs from the published journal.
+ */
+export function journalWords({ result, head }, { numbers, head: published, changed }) {
+  const rows = result.map(faults);
+  const failed = rows.filter(Boolean).length, same = head === published;
+  return {
+    rows,
+    caught: failed > 0 || !same,
+    status: [
+      `${rows.length - failed} of ${rows.length} rows OK.`,
+      ...rows.flatMap((why, i) => (why ? [`Row ${numbers[i]} fails: ${why}.`] : [])),
+      same ? 'The last hash is the one we published.' : 'The last hash is not the one we published, so this is not our journal.',
+      ...(changed && same && !failed ? ['You changed how a row is typed, not what it says, so the check still passes.'] : []),
+    ].join(' '),
+    head: `Last hash here: ${head ? head.slice(0, 12) : 'none'}. Published: ${published.slice(0, 12)}.`,
+  };
+}
+
+/** Slow work overtaken by a newer act must not land: each call starts one, and returns whether it is still the newest. */
+export function newest() {
+  let last = 0;
+  return () => {
+    const mine = ++last;
+    return () => mine === last;
+  };
+}
