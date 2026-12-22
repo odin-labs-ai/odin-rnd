@@ -406,6 +406,7 @@ test('a quote that starts with a number is found only after a word, the listed p
   assert.equal(quotedIn('It moved −2 percent.', '−2 percent'), true, 'a quote that carries its own sign');
   assert.equal(quotedIn('It moved 1.5 percent.', '.5 percent'), false, 'a quote that starts inside a number');
   assert.equal(quotedIn('It moved 1.2 percent.', 'It moved 1.'), false, 'a quote that ends inside a number');
+  for (const [text, quote] of [['1.\uFF12 percent', '1.'], ['2\uFF13 percent', '2'], ['2.\uFF13 percent', '2']]) assert.equal(quotedIn(text, quote), false, `${text}: a digit in another script`);
   assert.equal(quotedIn('It moved 1. Then it stopped.', 'It moved 1.'), true, 'a full stop after a number');
   assert.equal(quotedIn('A re-run passed.', 'run passed'), true, 'words are not numbers');
 });
@@ -418,7 +419,7 @@ test('an opening refuses segments that join inside a word or number', () => {
     assert.throws(() => why(segments), /joins the segment before it inside a word or number/, JSON.stringify(segments));
   }
   // A bracket in front of the number does not hide the sign before it.
-  assert.throws(() => renderOpening(siteReader('site'), 'journal/x.html', { short: 'We asked. We answered.', found: ['It passed.'], why: ['− ', q('(2 percent)')], limit: 'Our own cases.' }, { pageText: 'It moved (2 percent).', up: '../' }), /joins the segment before it inside a word or number/);
+  for (const quote of ['(2 percent)', '((2 percent))']) assert.throws(() => renderOpening(siteReader('site'), 'journal/x.html', { short: 'We asked. We answered.', found: ['It passed.'], why: ['− ', q(quote)], limit: 'Our own cases.' }, { pageText: `It moved ${quote}.`, up: '../' }), /joins the segment before it inside a word or number/);
   for (const segments of [['It ran ', q('2'), ' tests.'], ['It ran', ' ', 'well.'], ['It ran (', q('2'), ').'], ['It ran ', q('2'), ', then ', value, '.']]) assert.ok(why(segments), JSON.stringify(segments));
   assert.throws(() => why([q('2 ')]), /white space at an end/);
 });

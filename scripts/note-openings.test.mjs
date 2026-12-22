@@ -98,6 +98,8 @@ test('the folds: a run that was lost, refused, inconclusive or incomplete stays 
 });
 
 test('the folds: "not refused" and "I47 refused by the client" alone do not keep a block in view', () => {
+  const cells = notePage('<table><tr><td>Run 12345678901</td><td>Not</td><td>Refused</td></tr></table>');
+  assert.equal(foldNoteChecks(cells), cells, 'two cells do not make the phrase');
   for (const said of ['19/19 controls worked, R28 ran, not refused, I47 refused by the client', 'The call was not refused']) {
     const block = `<p>${said} (run 12345678901).</p>`, out = foldNoteChecks(notePage(block));
     assert.ok(out.includes(`${CHECKED_OPEN}${block}`), said);

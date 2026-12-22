@@ -58,12 +58,13 @@ const RUN_LINK = /\/actions\/runs\/\d+/;
 const STATES = /\b(?:refuted|supported|establish(?:es|ed)?|corrections?|corrected|errat(?:um|a)|stands|status|complete|met the (?:[a-z]+ )*bar|held the spotlight|stopped|failed|fails|lost|inconclusive|incomplete|limits?|limitations?|amended(?= \d)|refused)\b/i;
 // These keep a block in view even when it matches PROVENANCE.
 const LOST = /\b(?:lost|inconclusive|incomplete|refused|failed)\b/i;
-const REFUSED_IN_PASSING = /\b(?:not refused|I47 refused by the client)\b/gi;
+// Taken out of the raw fragment, so words in two table cells or paragraphs never make one of these phrases.
+const REFUSED_IN_PASSING = /\b(?:not\s+refused|I47\s+refused\s+by\s+the\s+client)\b/gi;
 const PROVENANCE = /^(?:This (?:page|section) is rendered from|Provenance\b)|independent(?:ly)? validat|(?:^|\s)matching (?:record )?hash/i;
 const cites = fragment => {
   const text = blockText(fragment);
   if (!IDENTIFIER.test(text) && !RUN_LINK.test(fragment)) return false;
-  const said = text.replace(REFUSED_IN_PASSING, '');
+  const said = blockText(fragment.replace(REFUSED_IN_PASSING, ''));
   return !LOST.test(said) && (PROVENANCE.test(said) || !STATES.test(said));
 };
 const BLOCKS = /<(p|pre|table|dl|blockquote|figure)\b[^>]*>|<div class="table-scroll"[^>]*>/g;

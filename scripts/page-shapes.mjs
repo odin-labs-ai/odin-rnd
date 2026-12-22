@@ -16,8 +16,9 @@
 //     "/" or "!". Nothing else inside them is checked. <title> and <textarea> hold no "<" at all. The text of other
 //     elements that a browser may read as plain text, such as <noscript>, is read as tags.
 //   - No <template>, <iframe>, <object>, <embed>, <noembed>, <noframes>, <xmp> or <plaintext>, and no attribute whose
-//     name ends in -id, -href, -name or -content.
-//   - An href has no empty path part ("a//b"). A numeric character reference ends in a semicolon.
+//     name ends in id, href, name or content but is longer (data-id, data-grid) and that has a value.
+//   - An href has no empty path part ("a//b") and no encoded dot (%2e). A numeric character reference in text or in a
+//     value ends in a semicolon.
 // In site/ a build marker such as <!--X--> counts as white space, wherever it stands: the build fills it in, and the
 // built page is checked. This reads the text of the file; it does not build a page the way a browser does. In CI the
 // leak screen writes to its own page after this gate has run.
@@ -29,14 +30,17 @@ const ATTRIBUTE = '[ \\t\\r\\n]+(viewBox|pathLength|[a-z][a-z0-9-]*)(?:="([^"<>]
 const TOKEN = new RegExp(`<([a-z][a-z0-9]*)((?:${ATTRIBUTE})*)[ \\t\\r\\n]*/?>|</[a-z][a-z0-9]*>|<!--([^<>]*)-->`, 'y');
 // What these hold is not on the page, or is another page, but a string match reads it.
 const INERT = new Set(['template', 'iframe', 'object', 'embed', 'noembed', 'noframes', 'xmp', 'plaintext']);
+const BARE_REF = /&#(?!(?:[0-9]+|[xX][0-9a-fA-F]+);)/;
 const isSpace = c => c === undefined || /[ \t\r\n]/.test(c);
 
 function valueProblem(name, value) {
-  if (/-(?:id|href|name|content)$/.test(name)) return `${name}, which a string match reads as the attribute it ends with`;
+  if (value !== undefined && /.(?:id|href|name|content)$/.test(name)) return `${name}, which a string match reads as the attribute it ends with`;
+  if (BARE_REF.test(value ?? '')) return 'a numeric character reference with no semicolon';
   if (value === undefined) return ['id', 'href', 'name', 'content'].includes(name) ? `${name} with no value` : null;
   if (/\b(?:id|href|name|content)\s*=/i.test(value)) return `an attribute inside the ${name} value`;
   if ((name === 'id' || name === 'name') && value.includes('&')) return `a character reference in the ${name}`;
   if (name === 'href' && !/^(?:https:\/\/|mailto:|(?![^/?#]*:)[A-Za-z0-9#?._])(?:[^\\\s&]|&amp;)*$/.test(value)) return 'an href that is not a full or page-relative link';
+  if (name === 'href' && /%2e/i.test(value)) return 'an href with an encoded dot';
   if (name === 'href' && value.replace(/^https:\/\//, '').replace(/[?#].*$/, '').includes('//')) return 'an href with an empty path part';
   return null;
 }
@@ -46,8 +50,12 @@ function valueProblem(name, value) {
 export function pageShapeProblem(source, { template = false, base = false } = {}) {
   const html = template ? source.replace(MARKER, ' ') : source;
   const refuse = (at, what) => `${html.slice(0, at).split('\n').length}: ${what}: ${html.slice(at, at + 80).split('\n')[0]}`;
+  const bareRef = (from, to) => { const i = html.slice(from, to).search(BARE_REF); return i < 0 ? null : refuse(from + i, 'a numeric character reference with no semicolon'); };
+  let textFrom = 0; // where the text not read yet starts
   let tagEnd = -1; // where the last tag ended: a ">" anywhere else is text
   for (let at = html.startsWith(DOCTYPE) ? DOCTYPE.length : 0; (at = html.indexOf('<', at)) >= 0; at = TOKEN.lastIndex) {
+    const inText = bareRef(textFrom, at);
+    if (inText) return inText;
     TOKEN.lastIndex = at;
     const m = TOKEN.exec(html);
     if (!m) return refuse(at, 'not a tag or comment in the accepted form');
@@ -68,10 +76,10 @@ export function pageShapeProblem(source, { template = false, base = false } = {}
       if (stop < 0 || !html.startsWith(`</${tag}>`, end + stop)) return refuse(at, `a <${tag}> without its exact closing tag, or with something like a tag or a comment in it`);
       TOKEN.lastIndex = end + stop;
     }
+    textFrom = TOKEN.lastIndex;
     if ((tag === 'title' || tag === 'textarea') && !new RegExp(`^[^<]*</${tag}>`).test(html.slice(end))) return refuse(at, `a <${tag}> with a tag in it, or not closed`);
   }
-  const ref = html.search(/&#(?!(?:[0-9]+|[xX][0-9a-fA-F]+);)/);
-  return ref < 0 ? null : refuse(ref, 'a numeric character reference with no semicolon');
+  return bareRef(textFrom, html.length);
 }
 
 const htmlFiles = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e =>
