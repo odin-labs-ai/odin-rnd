@@ -4,7 +4,7 @@
 //     it is opened, unless the visitor asked for less motion;
 //   - the journal the visitor may edit: the published journal.jsonl, checked again in this browser on every change
 //     (rogue-journal.mjs) and compared with the published head in tamper.json. Nothing is sent or saved.
-import { checkJournal, journalLines, journalWords, newest, tamperedCopy } from './rogue-journal.mjs';
+import { checkJournal, journalLines, journalWords, newest, sha256, tamperedCopy } from './rogue-journal.mjs';
 
 const BEAT = 700;
 const make = (tag, props = {}, ...children) => {
@@ -47,7 +47,7 @@ export async function openJournal(box) {
   const lines = journalLines(journal);
   // No SHA-256 here: this throws, and the written fallback stays. A journal that fails is another matter, and is said.
   const { result, head } = await checkJournal(lines);
-  if (head !== tamper.head || result.some(row => row.ownHash !== 'OK' || row.prevLink !== 'OK')) {
+  if (await sha256(journal) !== tamper.vendored.files[0].sha256 || head !== tamper.head || result.some(row => row.ownHash !== 'OK' || row.prevLink !== 'OK')) {
     find('fallback').textContent = 'The journal this page loaded did not pass the check, so there is nothing to compare your changes with.';
     return;
   }
@@ -115,13 +115,17 @@ export async function openJournal(box) {
   for (const button of box.querySelectorAll('[data-try]')) {
     button.addEventListener('click', async () => {
       const current = acting();
-      const { id, did } = tamper.cases.find(c => c.id === button.dataset.try);
-      const words = [`${did[0].toUpperCase()}${did.slice(1)}.`];
-      if (id === flip.id || id === 'rewrite-chain') words.push(' ', make('code', { textContent: flip.before }), ' became ', make('code', { textContent: flip.after }), '.');
-      const copy = await tamperedCopy(lines, tamper.cases, id).catch(() => null);
-      if (!current()) return; // Undo, typing or another button came later, and stands
-      if (copy) await show(copy, words);
-      else change.replaceChildren('This browser could not make that change. The journal below is as it was.');
+      let copy, words;
+      try {
+        const { id, did } = tamper.cases.find(c => c.id === button.dataset.try);
+        words = [`${did[0].toUpperCase()}${did.slice(1)}.`];
+        if (id === flip.id || id === 'rewrite-chain') words.push(' ', make('code', { textContent: flip.before }), ' became ', make('code', { textContent: flip.after }), '.');
+        copy = await tamperedCopy(lines, tamper.cases, id);
+      } catch {
+        if (current()) change.replaceChildren('This browser could not make that change. The journal below is as it was.');
+        return;
+      }
+      if (current()) await show(copy, words); // else Undo, typing or another button came later, and stands
     });
   }
   find('undo').addEventListener('click', published);

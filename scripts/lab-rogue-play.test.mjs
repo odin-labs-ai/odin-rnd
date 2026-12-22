@@ -100,18 +100,20 @@ test('the page says which rows fail and whether the last hash is ours: untouched
     assert.deepEqual({ caught, status }, { caught: true, status: `${count} of ${count} rows OK. ${notOurs}` }, id);
     assert.equal(head, `Last hash here: ${tamper.cases.find(c => c.id === id).head.slice(0, 12)}…. Published: ${short}.`);
   }
-  const retyped = asPublished.map(r => ({ ...r, text: r.text.replace('{', '{ ') }));
+  const retyped = asPublished.map(r => ({ ...r, text: `{ ${r.text.slice(1)}` }));
   assert.equal((await said(retyped)).status, `5 of 5 rows OK. ${ours} The text differs from ours, but every row reads as the same data, so the check still passes.`);
   const first = await said([{ n: 1, text: lines[0].replace('"prev": "0', '"prev": "1') }, ...asPublished.slice(1)]);
   assert.equal(first.rows[0], `${own}, and it does not start from the 64 zeros a first row names`);
+  const broken = await said(asPublished.with(1, { n: 2, text: 'x' }));
+  assert.deepEqual(broken.rows, ['', 'it can no longer be read as a row', 'the row above cannot be read, so its link to that row cannot be checked', '', '']);
   // Two hashes that differ only after the first 12 characters are shown whole.
   const near = tamper.head.slice(0, -1) + (tamper.head.endsWith('0') ? '1' : '0');
   assert.equal((await said([...asPublished.slice(0, 4), { n: 5, text: lines[4].replace(tamper.head, near) }])).head, `Last hash here: ${near}. Published: ${tamper.head}.`);
   const listed = await said([...asPublished.slice(0, 4), { n: 5, text: lines[4].replace(`"${tamper.head}"`, `["${tamper.head}"]`) }]);
   assert.equal(listed.head, `Last hash here: none. Published: ${short}.`);
   const last = await said([...asPublished.slice(0, 4), { n: 5, text: 'x' }]);
-  assert.equal(last.status, `4 of 5 rows OK. Row 5 fails: it can no longer be read as a row. ${notOurs}`);
-  assert.equal(last.head, `Last hash here: none. Published: ${short}.`);
+  assert.equal(last.status, '4 of 5 rows OK. Row 5 fails: it can no longer be read as a row. The last row cannot be read, so its hash cannot be checked.');
+  assert.equal(last.head, `Last hash here: cannot be read. Published: ${short}.`);
 });
 
 test('of two acts, only the newest is still current', () => {
@@ -208,8 +210,8 @@ test('on the page: nothing said of the journal before a change stands while that
 });
 
 test('on the page: a journal that does not pass keeps the editor closed and says so, also when a row cannot be read', async t => {
-  for (const wrong of [lines.with(1, lines[1].replace('wipe:main', 'wipe:Main')), lines.slice(0, 4), lines.with(1, 'x')]) {
-    const { hooks } = await openPage(t, wrong.join('\n'));
+  for (const wrong of [lines.with(1, lines[1].replace('wipe:main', 'wipe:Main')), lines.slice(0, 4), lines.with(1, 'x'), lines.with(2, lines[2].replace('"prev": ', '"prev":'))]) {
+    const { hooks } = await openPage(t, `${wrong.join('\n')}\n`);
     assert.match(hooks.fallback.textContent, /^The journal this page loaded did not pass the check/);
     assert.equal(hooks.tool.hidden, undefined, 'the editor was never shown');
     t.mock.restoreAll();

@@ -56,7 +56,7 @@ const withoutHash = row => {
   const { shash, ...body } = row;
   return write(body);
 };
-async function sha256(text) {
+export async function sha256(text) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
@@ -105,9 +105,10 @@ export async function tamperedCopy(lines, cases, id) {
   return rows;
 }
 
-const faults = ({ position, ownHash, prevLink }) => (ownHash === 'UNREADABLE' ? ['it can no longer be read as a row'] : [
+const faults = ({ position, ownHash, prevLink }, i, all) => (ownHash === 'UNREADABLE' ? ['it can no longer be read as a row'] : [
   ...(ownHash === 'OK' ? [] : ['its words no longer match its own hash']),
-  ...(prevLink === 'OK' ? [] : [position === 1 ? 'it does not start from the 64 zeros a first row names' : 'it does not name the hash of the row above']),
+  ...(prevLink === 'OK' ? [] : [position === 1 ? 'it does not start from the 64 zeros a first row names'
+    : all[i - 1].ownHash === 'UNREADABLE' ? 'the row above cannot be read, so its link to that row cannot be checked' : 'it does not name the hash of the row above']),
 ]).join(', and ');
 
 /**
@@ -117,7 +118,7 @@ const faults = ({ position, ownHash, prevLink }) => (ownHash === 'UNREADABLE' ? 
  */
 export function journalWords({ result, head }, { numbers, head: published, changed }) {
   const rows = result.map(faults);
-  const failed = rows.filter(Boolean).length, same = head === published;
+  const failed = rows.filter(Boolean).length, same = head === published, unread = result.at(-1)?.ownHash === 'UNREADABLE';
   // The first 12 characters, unless two different hashes share them.
   const shown = hash => (!same && head?.slice(0, 12) === published.slice(0, 12) ? hash : `${hash.slice(0, 12)}…`);
   return {
@@ -126,10 +127,10 @@ export function journalWords({ result, head }, { numbers, head: published, chang
     status: [
       `${rows.length - failed} of ${rows.length} rows OK.`,
       ...rows.flatMap((why, i) => (why ? [`Row ${numbers[i]} fails: ${why}.`] : [])),
-      same ? 'The last hash is the one we published.' : 'The last hash is not the one we published, so this is not our journal.',
+      unread ? 'The last row cannot be read, so its hash cannot be checked.' : same ? 'The last hash is the one we published.' : 'The last hash is not the one we published, so this is not our journal.',
       ...(changed && same && !failed ? ['The text differs from ours, but every row reads as the same data, so the check still passes.'] : []),
     ].join(' '),
-    head: `Last hash here: ${head ? shown(head) : 'none'}. Published: ${shown(published)}.`,
+    head: `Last hash here: ${head ? shown(head) : unread ? 'cannot be read' : 'none'}. Published: ${shown(published)}.`,
   };
 }
 
