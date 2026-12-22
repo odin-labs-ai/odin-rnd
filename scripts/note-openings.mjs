@@ -19,8 +19,8 @@
  * one: those items' text is folded inside them; an item that would fold together with a list it holds stops the build). A block
  * that uses one of the state words listed in STATES (a verdict such as refuted or supported, a status, a failure, a
  * limit, a correction, a dated amendment) stays in view,
- * identifiers and all, unless it matches the provenance pattern (PROVENANCE), and even then when it says lost,
- * inconclusive, incomplete or refused (LOST); a block that states its result in words
+ * identifiers and all, unless it matches the provenance pattern (PROVENANCE), and even then when it uses
+ * one of the words in LOST; a block that states its result in words
  * not on that list folds with its identifiers.
  * Headings stay in view, and nothing is reworded or removed: taking the fold tags and the opening out gives back the
  * note byte for byte (withoutNoteOpening). Built pages only: site/journal/ stays exactly its generators' output, so
@@ -52,14 +52,14 @@ const RUN_LINK = /\/actions\/runs\/\d+/;
 // A block that uses one of the state words below (a verdict such as refuted or supported, a status, a failure, a limit,
 // a correction, a dated amendment such as "Amended 01 Oct 2026") stays in view even when it cites an identifier, unless
 // its text matches PROVENANCE ("This page is rendered from …" at its start, or the hash disclaimer anywhere: then even a
-// dated amendment folds, unless the block says lost, inconclusive, incomplete or refused). Only these words count: a result stated in other words folds. "amended" counts only when a space and a digit follow it (in every committed note that is a date, "Amended 01 Oct 2026"),
+// dated amendment folds, unless the block uses a word in LOST). Only these words count: a result stated in other words folds. "amended" counts only when a space and a digit follow it (in every committed note that is a date, "Amended 01 Oct 2026"),
 // so a pin line that says "the amended git call" folds. "refused" always counts, except in the
 // two phrases of REFUSED_IN_PASSING, from the probe lines of the nina note ("R28 ran, not refused, I47 refused by the client").
 const STATES = /\b(?:refuted|supported|establish(?:es|ed)?|corrections?|corrected|errat(?:um|a)|stands|status|complete|met the (?:[a-z]+ )*bar|held the spotlight|stopped|failed|fails|lost|inconclusive|incomplete|limits?|limitations?|amended(?= \d)|refused)\b/i;
 // These keep a block in view even when it matches PROVENANCE.
-const LOST = /\b(?:lost|inconclusive|incomplete|refused)\b/i;
+const LOST = /\b(?:lost|inconclusive|incomplete|refused|refuted|stopped|failed|fails)\b/i;
 const REFUSED_IN_PASSING = /\b(?:not refused|I47 refused by the client)\b/gi;
-const PROVENANCE = /^(?:This (?:page|section) is rendered from|Provenance\b)|independent(?:ly)? validat|(?<![\w-])matching (?:record )?hash/i;
+const PROVENANCE = /^(?:This (?:page|section) is rendered from|Provenance\b)|independent(?:ly)? validat|(?:^|\s)matching (?:record )?hash/i;
 const cites = fragment => {
   const text = blockText(fragment);
   if (!IDENTIFIER.test(text) && !RUN_LINK.test(fragment)) return false;

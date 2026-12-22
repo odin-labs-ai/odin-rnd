@@ -28,7 +28,7 @@ const isSpace = c => c === undefined || /[ \t\r\n]/.test(c);
 function valueProblem(name, value = '') {
   if (/\b(?:id|href|name|content)\s*=/i.test(value)) return `an attribute inside the ${name} value`;
   if ((name === 'id' || name === 'name') && value.includes('&')) return `a character reference in the ${name}`;
-  if (name === 'href' && !/^(?:https:\/\/|mailto:|(?![^/?#]*:)[a-z0-9#?._])(?:[^\\\s&]|&amp;)*$/i.test(value)) return 'an href that is not a full or page-relative link';
+  if (name === 'href' && !/^(?:https:\/\/|mailto:|(?![^/?#]*:)[A-Za-z0-9#?._])(?:[^\\\s&]|&amp;)*$/.test(value)) return 'an href that is not a full or page-relative link';
   return null;
 }
 

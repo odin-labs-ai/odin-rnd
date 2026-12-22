@@ -612,8 +612,8 @@ export function elementEnd(html, at) {
 }
 
 // What may stand right before a number: nothing; a letter or one of . , : ) · and a space; or an opening bracket or quote
-// mark at the start or after a space. Not after "&" and letters, which may be a character reference decodeRefs left alone.
-const BEFORE_NUMBER = /(?:^|(?<!&\p{L}*)[\p{L}.,:)·] |(?:^| )[(\["“‘])$/u;
+// mark at the start or after a space. Not after a word with "&" in it, which may be a character reference decodeRefs left alone.
+const BEFORE_NUMBER = /(?:^|(?<!&\S*)[\p{L}.,:)·] |(?:^| )[(\["“‘])$/u;
 /** Whether `text` holds `quote` at a place where it states the same number. A quote that does not start with a letter
  *  counts only after BEFORE_NUMBER: '2 percent' is not found in '12 percent', '1.2 percent', '−2 percent', '$2 percent',
  *  '1-2 percent' or '&minus;2 percent'. A quote that ends with a digit may not precede a digit, nor a '.' or ',' that itself

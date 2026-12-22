@@ -401,7 +401,7 @@ test('an opening quote whose leading digit is glued to a preceding digit or deci
 
 // A number quoted without the sign, currency mark or range it follows would state another number.
 test('a quote that starts with a number is found only after a word, the listed punctuation or an opening mark', () => {
-  for (const mark of ['−', '- ', '+', '±', '∓', '$', '€ ', '\u{1E2FF} ', '1-', '1–', '1‒', '1.', '−(', '– ', '~', '<', '&minus;', '&minus; ', '&pound ']) assert.equal(quotedIn(`It moved ${mark}2 percent.`, '2 percent'), false, mark);
+  for (const mark of ['−', '- ', '+', '±', '∓', '$', '€ ', '\u{1E2FF} ', '1-', '1–', '1‒', '1.', '−(', '– ', '~', '<', '&minus;', '&minus; ', '&pound ', '&#x20AC ']) assert.equal(quotedIn(`It moved ${mark}2 percent.`, '2 percent'), false, mark);
   for (const text of ['2 percent.', 'It moved 2 percent.', 'It moved (2 percent).', 'Result: 2 percent.', '−2 percent, then 2 percent.']) assert.equal(quotedIn(text, '2 percent'), true, text);
   assert.equal(quotedIn('It moved −2 percent.', '−2 percent'), true, 'a quote that carries its own sign');
   assert.equal(quotedIn('It moved 1.5 percent.', '.5 percent'), false, 'a quote that starts inside a number');
