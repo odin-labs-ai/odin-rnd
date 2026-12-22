@@ -46,7 +46,7 @@ const demoReceiptPath = 'tools/agent-checks-mcp/receipts/2026-12-09/demo-t07-pro
 
 const demoReceiptSha256 = '2433b75c8c77a712c6fa7848256dcc94cd1881823e7bf838abdea1d9172b91f9';
 
-/** The recorded run of that demo, read from its committed receipt: never typed by hand. A receipt that differs by one byte is refused. */
+/** The recorded run of that demo, read from its committed receipt: never typed by hand. A receipt whose text differs is refused; Windows line endings are allowed. */
 export function recordedDemo(receipt = readFileSync(new URL('../' + demoReceiptPath, import.meta.url), 'utf8').replaceAll('\r\n', '\n')) {
   if (createHash('sha256').update(receipt).digest('hex') !== demoReceiptSha256) {
     throw new Error('agent guide: the demo receipt changed. Read it again, then update what the page says about it');
