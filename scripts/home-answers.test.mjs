@@ -1,5 +1,6 @@
 // The home page's three measured answers (scripts/home-answers.mjs), and what "How we test" and the experiment list say
-// about the same studies: each printed count comes from its record and is on the page it links to, a record whose
+// about the same studies: the listed figures are on the home page and, as counts, on the page it links to (a gap is checked as the two counts
+// it comes from), a record whose
 // figures are not the ones the words were written for stops the build, and the two pages agree on what is mixed and what was not pre-registered.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -129,12 +130,11 @@ test('any change to a figure the words rest on stops the build and names the rec
   assert.throws(() => fillHomeAnswers(HOME_ANSWERS_MARKER.repeat(2), records), /2 times, not once/);
 });
 
-test('as built: the answers sit between the hero and the tool results, and each linked page shows the same numbers and date', { timeout: 600_000 }, () => {
+test('as built: each answer stands under its question, and each linked page shows the same numbers and date', { timeout: 600_000 }, () => {
   const dist = join(builtCopy(), 'dist');
   const home = readFileSync(join(dist, 'index.html'), 'utf8');
   const at = home.indexOf('id="answers"');
-  const heroEnd = home.indexOf('class="film-motion"'); // the last thing in the hero, after its heading
-  assert.ok(home.indexOf('id="hero-title"') < heroEnd && heroEnd < at && at < home.indexOf('id="tool-results"'), 'after the hero, before any tool');
+  assert.ok(at >= 0 && at < home.indexOf('id="tool-results"')); // home-shape-built.test.mjs holds their place after the entrance
   const items = [...home.slice(at, home.indexOf('id="tool-results"')).matchAll(/<li><h3>([^<]+\?)<\/h3>([\s\S]*?)<\/li>/g)];
   assert.equal(items.length, 3, 'three questions');
   assert.equal(items.length, SAME_FIGURES.length);

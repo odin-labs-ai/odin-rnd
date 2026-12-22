@@ -383,8 +383,10 @@ test('the entrance opens with the film, then the three answers, the measured res
   assert.ok(phoneFilm.length <= 1_200_000, `the phone film exceeds its budget at ${phoneFilm.length} bytes`);
   assert.equal(createHash('sha256').update(phoneFilm).digest('hex'), '4b18b18002426c8f5b655d843d96a259c9113b5b113554542602b3cfe0dbbe36');
   assert.ok(hero.includes('href="#answers"'));
-  const order = ['class="film-entrance"', 'id="hero-title"', 'class="film-motion"', 'id="answers"', 'id="tool-results"', 'Blueprint Conformance Engine', 'Test Witness', 'class="private-study"'].map(token => hero.indexOf(token));
+  const order = ['class="film-entrance"', 'id="answers"', 'id="tool-results"', 'Blueprint Conformance Engine', 'Test Witness', 'class="private-study"'].map(token => hero.indexOf(token));
   assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])));
+  const entranceAt = home.indexOf('<div class="film-entrance"');
+  assert.ok(entranceAt >= 0 && elementEnd(home, entranceAt) <= home.indexOf('<div class="home-answers" id="answers">'), 'the answers follow the closed entrance');
   assert.ok(home.indexOf('class="failover-figure"') > home.indexOf('id="findings"'));
   assert.ok(hero.includes('href="partners/#closed-door"'));
   const { runs } = JSON.parse(readFileSync(join(dist, 'data/experiments.json')));
