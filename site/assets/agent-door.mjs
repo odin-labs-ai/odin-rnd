@@ -17,8 +17,12 @@ if (!trigger || typeof panel?.showModal !== 'function' || !CSS.supports('selecto
     clear();
     openedFromTrigger = true;
     panel.showModal();
-    // The Copy button of the open choice; with both closed the browser's own focus (the first choice) stands.
-    panel.querySelector('details[open] .agent-copy')?.focus();
+    panel.scrollTop = 0;
+    // The Copy button of the open choice, or that choice's heading when its prompt pushes Copy out of view, so the
+    // panel opens at its top. With both closed the browser's own focus (the first choice) stands.
+    const copy = panel.querySelector('details[open] .agent-copy');
+    const copyShows = copy && copy.getBoundingClientRect().bottom <= panel.getBoundingClientRect().bottom;
+    (copyShows ? copy : panel.querySelector('details[open] > summary'))?.focus();
   });
   // Move focus to the trigger only when the trigger opened the panel and, after the browser's own focus
   // restore, focus is left in the panel or on the page body; focus a script moved elsewhere stays where it is.
@@ -37,9 +41,11 @@ if (!trigger || typeof panel?.showModal !== 'function' || !CSS.supports('selecto
         await navigator.clipboard.writeText(prompt.value);
         status.textContent = 'Copied';
       } catch {
-        prompt.focus();
+        // The prompt can be taller than a phone: keep the page still, then show the message that says what to do.
+        prompt.focus({ preventScroll: true });
         prompt.select();
         status.textContent = 'Text selected. Copy it with your device’s copy command.';
+        status.scrollIntoView({ block: 'nearest' });
       }
     });
   }

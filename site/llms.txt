@@ -21,12 +21,12 @@
 
 ## Show a check catching a planted bug
 
-Needs Node 22 and git. A person can paste this prompt to an agent. An agent must ask before it downloads or installs anything.
+Needs Node 22 and git. A person can paste this prompt to an agent. It downloads the whole public odin-rnd repository, films and data included. An agent must ask before it downloads or installs anything.
 
 ```text
 Show me an Odin R&D check catching a planted bug, on this computer.
 
-1. Before you download or install anything, tell me what you will run and wait for my yes.
+1. Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included. Then wait for my yes.
 2. Check that git is installed and that "node --version" says v22. If not, stop and tell me.
 3. In a new folder, outside my own projects, run:
 

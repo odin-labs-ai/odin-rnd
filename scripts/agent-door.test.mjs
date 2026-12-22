@@ -5,17 +5,18 @@ import { runInNewContext } from 'node:vm';
 
 const source = readFileSync('site/assets/agent-door.mjs', 'utf8');
 
-function page({ modalSelector = true, showModal = true, navigator = {} } = {}) {
+function page({ modalSelector = true, showModal = true, navigator = {}, demoCopyBottom = 600 } = {}) {
   const classes = new Set(['agent-door-js']);
   const document = { documentElement: { classList: { remove: name => classes.delete(name) } }, body: { name: 'body' } };
-  const node = name => Object.assign(new EventTarget(), { name, hidden: true, focus() { document.activeElement = this; } });
+  const node = name => Object.assign(new EventTarget(), { name, hidden: true, focus(options) { document.activeElement = this; this.focusOptions = options; } });
   const trigger = node('trigger');
   // Two choices, the first one open, each with its own prompt, Copy button and status line.
-  const choice = (name, value) => {
-    const parts = { copy: node(name + ' copy'), prompt: Object.assign(node(name + ' prompt'), { value, select() { this.selected = true; } }), status: { textContent: '' } };
+  // The panel is 700 px tall on screen; copyBottom is where each Copy button ends when the panel is at its top.
+  const choice = (name, value, copyBottom) => {
+    const parts = { summary: node(name + ' summary'), copy: Object.assign(node(name + ' copy'), { getBoundingClientRect: () => ({ bottom: copyBottom }) }), prompt: Object.assign(node(name + ' prompt'), { value, select() { this.selected = true; } }), status: { textContent: '', scrollIntoView(options) { this.shown = { text: this.textContent, options }; } } };
     return { ...parts, querySelector: selector => ({ textarea: parts.prompt, '.agent-copy': parts.copy, '[role="status"]': parts.status })[selector] };
   };
-  const choices = [choice('tool', 'Read llms.txt'), choice('demo', 'Run the demo')];
+  const choices = [choice('tool', 'Read llms.txt', 300), choice('demo', 'Run the demo', demoCopyBottom)];
   let open = choices[0];
   const { copy } = choices[0];
   const outside = node('outside');
@@ -23,7 +24,9 @@ function page({ modalSelector = true, showModal = true, navigator = {} } = {}) {
   const inside = new Set(choices.flatMap(({ copy, prompt }) => [copy, prompt]));
   const attributes = new Set(['open']);
   const panel = Object.assign(new EventTarget(), {
-    querySelector: selector => selector === 'details[open] .agent-copy' ? open?.copy ?? null : null,
+    scrollTop: 0,
+    getBoundingClientRect: () => ({ bottom: 700 }),
+    querySelector: selector => ({ 'details[open] .agent-copy': open?.copy, 'details[open] > summary': open?.summary })[selector] ?? null,
     querySelectorAll: selector => ({ details: choices, '[role="status"]': choices.map(({ status }) => status), '.agent-controls': controls })[selector],
     removeAttribute: name => attributes.delete(name),
     contains: element => inside.has(element),
@@ -93,6 +96,9 @@ test('without a clipboard, Copy selects the prompt of its own choice', async () 
   assert.equal(choices[1].prompt.selected, true);
   assert.equal(choices[0].prompt.selected, undefined);
   assert.match(choices[1].status.textContent, /^Text selected\./);
+  assert.equal(choices[1].prompt.focusOptions?.preventScroll, true, 'selecting a prompt taller than the screen does not scroll to its top');
+  assert.equal(choices[1].status.shown?.text, choices[1].status.textContent, 'the written message is scrolled into view');
+  assert.equal(choices[1].status.shown.options.block, 'nearest');
 });
 
 test('reopening the panel focuses the Copy button of the choice left open, and survives both being closed', () => {
@@ -102,4 +108,13 @@ test('reopening the panel focuses the Copy button of the choice left open, and s
   assert.equal(door.document.activeElement, door.choices[1].copy);
   door.openChoice(-1);
   assert.doesNotThrow(() => door.trigger.dispatchEvent(new Event('click')));
+});
+
+test('a choice whose Copy button is below the fold reopens at the top of the panel, with its heading focused', () => {
+  const door = page({ demoCopyBottom: 1200 });
+  door.openChoice(1);
+  door.panel.scrollTop = 900;
+  door.trigger.dispatchEvent(new Event('click'));
+  assert.equal(door.panel.scrollTop, 0);
+  assert.equal(door.document.activeElement, door.choices[1].summary);
 });
