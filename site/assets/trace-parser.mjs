@@ -120,6 +120,8 @@ export function createTraceReader() {
     keep(source.slice(start));
   };
   const finish = () => {
+    // A last carriage return with no newline after it is part of the line.
+    if (partialChars > MAX_LINE_CHARS) throw new Error('One line exceeds the 8 Mi-character limit.');
     if (partialChars) readLine(partial.join(''));
     linkResults(events, normalizedChars);
     return { events, diagnostics, records, malformed, unsupported, formats: [...formats] };

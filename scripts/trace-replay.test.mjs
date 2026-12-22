@@ -260,7 +260,7 @@ test('one long line is refused, and a carriage return at the end of a file is no
   const record=JSON.stringify(claude('user','x')).padEnd(MAX_LINE_CHARS);
   const read=pieces=>{const reader=createTraceReader();pieces.forEach(reader.push);return reader.finish().events.length;};
   for(const pieces of [[record+'\n'],[record+'\r\n'],[record+'\r','\n'],[record,'\r\n']])assert.equal(read(pieces),1);
-  for(const pieces of [[record+' \r\n'],[record,'\r',' ']])assert.throws(()=>read(pieces),/8 Mi-character/);
+  for(const pieces of [[record+' \r\n'],[record,'\r',' '],[record+'\r'],[record,'\r']])assert.throws(()=>read(pieces),/8 Mi-character/);
 });
 
 const noWorker=()=>{throw new Error('no workers');};
