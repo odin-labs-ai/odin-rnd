@@ -4,9 +4,9 @@
   "measuredOn": "2026-12-22",
   "runsPerRow": 5,
   "browser": "Chromium 158.0.8127.18, headless",
-  "machine": "darwin arm64, 18 CPU cores, shared with other work: one-minute load 71 to 97 during the runs",
+  "machine": "darwin arm64, 18 CPU cores, shared with other work: one-minute load 93 to 119 during the runs",
   "notes": [
-    "Phone rows are emulation on this machine: a 390 by 844 window and a 4x CPU throttle. No phone was used, and a phone has less memory.",
+    "Phone rows are emulation on this machine: a 390 by 844 window, a 3x screen and a 4x CPU throttle. No phone was used, and a phone has less memory. Desktop rows use a 1x screen.",
     "The throttle slows the page but not its worker, so the rows with the reader in the page show the slow case.",
     "Memory is the peak resident memory of the browser process that holds the page and its worker, minus its value before opening, sampled about every 25 ms, so a shorter peak can be missed."
   ],
@@ -18,30 +18,32 @@
       "events": 2375,
       "profile": "desktop",
       "cpuThrottle": 1,
+      "windowSize": "1280 by 800",
+      "screenPixelsPerPagePixel": 1,
       "openMs": {
-        "median": 41,
-        "min": 31,
-        "max": 161
+        "median": 38,
+        "min": 27,
+        "max": 59
       },
       "longestPagePauseWhileOpeningMs": {
-        "median": 12,
-        "min": 7,
-        "max": 165
+        "median": 11,
+        "min": 9,
+        "max": 13
       },
       "searchMs": {
         "median": 11,
         "min": 10,
-        "max": 12
+        "max": 19
       },
       "longestPagePauseWhileSearchingMs": {
         "median": 5,
         "min": 5,
-        "max": 6
+        "max": 5
       },
       "addedPeakMemoryMiB": {
         "median": 73,
-        "min": 68,
-        "max": 73
+        "min": 72,
+        "max": 77
       },
       "rowsDrawn": 27
     },
@@ -52,30 +54,32 @@
       "events": 2375,
       "profile": "phone size",
       "cpuThrottle": 4,
+      "windowSize": "390 by 844",
+      "screenPixelsPerPagePixel": 3,
       "openMs": {
-        "median": 40,
-        "min": 30,
-        "max": 53
+        "median": 45,
+        "min": 37,
+        "max": 90
       },
       "longestPagePauseWhileOpeningMs": {
-        "median": 24,
-        "min": 11,
-        "max": 29
+        "median": 32,
+        "min": 21,
+        "max": 33
       },
       "searchMs": {
-        "median": 13,
-        "min": 12,
-        "max": 14
+        "median": 12,
+        "min": 11,
+        "max": 13
       },
       "longestPagePauseWhileSearchingMs": {
-        "median": 9,
-        "min": 8,
-        "max": 29
+        "median": 7,
+        "min": 6,
+        "max": 8
       },
       "addedPeakMemoryMiB": {
-        "median": 68,
-        "min": 67,
-        "max": 71
+        "median": 77,
+        "min": 68,
+        "max": 85
       },
       "rowsDrawn": 20
     },
@@ -86,30 +90,32 @@
       "events": 2375,
       "profile": "phone size, reader in the page",
       "cpuThrottle": 4,
+      "windowSize": "390 by 844",
+      "screenPixelsPerPagePixel": 3,
       "openMs": {
-        "median": 91,
-        "min": 87,
-        "max": 109
+        "median": 90,
+        "min": 77,
+        "max": 100
       },
       "longestPagePauseWhileOpeningMs": {
-        "median": 52,
-        "min": 47,
-        "max": 62
+        "median": 53,
+        "min": 46,
+        "max": 66
       },
       "searchMs": {
         "median": 53,
-        "min": 48,
-        "max": 67
+        "min": 44,
+        "max": 55
       },
       "longestPagePauseWhileSearchingMs": {
-        "median": 49,
-        "min": 26,
-        "max": 51
+        "median": 47,
+        "min": 46,
+        "max": 50
       },
       "addedPeakMemoryMiB": {
-        "median": 76,
-        "min": 72,
-        "max": 77
+        "median": 80,
+        "min": 71,
+        "max": 97
       },
       "rowsDrawn": 20
     },
@@ -120,30 +126,32 @@
       "events": 9434,
       "profile": "desktop",
       "cpuThrottle": 1,
+      "windowSize": "1280 by 800",
+      "screenPixelsPerPagePixel": 1,
       "openMs": {
-        "median": 106,
-        "min": 86,
-        "max": 109
+        "median": 90,
+        "min": 82,
+        "max": 216
       },
       "longestPagePauseWhileOpeningMs": {
-        "median": 13,
+        "median": 10,
         "min": 8,
-        "max": 13
+        "max": 12
       },
       "searchMs": {
         "median": 36,
-        "min": 31,
-        "max": 49
+        "min": 33,
+        "max": 37
       },
       "longestPagePauseWhileSearchingMs": {
         "median": 5,
         "min": 5,
-        "max": 6
+        "max": 5
       },
       "addedPeakMemoryMiB": {
-        "median": 165,
-        "min": 144,
-        "max": 169
+        "median": 168,
+        "min": 166,
+        "max": 172
       },
       "rowsDrawn": 27
     },
@@ -154,30 +162,32 @@
       "events": 9434,
       "profile": "phone size",
       "cpuThrottle": 4,
+      "windowSize": "390 by 844",
+      "screenPixelsPerPagePixel": 3,
       "openMs": {
         "median": 100,
-        "min": 93,
-        "max": 103
+        "min": 89,
+        "max": 123
       },
       "longestPagePauseWhileOpeningMs": {
-        "median": 27,
-        "min": 17,
-        "max": 39
+        "median": 22,
+        "min": 19,
+        "max": 34
       },
       "searchMs": {
-        "median": 39,
-        "min": 37,
-        "max": 51
+        "median": 36,
+        "min": 35,
+        "max": 47
       },
       "longestPagePauseWhileSearchingMs": {
         "median": 8,
-        "min": 7,
+        "min": 6,
         "max": 9
       },
       "addedPeakMemoryMiB": {
-        "median": 165,
-        "min": 165,
-        "max": 167
+        "median": 173,
+        "min": 172,
+        "max": 194
       },
       "rowsDrawn": 20
     },
@@ -188,30 +198,32 @@
       "events": 9434,
       "profile": "phone size, reader in the page",
       "cpuThrottle": 4,
+      "windowSize": "390 by 844",
+      "screenPixelsPerPagePixel": 3,
       "openMs": {
-        "median": 309,
-        "min": 288,
-        "max": 313
+        "median": 289,
+        "min": 280,
+        "max": 327
       },
       "longestPagePauseWhileOpeningMs": {
         "median": 60,
-        "min": 54,
-        "max": 68
+        "min": 58,
+        "max": 64
       },
       "searchMs": {
-        "median": 168,
+        "median": 165,
         "min": 149,
-        "max": 187
+        "max": 171
       },
       "longestPagePauseWhileSearchingMs": {
-        "median": 50,
-        "min": 41,
+        "median": 48,
+        "min": 45,
         "max": 52
       },
       "addedPeakMemoryMiB": {
-        "median": 164,
-        "min": 154,
-        "max": 167
+        "median": 169,
+        "min": 165,
+        "max": 180
       },
       "rowsDrawn": 20
     },
@@ -222,20 +234,22 @@
       "events": 28796,
       "profile": "desktop",
       "cpuThrottle": 1,
+      "windowSize": "1280 by 800",
+      "screenPixelsPerPagePixel": 1,
       "openMs": {
-        "median": 243,
-        "min": 231,
-        "max": 280
+        "median": 235,
+        "min": 226,
+        "max": 248
       },
       "longestPagePauseWhileOpeningMs": {
-        "median": 13,
-        "min": 10,
-        "max": 110
+        "median": 12,
+        "min": 9,
+        "max": 12
       },
       "searchMs": {
-        "median": 100,
-        "min": 87,
-        "max": 108
+        "median": 88,
+        "min": 82,
+        "max": 102
       },
       "longestPagePauseWhileSearchingMs": {
         "median": 5,
@@ -243,8 +257,8 @@
         "max": 6
       },
       "addedPeakMemoryMiB": {
-        "median": 324,
-        "min": 320,
+        "median": 331,
+        "min": 281,
         "max": 361
       },
       "rowsDrawn": 27
@@ -256,30 +270,32 @@
       "events": 28796,
       "profile": "phone size",
       "cpuThrottle": 4,
+      "windowSize": "390 by 844",
+      "screenPixelsPerPagePixel": 3,
       "openMs": {
-        "median": 248,
-        "min": 202,
-        "max": 298
+        "median": 230,
+        "min": 215,
+        "max": 259
       },
       "longestPagePauseWhileOpeningMs": {
-        "median": 17,
-        "min": 14,
-        "max": 27
+        "median": 30,
+        "min": 18,
+        "max": 35
       },
       "searchMs": {
-        "median": 108,
-        "min": 103,
-        "max": 125
+        "median": 100,
+        "min": 94,
+        "max": 104
       },
       "longestPagePauseWhileSearchingMs": {
         "median": 8,
         "min": 7,
-        "max": 8
+        "max": 34
       },
       "addedPeakMemoryMiB": {
-        "median": 359,
-        "min": 356,
-        "max": 362
+        "median": 345,
+        "min": 334,
+        "max": 355
       },
       "rowsDrawn": 20
     },
@@ -290,30 +306,32 @@
       "events": 28796,
       "profile": "phone size, reader in the page",
       "cpuThrottle": 4,
+      "windowSize": "390 by 844",
+      "screenPixelsPerPagePixel": 3,
       "openMs": {
-        "median": 801,
-        "min": 751,
-        "max": 813
+        "median": 804,
+        "min": 769,
+        "max": 817
       },
       "longestPagePauseWhileOpeningMs": {
         "median": 84,
-        "min": 59,
-        "max": 85
+        "min": 81,
+        "max": 94
       },
       "searchMs": {
-        "median": 431,
-        "min": 418,
-        "max": 443
+        "median": 440,
+        "min": 424,
+        "max": 479
       },
       "longestPagePauseWhileSearchingMs": {
-        "median": 50,
+        "median": 48,
         "min": 41,
-        "max": 51
+        "max": 49
       },
       "addedPeakMemoryMiB": {
-        "median": 305,
-        "min": 263,
-        "max": 321
+        "median": 304,
+        "min": 295,
+        "max": 323
       },
       "rowsDrawn": 20
     },
@@ -324,30 +342,32 @@
       "events": 235730,
       "profile": "desktop",
       "cpuThrottle": 1,
+      "windowSize": "1280 by 800",
+      "screenPixelsPerPagePixel": 1,
       "openMs": {
-        "median": 320,
-        "min": 317,
-        "max": 376
+        "median": 294,
+        "min": 266,
+        "max": 321
       },
       "longestPagePauseWhileOpeningMs": {
-        "median": 13,
-        "min": 10,
-        "max": 163
+        "median": 9,
+        "min": 8,
+        "max": 12
       },
       "searchMs": {
-        "median": 58,
-        "min": 57,
-        "max": 62
+        "median": 53,
+        "min": 50,
+        "max": 56
       },
       "longestPagePauseWhileSearchingMs": {
         "median": 5,
         "min": 5,
-        "max": 6
+        "max": 5
       },
       "addedPeakMemoryMiB": {
-        "median": 190,
-        "min": 176,
-        "max": 197
+        "median": 188,
+        "min": 186,
+        "max": 192
       },
       "rowsDrawn": 27
     },
@@ -358,30 +378,32 @@
       "events": 235730,
       "profile": "phone size",
       "cpuThrottle": 4,
+      "windowSize": "390 by 844",
+      "screenPixelsPerPagePixel": 3,
       "openMs": {
-        "median": 337,
-        "min": 317,
-        "max": 359
+        "median": 307,
+        "min": 291,
+        "max": 337
       },
       "longestPagePauseWhileOpeningMs": {
-        "median": 14,
-        "min": 11,
-        "max": 16
+        "median": 23,
+        "min": 16,
+        "max": 24
       },
       "searchMs": {
-        "median": 61,
-        "min": 56,
-        "max": 69
+        "median": 56,
+        "min": 55,
+        "max": 63
       },
       "longestPagePauseWhileSearchingMs": {
-        "median": 9,
-        "min": 7,
-        "max": 10
+        "median": 7,
+        "min": 6,
+        "max": 9
       },
       "addedPeakMemoryMiB": {
-        "median": 183,
-        "min": 175,
-        "max": 184
+        "median": 193,
+        "min": 187,
+        "max": 196
       },
       "rowsDrawn": 20
     },
@@ -392,30 +414,32 @@
       "events": 235730,
       "profile": "phone size, reader in the page",
       "cpuThrottle": 4,
+      "windowSize": "390 by 844",
+      "screenPixelsPerPagePixel": 3,
       "openMs": {
-        "median": 1196,
-        "min": 1088,
-        "max": 1249
+        "median": 1212,
+        "min": 1184,
+        "max": 1218
       },
       "longestPagePauseWhileOpeningMs": {
-        "median": 255,
-        "min": 249,
-        "max": 260
+        "median": 268,
+        "min": 243,
+        "max": 276
       },
       "searchMs": {
-        "median": 258,
-        "min": 249,
-        "max": 265
+        "median": 264,
+        "min": 250,
+        "max": 281
       },
       "longestPagePauseWhileSearchingMs": {
-        "median": 49,
-        "min": 44,
-        "max": 51
+        "median": 48,
+        "min": 41,
+        "max": 49
       },
       "addedPeakMemoryMiB": {
-        "median": 167,
-        "min": 149,
-        "max": 180
+        "median": 166,
+        "min": 161,
+        "max": 207
       },
       "rowsDrawn": 20
     }

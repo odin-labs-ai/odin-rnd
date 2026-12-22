@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseTrace, createTraceReader, matchingEvents, MAX_BYTES, MAX_LINES, MAX_LINE_CHARS, MAX_EVENTS, MAX_EVENT_CHARS, MAX_TOTAL_CHARS, EXAMPLE } from '../site/assets/trace-parser.mjs';
-import { mountTraceViewer, openTrace } from '../site/assets/trace-replay.mjs';
+import { mountTraceViewer, openTrace, listHeight, listPinned, listRatio } from '../site/assets/trace-replay.mjs';
 import { serveTrace, CHUNK_BYTES } from '../site/assets/trace-worker.mjs';
 import { syntheticLines } from './trace-synthetic.mjs';
 const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n');
@@ -158,10 +158,10 @@ class Element {
   focus(){Element.active=this;}
   emit(key,event={}){return this.listeners[key]({preventDefault(){},...event});}
 }
-function mountFake(open){
+function mountFake(open,defaultView){
   Element.active=null;
   const nodes=new Map();
-  const document={createElement:()=>new Element(),getElementById:id=>{
+  const document={defaultView,createElement:()=>new Element(),getElementById:id=>{
     if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);
   },get activeElement(){return Element.active;}};
   mountTraceViewer(document,open);
@@ -172,7 +172,7 @@ const until=async(check,what)=>{
   assert.fail('Timed out: '+what);
 };
 const choose=(get,file)=>get('trace-file').emit('change',{target:{files:[file]}});
-const options=get=>get('trace-events').children[0].children;
+const options=get=>get('trace-events').children[0].children[0].children;
 const selectedOption=get=>options(get).filter(o=>o.attributes['aria-selected']==='true');
 
 test('clear, failed loads and cancelled reads remove old content from the DOM', async () => {
@@ -294,6 +294,60 @@ test('a long trace draws only a window, and every way of moving reaches the whol
   assert.match(get('trace-status').textContent,new RegExp('source line '+(count-2)));
 });
 
+test('at the event limit the list stays short enough to draw, and its scroll range covers every row', () => {
+  const cap=2**25-1; // Chromium's longest element, in screen pixels.
+  for(const density of [1,2,2.625,3,3.5,8])for(const view of [220,620]){
+    const height=listHeight(MAX_EVENTS,density), ratio=listRatio(MAX_EVENTS,density,view);
+    assert.ok(height*density<cap,`${density}x`);
+    // The end of the scroll range shows the end of the last row.
+    assert.ok(Math.abs((height-view)*ratio+view-MAX_EVENTS*60)<1e-3,`${density}x`);
+    assert.equal(listPinned(MAX_EVENTS,density),density>1);
+    if(density===1)assert.equal(ratio,1,'a 1x screen needs no mapping');
+    else assert.ok(height<8.9e6,`${density}x`); // Firefox lets go of the pinned box further down.
+    // One screen pixel of scrolling never skips a row.
+    assert.ok(ratio/density<60);
+  }
+  assert.deepEqual([listHeight(0,3),listRatio(0,3,620),listPinned(0,3)],[0,1,false]);
+});
+
+test('a list too tall for the screen still shows every row, by key, by scrolling and after a zoom', async () => {
+  // At this density 3,000 rows need more than the browser can draw.
+  const view={devicePixelRatio:1000,addEventListener(type,handler){this[type]=handler;}}, count=3000, get=mountFake(undefined,view);
+  const rows=Array.from({length:count},(_,i)=>claude('assistant','message '+i));
+  rows[count-3]=claude('user',[{type:'tool_result',content:'planted',is_error:true}]);
+  choose(get,new File([jsonl(rows)],'long.jsonl'));
+  const list=get('trace-events'), top=index=>{
+    const option=options(get).find(o=>o.id==='trace-row-'+index);
+    // Rows in the pinned box count from the top of the view, others from the top of the list.
+    return option&&Math.round(parseFloat(option.style.top)-(option.parent.className==='trace-pinned'?0:list.scrollTop));
+  };
+  const height=()=>parseFloat(list.children[0].style.height);
+  const seen=(index,at)=>until(()=>top(index)===at,`row ${index} at ${at}, not ${top(index)}`);
+  await seen(0,0);
+  assert.equal(height(),32000);
+  list.emit('keydown',{key:'End'}); await seen(count-1,540); await seen(count-2,480);
+  assert.equal(list.scrollTop,height()-600);
+  get('trace-previous').emit('click'); await seen(count-2,480);
+  list.emit('keydown',{key:'Home'}); await seen(0,0);
+  get('trace-failure').emit('click'); await seen(count-3,540);
+  // The reader drags the scroll bar to the end, to the middle and back to the start.
+  list.scrollTop=height()-600; list.emit('scroll'); await seen(count-1,540);
+  list.scrollTop=(height()-600)/2; list.emit('scroll'); await seen(count/2,300);
+  // A zoom that gives the list its full height keeps the same rows in view.
+  view.devicePixelRatio=1; view.resize(); await seen(count/2,300);
+  assert.equal(height(),count*60);
+  view.devicePixelRatio=1000; view.resize(); await seen(count/2,300);
+  assert.equal(height(),32000);
+  list.scrollTop=0; list.emit('scroll'); await seen(0,0);
+});
+
+test('a row names its source line before the tool, so a long tool name cannot hide the line', async () => {
+  const get=mountFake(), name='mcp__example-server-with-a-long-name__do_the_long_thing';
+  choose(get,new File([jsonl([claude('user','start'),claude('assistant',[{type:'tool_use',id:'a',name,input:{}}])])],'names.jsonl'));
+  await until(()=>options(get).length===2,'rows');
+  assert.deepEqual(options(get).map(o=>o.textContent),['1. user line 1','2. tool call line 2 · '+name]);
+});
+
 test('a newer search replaces one that is still running', async () => {
   const messages=[],trace=serveTrace(message=>messages.push(message));
   await trace.handle({type:'open',file:new Blob([...syntheticLines(20*1024*1024)])});
@@ -345,6 +399,10 @@ test('the page and the document state the limits the parser enforces, and the me
   // Every limit is close to a file that really opened.
   assert.ok(Math.max(...record.results.map(r=>r.bytes))>0.9*MAX_BYTES);
   assert.ok(Math.max(...record.results.map(r=>r.events))>0.9*MAX_EVENTS);
+  assert.ok(doc.includes(`${number(Math.max(...record.results.map(r=>r.events)))}; the browser check`));
+  // Each row says which screen it used, and the document says the same.
+  for(const row of record.results)assert.equal(row.screenPixelsPerPagePixel,row.profile==='desktop'?1:3,row.profile);
+  assert.match(doc,/390 by 844 window, a 3x screen[^.]*\. Desktop rows are a 1280 by 800 window on a 1x screen\./);
   // The page and the document say an open trace needs several times its file size.
   assert.ok(record.results.every(r=>r.addedPeakMemoryMiB.min*MI>3*r.bytes));
 });

@@ -3,7 +3,29 @@ import { serveTrace, CHUNK_BYTES } from './trace-worker.mjs';
 
 const ROW_HEIGHT = 60; // Matches .trace-events [role=option] in trace-replay.css.
 const SPARE_ROWS = 8;
+// Browsers place what they draw with 32-bit floats, which hold every whole number up to
+// here. A page pixel is two to four screen pixels on many devices, so a long list can pass
+// it; its rows would lose slices of their text. They are drawn in a pinned box instead.
+const MAX_EXACT_POSITION = 2 ** 24;
+// A list with a pinned box must also stay below two limits: Chromium ends an element at
+// about 33.5 million screen pixels, and Firefox lets go of the box at about 8.9 million page pixels.
+const MAX_SCREEN_HEIGHT = 32_000_000, MAX_PINNED_HEIGHT = 8_800_000;
 const MIB = 1024 * 1024;
+
+/** Whether the rows need a box that stays in view, on a screen with `density` screen pixels per page pixel. */
+export const listPinned = (total, density) => total * ROW_HEIGHT * density > MAX_EXACT_POSITION;
+
+/** The height the list gets on the page. */
+export function listHeight(total, density) {
+  const full = total * ROW_HEIGHT;
+  return listPinned(total, density) ? Math.min(full, MAX_PINNED_HEIGHT, Math.floor(MAX_SCREEN_HEIGHT / density)) : full;
+}
+
+/** How far the rows move for each pixel scrolled. It is 1 unless the list had to be made shorter than its rows. */
+export function listRatio(total, density, viewHeight) {
+  const full = total * ROW_HEIGHT, height = listHeight(total, density);
+  return height < full ? (full - viewHeight) / (height - viewHeight) : 1;
+}
 
 // A worker started from its own address does not get this page's connection
 // policy, because a meta tag covers the page only. A worker started from a blob
@@ -53,6 +75,9 @@ let trace = null, summary = null, loadVersion = 0;
 // The page keeps only the rows in view and the selected event; the rest stays in the worker.
 let view = 0, total = 0, selected = 0, searching = false, afterFilter = null;
 let rows = new Map(), selectedRow = null;
+// `rowTop` is the distance from the first row to the top of the view, counted in full-height
+// rows. `scrolled` is the scroll position that shows it. They differ only when ratio is above 1.
+let rowTop = 0, scrolled = 0, ratio = 1, height = 0, pinned = false;
 const drawn = new Map();
 const el = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -61,18 +86,55 @@ const el = (tag, text, className) => {
   return node;
 };
 const announce = message => { byId('trace-status').textContent = message; };
-const list = byId('trace-events'), sizer = el('div');
+// The sizer gives the list its scroll range; the box inside it holds the drawn rows.
+const list = byId('trace-events'), sizer = el('div'), box = el('div');
 sizer.setAttribute('role', 'none');
+box.setAttribute('role', 'none');
+sizer.append(box);
 list.append(sizer);
 
+function scrollToRowTop(value) {
+  rowTop = Math.max(0, Math.min(value, total * ROW_HEIGHT - list.clientHeight));
+  list.scrollTop = rowTop / ratio;
+  scrolled = list.scrollTop; // The browser may round it.
+  if (ratio === 1) rowTop = scrolled;
+}
+
+// Page zoom and a move to another screen change the density, so this runs before each use.
+function fitList() {
+  const density = document.defaultView?.devicePixelRatio || 1, before = [height, ratio];
+  height = listHeight(total, density);
+  if (height !== before[0]) sizer.style.height = height + 'px';
+  ratio = listRatio(total, density, list.clientHeight);
+  pinned = listPinned(total, density);
+  box.className = pinned ? 'trace-pinned' : '';
+  box.style.height = pinned ? list.clientHeight + 'px' : '';
+  if (height === before[0] && ratio === before[1]) return;
+  scrollToRowTop(rowTop);
+}
+
+function placeRows() {
+  for (const [index, node] of drawn) node.style.top = index * ROW_HEIGHT - (pinned ? rowTop : 0) + 'px';
+}
+
+function scrolledOrResized() {
+  if (!total) return;
+  fitList();
+  if (list.scrollTop !== scrolled) {
+    scrolled = list.scrollTop;
+    rowTop = ratio === 1 ? scrolled : Math.max(0, Math.min(scrolled * ratio, total * ROW_HEIGHT - list.clientHeight));
+  }
+  placeRows(); requestRows();
+}
+
 function windowRange() {
-  const first = Math.floor(list.scrollTop / ROW_HEIGHT);
+  const first = Math.floor(rowTop / ROW_HEIGHT);
   return [Math.max(0, first - SPARE_ROWS), Math.min(total, first + Math.ceil(list.clientHeight / ROW_HEIGHT) + SPARE_ROWS)];
 }
 
 function clearRows() {
   rows = new Map(); selectedRow = null;
-  drawn.clear(); sizer.replaceChildren();
+  drawn.clear(); box.replaceChildren();
   list.removeAttribute('aria-activedescendant');
 }
 
@@ -82,8 +144,7 @@ function rowNode(row) {
   node.setAttribute('role', 'option');
   node.setAttribute('aria-setsize', String(total));
   node.setAttribute('aria-posinset', String(row.index + 1));
-  node.style.top = row.index * ROW_HEIGHT + 'px';
-  node.append(el('span', `${row.index + 1}. ${row.kind}${row.failed ? ' — failure' : ''}`), el('span', ` ${row.tool ? row.tool + ' · ' : ''}line ${row.line}`, 'trace-meta'));
+  node.append(el('span', `${row.index + 1}. ${row.kind}${row.failed ? ' — failure' : ''}`), el('span', ` line ${row.line}${row.tool ? ' · ' + row.tool : ''}`, 'trace-meta'));
   node.addEventListener('click', () => select(row.index));
   return node;
 }
@@ -98,8 +159,9 @@ function drawRows() {
     if (!drawn.has(index)) drawn.set(index, rowNode(wanted.get(index)));
     const node = drawn.get(index);
     node.setAttribute('aria-selected', String(index === selected));
-    if (sizer.children[position] !== node) sizer.insertBefore(node, sizer.children[position] ?? null);
+    if (box.children[position] !== node) box.insertBefore(node, box.children[position] ?? null);
   });
+  placeRows();
   if (drawn.has(selected)) list.setAttribute('aria-activedescendant', 'trace-row-' + selected);
   else list.removeAttribute('aria-activedescendant');
 }
@@ -123,9 +185,10 @@ function renderPosition() {
 function select(index) {
   if (!trace || searching || index < 0 || index >= total) return;
   selected = index;
+  fitList();
   const top = index * ROW_HEIGHT;
-  if (top < list.scrollTop) list.scrollTop = top;
-  else if (top + ROW_HEIGHT > list.scrollTop + list.clientHeight) list.scrollTop = top + ROW_HEIGHT - list.clientHeight;
+  if (top < rowTop) scrollToRowTop(top);
+  else if (top + ROW_HEIGHT > rowTop + list.clientHeight) scrollToRowTop(top + ROW_HEIGHT - list.clientHeight);
   renderPosition(); drawRows(); requestRows();
   trace.send({ type: 'event', view, index });
 }
@@ -152,8 +215,8 @@ function filtered(message) {
   if (message.view !== view) return;
   searching = false; total = message.total;
   clearRows();
-  sizer.style.height = total * ROW_HEIGHT + 'px';
-  list.scrollTop = 0;
+  fitList();
+  scrollToRowTop(0);
   selected = message.selected;
   byId('trace-window').textContent = total ? 'Scroll the list, or focus it and use the arrow, Page Up, Page Down, Home and End keys. Search and stepping cover the whole file.' : '';
   if (total) select(selected);
@@ -231,7 +294,8 @@ byId('trace-search').addEventListener('input', () => filter());
 byId('trace-kind').addEventListener('change', () => filter());
 byId('trace-previous').addEventListener('click', () => select(selected - 1));
 byId('trace-next').addEventListener('click', () => select(selected + 1));
-list.addEventListener('scroll', requestRows);
+list.addEventListener('scroll', scrolledOrResized);
+document.defaultView?.addEventListener('resize', scrolledOrResized);
 list.addEventListener('keydown', event => {
   if (event.altKey || event.ctrlKey || event.metaKey || !total) return;
   const page = Math.max(1, Math.floor(list.clientHeight / ROW_HEIGHT) - 1);
