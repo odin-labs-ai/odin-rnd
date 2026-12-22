@@ -14,10 +14,12 @@ function page({ modalSelector = true, showModal = true, navigator = {}, demoCopy
   // The panel is 700 px tall on screen; copyBottom is where each Copy button ends when the panel is at its top.
   const choice = (name, value, copyBottom) => {
     const parts = { summary: node(name + ' summary'), copy: Object.assign(node(name + ' copy'), { getBoundingClientRect: () => ({ bottom: copyBottom }) }), prompt: Object.assign(node(name + ' prompt'), { value, select() { this.selected = true; } }), status: { textContent: '', scrollIntoView(options) { this.shown = { text: this.textContent, options }; } } };
-    return { ...parts, open: true, querySelector: selector => ({ textarea: parts.prompt, '.agent-copy': parts.copy, '[role="status"]': parts.status })[selector] };
+    return { ...parts, open: false, querySelector: selector => ({ textarea: parts.prompt, '.agent-copy': parts.copy, '[role="status"]': parts.status })[selector] };
   };
   const choices = [choice('tool', 'Read llms.txt', 300), choice('demo', 'Run the demo', demoCopyBottom)];
-  let open = choices[0];
+  // One choice open at a time, as <details name> does.
+  const openChoice = i => { choices.forEach((each, at) => { each.open = at === i; }); }, opened = () => choices.find(each => each.open);
+  openChoice(0);
   const { copy } = choices[0];
   const outside = node('outside');
   const controls = [{ hidden: true }, { hidden: true }, { hidden: true }];
@@ -26,7 +28,7 @@ function page({ modalSelector = true, showModal = true, navigator = {}, demoCopy
   const panel = Object.assign(new EventTarget(), {
     scrollTop: 0,
     getBoundingClientRect: () => ({ bottom: 700 }),
-    querySelector: selector => ({ 'details[open] .agent-copy': open?.copy, 'details[open] > summary': open?.summary })[selector] ?? null,
+    querySelector: selector => ({ 'details[open] .agent-copy': opened()?.copy, 'details[open] > summary': opened()?.summary })[selector] ?? null,
     querySelectorAll: selector => ({ details: choices, '[role="status"]': choices.map(({ status }) => status), '.agent-controls': controls })[selector],
     removeAttribute: name => attributes.delete(name),
     contains: element => inside.has(element),
@@ -36,7 +38,7 @@ function page({ modalSelector = true, showModal = true, navigator = {}, demoCopy
   document.querySelector = selector => ({ '.agent-open': trigger, '#agent-panel': panel })[selector] ?? null;
   const CSS = { supports: query => query === 'selector(:modal)' && modalSelector };
   runInNewContext(source, { document, CSS, navigator });
-  return { classes, document, trigger, copy, outside, panel, attributes, controls, choices, openChoice: i => { open = choices[i]; } };
+  return { classes, document, trigger, copy, outside, panel, attributes, controls, choices, openChoice };
 }
 
 test('a browser that can enhance keeps the mark, closes the inline panel and shows the trigger', () => {
@@ -78,8 +80,9 @@ const settled = () => new Promise(resolve => setImmediate(resolve));
 
 test('each Copy button copies the prompt of its own choice and reports beside it', async () => {
   const copied = [];
-  const { choices } = page({ navigator: { clipboard: { writeText: async text => { copied.push(text); } } } });
+  const { choices, openChoice } = page({ navigator: { clipboard: { writeText: async text => { copied.push(text); } } } });
   for (const [i, { copy, prompt }] of choices.entries()) {
+    openChoice(i);
     copy.dispatchEvent(new Event('click'));
     await settled();
     assert.equal(copied.at(-1), prompt.value);
@@ -89,7 +92,8 @@ test('each Copy button copies the prompt of its own choice and reports beside it
 });
 
 test('without a clipboard, Copy selects the prompt of its own choice', async () => {
-  const { choices, document } = page();
+  const { choices, document, openChoice } = page();
+  openChoice(1);
   choices[1].copy.dispatchEvent(new Event('click'));
   await settled();
   assert.equal(document.activeElement, choices[1].prompt);
@@ -122,8 +126,8 @@ test('a choice whose Copy button is below the fold reopens at the top of the pan
 test('of two copies pending at once only the newest reports, whichever ends first and however the older one ends', async () => {
   for (const older of ['resolve', 'reject']) for (const order of [[0, 1], [1, 0]]) {
     const writes = [];
-    const { choices } = page({ navigator: { clipboard: { writeText: () => new Promise((resolve, reject) => writes.push({ resolve, reject })) } } });
-    for (const { copy } of choices) copy.dispatchEvent(new Event('click'));
+    const { choices, openChoice } = page({ navigator: { clipboard: { writeText: () => new Promise((resolve, reject) => writes.push({ resolve, reject })) } } });
+    for (const [i, { copy }] of choices.entries()) { openChoice(i); copy.dispatchEvent(new Event('click')); }
     for (const at of order) { writes[at][at ? 'resolve' : older](); await settled(); }
     assert.deepEqual(choices.map(({ status }) => status.textContent), ['', 'Copied'], `${older}, ${order}`);
     assert.equal(choices[0].prompt.selected, undefined, 'the older copy selects nothing');
