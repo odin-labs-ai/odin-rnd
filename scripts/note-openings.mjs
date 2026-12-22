@@ -51,16 +51,19 @@ const RUN_LINK = /\/actions\/runs\/\d+/;
 // A block that uses one of the state words below (a verdict such as refuted or supported, a status, a failure, a limit,
 // a correction, a dated amendment such as "Amended 01 Oct 2026") stays in view even when it cites an identifier, unless
 // its text matches PROVENANCE ("This page is rendered from …" at its start, or the hash disclaimer anywhere: then even a
-// dated amendment folds). Only these words count: a result stated in other words folds. "amended" counts only when a space and a digit follow it (in every committed note that is a date, "Amended 01 Oct 2026"),
+// dated amendment folds, unless the block says lost, inconclusive, incomplete or refused). Only these words count: a result stated in other words folds. "amended" counts only when a space and a digit follow it (in every committed note that is a date, "Amended 01 Oct 2026"),
 // so a pin line that says "the amended git call" folds. "refused" always counts, except in the
 // two phrases of REFUSED_IN_PASSING, from the probe lines of the nina note ("R28 ran, not refused, I47 refused by the client").
 const STATES = /\b(?:refuted|supported|establish(?:es|ed)?|corrections?|corrected|errat(?:um|a)|stands|status|complete|met the (?:[a-z]+ )*bar|held the spotlight|stopped|failed|fails|lost|inconclusive|incomplete|limits?|limitations?|amended(?= \d)|refused)\b/i;
+// These keep a block in view even when it matches PROVENANCE.
+const LOST = /\b(?:lost|inconclusive|incomplete|refused)\b/i;
 const REFUSED_IN_PASSING = /\b(?:not refused|I47 refused by the client)\b/gi;
-const PROVENANCE = /^(?:This (?:page|section) is rendered from|Provenance\b)|independent(?:ly)? validat|matching (?:record )?hash/i;
+const PROVENANCE = /^(?:This (?:page|section) is rendered from|Provenance\b)|independent(?:ly)? validat|\bmatching (?:record )?hash/i;
 const cites = fragment => {
   const text = blockText(fragment);
   if (!IDENTIFIER.test(text) && !RUN_LINK.test(fragment)) return false;
-  return PROVENANCE.test(text) || !STATES.test(text.replace(REFUSED_IN_PASSING, ''));
+  const said = text.replace(REFUSED_IN_PASSING, '');
+  return !LOST.test(said) && (PROVENANCE.test(said) || !STATES.test(said));
 };
 const BLOCKS = /<(p|pre|table|dl|blockquote|figure)\b[^>]*>|<div class="table-scroll"[^>]*>/g;
 const LISTS = /<(ul|ol)\b[^>]*>/g;
