@@ -48,7 +48,7 @@ test('one character changed in what a row says fails that row and no other; put 
   assert.deepEqual(failing(await checkJournal(edited.map(l => l.replace('wipe:Main', 'wipe:main')))), []);
   // A row's own hash edited breaks that row and the link of the row after it; a row that is no longer JSON fails, not throws.
   assert.deepEqual(failing(await checkJournal(lines.with(1, lines[1].replace('"hash": "b', '"hash": "c')))), [2, 3]);
-  for (const broken of [lines[1].slice(1), '', 'null', '[]', lines[1].replace('"n": 2', '"n": 02'), lines[1].replace('"n": 2', '2: 2'), lines[1].replace('"n": 2', '"n": {2: 2}, "n": 2'), lines[1].replace(', ', ',\n')]) {
+  for (const broken of [lines[1].slice(1), '', 'null', '[]', lines[1].replace('"n": 2', '"n": 02'), lines[1].replace('"n": 2', '2: 2'), ...['--Infinity', '1NaN', '-NaN', 'NaN1'].map(n => lines[1].replace('"n": 2', `"n": ${n}`)), lines[1].replace('"n": 2', 'NaN: 2'), lines[1].replace('"n": 2', '"n": {2: 2}, "n": 2'), lines[1].replace(', ', ',\n')]) {
     assert.deepEqual(failing(await checkJournal(lines.with(1, broken))), [2, 3], broken.slice(0, 30));
   }
 });
@@ -219,7 +219,7 @@ test('on the page: a journal that does not pass keeps the editor closed and says
 // CI has python3 (ubuntu-latest); a machine without it skips locally, never in CI.
 const python = spawnSync('python3', ['--version']).status === 0;
 test('rows a visitor could type are hashed as the Python check hashes them', { skip: !python && !process.env.CI && 'no python3 on this machine' }, async () => {
-  const values = ['1793100004.0', '1793100004.00', '1.7931e9', '1793100004', '-0', '-0.0', '0.1', '1e-7', '1.5e-10', '0.0001', '0.00001', '1e16', '12345678901234567890', '1.5e300', '1e999', 'true', 'null',
+  const values = ['1793100004.0', '1793100004.00', '1.7931e9', '1793100004', '-0', '-0.0', '0.1', '1e-7', '1.5e-10', '0.0001', '0.00001', '1e16', '12345678901234567890', '1.5e300', '1e999', 'NaN', 'Infinity', '-Infinity', '[NaN, -Infinity, "NaN"]', 'NaN, "v": 2', 'true', 'null',
     '"\\u00e9 é \\u2028 \\ud83d\\ude00 \\" \\\\ \\/ \\t \\u0001 1.0"', '[1.0, [], {}, {"b": 1, "a": [2.50]}]', '{"__proto__": 1, "10": 1, "9": 2.0, "é": 3}', '{"\\uE000": 1, "\\ud83d\\ude00": 2, "\\uffff": 3, "a": 4, "ab": 5}'];
   const rows = values.map(v => `{"n": 1, "v" :${v},"prev": "${'0'.repeat(64)}", "hash": "HASH"}`);
   const run = spawnSync('python3', ['-B', '-c', 'import sys, json; sys.path.insert(0, "scripts"); from rogue_tamper import row_hash\nfor line in json.load(sys.stdin): print(row_hash(json.loads(line)))'], { input: JSON.stringify(rows), encoding: 'utf8' });

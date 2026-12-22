@@ -4,14 +4,16 @@
 // scripts/lab-rogue-play.test.mjs runs it in Node against every published case.
 const ZERO = '0'.repeat(64);
 const HASH = /^s[0-9a-f]{64}$/; // as read() tags it
-const TOKENS = /"(?:[^"\\]|\\[^])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+// A string that never closes is taken whole, so it is not scanned again from every quote in it; JSON.parse refuses it.
+const TOKENS = /"(?:[^"\\]|\\[^])*(?:"|\\?$)|NaN|-?Infinity|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 
 // JSON.parse turns 1793100004.0 into 1793100004, and the row's hash covers the ".0". So every string is tagged "s" and
 // every number becomes a string tagged "n" that keeps its own text; JSON.parse then does the reading. It reads the row
-// as typed first, because tagging would turn a bare number used as a name into valid JSON.
+// as typed first, because tagging would turn a bare number used as a name into valid JSON. Python's json also reads and
+// writes NaN and Infinity, which JSON.parse refuses, so that first reading sees a 0 in their place.
 const read = text => {
   if (/[\r\n]/.test(text)) throw new SyntaxError('a journal row is one line');
-  JSON.parse(text);
+  JSON.parse(text.replace(TOKENS, t => (/^(NaN|-?Infinity)$/.test(t) ? '0' : t)));
   return JSON.parse(text.replace(TOKENS, t => {
     if (t[0] === '"') return `"s${t.slice(1)}`;
     if (/^-?\d{4301}\d*$/.test(t)) throw new SyntaxError('Python reads no whole number of more than 4300 digits');
@@ -21,6 +23,7 @@ const read = text => {
 
 /** A number's text as Python writes the same value: a float keeps its point, a whole number has none. */
 function pythonNumber(text) {
+  if (/[NI]/.test(text)) return text;
   if (!/[.eE]/.test(text)) return String(BigInt(text));
   const value = Number(text), size = Math.abs(value);
   if (size === 0) return Object.is(value, -0) ? '-0.0' : '0.0';
