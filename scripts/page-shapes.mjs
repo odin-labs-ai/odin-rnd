@@ -7,11 +7,12 @@
 //     A closing tag is exactly </name>.
 //   - A value is in double quotes and holds no "<", no ">", and no id=, href=, name= or content= as a word of its own
 //     (utm_content= is fine). An id or a name holds no "&". An href starts with a letter, digit, "#", "?", "." or "_" and
-//     holds no backslash and no white space, so none starts at the site root.
+//     holds no backslash, no white space and no "&" except in "&amp;", so none starts at the site root.
 //   - A comment holds no "<" and no ">". One side of it is white space or the start or end of the file; the other side is
 //     that too, or a tag (a ">" before it, a "<" after it). So it never sits inside a word or number.
 //   - <script> and <style> run to their own exact closing tag and hold no "<!--" and no "</head". Nothing else inside
-//     them is checked.
+//     them is checked. <title> and <textarea> hold no "<" at all. The text of other elements that a browser may read as
+//     plain text, such as <noscript>, is read as tags.
 // In site/ a build marker such as <!--X--> counts as white space, wherever it stands: the build fills it in, and the
 // built page is checked. This reads the text of the file; it does not build a page the way a browser does. In CI the
 // leak screen writes to its own page after this gate has run.
@@ -26,7 +27,7 @@ const isSpace = c => c === undefined || /[ \t\r\n]/.test(c);
 function valueProblem(name, value = '') {
   if (/\b(?:id|href|name|content)\s*=/i.test(value)) return `an attribute inside the ${name} value`;
   if ((name === 'id' || name === 'name') && value.includes('&')) return `a character reference in the ${name}`;
-  if (name === 'href' && !/^[a-z0-9#?._][^\\\s]*$/i.test(value)) return 'an href that is not a full or page-relative link';
+  if (name === 'href' && !/^[a-z0-9#?._](?:[^\\\s&]|&amp;)*$/i.test(value)) return 'an href that is not a full or page-relative link';
   return null;
 }
 
@@ -47,10 +48,11 @@ export function pageShapeProblem(source, { template = false } = {}) {
       if (what) return refuse(at, what);
     }
     if (tag === 'script' || tag === 'style') {
-      const stop = html.slice(end).search(/<!--|<\/(?:head|script|style)/i);
+      const stop = html.slice(end).search(new RegExp(`<!--|</(?:head|${tag})`, 'i'));
       if (stop < 0 || !html.startsWith(`</${tag}>`, end + stop)) return refuse(at, `a <${tag}> without its exact closing tag, or with a comment or </head in it`);
       TOKEN.lastIndex = end + stop;
     }
+    if ((tag === 'title' || tag === 'textarea') && !html.startsWith(`</${tag}>`, html.indexOf('<', end))) return refuse(at, `a <${tag}> with a tag in it, or not closed`);
   }
   return null;
 }

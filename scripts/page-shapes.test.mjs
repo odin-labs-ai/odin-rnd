@@ -19,8 +19,10 @@ const REFUSED = {
   ],
   'an attribute inside the title value': ['<p title="see id=">', '<p title="name= ">', '<p title="CONTENT=">', '<a title="see href=plan.html">', '<p title="?id=3">'],
   'a character reference in the id': ['<p id="in&#45;short">'],
-  'an href that is not a full or page-relative link': ['/plan.html', '//example.org/', '\\plan.html', 'a\\plan.html', ' /plan.html', '&#47;plan.html', ''].map(h => `<a href="${h}">`).concat('<area href="/plan.html">', '<link href="/icon.svg">', '<a href>'),
+  'an href that is not a full or page-relative link': ['/plan.html', '//example.org/', '\\plan.html', 'a\\plan.html', ' /plan.html', '&#47;plan.html', 'a&#92;plan.html', 'plan&Tab;.html', ''].map(h => `<a href="${h}">`).concat('<area href="/plan.html">', '<link href="/icon.svg">', '<a href>'),
   'a <script> without its exact closing tag, or with a comment or </head in it': ['<script>x', '<script>x</script ', '<script>x</script >', '<script>x</SCRIPT>', '<script>"<!--"</script>', '<script>"</head>"</script>'],
+  'a <title> with a tag in it, or not closed': ['<title></head></title>', '<title><a href="plan.html">x</a></title>', '<title>x'],
+  'a <textarea> with a tag in it, or not closed': ['<textarea><p></textarea>'],
   'a <style> without its exact closing tag, or with a comment or </head in it': ['<style>p{}</style/'],
 };
 
@@ -37,6 +39,7 @@ test('the shapes the pages use are accepted', () => {
     '<meta name="description" content="a &gt; b">', '<a href="plan.html" title="a &gt; b">2 &lt; 3 > 1</a>', '<a\n  href="https://example.org/?utm_content=x">', '<a href="#top">', '<a href="../x.html">',
     '<input name="q" hidden/>', '<svg viewBox="0 0 1 1"><path d="M0 0" pathLength="1" /></svg>',
     `<script id="s">const a = "<a href='/x'>";</script>`, `<style>a[href='/x'] > b { color: red }</style>`,
+    '<script>const s = "</style>";</script>', '<style>p::after { content: "</script>" }</style>', '<title>1 &lt; 2</title>', '<a href="x.html?a=1&amp;b=2">',
   ]) assert.equal(pageShapeProblem(html), null, html);
   // A template's markers are filled in by the build; the built page is checked without this allowance.
   for (const html of ['<meta content="<!--X--> more">', 'word.<!--X--></p>']) {

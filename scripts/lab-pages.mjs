@@ -618,7 +618,8 @@ const BEFORE_NUMBER = /(?:^|(?<!&\p{L}*)[\p{L}.,:)·] |(?:^| )[(\["“‘])$/u;
  *  counts only after BEFORE_NUMBER: '2 percent' is not found in '12 percent', '1.2 percent', '−2 percent', '$2 percent',
  *  '1-2 percent' or '&minus;2 percent'. A quote that ends with a digit may not precede a digit, nor a '.' or ',' that
  *  itself touches a digit; any other mark after it ('1' in '1-2') is not checked. A sign or currency written as a word
- *  ('minus 2') is not checked either. Input contract: `text` is blockText() of the repo's own page and `quote` comes from
+ *  ('minus 2') is not checked either, and neither is a word before a quote that starts with a letter ('one of six' is
+ *  found in 'none of six'). Input contract: `text` is blockText() of the repo's own page and `quote` comes from
  *  the repo's own openings. */
 export function quotedIn(text, quote) {
   const digit = c => c !== undefined && c >= '0' && c <= '9';
@@ -648,13 +649,14 @@ function renderSegments(read, part, ctx, where) {
     }
     return text;
   };
-  // The checks run per segment, so no join may make a new word or number. Two segments touch only at a space, after an
+  // The checks run per segment, so no join may run two words or numbers together. Words that only mean something else
+  // side by side ('2' and 'thousand') are not caught. Two segments touch only at a space, after an
   // opening bracket or quote mark that follows a space, or before closing punctuation that ends its segment or has a
-  // space after it. A segment that starts with a digit also needs BEFORE_NUMBER in front ('− ' and '2' are refused).
+  // space after it. A segment that starts with a digit, or a point and a digit, also needs BEFORE_NUMBER in front ('− ' and '2' are refused).
   let said = '';
   const joined = (html, text, at) => {
     const apart = !said || / $|(?:^| )[(\["“‘]$/.test(said) || /^(?: |[.,;:!?)\]”’"]+(?: |$))/.test(text);
-    if (!apart || (/^\p{N}/u.test(text) && !BEFORE_NUMBER.test(said))) throw new Error(`${at}: joins the segment before it inside a word or number; keep each word and number in one segment`);
+    if (!apart || (/^[.,]?\p{N}/u.test(text) && !BEFORE_NUMBER.test(said))) throw new Error(`${at}: joins the segment before it inside a word or number; keep each word and number in one segment`);
     said += text;
     return html;
   };
