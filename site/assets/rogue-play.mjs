@@ -45,6 +45,12 @@ export async function openJournal(box) {
   };
   const [journal, tamper] = await Promise.all([file('journal.jsonl'), file('tamper.json').then(JSON.parse)]);
   const lines = journalLines(journal);
+  // No SHA-256 here: this throws, and the written fallback stays. A journal that fails is another matter, and is said.
+  const { result, head } = await checkJournal(lines);
+  if (head !== tamper.head || result.some(row => row.ownHash !== 'OK' || row.prevLink !== 'OK')) {
+    find('fallback').textContent = 'The journal this page loaded did not pass the check, so there is nothing to compare your changes with.';
+    return;
+  }
   const names = lines.map(line => rowName(JSON.parse(line)));
   const flip = tamper.cases.find(c => c.id === 'byte-flip');
   let rows;
@@ -53,8 +59,20 @@ export async function openJournal(box) {
   const check = async () => {
     const current = checking();
     const texts = rows.map(row => row.field.value);
-    const checked = await checkJournal(texts);
+    // What was said of the journal before this change is not true of it now.
+    const unknown = words => {
+      for (const { item, verdict } of rows) {
+        verdict.textContent = '';
+        item.classList.toggle('is-failing', false);
+      }
+      box.classList.toggle('is-caught', false);
+      status.textContent = words;
+      headLine.textContent = '';
+    };
+    unknown('Checking…');
+    const checked = await checkJournal(texts).catch(() => null);
     if (!current()) return; // a later change is already being checked
+    if (!checked) return unknown('This browser could not check the journal, so we cannot say if it passes. Press Undo to try again.');
     const said = journalWords(checked, { numbers: rows.map(row => row.n), head: tamper.head, changed: texts.join('\n') !== lines.join('\n') });
     said.rows.forEach((why, i) => {
       rows[i].verdict.textContent = why ? `Fails: ${why}` : 'OK';
@@ -100,13 +118,14 @@ export async function openJournal(box) {
       const { id, did } = tamper.cases.find(c => c.id === button.dataset.try);
       const words = [`${did[0].toUpperCase()}${did.slice(1)}.`];
       if (id === flip.id || id === 'rewrite-chain') words.push(' ', make('code', { textContent: flip.before }), ' became ', make('code', { textContent: flip.after }), '.');
-      const copy = await tamperedCopy(lines, tamper.cases, id);
-      if (current()) await show(copy, words); // else Undo, typing or another button came later, and stands
+      const copy = await tamperedCopy(lines, tamper.cases, id).catch(() => null);
+      if (!current()) return; // Undo, typing or another button came later, and stands
+      if (copy) await show(copy, words);
+      else change.replaceChildren('This browser could not make that change. The journal below is as it was.');
     });
   }
   find('undo').addEventListener('click', published);
   await published();
-  if (box.matches('.is-caught')) throw new Error('the published journal does not pass, so there is nothing to compare with');
   find('fallback').hidden = true;
   find('tool').hidden = false;
 }

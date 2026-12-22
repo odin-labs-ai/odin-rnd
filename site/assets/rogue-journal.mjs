@@ -12,7 +12,11 @@ const TOKENS = /"(?:[^"\\]|\\[^])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/
 const read = text => {
   if (/[\r\n]/.test(text)) throw new SyntaxError('a journal row is one line');
   JSON.parse(text);
-  return JSON.parse(text.replace(TOKENS, t => (t[0] === '"' ? `"s${t.slice(1)}` : `"n${t}"`)));
+  return JSON.parse(text.replace(TOKENS, t => {
+    if (t[0] === '"') return `"s${t.slice(1)}`;
+    if (/^-?\d{4301}\d*$/.test(t)) throw new SyntaxError('Python reads no whole number of more than 4300 digits');
+    return `"n${t}"`;
+  }));
 };
 
 /** A number's text as Python writes the same value: a float keeps its point, a whole number has none. */

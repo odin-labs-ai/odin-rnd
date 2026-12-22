@@ -133,22 +133,28 @@ class Fake {
   replaceChildren(...kids) { this.kids = kids; }
   setAttribute() {}
   addEventListener(type, does) { this.on[type] = does; }
-  matches(selector) { return this.classes.has(selector.slice(1)); }
   all(name) { return this.kids.flatMap(k => (k instanceof Fake ? [...(k.name === name ? [k] : []), ...k.all(name)] : [])); }
 }
 
-test('on the page: typing clears the line about the last button, and Undo or typing wins over a button still at work', async t => {
+// Opens the journal on that page. `journal` is the file the page loads; `hashing.fails` makes the browser's SHA-256 refuse.
+async function openPage(t, journal = readFileSync(`${data}journal.jsonl`, 'utf8')) {
   const hooks = Object.fromEntries(['rows', 'status', 'change', 'head', 'undo', 'fallback', 'tool'].map(name => [name, new Fake(name)]));
   const tries = Object.fromEntries(tamper.cases.map(({ id }) => [id, Object.assign(new Fake('button'), { dataset: { try: id } })]));
   const box = Object.assign(new Fake('box'), { querySelector: s => hooks[s.match(/^\[data-journal-(\w+)\]$/)[1]], querySelectorAll: () => Object.values(tries) });
-  const had = { document: globalThis.document, fetch: globalThis.fetch };
+  const had = { document: globalThis.document, fetch: globalThis.fetch }, { subtle } = globalThis.crypto, hashing = { fails: false };
   t.after(() => Object.assign(globalThis, had));
+  t.mock.getter(globalThis, 'crypto', () => ({ subtle: { digest: async (...of) => { if (hashing.fails) throw new Error('no hash'); return subtle.digest(...of); } } }));
   globalThis.document = { createElement: name => new Fake(name) };
-  globalThis.fetch = async url => ({ ok: true, text: async () => readFileSync(url, 'utf8') });
+  globalThis.fetch = async url => ({ ok: true, text: async () => (String(url).endsWith('journal.jsonl') ? journal : readFileSync(url, 'utf8')) });
   await openJournal(box);
+  const fields = () => hooks.rows.all('textarea');
+  return { box, hooks, tries, hashing, fields, journal: () => fields().map(f => f.value), verdicts: () => hooks.rows.all('strong').map(v => v.textContent) };
+}
+const passes = '5 of 5 rows OK. The last hash is the one we published.';
+
+test('on the page: typing clears the line about the last button, and Undo or typing wins over a button still at work', async t => {
+  const { hooks, tries, fields, journal } = await openPage(t);
   assert.deepEqual([hooks.tool.hidden, hooks.fallback.hidden], [false, true], 'the editor opens');
-  const fields = () => hooks.rows.all('textarea'), journal = () => fields().map(f => f.value);
-  const passes = '5 of 5 rows OK. The last hash is the one we published.';
   assert.deepEqual(journal(), lines);
   assert.equal(hooks.status.textContent, passes);
 
@@ -173,6 +179,43 @@ test('on the page: typing clears the line about the last button, and Undo or typ
   assert.deepEqual(journal(), lines.slice(0, 4), 'the second button came last');
 });
 
+test('on the page: nothing said of the journal before a change stands while that change is checked, or when the check fails', async t => {
+  const { box, hooks, tries, hashing, fields, journal, verdicts } = await openPage(t);
+  const failed = 'This browser could not check the journal, so we cannot say if it passes. Press Undo to try again.';
+  const says = (status, why) => assert.deepEqual([hooks.status.textContent, hooks.head.textContent, new Set(verdicts()), box.classes.has('is-caught')], [status, '', new Set(['']), false], why);
+  fields()[1].value = lines[1].replace('wipe:main', 'wipe:Main');
+  const typing = fields()[1].on.input();
+  says('Checking…', 'while it is checked');
+  await typing;
+  assert.ok(box.classes.has('is-caught'));
+
+  hashing.fails = true;
+  await fields()[1].on.input();
+  says(failed, 'typing');
+  await tries['drop-last'].on.click();
+  assert.deepEqual(journal(), lines.slice(0, 4));
+  says(failed, 'a button');
+  await hooks.undo.on.click();
+  assert.deepEqual(journal(), lines);
+  says(failed, 'Undo');
+
+  hashing.fails = false;
+  await hooks.undo.on.click();
+  assert.equal(hooks.status.textContent, passes, 'Undo tries again');
+  hashing.fails = true;
+  await tries['rewrite-chain'].on.click(); // hashes to make its copy, so there is no copy to show
+  assert.deepEqual([journal(), hooks.status.textContent, hooks.change.textContent], [lines, passes, 'This browser could not make that change. The journal below is as it was.']);
+});
+
+test('on the page: a journal that does not pass keeps the editor closed and says so, also when a row cannot be read', async t => {
+  for (const wrong of [lines.with(1, lines[1].replace('wipe:main', 'wipe:Main')), lines.slice(0, 4), lines.with(1, 'x')]) {
+    const { hooks } = await openPage(t, wrong.join('\n'));
+    assert.match(hooks.fallback.textContent, /^The journal this page loaded did not pass the check/);
+    assert.equal(hooks.tool.hidden, undefined, 'the editor was never shown');
+    t.mock.restoreAll();
+  }
+});
+
 // CI has python3 (ubuntu-latest); a machine without it skips locally, never in CI.
 const python = spawnSync('python3', ['--version']).status === 0;
 test('rows a visitor could type are hashed as the Python check hashes them', { skip: !python && !process.env.CI && 'no python3 on this machine' }, async () => {
@@ -184,6 +227,14 @@ test('rows a visitor could type are hashed as the Python check hashes them', { s
   const hashes = run.stdout.trim().split('\n');
   assert.equal(hashes.length, rows.length);
   for (const [i, hash] of hashes.entries()) assert.deepEqual(failing(await checkJournal([rows[i].replace('HASH', hash)])), [], values[i]);
+});
+
+test('a whole number too long for Python to read cannot be read here either, also when a later value replaces it', { skip: !python && !process.env.CI && 'no python3 on this machine' }, async () => {
+  const row = digits => lines[1].replace('"n": 2', `"n": ${'1'.repeat(digits)}, "n": 2`), ends = [4300, 4301];
+  const run = spawnSync('python3', ['-c', 'import sys, json\nfor line in json.load(sys.stdin):\n    try: json.loads(line); print("read")\n    except ValueError: print("refused")'], { input: JSON.stringify(ends.map(row)), encoding: 'utf8' });
+  assert.deepEqual(run.stdout.trim().split('\n'), ['read', 'refused'], run.stderr);
+  const own = await Promise.all(ends.map(async digits => (await checkJournal(lines.with(1, row(digits)))).result[1].ownHash));
+  assert.deepEqual(own, ['OK', 'UNREADABLE']);
 });
 
 test('the page opens with the replay, wired to its module, under a label that says it is a recorded, staged run', () => {
