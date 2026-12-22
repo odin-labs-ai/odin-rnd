@@ -1,9 +1,7 @@
-// Writes a synthetic Claude Code session file of a chosen size, for tests and
-// measurements of the trace replay page. Every word is generated here; no real
+// Writes a synthetic Claude Code session file of a chosen size, for tests of
+// the trace replay page. Every word is generated here; no real
 // session is read. The same arguments always write the same bytes.
-//   node scripts/trace-synthetic.mjs <MiB> <output file> [dense]
 import { closeSync, openSync, writeSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 
 export const CANARY = 'synthetic-canary-7f3a';
 // The arrow makes a browser store the text at two bytes a character, as real sessions often do.
@@ -20,11 +18,10 @@ function random(seed) {
 }
 
 /** Yields JSON lines totalling at most `bytes`. One tool result, 20 lines before the end, is flagged as failed. */
-export function* syntheticLines(bytes, { dense = false } = {}) {
+export function* syntheticLines(bytes) {
   const next = random(20261222);
   const words = count => Array.from({ length: count }, () => WORDS[Math.floor(next() * WORDS.length)]).join(' ');
-  // `dense` keeps every record short, which gives the most events per byte.
-  const size = dense ? () => 2 : () => next() < 0.1 ? 4000 : 40 + Math.floor(next() * 400);
+  const size = () => next() < 0.1 ? 4000 : 40 + Math.floor(next() * 400);
   const stamp = i => new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString();
   const row = (i, type, content) => JSON.stringify({ type, timestamp: stamp(i), message: { content } }) + '\n';
   const line = (i, failed = false) => {
@@ -49,11 +46,11 @@ export function* syntheticLines(bytes, { dense = false } = {}) {
   for (let end = i + 20; ++i <= end;) yield row(i, 'assistant', [{ type: 'text', text: 'After the planted failure.' }]);
 }
 
-export function writeSynthetic(path, mebibytes, options) {
+export function writeSynthetic(path, mebibytes) {
   const out = openSync(path, 'w');
   let batch = '', lines = 0, failureLine = 0;
   try {
-    for (const text of syntheticLines(mebibytes * 1024 * 1024, options)) {
+    for (const text of syntheticLines(mebibytes * 1024 * 1024)) {
       lines++; batch += text;
       if (text.includes(CANARY)) failureLine = lines;
       if (batch.length > 1024 * 1024) { writeSync(out, batch); batch = ''; }
@@ -61,10 +58,4 @@ export function writeSynthetic(path, mebibytes, options) {
     writeSync(out, batch);
   } finally { closeSync(out); }
   return { lines, failureLine };
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [size, path, shape] = process.argv.slice(2);
-  if (!(Number(size) > 0) || !path) { console.error('Usage: node scripts/trace-synthetic.mjs <MiB> <output file> [dense]'); process.exit(1); }
-  console.log(JSON.stringify({ path, ...writeSynthetic(path, Number(size), { dense: shape === 'dense' }) }));
 }
