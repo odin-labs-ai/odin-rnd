@@ -62,13 +62,54 @@
         </div>
         <dialog open id="agent-panel" aria-labelledby="agent-title">
           <h2 id="agent-title">Send to your agent</h2>
-          <label for="agent-prompt">Paste this into Claude, Codex or Cursor:</label>
-          <textarea id="agent-prompt" rows="3" readonly>Read https://research.odin-labs.ai/llms.txt and tell me which Odin tool fits my repo.</textarea>
-          <div class="agent-controls" hidden>
-            <button type="button" class="agent-copy">Copy</button>
-            <span role="status" aria-live="polite"></span>
-            <form method="dialog"><button>Close</button></form>
-          </div>
+          <details name="agent-job" open>
+            <summary>Which tool fits my repo?</summary>
+            <label for="agent-prompt">Paste this into Claude, Codex or Cursor:</label>
+            <textarea id="agent-prompt" rows="3" readonly>Read https://research.odin-labs.ai/llms.txt and tell me which Odin tool fits my repo.</textarea>
+            <div class="agent-controls" hidden>
+              <button type="button" class="agent-copy">Copy</button>
+              <span role="status" aria-live="polite"></span>
+            </div>
+          </details>
+          <details name="agent-job">
+            <summary>Show me a check catching a planted bug</summary>
+            <label for="agent-demo-prompt">Needs git and Node 22 with npx, and downloads the whole public odin-rnd repository, which can be slow on a weak connection. Paste this into Claude, Codex or Cursor:</label>
+            <textarea id="agent-demo-prompt" rows="22" readonly>Show me an Odin R&amp;D check catching a planted bug, on this computer.
+
+1. Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. Then wait for my yes.
+2. Check that git and npx are installed and that "node --version" starts with v22. If not, stop and tell me.
+3. In a new folder, outside my own projects, run these one at a time. If one fails, stop and show me its output:
+
+git clone --depth 1 https://github.com/odin-labs-ai/odin-rnd
+cd odin-rnd/tools/agent-checks-mcp
+npx --yes pnpm@10.11.1 install --frozen-lockfile
+node demo.mjs --task t07
+
+The demo runs the same checks on a correct example app, then on the same app with one planted bug.
+
+4. Quote the two verdict lines. Then tell me in plain words what was green, what was red and why, and the exit code of the last command. Expect green, then red, then exit code 0. If you see anything else, show me the exact output and do not fix it.</textarea>
+            <div class="agent-controls" hidden>
+              <button type="button" class="agent-copy">Copy</button>
+              <span role="status" aria-live="polite"></span>
+            </div>
+            <section class="agent-recorded" aria-labelledby="agent-recorded-title">
+              <h3 id="agent-recorded-title">What it looks like</h3>
+              <p>Lines from our own run, recorded <time datetime="2026-12-10T23:08:56Z">10 December 2026, 23:08 UTC</time>.</p>
+              <h4>Correct app</h4>
+              <pre>PASS    daily-counts
+PASS    running-sum
+PASS    top-groups
+verdict: 3/3 checks pass -&gt; GREEN</pre>
+              <h4>Same app, one planted bug</h4>
+              <pre>PASS    daily-counts
+PASS    running-sum
+FAIL    top-groups
+verdict: 2/3 checks pass -&gt; RED</pre>
+              <p>The planted bug: chats with the same number of messages do not share a rank. The demo ended “as expected”, with exit code 0.</p>
+              <p><a href="https://github.com/odin-labs-ai/odin-rnd/blob/main/tools/agent-checks-mcp/receipts/2026-12-09/demo-t07-probe.txt">Read the full recorded output</a></p>
+            </section>
+          </details>
+          <div class="agent-controls" hidden><form method="dialog"><button>Close</button></form></div>
           <p>For agents: <a href="llms.txt">llms.txt</a> · <a href="agents.json">agents.json</a></p>
         </dialog>
         <dialog class="home-film-player" aria-labelledby="home-film-title" aria-describedby="home-film-description">
