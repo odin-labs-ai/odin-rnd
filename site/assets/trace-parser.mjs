@@ -39,9 +39,7 @@ export function parseTrace(source) {
   return reader.finish();
 }
 
-/** The same parser, fed decoded text in pieces of any size. A piece may end in
- * the middle of a line; finish() reads the last line and links the tool results.
- */
+/** The same parser, fed decoded text in pieces, which may end in the middle of a line. */
 export function createTraceReader() {
   const events = [], diagnostics = [], formats = new Set();
   let records = 0, unsupported = 0, malformed = 0, normalizedChars = 0;
@@ -106,56 +104,53 @@ export function createTraceReader() {
   };
   const keep = piece => {
     partialChars += piece.length;
-    if (partialChars > MAX_LINE_CHARS) throw new Error('One line exceeds the 8 Mi-character limit.');
     if (piece) partial.push(piece);
+    // A carriage return at the end belongs to the line ending, which may be cut in two.
+    if (partialChars - (partial.at(-1)?.endsWith('\r') ? 1 : 0) > MAX_LINE_CHARS) throw new Error('One line exceeds the 8 Mi-character limit.');
   };
   const push = source => {
     let start = 0;
     for (let end = source.indexOf('\n'); end !== -1; end = source.indexOf('\n', start)) {
       keep(source.slice(start, end));
       // A carriage return before the newline is JSON whitespace, so it needs no removal.
-      const line = partial.join('');
+      readLine(partial.join(''));
       partial = []; partialChars = 0;
-      readLine(line);
       start = end + 1;
     }
     keep(source.slice(start));
   };
   const finish = () => {
     if (partialChars) readLine(partial.join(''));
-    partial = [];
-    linkResults();
+    linkResults(events, normalizedChars);
     return { events, diagnostics, records, malformed, unsupported, formats: [...formats] };
   };
-  function linkResults() {
-    // Correlate only within the same format, and only unambiguous ids. Reused ids
-    // never guess a tool; result-before-call still works because linking is a second pass.
-    const calls = new Map();
-    for (const e of events) if (e.kind === 'tool call' && e.callId) {
-      const key = e.format + ':' + e.callId;
-      calls.set(key, calls.has(key) ? null : e);
-    }
-    for (const e of events) if (e.kind === 'tool result' && e.callId) {
-      const call = calls.get(e.format + ':' + e.callId);
-      if (call) {
-        const chars = e.text.length + e.timestamp.length + e.callId.length + call.tool.length;
-        if (chars > MAX_EVENT_CHARS) throw new Error('Normalized event exceeds the 128 Ki-character limit.');
-        normalizedChars += call.tool.length;
-        if (normalizedChars > MAX_TOTAL_CHARS) throw new Error('Normalized trace exceeds the 64 Mi-character limit.');
-        e.tool = call.tool; e.callEventId = call.id;
-      }
+  return { push, finish };
+}
+
+function linkResults(events, normalizedChars) {
+  // Correlate only within the same format, and only unambiguous ids. Reused ids
+  // never guess a tool; result-before-call still works because linking is a second pass.
+  const calls = new Map();
+  for (const e of events) if (e.kind === 'tool call' && e.callId) {
+    const key = e.format + ':' + e.callId;
+    calls.set(key, calls.has(key) ? null : e);
+  }
+  for (const e of events) if (e.kind === 'tool result' && e.callId) {
+    const call = calls.get(e.format + ':' + e.callId);
+    if (call) {
+      const chars = e.text.length + e.timestamp.length + e.callId.length + call.tool.length;
+      if (chars > MAX_EVENT_CHARS) throw new Error('Normalized event exceeds the 128 Ki-character limit.');
+      normalizedChars += call.tool.length;
+      if (normalizedChars > MAX_TOTAL_CHARS) throw new Error('Normalized trace exceeds the 64 Mi-character limit.');
+      e.tool = call.tool; e.callEventId = call.id;
     }
   }
-  return { push, finish };
 }
 
 /** A test for one event, so a long trace can be searched a slice at a time. */
 export function eventMatcher(query = '', kind = '') {
   const needle = query.toLocaleLowerCase();
   return e => (!kind || e.kind === kind) && (!needle || [e.text, e.tool, e.callId, e.timestamp, e.format].filter(Boolean).join('\n').toLocaleLowerCase().includes(needle));
-}
-export function matchingEvents(events, query = '', kind = '') {
-  return events.filter(eventMatcher(query, kind));
 }
 
 // Authored synthetic fixtures, not a recording of an Odin or customer session.

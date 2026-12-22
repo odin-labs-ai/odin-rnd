@@ -1,36 +1,32 @@
-import { MAX_BYTES, EXAMPLE } from './trace-parser.mjs';
+import { EXAMPLE } from './trace-parser.mjs';
 import { serveTrace, CHUNK_BYTES } from './trace-worker.mjs';
 
 const ROW_HEIGHT = 60; // Matches .trace-events [role=option] in trace-replay.css.
 const SPARE_ROWS = 8;
-// Browsers place what they draw with 32-bit floats, which hold every whole number up to
-// here. A page pixel is two to four screen pixels on many devices, so a long list can pass
-// it; its rows would lose slices of their text. They are drawn in a pinned box instead.
+// Browsers place what they draw with 32-bit floats, which hold every whole number up to here.
+// Rows further down, in screen pixels, would lose slices of their text, so a pinned box holds them.
 const MAX_EXACT_POSITION = 2 ** 24;
-// A list with a pinned box must also stay below two limits: Chromium ends an element at
-// about 33.5 million screen pixels, and Firefox lets go of the box at about 8.9 million page pixels.
+// Chromium ends an element at about 33.5 million screen pixels, and Firefox lets go of the
+// pinned box at about 8.9 million page pixels.
 const MAX_SCREEN_HEIGHT = 32_000_000, MAX_PINNED_HEIGHT = 8_800_000;
 const MIB = 1024 * 1024;
 
-/** Whether the rows need a box that stays in view, on a screen with `density` screen pixels per page pixel. */
+/** Whether the rows need a pinned box, at `density` screen pixels per page pixel. */
 export const listPinned = (total, density) => total * ROW_HEIGHT * density > MAX_EXACT_POSITION;
 
-/** The height the list gets on the page. */
 export function listHeight(total, density) {
   const full = total * ROW_HEIGHT;
   return listPinned(total, density) ? Math.min(full, MAX_PINNED_HEIGHT, Math.floor(MAX_SCREEN_HEIGHT / density)) : full;
 }
 
-/** How far the rows move for each pixel scrolled. It is 1 unless the list had to be made shorter than its rows. */
+/** How far the rows move for each pixel scrolled: 1 unless the list is shorter than its rows. */
 export function listRatio(total, density, viewHeight) {
   const full = total * ROW_HEIGHT, height = listHeight(total, density);
   return height < full ? (full - viewHeight) / (height - viewHeight) : 1;
 }
 
-// A worker started from its own address does not get this page's connection
-// policy, because a meta tag covers the page only. A worker started from a blob
-// address inherits it, so the browser also refuses requests from the thread that
-// holds the file. The blob holds one import line, never any trace content.
+// Only a worker started from a blob address inherits the connection policy in this page's
+// meta tag. The blob holds one import line, never any trace content.
 function startWorker() {
   const code = `import ${JSON.stringify(new URL('./trace-worker.mjs', import.meta.url).href)};`;
   const address = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
@@ -42,42 +38,42 @@ function startWorker() {
 export function openTrace(file, receive, start = startWorker) {
   let stop, send;
   const inPage = () => {
-    const trace = serveTrace(message => receive(message));
-    send = message => trace.handle(message);
-    stop = () => trace.stop();
+    const trace = serveTrace(receive);
+    send = trace.handle; stop = trace.stop;
     // Start after openTrace has returned, as a worker would.
     Promise.resolve().then(() => send({ type: 'open', file }));
   };
   try {
     const { worker, address } = start();
-    let ready = false, stopped = false;
+    let opened = false, stopped = false;
     send = message => worker.postMessage(message);
     stop = () => { stopped = true; worker.terminate(); URL.revokeObjectURL(address); };
-    worker.onmessage = ({ data }) => {
-      if (data.type !== 'ready') { receive(data); return; }
-      ready = true;
-      URL.revokeObjectURL(address);
-      send({ type: 'open', file });
-    };
-    worker.onerror = event => {
-      event.preventDefault?.();
+    const fail = event => {
+      event?.preventDefault?.();
       if (stopped) return;
       stop();
-      if (ready) receive({ type: 'failed', message: 'Reading stopped. This device may not have enough free memory for the file.' });
+      if (opened) receive({ type: 'failed', message: 'Reading stopped. This device may not have enough free memory for the file.' });
       else inPage();
     };
+    worker.onmessage = ({ data }) => {
+      if (stopped) return;
+      if (data.type !== 'ready') { receive(data); return; }
+      URL.revokeObjectURL(address);
+      try { send({ type: 'open', file }); opened = true; } catch { fail(); }
+    };
+    worker.onerror = worker.onmessageerror = fail;
   } catch { inPage(); }
   return { send: message => send(message), stop: () => stop() };
 }
 
 export function mountTraceViewer(document, open = openTrace) {
 const byId = id => document.getElementById(id);
-let trace = null, summary = null, loadVersion = 0;
-// The page keeps only the rows in view and the selected event; the rest stays in the worker.
+let trace = null, firstFailure = null, loadVersion = 0;
+// The page keeps only the rows in view and the selected event.
 let view = 0, total = 0, selected = 0, searching = false, afterFilter = null;
 let rows = new Map(), selectedRow = null;
-// `rowTop` is the distance from the first row to the top of the view, counted in full-height
-// rows. `scrolled` is the scroll position that shows it. They differ only when ratio is above 1.
+// `rowTop` is how far the view is down the full-height rows; `scrolled` is the scroll position
+// that shows it. They differ only when ratio is above 1.
 let rowTop = 0, scrolled = 0, ratio = 1, height = 0, pinned = false;
 const drawn = new Map();
 const el = (tag, text, className) => {
@@ -88,14 +84,17 @@ const el = (tag, text, className) => {
 };
 const announce = message => { byId('trace-status').textContent = message; };
 // The sizer gives the list its scroll range; the box inside it holds the drawn rows.
-const list = byId('trace-events'), sizer = el('div'), box = el('div');
+const list = byId('trace-events'), sizer = el('li'), box = el('div');
+list.setAttribute('role', 'listbox');
+list.setAttribute('tabindex', '0');
 sizer.setAttribute('role', 'none');
 box.setAttribute('role', 'none');
 sizer.append(box);
 list.append(sizer);
 
+const clampTop = value => Math.max(0, Math.min(value, total * ROW_HEIGHT - list.clientHeight));
 function scrollToRowTop(value) {
-  rowTop = Math.max(0, Math.min(value, total * ROW_HEIGHT - list.clientHeight));
+  rowTop = clampTop(value);
   list.scrollTop = rowTop / ratio;
   scrolled = list.scrollTop; // The browser may round it.
   if (ratio === 1) rowTop = scrolled;
@@ -105,7 +104,7 @@ function scrollToRowTop(value) {
 function fitList() {
   const density = document.defaultView?.devicePixelRatio || 1, before = [height, ratio];
   height = listHeight(total, density);
-  if (height !== before[0]) sizer.style.height = height + 'px';
+  sizer.style.height = height + 'px';
   ratio = listRatio(total, density, list.clientHeight);
   pinned = listPinned(total, density);
   box.className = pinned ? 'trace-pinned' : '';
@@ -123,14 +122,9 @@ function scrolledOrResized() {
   fitList();
   if (list.scrollTop !== scrolled) {
     scrolled = list.scrollTop;
-    rowTop = ratio === 1 ? scrolled : Math.max(0, Math.min(scrolled * ratio, total * ROW_HEIGHT - list.clientHeight));
+    rowTop = ratio === 1 ? scrolled : clampTop(scrolled * ratio);
   }
   placeRows(); requestRows();
-}
-
-function windowRange() {
-  const first = Math.floor(rowTop / ROW_HEIGHT);
-  return [Math.max(0, first - SPARE_ROWS), Math.min(total, first + Math.ceil(list.clientHeight / ROW_HEIGHT) + SPARE_ROWS)];
 }
 
 function clearRows() {
@@ -150,8 +144,8 @@ function rowNode(row) {
   return node;
 }
 
-// Rows that stay in view keep their node, so a screen reader keeps its place. The
-// selected row stays too once its label is here, because the list names it as its active option.
+// Rows that stay in view keep their node, so a screen reader keeps its place. The selected
+// row stays too, because the list names it as its active option.
 function drawRows() {
   const wanted = new Map(rows);
   if (selectedRow?.index === selected) wanted.set(selected, selectedRow);
@@ -169,18 +163,19 @@ function drawRows() {
 
 function requestRows() {
   if (!trace || searching || !total) return;
-  const [start, end] = windowRange();
-  trace.send({ type: 'rows', view, start, end });
+  const first = Math.floor(rowTop / ROW_HEIGHT), end = first + Math.ceil(list.clientHeight / ROW_HEIGHT) + SPARE_ROWS;
+  trace.send({ type: 'rows', view, start: Math.max(0, first - SPARE_ROWS), end });
 }
 
 function renderPosition() {
-  const buttons = [['trace-previous', !total || selected === 0], ['trace-next', !total || selected === total - 1]];
+  const buttons = [['trace-previous', searching || !total || selected === 0], ['trace-next', searching || !total || selected === total - 1]];
   for (const [id, disabled] of buttons) {
     // A focused button that becomes disabled would drop keyboard focus.
     if (disabled && document.activeElement === byId(id)) byId('trace-position').focus();
     byId(id).disabled = disabled;
   }
-  byId('trace-position').textContent = total ? `Event ${selected + 1} of ${total} matching events` : 'No matching events';
+  list.setAttribute('aria-disabled', String(searching));
+  if (!searching) byId('trace-position').textContent = total ? `Event ${selected + 1} of ${total} matching events` : 'No matching events';
 }
 
 function select(index) {
@@ -190,6 +185,8 @@ function select(index) {
   const top = index * ROW_HEIGHT;
   if (top < rowTop) scrollToRowTop(top);
   else if (top + ROW_HEIGHT > rowTop + list.clientHeight) scrollToRowTop(top + ROW_HEIGHT - list.clientHeight);
+  // The style sheet hides the previous event until renderDetail shows this one.
+  byId('trace-detail').setAttribute('aria-busy', 'true');
   renderPosition(); drawRows(); requestRows();
   trace.send({ type: 'event', view, index });
 }
@@ -197,6 +194,7 @@ function select(index) {
 function renderDetail(event) {
   const detail = byId('trace-detail');
   detail.replaceChildren();
+  detail.setAttribute('aria-busy', 'false');
   if (!event) { detail.append(el('p', 'No event selected.')); return; }
   detail.append(el('h3', `${event.kind}${event.tool ? ': ' + event.tool : ''}${event.failed ? ' — explicit failure' : ''}`));
   detail.append(el('p', `${event.format} · source line ${event.line}${event.block ? ", block " + event.block : ""} · ${event.timestamp || 'no timestamp'}${event.timestamp && !event.validTimestamp ? ' (invalid timestamp)' : ''}`, 'trace-meta'));
@@ -205,10 +203,11 @@ function renderDetail(event) {
   detail.append(el('pre', event.text || '[Empty content]'));
 }
 
-function filter(id = 0, after = null) {
+function filter(id = 0, after = () => announce('Search finished.')) {
   if (!trace) return;
   searching = true; afterFilter = after;
-  byId('trace-window').textContent = 'Searching the whole file…';
+  renderPosition();
+  announce('Searching the whole file. You can move between events when the search ends.');
   trace.send({ type: 'filter', view: ++view, query: byId('trace-search').value, kind: byId('trace-kind').value, select: id });
 }
 
@@ -222,28 +221,30 @@ function filtered(message) {
   byId('trace-window').textContent = total ? 'Scroll the list, or focus it and use the arrow, Page Up, Page Down, Home and End keys. Search and stepping cover the whole file.' : '';
   if (total) select(selected);
   else { renderPosition(); renderDetail(null); }
-  afterFilter?.();
+  afterFilter();
 }
 
 function showProgress(read, size) {
+  if (size <= CHUNK_BYTES) return;
   byId('trace-progress').hidden = false;
   byId('trace-progress-bar').value = Math.floor(read / size * 100);
-  byId('trace-progress-text').textContent = `${(read / MIB).toFixed(0)} of ${(size / MIB).toFixed(0)} MiB read`;
+  // Every read but the last ends on a whole MiB, so rounding up never shows a part as all.
+  const mib = bytes => (Math.ceil(bytes / MIB * 10) / 10).toFixed(1);
+  byId('trace-progress-text').textContent = `${mib(read)} of ${mib(size)} MiB read`;
 }
 
 function clear(message = 'Cleared. No trace loaded.') {
   loadVersion++;
   trace?.stop();
-  trace = null; summary = null; view = 0; total = 0; selected = 0; searching = false; afterFilter = null;
+  trace = null; firstFailure = null; view = 0; total = 0; selected = 0; searching = false; afterFilter = null;
   clearRows();
   byId('trace-file').value = '';
   byId('trace-search').value = ''; byId('trace-kind').value = '';
   byId('trace-summary').textContent = '';
   byId('trace-diagnostics').replaceChildren();
   byId('trace-detail').replaceChildren();
+  renderPosition();
   byId('trace-position').textContent = '';
-  byId('trace-previous').disabled = true;
-  byId('trace-next').disabled = true;
   byId('trace-window').textContent = '';
   if (document.activeElement === byId('trace-cancel')) byId('trace-file').focus();
   byId('trace-progress').hidden = true;
@@ -252,29 +253,26 @@ function clear(message = 'Cleared. No trace loaded.') {
 }
 
 function loaded(parsed, name) {
-  summary = parsed;
+  firstFailure = parsed.firstFailure;
   byId('trace-workbench').hidden = false;
   byId('trace-summary').textContent = `${name}: ${parsed.records} nonblank records, ${parsed.events} displayed events, ${parsed.malformed} malformed, ${parsed.unsupported} unsupported. Formats: ${parsed.formats.join(', ') || 'none'}. Explicit Claude tool failures: ${parsed.failures}.`;
   const diagnostics = byId('trace-diagnostics');
   diagnostics.replaceChildren();
   for (const d of parsed.diagnostics) diagnostics.append(el('li', `Line ${d.line}: ${d.reason}`));
   if (parsed.diagnosticCount > parsed.diagnostics.length) diagnostics.append(el('li', `${parsed.diagnosticCount - parsed.diagnostics.length} more diagnostics; all are included in the counts above.`));
-  const cancelHadFocus = document.activeElement === byId('trace-cancel');
+  if (document.activeElement === byId('trace-cancel')) byId('trace-position').focus();
   byId('trace-progress').hidden = true;
-  if (cancelHadFocus) byId('trace-position').focus();
-  filter();
-  announce(parsed.events ? 'Trace loaded locally. Select an event to inspect it.' : 'No supported events found. Check the format and diagnostics.');
+  filter(0, () => announce(parsed.events ? 'Trace loaded locally. Select an event to inspect it.' : 'No supported events found. Check the format and diagnostics.'));
 }
 
 function load(file, name) {
   clear();
-  if (file.size > MAX_BYTES) { clear('File exceeds the 64 MiB limit.'); return; }
   const version = loadVersion;
   announce('Reading file locally…');
-  if (file.size > CHUNK_BYTES) showProgress(0, file.size);
+  showProgress(0, file.size);
   trace = open(file, message => {
     if (version !== loadVersion) return;
-    if (message.type === 'progress') { if (file.size > CHUNK_BYTES) showProgress(message.read, file.size); }
+    if (message.type === 'progress') showProgress(message.read, file.size);
     else if (message.type === 'loaded') loaded(message, name);
     else if (message.type === 'filtered') filtered(message);
     else if (message.type === 'failed') clear(message.message || 'Could not read this file.');
@@ -309,7 +307,7 @@ list.addEventListener('keydown', event => {
 list.addEventListener('focus', () => byId('trace-position').setAttribute('aria-live', 'off'));
 list.addEventListener('blur', () => byId('trace-position').setAttribute('aria-live', 'polite'));
 byId('trace-failure').addEventListener('click', () => {
-  const failed = summary?.firstFailure;
+  const failed = firstFailure;
   if (!failed) { announce('No explicit Claude tool failure found. Codex outcomes are not classified; no flag does not establish success.'); return; }
   byId('trace-search').value = ''; byId('trace-kind').value = '';
   filter(failed.id, () => {

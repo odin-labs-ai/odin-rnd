@@ -1,12 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { parseTrace, createTraceReader, matchingEvents, MAX_BYTES, MAX_LINES, MAX_LINE_CHARS, MAX_EVENTS, MAX_EVENT_CHARS, MAX_TOTAL_CHARS, EXAMPLE } from '../site/assets/trace-parser.mjs';
+import fs, { readFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseTrace, createTraceReader, eventMatcher, MAX_BYTES, MAX_LINES, MAX_LINE_CHARS, MAX_EVENTS, MAX_EVENT_CHARS, MAX_TOTAL_CHARS, EXAMPLE } from '../site/assets/trace-parser.mjs';
 import { mountTraceViewer, openTrace, listHeight, listPinned, listRatio } from '../site/assets/trace-replay.mjs';
 import { serveTrace, CHUNK_BYTES } from '../site/assets/trace-worker.mjs';
-import { syntheticLines } from './trace-synthetic.mjs';
+import { syntheticLines, writeSynthetic } from './trace-synthetic.mjs';
 const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n');
 const claude = (type, content, extra = {}) => ({ type, message: { content }, ...extra });
+const matchingEvents = (events, ...search) => events.filter(eventMatcher(...search));
 const codex = payload => ({ type: 'response_item', payload });
 
 test('synthetic example covers both formats and links each result to its own call', () => {
@@ -144,36 +148,43 @@ test('Claude interleaved blocks preserve their recorded order and block referenc
 });
 
 // A small stand-in for the page: enough DOM for the viewer, no layout.
-class Element {
-  constructor(){this.children=[];this.value='';this.listeners={};this.attributes={};this._text='';this.style={};this.scrollTop=0;this.clientHeight=600;this.hidden=false;this.disabled=false;}
-  set textContent(value){this._text=value;this.children=[];}
-  get textContent(){return this._text+this.children.map(c=>c.textContent).join('');}
-  append(...nodes){for(const node of nodes)this.insertBefore(node,null);}
-  insertBefore(node,before){node.remove();node.parent=this;this.children.splice(before?this.children.indexOf(before):this.children.length,0,node);}
-  remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);this.parent=null;}
-  replaceChildren(...nodes){this._text='';for(const child of this.children)child.parent=null;this.children=[];this.append(...nodes);}
-  setAttribute(key,value){this.attributes[key]=value;}
-  removeAttribute(key){delete this.attributes[key];}
-  addEventListener(key,handler){this.listeners[key]=handler;}
-  focus(){Element.active=this;}
-  emit(key,event={}){return this.listeners[key]({preventDefault(){},...event});}
-}
+let focused;
 function mountFake(open,defaultView){
-  Element.active=null;
+  class Element {
+    constructor(){this.children=[];this.value='';this.listeners={};this.attributes={};this._text='';this.style={};this.scrollTop=0;this.clientHeight=600;}
+    set textContent(value){this._text=value;this.children=[];}
+    get textContent(){return this._text+this.children.map(c=>c.textContent).join('');}
+    append(...nodes){for(const node of nodes)this.insertBefore(node,null);}
+    insertBefore(node,before){node.remove();node.parent=this;this.children.splice(before?this.children.indexOf(before):this.children.length,0,node);}
+    remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);this.parent=null;}
+    replaceChildren(...nodes){this._text='';for(const child of this.children)child.parent=null;this.children=[];this.append(...nodes);}
+    setAttribute(key,value){this.attributes[key]=value;}
+    removeAttribute(key){delete this.attributes[key];}
+    addEventListener(key,handler){this.listeners[key]=handler;}
+    focus(){focused=this;}
+    emit(key,event={}){return this.listeners[key]({preventDefault(){},...event});}
+  }
+  focused=null;
   const nodes=new Map();
-  const document={defaultView,createElement:()=>new Element(),getElementById:id=>{
+  const document={createElement:()=>new Element(),getElementById:id=>{
     if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);
-  },get activeElement(){return Element.active;}};
+  },defaultView,get activeElement(){return focused;}};
+  const get=id=>document.getElementById(id);
   mountTraceViewer(document,open);
-  return id=>document.getElementById(id);
+  return get;
 }
 const until=async(check,what)=>{
   for(let i=0;i<2000;i++){if(check())return;await new Promise(resolve=>setTimeout(resolve,5));}
   assert.fail('Timed out: '+what);
 };
+const settle=()=>new Promise(resolve=>setTimeout(resolve,30));
 const choose=(get,file)=>get('trace-file').emit('change',{target:{files:[file]}});
 const options=get=>get('trace-events').children[0].children[0].children;
 const selectedOption=get=>options(get).filter(o=>o.attributes['aria-selected']==='true');
+
+// 3,000 events; the last but two is a failure.
+const count=3000, longFile=new File([jsonl(Array.from({length:count},(_,i)=>i===count-3
+  ?claude('user',[{type:'tool_result',content:'planted',is_error:true}]):claude('assistant','message '+i)))],'long.jsonl');
 
 test('clear, failed loads and cancelled reads remove old content from the DOM', async () => {
   const get=mountFake();
@@ -186,24 +197,21 @@ test('clear, failed loads and cancelled reads remove old content from the DOM', 
   get('trace-example').emit('click');
   await shown('synthetic-example');
   assert.equal(options(get).length,7);
-  get('trace-clear').emit('click');
-  empty();
-  get('trace-example').emit('click');
-  await shown('synthetic-example');
   choose(get,{size:MAX_BYTES+1,name:'large',slice:()=>{throw new Error('must not read');}});
+  await status(/64 MiB/);
   empty();
-  assert.match(get('trace-status').textContent,/64 MiB/);
   const bytes=new TextEncoder().encode(jsonl([claude('user','valid')]));
   bytes[bytes.indexOf('v'.charCodeAt(0))]=0xff;
   choose(get,new File([bytes],'invalid.jsonl'));
   await status(/not valid UTF-8/);
   empty();
-  // A file cut off inside a character is not valid UTF-8 either.
   choose(get,new File([new TextEncoder().encode(EXAMPLE),new Uint8Array([0xe2,0x82])],'cut.jsonl'));
   await status(/not valid UTF-8/);
   empty();
   choose(get,new File([EXAMPLE],'valid.jsonl'));
   await shown('synthetic-example');
+  get('trace-clear').emit('click');
+  empty();
   let finish;
   const slow={size:3*CHUNK_BYTES,name:'slow',slice:()=>({arrayBuffer:()=>new Promise(resolve=>{finish=()=>resolve(new TextEncoder().encode(EXAMPLE).buffer);})})};
   for(const [button,message] of [['trace-clear',/Cleared/],['trace-cancel',/Reading cancelled/]]){
@@ -214,13 +222,13 @@ test('clear, failed loads and cancelled reads remove old content from the DOM', 
     get(button).focus();
     get(button).emit('click');
     const end=finish; finish=null; end();
-    await new Promise(resolve=>setTimeout(resolve,30));
-    assert.equal(finish,null,'no further read starts');
+    await settle();
+    assert.equal(finish,null);
     empty();
     assert.equal(get('trace-progress').hidden,true);
     assert.match(get('trace-status').textContent,message);
   }
-  assert.equal(Element.active,get('trace-file'),'cancelling moves focus off the hidden Cancel button');
+  assert.equal(focused,get('trace-file'),'cancelling moves focus off the hidden Cancel button');
 });
 
 test('a trace read in pieces is the same trace, wherever the pieces are cut', async () => {
@@ -233,7 +241,7 @@ test('a trace read in pieces is the same trace, wherever the pieces are cut', as
     for(let i=1;i<source.length;i+=size)reader.push(source.slice(i,i+size));
     assert.deepEqual(reader.finish(),whole);
   }
-  // Move a multi-byte character across the boundary between two file reads.
+  // A character may be cut in two by a file read.
   for(const shift of [1,2,3]){
     const text='x'.repeat(shift)+'😀'.repeat(20000), rows=Array.from({length:20},()=>claude('user',text));
     const messages=[],trace=serveTrace(message=>messages.push(message));
@@ -247,16 +255,73 @@ test('a trace read in pieces is the same trace, wherever the pieces are cut', as
 
 test('one long line is refused, and a carriage return at the end of a file is not a record', () => {
   assert.throws(()=>parseTrace('x'.repeat(MAX_LINE_CHARS+1)),/8 Mi-character/);
-  const reader=createTraceReader();
-  assert.throws(()=>{for(let i=0;i<=MAX_LINE_CHARS/CHUNK_BYTES;i++)reader.push('x'.repeat(CHUNK_BYTES));},/8 Mi-character/);
   assert.equal(parseTrace('{}\r\n\r').records,1);
+  // The line ending does not count, also when a piece ends inside it.
+  const record=JSON.stringify(claude('user','x')).padEnd(MAX_LINE_CHARS);
+  const read=pieces=>{const reader=createTraceReader();pieces.forEach(reader.push);return reader.finish().events.length;};
+  for(const pieces of [[record+'\n'],[record+'\r\n'],[record+'\r','\n'],[record,'\r\n']])assert.equal(read(pieces),1);
+  for(const pieces of [[record+' \r\n'],[record,'\r',' ']])assert.throws(()=>read(pieces),/8 Mi-character/);
+});
+
+const noWorker=()=>{throw new Error('no workers');};
+test('a stopped or oversized file is read no further', async () => {
+  let reads, messages;
+  const run=async(chunks,open)=>{
+    reads=0; messages=[];
+    open({size:chunks*CHUNK_BYTES,slice(){reads++;return {arrayBuffer:async()=>new Uint8Array(3)};}});
+    await settle();
+    return [reads,messages.map(m=>m.type)];
+  };
+  assert.deepEqual(await run(3,file=>openTrace(file,m=>messages.push(m),noWorker).stop()),[0,[]]);
+  for(const chunks of [3,1])assert.deepEqual(await run(chunks,file=>{
+    const trace=openTrace(file,m=>{messages.push(m);trace.stop();},noWorker);
+  }),[1,['progress']]);
+  assert.deepEqual(await run(3,file=>{
+    const trace=openTrace({...file,slice(){trace.stop();return file.slice();}},m=>messages.push(m),noWorker);
+  }),[1,[]]);
+  assert.deepEqual(await run(65,file=>serveTrace(m=>messages.push(m)).handle({type:'open',file})),[0,['failed']]);
+  assert.match(messages[0].message,/64 MiB/);
+});
+
+test('a slow answer or search shows no old event as the new one, and says why the controls are off', async () => {
+  let hold; const held=[], state=id=>get(id).attributes;
+  const get=mountFake((file,receive)=>openTrace(file,m=>m.type===hold?held.push(()=>receive(m)):receive(m),noWorker));
+  const release=async()=>{await until(()=>held.length,hold);hold=null;held.pop()();};
+  get('trace-example').emit('click');
+  await until(()=>get('trace-detail').textContent.includes('synthetic-example'),'the example');
+  assert.match(get('trace-status').textContent,/Trace loaded locally/);
+  // The source line comes before the tool, so a long tool name cannot hide it.
+  assert.equal(options(get)[2].textContent,'3. tool call line 3 · shell');
+  hold='event';
+  get('trace-next').emit('click');
+  assert.equal(get('trace-position').textContent,'Event 2 of 7 matching events');
+  assert.equal(state('trace-detail')['aria-busy'],'true');
+  await release();
+  assert.equal(state('trace-detail')['aria-busy'],'false');
+  assert.match(get('trace-detail').textContent,/Check the example tests/);
+  hold='filtered';
+  get('trace-search').value='demo-1'; get('trace-search').emit('input');
+  const off=()=>[get('trace-previous').disabled,get('trace-next').disabled,state('trace-events')['aria-disabled']];
+  assert.deepEqual(off(),[true,true,'true']);
+  assert.match(get('trace-status').textContent,/Searching.*when the search ends/);
+  await release();
+  assert.deepEqual(off(),[true,false,'false']);
+  assert.equal(get('trace-status').textContent,'Search finished.');
+});
+
+test('the progress text never shows a part of the file as all of it', () => {
+  let tell;
+  const get=mountFake((file,receive)=>{tell=receive;return {send(){},stop(){}};});
+  for(const [size,text] of [[1.4,'1.0 of 1.4 MiB read'],[1.04,'1.0 of 1.1 MiB read']]){
+    choose(get,{size:Math.floor(size*CHUNK_BYTES)});
+    tell({type:'progress',read:CHUNK_BYTES});
+    assert.equal(get('trace-progress-text').textContent,text);
+  }
 });
 
 test('a long trace draws only a window, and moving, search and the failure button reach the whole file', async () => {
-  const get=mountFake(), count=3000;
-  const rows=Array.from({length:count},(_,i)=>claude('assistant','message '+i));
-  rows[count-3]=claude('user',[{type:'tool_result',content:'planted',is_error:true}]);
-  choose(get,new File([jsonl(rows)],'long.jsonl'));
+  const get=mountFake();
+  choose(get,longFile);
   const list=get('trace-events'), at=text=>until(()=>get('trace-detail').textContent.includes(text)&&options(get).length>10,text);
   const key=async(name,text)=>{list.emit('keydown',{key:name});await at(text);};
   const checkWindow=index=>{
@@ -285,7 +350,7 @@ test('a long trace draws only a window, and moving, search and the failure butto
   checkWindow(0);
   get('trace-next').focus();
   list.emit('keydown',{key:'End'}); await at('message '+(count-1));
-  assert.equal(Element.active,get('trace-position'),'a button that becomes disabled hands its focus on');
+  assert.equal(focused,get('trace-position'),'a button that becomes disabled hands its focus on');
   get('trace-search').value='MESSAGE 2990'; get('trace-search').emit('input');
   await until(()=>get('trace-position').textContent==='Event 1 of 1 matching events','the search');
   get('trace-kind').value='tool call'; get('trace-kind').emit('change');
@@ -303,23 +368,18 @@ test('at the event limit the list stays short enough to draw, and its scroll ran
   for(const density of [1,2,2.625,3,3.5,8])for(const view of [220,620]){
     const height=listHeight(MAX_EVENTS,density), ratio=listRatio(MAX_EVENTS,density,view);
     assert.ok(height*density<cap,`${density}x`);
-    // The end of the scroll range shows the end of the last row.
-    assert.ok(Math.abs((height-view)*ratio+view-MAX_EVENTS*60)<1e-3,`${density}x`);
+    assert.ok(Math.abs((height-view)*ratio+view-MAX_EVENTS*60)<1e-3,'the end of the scroll range shows the last row');
     assert.equal(listPinned(MAX_EVENTS,density),density>1);
     if(density===1)assert.equal(ratio,1,'a 1x screen needs no mapping');
     else assert.ok(height<8.9e6,`${density}x`); // Firefox lets go of the pinned box further down.
-    // One screen pixel of scrolling never skips a row.
-    assert.ok(ratio/density<60);
+    assert.ok(ratio/density<60,'one screen pixel of scrolling never skips a row');
   }
   assert.deepEqual([listHeight(0,3),listRatio(0,3,620),listPinned(0,3)],[0,1,false]);
 });
 
 test('a list too tall for the screen still shows every row, by key, by scrolling and after a zoom', async () => {
-  // At this density 3,000 rows need more than the browser can draw.
-  const view={devicePixelRatio:1000,addEventListener(type,handler){this[type]=handler;}}, count=3000, get=mountFake(undefined,view);
-  const rows=Array.from({length:count},(_,i)=>claude('assistant','message '+i));
-  rows[count-3]=claude('user',[{type:'tool_result',content:'planted',is_error:true}]);
-  choose(get,new File([jsonl(rows)],'long.jsonl'));
+  const view={devicePixelRatio:1000,addEventListener(type,handler){this[type]=handler;}}, get=mountFake(undefined,view);
+  choose(get,longFile);
   const list=get('trace-events'), top=index=>{
     const option=options(get).find(o=>o.id==='trace-row-'+index);
     // Rows in the pinned box count from the top of the view, others from the top of the list.
@@ -334,10 +394,9 @@ test('a list too tall for the screen still shows every row, by key, by scrolling
   get('trace-previous').emit('click'); await seen(count-2,480);
   list.emit('keydown',{key:'Home'}); await seen(0,0);
   get('trace-failure').emit('click'); await seen(count-3,540);
-  // The reader drags the scroll bar to the end, to the middle and back to the start.
   list.scrollTop=height()-600; list.emit('scroll'); await seen(count-1,540);
   list.scrollTop=(height()-600)/2; list.emit('scroll'); await seen(count/2,300);
-  // A zoom that gives the list its full height keeps the same rows in view.
+  // A zoom keeps the same rows in view.
   view.devicePixelRatio=1; view.resize(); await seen(count/2,300);
   assert.equal(height(),count*60);
   view.devicePixelRatio=1000; view.resize(); await seen(count/2,300);
@@ -345,18 +404,13 @@ test('a list too tall for the screen still shows every row, by key, by scrolling
   list.scrollTop=0; list.emit('scroll'); await seen(0,0);
 });
 
-test('a row names its source line before the tool, so a long tool name cannot hide the line', async () => {
-  const get=mountFake(), name='mcp__example-server-with-a-long-name__do_the_long_thing';
-  choose(get,new File([jsonl([claude('user','start'),claude('assistant',[{type:'tool_use',id:'a',name,input:{}}])])],'names.jsonl'));
-  await until(()=>options(get).length===2,'rows');
-  assert.deepEqual(options(get).map(o=>o.textContent),['1. user line 1','2. tool call line 2 · '+name]);
-});
-
-test('a newer search replaces one that is still running', async () => {
+test('a newer search replaces one that is still running', async t => {
+  // On this clock every event uses up a slice, so the first search always pauses.
+  let clock=0; t.mock.method(performance,'now',()=>clock+=1000);
   const messages=[],trace=serveTrace(message=>messages.push(message));
-  await trace.handle({type:'open',file:new Blob([...syntheticLines(20*1024*1024)])});
+  await trace.handle({type:'open',file:new Blob([EXAMPLE])});
   const old=trace.handle({type:'filter',view:1,query:'no such text',kind:'',select:0});
-  await Promise.all([old,trace.handle({type:'filter',view:2,query:'synthetic-canary',kind:'',select:0})]);
+  await Promise.all([old,trace.handle({type:'filter',view:2,query:'synthetic-example',kind:'',select:0})]);
   assert.deepEqual(messages.filter(m=>m.type==='filtered').map(m=>[m.view,m.total]),[[2,1]]);
   const before=messages.length;
   await trace.handle({type:'rows',view:1,start:0,end:5});
@@ -366,36 +420,53 @@ test('a newer search replaces one that is still running', async () => {
 test('the page reads the file itself when no worker can start, and says so when a running one stops', async () => {
   const file=new Blob([EXAMPLE]);
   const loaded=start=>new Promise(resolve=>openTrace(file,m=>m.type==='loaded'&&resolve(m),start));
-  assert.equal((await loaded(()=>{throw new Error('no workers');})).events,7);
+  assert.equal((await loaded(noWorker)).events,7);
   const broken={terminate(){},postMessage(){assert.fail('nothing may be sent before the worker is ready');}};
   const pending=loaded(()=>({worker:broken,address:'blob:none'}));
   broken.onerror({});
   assert.equal((await pending).events,7);
-  const seen=[],sent=[];let stopped=0;
-  const worker={terminate(){stopped++;},postMessage(m){sent.push(m);}};
-  openTrace(file,m=>seen.push(m),()=>({worker,address:'blob:none'}));
-  worker.onmessage({data:{type:'ready'}});
-  assert.deepEqual(sent,[{type:'open',file}]);
-  worker.onerror({});
-  assert.equal(stopped,1);
-  assert.match(seen[0].message,/not have enough free memory/);
+  // The file cannot be handed over.
+  const refusing={terminate(){},postMessage(){throw new Error('cannot copy');}};
+  const inPage=loaded(()=>({worker:refusing,address:'blob:none'}));
+  refusing.onmessage({data:{type:'ready'}});
+  assert.equal((await inPage).events,7);
+  for(const event of ['onerror','onmessageerror']){
+    const seen=[],sent=[];let stopped=0;
+    const worker={terminate(){stopped++;},postMessage(m){sent.push(m);}};
+    openTrace(file,m=>seen.push(m),()=>({worker,address:'blob:none'}));
+    worker.onmessage({data:{type:'ready'}});
+    assert.deepEqual(sent,[{type:'open',file}]);
+    worker[event]({});
+    assert.equal(stopped,1);
+    assert.match(seen[0].message,/not have enough free memory/);
+  }
   // An error that arrives after Cancel starts no read.
   const late={terminate(){}},after=[];
   openTrace(file,m=>after.push(m),()=>({worker:late,address:'blob:none'})).stop();
   late.onerror({});
-  await new Promise(resolve=>setTimeout(resolve,50));
+  await settle();
   assert.deepEqual(after,[]);
 });
 
-test('the synthetic file is repeatable, within its size, and has one failure near its end', () => {
-  const make=()=>[...syntheticLines(1024*1024)].join('');
-  const source=make();
-  assert.equal(source,make());
-  assert.ok(Buffer.byteLength(source)<=1024*1024);
-  const parsed=parseTrace(source), failed=parsed.events.filter(e=>e.failed);
-  assert.equal(failed.length,1);
-  assert.equal(failed[0].tool,'Read');
-  assert.equal(parsed.events.length-failed[0].id,21);
+test('a worker that cannot read the message with the file reports a failure', async t => {
+  const posted=[],listeners={};
+  Object.assign(globalThis,{WorkerGlobalScope:Object,postMessage:m=>posted.push(m),addEventListener:(type,run)=>{listeners[type]=run;}});
+  t.after(()=>{for(const name of ['WorkerGlobalScope','postMessage','addEventListener'])delete globalThis[name];});
+  await import('../site/assets/trace-worker.mjs?worker');
+  listeners.messageerror();
+  assert.deepEqual(posted,[{type:'ready'},{type:'failed'}]);
+});
+
+test('the synthetic file is repeatable, complete after partial writes, and has one failure near its end', t => {
+  const folder=fs.mkdtempSync(join(tmpdir(),'trace-write-')), file=join(folder,'a.jsonl'), real=fs.writeSync;
+  t.mock.method(fs,'writeSync',(out,data,from=0)=>real(out,Buffer.from(data).subarray(from,from+50000)));
+  syncBuiltinESMExports();
+  t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();fs.rmSync(folder,{recursive:true});});
+  writeSynthetic(file,2);
+  const source=readFileSync(file,'utf8'), {events}=parseTrace(source), failed=events.filter(e=>e.failed);
+  assert.ok(source===[...syntheticLines(2*1024*1024)].join(''));
+  assert.ok(Buffer.byteLength(source)<=2*1024*1024);
+  assert.deepEqual(failed.map(e=>[e.tool,events.length-e.id]),[['Read',21]]);
 });
 
 test('the page and the document state the limits the parser enforces', () => {
@@ -404,7 +475,6 @@ test('the page and the document state the limits the parser enforces', () => {
   for(const text of [page,doc])for(const limit of [`${MAX_BYTES/MI} MiB`,`${number(MAX_LINES)} lines`,`${number(MAX_EVENTS)} normalized events`,
     `${MAX_LINE_CHARS/MI} Mi characters per line`,`${MAX_EVENT_CHARS/1024} Ki characters per event`,`${MAX_TOTAL_CHARS/MI} Mi characters in total`])assert.ok(text.includes(limit),limit);
   assert.ok(page.includes(`up to ${MAX_BYTES/MI} MiB)`));
-  assert.ok(MAX_BYTES>=20*MI);
 });
 
 test('compact structured content and explicit depth bounds prevent indentation expansion', () => {

@@ -1,6 +1,5 @@
-// Writes a synthetic Claude Code session file of a chosen size, for tests of
-// the trace replay page. Every word is generated here; no real
-// session is read. The same arguments always write the same bytes.
+// Writes a synthetic Claude Code session file of a chosen size, the same bytes every time,
+// for tests of the trace replay page. No real session is read.
 import { closeSync, openSync, writeSync } from 'node:fs';
 
 export const CANARY = 'synthetic-canary-7f3a';
@@ -49,13 +48,19 @@ export function* syntheticLines(bytes) {
 export function writeSynthetic(path, mebibytes) {
   const out = openSync(path, 'w');
   let batch = '', lines = 0, failureLine = 0;
+  const write = () => {
+    // One call may write only part of its bytes.
+    const bytes = Buffer.from(batch);
+    for (let done = 0; done < bytes.length;) done += writeSync(out, bytes, done);
+    batch = '';
+  };
   try {
     for (const text of syntheticLines(mebibytes * 1024 * 1024)) {
       lines++; batch += text;
       if (text.includes(CANARY)) failureLine = lines;
-      if (batch.length > 1024 * 1024) { writeSync(out, batch); batch = ''; }
+      if (batch.length > 1024 * 1024) write();
     }
-    writeSync(out, batch);
+    write();
   } finally { closeSync(out); }
   return { lines, failureLine };
 }

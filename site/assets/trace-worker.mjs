@@ -1,7 +1,7 @@
-import { createTraceReader, eventMatcher } from './trace-parser.mjs';
+import { createTraceReader, eventMatcher, MAX_BYTES } from './trace-parser.mjs';
 
-// Holds one opened trace and answers the page's questions about it. It normally
-// runs in a worker, so a long file cannot freeze the page. It makes no requests.
+// Holds one opened trace and answers the page's questions about it, normally in a
+// worker, so a long file cannot freeze the page. It makes no requests.
 export const CHUNK_BYTES = 1024 * 1024;
 const SLICE_MS = 20;
 const pause = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -13,25 +13,26 @@ export function serveTrace(post) {
     tool: event.tool && event.tool.length > 80 ? event.tool.slice(0, 80) + '…' : event.tool });
 
   async function open(file) {
+    if (file.size > MAX_BYTES) throw new Error('File exceeds the 64 MiB limit.');
     const reader = createTraceReader();
     const decoder = new TextDecoder('utf-8', { fatal: true });
     const decode = (bytes, options) => {
       try { return decoder.decode(bytes, options); }
       catch { throw new Error('File is not valid UTF-8. Choose a UTF-8 JSONL file.'); }
     };
-    for (let offset = 0; offset < file.size; offset += CHUNK_BYTES) {
+    for (let offset = 0; offset < file.size && !stopped; offset += CHUNK_BYTES) {
       const bytes = await file.slice(offset, offset + CHUNK_BYTES).arrayBuffer();
       if (stopped) return;
       reader.push(decode(bytes, { stream: true }));
       post({ type: 'progress', read: Math.min(offset + CHUNK_BYTES, file.size) });
     }
+    if (stopped) return;
     // Without this last call a file cut off inside a character would be accepted.
     reader.push(decode());
     const { diagnostics, ...trace } = reader.finish();
     events = trace.events;
     const first = events.find(e => e.failed);
-    post({ type: 'loaded', records: trace.records, malformed: trace.malformed, unsupported: trace.unsupported,
-      formats: trace.formats, events: events.length, failures: events.filter(e => e.failed).length,
+    post({ type: 'loaded', ...trace, events: events.length, failures: events.filter(e => e.failed).length,
       firstFailure: first && { id: first.id, line: first.line },
       diagnostics: diagnostics.slice(0, 40), diagnosticCount: diagnostics.length });
   }
@@ -81,5 +82,6 @@ export function serveTrace(post) {
 if (typeof WorkerGlobalScope !== 'undefined' && globalThis instanceof WorkerGlobalScope) {
   const trace = serveTrace(message => postMessage(message));
   addEventListener('message', event => trace.handle(event.data));
+  addEventListener('messageerror', () => postMessage({ type: 'failed' }));
   postMessage({ type: 'ready' });
 }
