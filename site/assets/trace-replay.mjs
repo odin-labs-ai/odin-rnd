@@ -50,9 +50,9 @@ export function openTrace(file, receive, start = startWorker) {
   };
   try {
     const { worker, address } = start();
-    let ready = false;
+    let ready = false, stopped = false;
     send = message => worker.postMessage(message);
-    stop = () => { worker.terminate(); URL.revokeObjectURL(address); };
+    stop = () => { stopped = true; worker.terminate(); URL.revokeObjectURL(address); };
     worker.onmessage = ({ data }) => {
       if (data.type !== 'ready') { receive(data); return; }
       ready = true;
@@ -61,6 +61,7 @@ export function openTrace(file, receive, start = startWorker) {
     };
     worker.onerror = event => {
       event.preventDefault?.();
+      if (stopped) return;
       stop();
       if (ready) receive({ type: 'failed', message: 'Reading stopped. This device may not have enough free memory for the file.' });
       else inPage();
@@ -150,7 +151,7 @@ function rowNode(row) {
 }
 
 // Rows that stay in view keep their node, so a screen reader keeps its place. The
-// selected row is always present, because the list names it as its active option.
+// selected row stays too once its label is here, because the list names it as its active option.
 function drawRows() {
   const wanted = new Map(rows);
   if (selectedRow?.index === selected) wanted.set(selected, selectedRow);

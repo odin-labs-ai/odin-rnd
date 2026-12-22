@@ -1,6 +1,6 @@
 // With a built site served and Playwright installed, run
 // NODE_PATH="$(npm root -g)" node --test scripts/trace-replay.playwright.cjs
-// RND_CHROMIUM may name a Chromium executable, RND_SHOTS a folder for screenshots.
+// RND_CHROMIUM may name a Chromium executable.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
@@ -22,13 +22,12 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     const requests = [], errors = [];
     context.on('request', r => requests.push({ url: r.url(), method: r.method(), body: r.postData() ?? '' }));
     page.on('pageerror', e => errors.push(e.message));
-    const shot = async part => process.env.RND_SHOTS && page.screenshot({ path: join(process.env.RND_SHOTS, `${viewport.width}-${part}.png`) });
     const position = text => page.waitForFunction(t => document.getElementById('trace-position').textContent === t, text);
     const active = () => page.evaluate(() => document.activeElement.id);
     await page.goto(url);
     await page.waitForLoadState('networkidle');
 
-    // Cancel, from the keyboard, while the file is being read.
+    // Cancel while the file is being read.
     await page.evaluate(() => new MutationObserver((_, seen) => {
       const cancel = document.getElementById('trace-cancel');
       if (document.getElementById('trace-progress').hidden || !/^[1-9]/.test(document.getElementById('trace-progress-text').textContent)) return;
@@ -67,7 +66,6 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     assert.match(await page.textContent('#trace-detail'), /explicit failure/);
     assert.equal(await active(), 'trace-position');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no sideways scrolling');
-    await shot('failure');
 
     // Opening and searching the file asks the server for nothing but the viewer's own scripts.
     for (const r of requests.slice(before)) assert.ok(r.url.startsWith('blob:') || /\/assets\/trace-(worker|parser)\.mjs$/.test(r.url), r.url);
@@ -78,7 +76,6 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     assert.equal(await refused(page.workers()[0]), 'refused');
     await page.click('#trace-clear');
     assert.equal(page.workers().length, 0);
-    await shot('cleared');
 
     assert.deepEqual(errors, []);
     const origin = new URL(url).origin;
@@ -116,8 +113,7 @@ for (const density of [1, 2, 3, 3.5]) {
       const list = await page.evaluate(() => {
         const box = document.getElementById('trace-events'), a = box.getBoundingClientRect();
         const near = [...box.querySelectorAll('[role=option]')].map(r => [Number(r.getAttribute('aria-posinset')), r.getBoundingClientRect()]).filter(([, r]) => r.bottom > a.top && r.top < a.bottom);
-        // What a reader sees at the middle of the list, not only what the page asked for.
-        const hit = document.elementFromPoint(a.left + 30, a.top + a.height / 2)?.closest('[role=option]');
+            const hit = document.elementFromPoint(a.left + 30, a.top + a.height / 2)?.closest('[role=option]');
         return { near: near.map(([n, r]) => [n, r.top]), hit: Number(hit?.getAttribute('aria-posinset')) };
       });
       assert.ok(list.near.length >= 4, `${list.near.length} rows in view`);
@@ -137,13 +133,16 @@ for (const density of [1, 2, 3, 3.5]) {
     await position(MAX_EVENTS);
     await shows(MAX_EVENTS, true);
     for (let i = 1; i <= 6; i++) { await page.keyboard.press('ArrowUp'); await shows(MAX_EVENTS - i, true); }
+    for (const key of ['ArrowDown', 'PageUp', 'PageDown']) {
+      await page.keyboard.press(key);
+      await shows(await page.evaluate(() => Number(/\d+/.exec(document.getElementById('trace-position').textContent)[0])), true);
+    }
     await page.keyboard.press('Home');
     await shows(1, true);
     await page.click('#trace-failure');
     await position(failure);
     await page.locator('#trace-events').scrollIntoViewIfNeeded();
     await shows(failure, true);
-    if (process.env.RND_SHOTS) await page.screenshot({ path: join(process.env.RND_SHOTS, `screen-${density}x-failure.png`) });
     // By scrolling alone: the end, the start and the middle of the file.
     await scrollTo(1);
     await shows(MAX_EVENTS, false);

@@ -213,8 +213,9 @@ test('clear, failed loads and cancelled reads remove old content from the DOM', 
     assert.equal(get('trace-progress').hidden,false);
     get(button).focus();
     get(button).emit('click');
-    finish();
+    const end=finish; finish=null; end();
     await new Promise(resolve=>setTimeout(resolve,30));
+    assert.equal(finish,null,'no further read starts');
     empty();
     assert.equal(get('trace-progress').hidden,true);
     assert.match(get('trace-status').textContent,message);
@@ -251,7 +252,7 @@ test('one long line is refused, and a carriage return at the end of a file is no
   assert.equal(parseTrace('{}\r\n\r').records,1);
 });
 
-test('a long trace draws only a window, and every way of moving reaches the whole file', async () => {
+test('a long trace draws only a window, and moving, search and the failure button reach the whole file', async () => {
   const get=mountFake(), count=3000;
   const rows=Array.from({length:count},(_,i)=>claude('assistant','message '+i));
   rows[count-3]=claude('user',[{type:'tool_result',content:'planted',is_error:true}]);
@@ -271,7 +272,10 @@ test('a long trace draws only a window, and every way of moving reaches the whol
   await at('message 0'); checkWindow(0);
   assert.equal(get('trace-previous').disabled,true);
   await key('ArrowDown','message 1'); checkWindow(1);
-  await key('PageDown','message 10');
+  await key('ArrowUp','message 0');
+  get('trace-next').emit('click'); await at('message 1');
+  get('trace-previous').emit('click'); await at('message 0');
+  await key('PageDown','message 9'); await key('PageUp','message 0');
   await key('End','message '+(count-1)); checkWindow(count-1);
   assert.equal(get('trace-next').disabled,true);
   await key('Home','message 0');
@@ -375,6 +379,12 @@ test('the page reads the file itself when no worker can start, and says so when 
   worker.onerror({});
   assert.equal(stopped,1);
   assert.match(seen[0].message,/not have enough free memory/);
+  // An error that arrives after Cancel starts no read.
+  const late={terminate(){}},after=[];
+  openTrace(file,m=>after.push(m),()=>({worker:late,address:'blob:none'})).stop();
+  late.onerror({});
+  await new Promise(resolve=>setTimeout(resolve,50));
+  assert.deepEqual(after,[]);
 });
 
 test('the synthetic file is repeatable, within its size, and has one failure near its end', () => {
