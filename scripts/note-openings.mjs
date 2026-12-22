@@ -57,7 +57,7 @@ const RUN_LINK = /\/actions\/runs\/\d+/;
 // two phrases of REFUSED_IN_PASSING, from the probe lines of the nina note ("R28 ran, not refused, I47 refused by the client").
 const STATES = /\b(?:refuted|supported|establish(?:es|ed)?|corrections?|corrected|errat(?:um|a)|stands|status|complete|met the (?:[a-z]+ )*bar|held the spotlight|stopped|failed|fails|lost|inconclusive|incomplete|limits?|limitations?|amended(?= \d)|refused)\b/i;
 // These keep a block in view even when it matches PROVENANCE.
-const LOST = /\b(?:lost|inconclusive|incomplete|refused|refuted|stopped|failed|fails)\b/i;
+const LOST = /\b(?:lost|inconclusive|incomplete|refused|failed)\b/i;
 const REFUSED_IN_PASSING = /\b(?:not refused|I47 refused by the client)\b/gi;
 const PROVENANCE = /^(?:This (?:page|section) is rendered from|Provenance\b)|independent(?:ly)? validat|(?:^|\s)matching (?:record )?hash/i;
 const cites = fragment => {

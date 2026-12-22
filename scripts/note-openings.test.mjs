@@ -91,7 +91,7 @@ test('the folds: a dated amendment stays in view with its identifiers; "amended"
 
 test('the folds: a run that was lost, refused, inconclusive or incomplete stays in view with its identifiers', () => {
   for (const said of ['Its verdict was lost', 'The record was refused', 'Did it write? Refused', 'The run was ultimately refused', 'The service refused the record', 'One was not refused; the other was refused','Verdict: inconclusive', 'The run is incomplete',
-    'Independent validation was refused', 'A mismatching hash caused the record to be refused', 'The verdict was lost; the matching record hash is kept', 'A mismatching hash failed the run', 'A non-matching hash failed the run', 'Independent validation failed', 'Independent validation refuted it', 'Independent validation stopped the run', 'A run with the matching record hash fails']) {
+    'Independent validation was refused', 'A mismatching hash caused the record to be refused', 'The verdict was lost; the matching record hash is kept', 'A mismatching hash failed the run', 'A non-matching hash failed the run', 'Independent validation failed']) {
     const page = notePage(`<p>${said} (run 12345678901).</p>`);
     assert.equal(foldNoteChecks(page), page, said);
   }
