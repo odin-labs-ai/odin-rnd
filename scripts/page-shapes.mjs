@@ -50,7 +50,7 @@ export function pageShapeProblem(source, { template = false } = {}) {
     }
     if (comment === undefined) tagEnd = end;
     if (tag === 'script' || tag === 'style') {
-      const stop = html.slice(end).search(new RegExp(`<!--|</(?:head|${tag})(?![a-z0-9-])`, 'i'));
+      const stop = html.slice(end).search(new RegExp(`<!--|</head|</${tag}(?![a-z0-9-])`, 'i'));
       if (stop < 0 || !html.startsWith(`</${tag}>`, end + stop)) return refuse(at, `a <${tag}> without its exact closing tag, or with a comment or </head in it`);
       TOKEN.lastIndex = end + stop;
     }
