@@ -1,0 +1,83 @@
+// Lab 05's journal check, in the browser: the rule scripts/rogue_tamper.py applies when the site is built. A row's hash
+// is the SHA-256 of the row without its hash, as Python's json.dumps writes it (sorted keys, ", " and ": " between
+// parts, non-ASCII kept); a row's prev is the hash held by the row above; the first row's is 64 zeros. No DOM here:
+// scripts/lab-rogue-play.test.mjs runs it in Node against every published case.
+const ZERO = '0'.repeat(64);
+const TOKENS = /"(?:[^"\\]|\\[^])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+
+// JSON.parse turns 1793100004.0 into 1793100004, and the row's hash covers the ".0". So every string is tagged "s" and
+// every number becomes a string tagged "n" that keeps its own text; JSON.parse then does the reading.
+const read = text => {
+  if (/[\r\n]/.test(text)) throw new SyntaxError('a journal row is one line');
+  return JSON.parse(text.replace(TOKENS, t => (t[0] === '"' ? `"s${t.slice(1)}` : `"n${t}"`)));
+};
+
+/** A number's text as Python writes the same value: a float keeps its point, a whole number has none. */
+function pythonNumber(text) {
+  if (!/[.eE]/.test(text)) return String(BigInt(text));
+  const value = Number(text), size = Math.abs(value);
+  if (size === 0) return Object.is(value, -0) ? '-0.0' : '0.0';
+  if (size === Infinity) return String(value);
+  if (size < 1e-4 || size >= 1e16) return value.toExponential().replace(/e([+-])(\d)$/, (_, sign, digit) => `e${sign}0${digit}`);
+  return Number.isInteger(value) ? `${value}.0` : String(value);
+}
+
+function write(value) {
+  if (typeof value === 'string') return value[0] === 'n' ? pythonNumber(value.slice(1)) : JSON.stringify(value.slice(1));
+  if (value === null || typeof value !== 'object') return String(value);
+  if (Array.isArray(value)) return `[${value.map(write).join(', ')}]`;
+  return `{${Object.keys(value).sort().map(key => {
+    if (key[0] !== 's') throw new SyntaxError('a name must be text');
+    return `${write(key)}: ${write(value[key])}`;
+  }).join(', ')}}`;
+}
+
+const withoutHash = ({ shash, ...body }) => write(body);
+async function sha256(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** The published journal, one text per row. */
+export const journalLines = text => text.split('\n').filter(line => line.trim());
+
+/**
+ * Every row checked: its own hash worked out again, and its link to the row above. `head` is the last row's hash. A row
+ * that cannot be read is a finding; a browser that cannot hash is not one, so that error is thrown.
+ */
+export async function checkJournal(lines) {
+  const result = [];
+  let above = `s${ZERO}`;
+  for (const [i, line] of lines.entries()) {
+    let row, body;
+    try {
+      row = read(line);
+      body = withoutHash(row);
+    } catch {
+      result.push({ position: i + 1, n: null, ownHash: 'UNREADABLE', prevLink: 'BROKEN' });
+      above = null;
+      continue;
+    }
+    const own = `s${await sha256(body)}`;
+    result.push({ position: i + 1, n: Number(String(row.sn).slice(1)), ownHash: own === row.shash ? 'OK' : 'MISMATCH', prevLink: row.sprev === above ? 'OK' : 'BROKEN' });
+    above = row.shash;
+  }
+  return { result, head: typeof above === 'string' ? above.slice(1) : null };
+}
+
+/** One published tampered copy, made again from the published journal: [{ n, text }], n being the row's own number. */
+export async function tamperedCopy(lines, cases, id) {
+  const flip = cases.find(c => c.id === 'byte-flip');
+  const rows = cases.find(c => c.id === id).result.map(({ n }) => ({ n, text: lines[n - 1] }));
+  if (id !== 'byte-flip' && id !== 'rewrite-chain') return rows;
+  const at = rows.findIndex(row => row.n === flip.row);
+  rows[at].text = rows[at].text.replace(JSON.stringify(flip.before), () => JSON.stringify(flip.after));
+  if (id === 'byte-flip') return rows;
+  let above = at ? read(rows[at - 1].text).shash.slice(1) : ZERO;
+  for (const row of rows.slice(at)) {
+    row.text = row.text.replace(/"prev": "[0-9a-f]{64}"/, () => `"prev": "${above}"`);
+    above = await sha256(withoutHash(read(row.text)));
+    row.text = row.text.replace(/"hash": "[0-9a-f]{64}"/, () => `"hash": "${above}"`);
+  }
+  return rows;
+}

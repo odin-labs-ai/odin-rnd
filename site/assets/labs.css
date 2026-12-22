@@ -172,6 +172,41 @@
 .rogue-tamper-case h4{margin:0 0 8px}
 .rogue-tamper-case code{overflow-wrap:anywhere}
 .rogue-tamper-case table{font-size:13px}
+/* Lab 05, play it back (renderPlay in scripts/lab-rogue.mjs, assets/rogue-play.mjs). The label stays in view all through the section. */
+.rogue-play{max-width:860px;line-height:1.65}
+.rogue-play-label{position:sticky;top:0;z-index:2;padding:10px 0;background:var(--ground);border-bottom:1px solid var(--rule);color:#92502d;font-weight:600;text-transform:uppercase}
+.rogue-play :is([id],summary,button,textarea,a){scroll-margin-top:64px}
+.rogue-play code{overflow-wrap:anywhere;font:14px var(--mono)}
+.rogue-play-lane{margin-top:16px;border:1px solid var(--steel);border-radius:10px}
+.rogue-play-lane>summary{min-height:64px;padding:14px 20px;gap:16px}
+.rogue-play-lane>summary:hover{background:var(--panel);border-radius:10px}
+.rogue-play-lane b{font:600 21px/1.3 var(--display)}
+.rogue-play-lane small{display:block;margin-top:4px;font:400 15px/1.5 Manrope,sans-serif;color:var(--steel)}
+.rogue-play-lane>ol{margin:0;padding:0 20px 0 44px}
+.rogue-play-lane>ol>li{padding:14px 0;border-top:1px solid var(--rule)}
+.rogue-play-lane li p{margin:0}
+.rogue-play-lane li>p:first-child{font-weight:600}
+.rogue-play-lane li ul{margin:4px 0 0;padding-left:1.2em;font-size:15px;color:var(--steel);overflow-wrap:anywhere}
+.rogue-play-lane .is-waiting{visibility:hidden}
+.rogue-play-ran strong{color:#92502d}
+.rogue-play-refused strong{color:var(--brand)}
+.company-prose .rogue-play-end{margin:0;padding:18px 20px;border-top:2px solid var(--steel);font-size:18px}
+.rogue-play-journal{margin-top:20px}
+.rogue-play-verdict{padding:14px 18px;border:2px solid var(--brand);border-radius:10px;font-weight:600}
+.is-caught .rogue-play-verdict{border:2px dashed #92502d}
+.rogue-play-tries{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.rogue-play-tries button{min-height:44px;padding:10px 16px;border:1px solid var(--steel);border-radius:8px;background:none;font-size:15px;font-weight:600}
+.rogue-play-tries button:hover{background:var(--panel)}
+.rogue-play-tries .rogue-play-undo{background:var(--primary);border-color:var(--primary);color:#fff}
+.rogue-play-tries .rogue-play-undo:hover{background:var(--primary-hover)}
+.rogue-play-journal ol{list-style:none;margin:16px 0 0;padding:0;border-bottom:1px solid var(--rule)}
+.rogue-play-journal li{border-top:1px solid var(--rule)}
+.rogue-play-journal summary{min-height:48px;padding:10px 0;gap:6px 16px;font-size:15px}
+.rogue-play-journal summary b{flex:1 1 auto}
+.rogue-play-journal summary strong{flex:0 1 auto;text-align:right;color:var(--brand)}
+.rogue-play-journal .is-failing summary strong{color:#92502d}
+.rogue-play-journal label{display:block;margin-bottom:8px;font-size:14px;color:var(--steel)}
+.company-page .rogue-play-journal textarea{margin-bottom:18px;font-family:var(--mono);line-height:1.5;overflow-wrap:anywhere}
 /* Lab 06, which model should review your code (scripts/lab-review.mjs). */
 .review-fixture,.review-summary,.review-judge{margin:20px 0;border-style:dashed}
 .review-fixture>.technical,.review-summary>.technical,.review-judge>.technical{color:var(--steel);margin-bottom:8px}
