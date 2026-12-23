@@ -60,10 +60,8 @@
   letter-spacing: -.052em;
 }
 .film-intro h1 span { display: block; }
-/* A soft, blurred scrim behind the title only, so the white title keeps at least 3:1 contrast over the film and over the
-   still (measured 2026-12-23 for this title, per pixel behind each word's text box: all 300 film frames at
-   390 px and 1440 px, 40 sampled frames at five other widths from 320 px to 1920 px, and the still at all seven).
-   The scrim darkens only the area around the title; the gradient in .film-entrance::after is separate.
+/* A soft, blurred scrim behind the title, for contrast over the film and the still. Where and how it was measured:
+   DESIGN.md. The gradient in .film-entrance::after is separate.
    The h1 shrinks to its text so the scrim follows the title, not the whole row. */
 #floor .film-intro h1 { position: relative; width: fit-content; }
 #floor .film-intro h1::before {
@@ -154,7 +152,7 @@ html:not(.agent-door-js) #floor .watch-film { visibility: visible !important; }
 #floor .home-film-player footer a { display: inline-flex; align-items: center; min-height: 44px; margin: 0; color: inherit; }
 @media (max-width: 800px) {
   #floor.hero { --home-gutter: 6vw; }
-  /* The top padding keeps a three-line title clear of the pause button (16px + 44px) on the narrowest phones. */
+  /* The top padding makes room for the pause button (16px + 44px) above a wrapped title. */
   #floor .film-entrance { min-height: clamp(29rem, 66svh, 38rem); padding-block: 76px 32px; }
   .film-still, .film-background { object-position: 72% 48%; }
   .film-entrance::after { background: linear-gradient(0deg, rgb(5 10 7 / 95%), rgb(5 10 7 / 74%) 31%, transparent 68%); }
