@@ -60,8 +60,8 @@
   letter-spacing: -.052em;
 }
 .film-intro h1 span { display: block; }
-/* A soft, blurred scrim behind the title, for contrast over the film and the still. Where and how it was measured:
-   DESIGN.md. The gradient in .film-entrance::after is separate.
+/* A soft, blurred scrim behind the title, for contrast over the film and the still. The widths
+   measured are in DESIGN.md. The gradient in .film-entrance::after is separate.
    The h1 shrinks to its text so the scrim follows the title, not the whole row. */
 #floor .film-intro h1 { position: relative; width: fit-content; }
 #floor .film-intro h1::before {

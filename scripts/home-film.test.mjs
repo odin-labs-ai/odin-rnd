@@ -193,7 +193,7 @@ test('a video error after the film played drops the pause button', () => {
 // h1 the title measured 3:1 or more where it was measured (see DESIGN.md). This test does not measure contrast: it only
 // pins the scrim declarations that were measured.
 test('the title scrim declarations are present', () => {
-  const css = readFileSync('site/assets/home.css', 'utf8');
+  const css = readFileSync('site/assets/home.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.equal(css.split('#floor .film-intro h1::before').length - 1, 2, 'home.css has exactly two scrim rules: the base and the phone one');
   const rule = /#floor \.film-intro h1::before \{([^}]*)\}/.exec(css);
   assert.ok(rule, 'the title has a ::before scrim');
@@ -210,12 +210,12 @@ test('the title scrim declarations are present', () => {
 // the title scrim made phone pages scroll sideways by 1 to 3 px. This test lays nothing out: it only checks that the
 // style rules that fixed both, and the title sizes, are still the ones that were looked at.
 test('the title size, phone spacing and side clipping declarations are present', () => {
-  const css = readFileSync('site/assets/home.css', 'utf8');
+  const css = readFileSync('site/assets/home.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const phoneAt = css.indexOf('@media (max-width: 800px) {');
   const wide = css.slice(0, phoneAt), phone = css.slice(phoneAt, css.indexOf('\n}', phoneAt));
   assert.match(wide, /#floor \.film-entrance \{[^}]*overflow-x: clip;/, 'overflow-x: clip on the hero');
   assert.match(wide, /#floor \.film-intro h1 \{[^}]*font: 600 clamp\(48px, 5\.2vw, 96px\)\/\.95 /, 'the wide title size');
   assert.match(phone, /#floor \.film-intro h1 \{ font-size: clamp\(40px, 11\.5vw, 64px\); \}/, 'the phone title size');
-  assert.match(phone, /#floor \.film-entrance \{[^}]*padding-block: 76px 32px;/, 'the phone padding');
-  assert.match(css, /\.film-motion \{[^}]*top: 16px;[^}]*min-height: 44px;/, 'the pause button place and height the padding was chosen for');
+  assert.match(phone, /#floor \.film-entrance \{(?:[^}]*[;\s])?padding-block: 76px 32px;/, 'the phone padding');
+  assert.match(css, /\.film-motion \{(?:[^}]*[;\s])?top: 16px;(?:[^}]*[;\s])?min-height: 44px;/, 'the pause button place and height the padding was chosen for');
 });
