@@ -62,7 +62,7 @@
 .film-intro h1 span { display: block; }
 /* A soft, blurred scrim behind the title only, so the white title keeps at least 3:1 contrast over the film and over the
    still (measured 2026-12-23 for this title, per pixel behind each word's text box: 40 sampled film frames and the still,
-   at six widths from 320 px to 1920 px). The rest of the film is untouched.
+   at seven widths from 320 px to 1920 px). The rest of the film is untouched.
    The h1 shrinks to its text so the scrim follows the title, not the whole row. */
 #floor .film-intro h1 { position: relative; width: fit-content; }
 #floor .film-intro h1::before {
@@ -157,7 +157,7 @@ html:not(.agent-door-js) #floor .watch-film { visibility: visible !important; }
   #floor .film-entrance { min-height: clamp(29rem, 66svh, 38rem); padding-block: 76px 32px; }
   .film-still, .film-background { object-position: 72% 48%; }
   .film-entrance::after { background: linear-gradient(0deg, rgb(5 10 7 / 95%), rgb(5 10 7 / 74%) 31%, transparent 68%); }
-  #floor .film-intro h1 { font-size: clamp(40px, 11.5vw, 84px); }
+  #floor .film-intro h1 { font-size: clamp(40px, 11.5vw, 64px); }
   /* Phones crop the film to its bright middle and the bottom gradient fades out above the title: a darker scrim. */
   #floor .film-intro h1::before { background: rgb(5 9 7 / 70%); }
   #floor .home-studies { grid-template-columns: minmax(0, 1fr); }
