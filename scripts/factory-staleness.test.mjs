@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
-  buildReport, deployDriftSignal, isUtcIsoTimestamp, LAB_RECORD_AGE_HOURS, labRecordAgeSignal, labRunAgeSignal, main, normalizeRecordPRs, recordPrAgeSignal, renderMarkdown,
+  buildReport, deployDriftSignal, isUtcIsoTimestamp, labRecordAgeSignal, labRunAgeSignal, main, normalizeRecordPRs, recordPrAgeSignal, renderMarkdown,
 } from './factory-staleness.mjs';
 import { CADENCE, STALE_AFTER_HOURS } from './lab-health.mjs';
 
@@ -572,7 +572,7 @@ function assertCapturedDrift({ code, printedCode, printed, report, md }) {
   assert.equal(lab.status, 'GREEN');
   assert.equal(lab.evidence.runId, 47268643749);
   assert.equal(lab.evidence.ageHours, 21.7);
-  // Newest counted runs at that HEAD: red-build 2026-11-28T16:58:46Z ... review 2026-12-02T05:45:30Z, all over 28h.
+  // Newest counted runs at that HEAD: red-build 2026-11-28T16:58:46Z ... review 2026-12-02T05:45:30Z, all over 24h.
   assert.equal(record.status, 'RED');
   assert.deepEqual(record.evidence.labs.map(l => [l.lab, l.ageHours, l.over]), [['red-build', 153.5, true], ['measured-blind', 135.1, true], ['rogue', 117, true], ['review', 68.7, true]]);
   assert.match(md, /^### Factory staleness: .*RED$/m);
@@ -1011,10 +1011,18 @@ test('main() --out writes staleness.json and staleness.md', async t => {
 const DAILY = Object.keys(CADENCE).filter(lab => CADENCE[lab] === 'daily').sort();
 const dailyEntry = latest => ({ experiment: 'rogue', cadence: 'daily', latest });
 
-test('labRecordAgeSignal: 27h59m is GREEN, 28h01m is RED, and RED comes before the public page says Stale', () => {
-  assert.equal(labRecordAgeSignal([dailyEntry('2026-01-01T00:00:00Z')], '2026-01-02T03:59:00Z').status, 'GREEN');
-  assert.equal(labRecordAgeSignal([dailyEntry('2026-01-01T00:00:00Z')], '2026-01-02T04:01:00Z').status, 'RED');
-  assert.ok(LAB_RECORD_AGE_HOURS < STALE_AFTER_HOURS);
+test('labRecordAgeSignal: 23h59m is GREEN, 24h01m is RED', () => {
+  assert.equal(labRecordAgeSignal([dailyEntry('2026-01-01T00:00:00Z')], '2026-01-01T23:59:00Z').status, 'GREEN');
+  assert.equal(labRecordAgeSignal([dailyEntry('2026-01-01T00:00:00Z')], '2026-01-02T00:01:00Z').status, 'RED');
+});
+
+test('labRecordAgeSignal: whatever hour a lab last ran, a 13:17 tick reads RED before the page says Stale', () => {
+  for (let hour = 0; hour < 24; hour++) {
+    const ran = Date.UTC(2026, 0, 1, hour);
+    const first = [1, 2, 3, 4].map(day => Date.UTC(2026, 0, day, 13, 17)).find(tick => tick > ran
+      && labRecordAgeSignal([dailyEntry(new Date(ran).toISOString())], new Date(tick).toISOString()).status === 'RED');
+    assert.ok((first - ran) / 3600000 < STALE_AFTER_HOURS, `last ran at ${hour}:00`);
+  }
 });
 
 test('labRecordAgeSignal: one old daily lab among fresh ones is RED and named; a one-shot lab is never aged', () => {
@@ -1059,6 +1067,7 @@ test('main() --post: a RED report is posted once, as rendered; a GREEN one is no
   out.length = 0;
   assert.equal(await main(['--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']), 1);
   assert.deepEqual(calls.map(c => c.url), ['https://chat.invalid/hooks/k3y']);
+  assert.equal(calls[0].init.redirect, 'manual', 'a redirect is a failed post, never followed');
   const { text } = JSON.parse(calls[0].init.body);
   assert.equal(text, out.join('\n'));
   assert.match(text, /lab-record-age \| .*RED \| newest counted run per daily lab: red-build 153\.5h \(over\)/);
@@ -1135,7 +1144,7 @@ test('workflow: only the one daily tick posts, the secret is in that step alone,
   const daily = alert.match(/\n        if: always\(\) && github\.event\.schedule == '([^']+)'\n/)?.[1];
   assert.match(daily ?? '', /^\d+ \d+ \* \* \*$/, 'one minute of one hour, every day');
   assert.ok(WORKFLOW.includes(`\n    - cron: '${daily}'`), 'the step names a cron this workflow has');
-  assert.ok(jobStep(job, 'Live probe').includes(`\n        if: github.event.schedule != '${daily}'\n`), 'the same tick never probes twice');
+  assert.ok(jobStep(job, 'Live probe').includes(`\n        if: always() && github.event.schedule != '${daily}'\n`), 'the same tick never probes twice, and a failed test never skips the probe');
   assert.equal(runLine(alert), 'node scripts/factory-staleness.mjs --out staleness/ --post');
   assert.match(alert, /\n          MM_WEBHOOK_URL: \$\{\{ secrets\.ODIN_MM_RND_WEBHOOK_URL \}\}/);
   assert.equal(WORKFLOW.match(/\$\{\{ *secrets/g).length, 1);

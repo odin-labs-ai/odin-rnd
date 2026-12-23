@@ -7,7 +7,7 @@
 //                      record freshness -- the daily record itself comes from an upstream
 //                      runner this token cannot read).
 //   4. lab-record-age  each daily lab's newest counted run, as the lab health page reads it
-//                      (labHealth, scripts/lab-health.mjs), older than 28h: before that page says Stale.
+//                      (labHealth, scripts/lab-health.mjs), older than 24h; that page says Stale after 48h.
 //
 // Signal 4 says a committed record is old, not why: the upstream run may be missing, or its PR may be
 // waiting (signal 2 shows that one). It reads the checked-out site/, not the deployed page (signal 1).
@@ -38,10 +38,9 @@ const REPO = 'odin-rnd';
 const DEPLOY_DRIFT_MINUTES = 30;
 const RECORD_PR_AGE_HOURS = 3;
 const LAB_RUN_AGE_HOURS = 26;
-// A daily lab runs between 05:23 and about 08:00 UTC and its record lands within about two hours, so the
-// newest counted run is at most about 26h old just before the next one lands. 28h is over that, and
-// under the age a missed day has reached at the workflow's 13:17 UTC alert tick (at least 29h).
-export const LAB_RECORD_AGE_HOURS = 28;
+// One alert interval: whatever hour a lab last ran, one daily alert tick falls while its run is 24h to 48h
+// old. A half-hourly tick can also read RED on a healthy morning, until that day's record lands.
+export const LAB_RECORD_AGE_HOURS = 24;
 
 // How many github-pages deployments to look back through for one with a success status. A few
 // failed or in-progress redeploys in a row must not read as "nothing ever deployed": a failed
@@ -441,7 +440,7 @@ async function postToMattermost(markdown) {
   const url = process.env.MM_WEBHOOK_URL;
   let response;
   // A fetch or URL-parse error can quote the webhook URL, whole or in part: its details never reach the log.
-  try { response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: markdown }), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }); }
+  try { response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: markdown }), redirect: 'manual', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }); }
   catch { throw new Error('factory-staleness: could not reach the webhook (details withheld: they can contain its URL)'); }
   if (response.status >= 300) throw new Error(`factory-staleness: webhook answered ${response.status}`);
 }
