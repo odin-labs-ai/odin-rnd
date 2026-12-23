@@ -102,7 +102,7 @@ test('the built home reads plain where a visitor starts, plain first: header, he
   assert.deepEqual(HEADER_LABELS, ['Start here', 'Findings', 'Labs', 'All results', 'Notes & updates', 'How we test', 'Work with us', 'Tools', 'Find']);
   assert.deepEqual(labels, HEADER_LABELS);
   // Both public research and private evaluation are legible in the entrance.
-  assert.match(parts['hero premise'], /<h1[^>]*>Inside <span>Odin R&amp;D<\/span><\/h1>/);
+  assert.match(parts['hero premise'], /<h1[^>]*>AI tools, tested <span>with the limits stated<\/span><\/h1>/);
   assert.match(parts['hero premise'], /Run a closed-door study/);
   assert.ok(parts['hero premise'].includes('href="partners/#closed-door"'));
   // Every finding has its limit in words and a dated line, and links its result and its record.

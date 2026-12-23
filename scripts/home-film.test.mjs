@@ -198,7 +198,7 @@ test('the title scrim declarations are present', () => {
   const rule = /#floor \.film-intro h1::before \{([^}]*)\}/.exec(css);
   assert.ok(rule, 'the title has a ::before scrim');
   const body = rule[1].replace(/\s+/g, ' ');
-  for (const part of ['content: ""', 'position: absolute', 'z-index: -1', 'inset: -.5em -.55em -.4em', 'filter: blur(.28em)', 'pointer-events: none', 'background: rgb(5 9 7 / 50%)'])
+  for (const part of ['content: ""', 'position: absolute', 'z-index: -1', 'inset: -.5em -.55em -.4em', 'filter: blur(.28em)', 'pointer-events: none', 'background: rgb(5 9 7 / 60%)'])
     assert.ok(body.includes(part), `the scrim keeps ${part}`);
   assert.match(css, /#floor \.film-intro h1 \{ position: relative; width: fit-content; \}/, 'the h1 shrinks to its text, so the scrim follows the title');
   const phone = css.slice(css.indexOf('@media (max-width: 800px) {'));
