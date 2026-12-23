@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
-  buildReport, deployDriftSignal, isUtcIsoTimestamp, labRunAgeSignal, main, normalizeRecordPRs, recordPrAgeSignal, renderMarkdown,
+  buildReport, deployDriftSignal, isUtcIsoTimestamp, LAB_RECORD_AGE_HOURS, labRecordAgeSignal, labRunAgeSignal, main, normalizeRecordPRs, recordPrAgeSignal, renderMarkdown,
 } from './factory-staleness.mjs';
+import { CADENCE, STALE_AFTER_HOURS } from './lab-health.mjs';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 // The fields a lab-kits.yml run shows to answer the live query (scheduled successes of that workflow);
@@ -141,6 +142,15 @@ test('buildReport: a 200 statuses answer of [{}] on the newest deployment is RED
   const drift = (await buildReport({ token: 'tok', now: '2026-01-01T04:00:00Z' })).signals.find(s => s.id === 'deploy-drift');
   assert.equal(drift.status, 'RED');
   assert.equal(drift.evidence.cause, 'unreadable');
+});
+
+test('deployDriftSignal: a `waiting` status is read, and is not a success', () => {
+  const waiting = { state: 'waiting' }, now = '2026-01-01T04:00:00Z';
+  const deployments = [{ id: 2, sha: 'a1'.repeat(20), environment: 'github-pages' }, { id: 1, sha: 'd2'.repeat(20), environment: 'github-pages' }];
+  assert.equal(deployDriftSignal(driftRaw({ deployments, statusesById: { 2: [{ state: 'success' }, waiting] } }), now).status, 'GREEN');
+  const stuck = deployDriftSignal(driftRaw({ deployments, statusesById: { 2: [waiting], 1: [{ state: 'success' }] } }), now);
+  assert.equal(stuck.status, 'RED');
+  assert.equal(stuck.evidence.deployedSha, 'd2'.repeat(20));
 });
 
 test('deployDriftSignal: an empty or unrecognized status state on the newest deployment throws, never skipped to an older success at HEAD', () => {
@@ -349,7 +359,7 @@ test('buildReport: a 500 on the deployments call is this signal\'s own RED/unrea
         ? new Response(JSON.stringify({ sha: 'e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4', commit: { committer: { date: '2026-01-01T00:00:00Z' } } }), { status: 200 })
         : new Response(JSON.stringify({ workflow_runs: [{ id: 1, created_at: '2026-01-01T00:00:00Z', ...LAB_RUN }] }), { status: 200 })));
   const report = await buildReport({ token: 'tok', now: '2026-01-01T01:00:00Z' });
-  assert.equal(report.signals.length, 3);
+  assert.equal(report.signals.length, 4);
   const drift = report.signals.find(s => s.id === 'deploy-drift');
   assert.equal(drift.status, 'RED');
   assert.equal(drift.evidence.cause, 'unreadable');
@@ -487,8 +497,8 @@ test('buildReport: a call that never answers is its own RED/unreadable row, and 
 test('buildReport: once the run budget is spent, every remaining call is refused and each signal is RED/unreadable', { timeout: 10000 }, async t => {
   const calls = withFetch(t, (url, n) => hangingFetch(url, calls[n - 1].init));
   const report = await buildReport({ token: 'tok', now: '2026-01-01T01:00:00Z', requestTimeoutMs: 60000, runBudgetMs: 50 });
-  assert.equal(report.signals.length, 3);
-  for (const s of report.signals) {
+  assert.equal(report.signals.length, 4);
+  for (const s of report.signals.filter(s => s.id !== 'lab-record-age')) { // that one makes no call
     assert.equal(s.status, 'RED');
     assert.equal(s.evidence.cause, 'unreadable');
     assert.match(s.evidence.error, /no answer in time \(run budget spent\)/);
@@ -548,7 +558,7 @@ function assertCapturedDrift({ code, printedCode, printed, report, md }) {
   assert.equal(printedCode, 1);
   assert.equal(report.overall, 'RED');
   for (const s of report.signals) assert.equal(s.evidence.cause, undefined, `${s.id}: ${s.evidence.error ?? s.evidence.reason}`);
-  const [drift, prs, lab] = ['deploy-drift', 'record-pr-age', 'lab-run-age'].map(id => report.signals.find(s => s.id === id));
+  const [drift, prs, lab, record] = ['deploy-drift', 'record-pr-age', 'lab-run-age', 'lab-record-age'].map(id => report.signals.find(s => s.id === id));
   // HEAD 0621d03 committed 2026-12-02T09:26:01Z; newest successful deployment 91d4c8a; gap to now = 3902.1m.
   assert.equal(drift.status, 'RED');
   assert.equal(drift.evidence.headSha, '0621d03ecc8c4d89ce7c499a572f08c1b13b2064');
@@ -562,6 +572,9 @@ function assertCapturedDrift({ code, printedCode, printed, report, md }) {
   assert.equal(lab.status, 'GREEN');
   assert.equal(lab.evidence.runId, 47268643749);
   assert.equal(lab.evidence.ageHours, 21.7);
+  // Newest counted runs at that HEAD: red-build 2026-11-28T16:58:46Z ... review 2026-12-02T05:45:30Z, all over 28h.
+  assert.equal(record.status, 'RED');
+  assert.deepEqual(record.evidence.labs.map(l => [l.lab, l.ageHours, l.over]), [['red-build', 153.5, true], ['measured-blind', 135.1, true], ['rogue', 117, true], ['review', 68.7, true]]);
   assert.match(md, /^### Factory staleness: .*RED$/m);
   assert.match(md, /deploy-drift \| .*RED \| deployed 91d4c8a vs head 0621d03, gap 3902m/);
   assert.match(md, /record-pr-age \| .*RED \| 2 open records\/\* PR\(s\), oldest 44\.7h/);
@@ -579,7 +592,7 @@ test('main() fixture replay: the same assertions refuse a copy of the fixture wi
   // the replay above must not be satisfiable that way.
   const copy = mkdtempSync(join(tmpdir(), 'factory-staleness-fixture-'));
   t.after(() => rmSync(copy, { recursive: true, force: true }));
-  for (const f of ['commit-main.json', 'deployment-statuses.json', 'publish-runs.json', 'lab-kits-runs.json']) {
+  for (const f of ['commit-main.json', 'deployment-statuses.json', 'publish-runs.json', 'lab-kits-runs.json', 'lab-health.json']) {
     writeFileSync(join(copy, f), readFileSync(join(FIXTURES, '2026-12-05-drift', f)));
   }
   const replay = await replayDrift(t, copy);
@@ -650,7 +663,7 @@ test('main() fixture replay: a lab-kits fixture whose workflow_runs is not an ar
   const copy = mkdtempSync(join(tmpdir(), 'factory-staleness-fixture-'));
   const dir = mkdtempSync(join(tmpdir(), 'factory-staleness-out-'));
   t.after(() => { rmSync(copy, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }); });
-  for (const f of ['commit-main.json', 'deployments.json', 'deployment-statuses.json', 'publish-runs.json', 'pulls.json']) {
+  for (const f of ['commit-main.json', 'deployments.json', 'deployment-statuses.json', 'publish-runs.json', 'pulls.json', 'lab-health.json']) {
     writeFileSync(join(copy, f), readFileSync(join(FIXTURES, 'synthetic-green', f)));
   }
   // An object with a "0" key: workflow_runs?.[0] still finds a fresh run here and would read GREEN.
@@ -768,7 +781,7 @@ test('an answer that contradicts its own query filter is refused: a non-github-p
   const copy = mkdtempSync(join(tmpdir(), 'factory-staleness-fixture-'));
   const dir = mkdtempSync(join(tmpdir(), 'factory-staleness-out-'));
   t.after(() => { rmSync(copy, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }); });
-  for (const f of ['commit-main.json', 'deployments.json', 'deployment-statuses.json', 'publish-runs.json', 'pulls.json']) {
+  for (const f of ['commit-main.json', 'deployments.json', 'deployment-statuses.json', 'publish-runs.json', 'pulls.json', 'lab-health.json']) {
     writeFileSync(join(copy, f), readFileSync(join(FIXTURES, 'synthetic-green', f)));
   }
   const run = JSON.parse(readFileSync(join(FIXTURES, 'synthetic-green', 'lab-kits-runs.json'), 'utf8')).workflow_runs[0];
@@ -854,7 +867,7 @@ test('fixture replay: a captured answer missing any one queried field is refused
   t.after(() => { rmSync(copy, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }); });
   const green = name => readFileSync(join(FIXTURES, 'synthetic-green', name), 'utf8');
   const replay = async (deployments, labRuns) => {
-    for (const f of ['commit-main.json', 'deployment-statuses.json', 'publish-runs.json', 'pulls.json']) writeFileSync(join(copy, f), green(f));
+    for (const f of ['commit-main.json', 'deployment-statuses.json', 'publish-runs.json', 'pulls.json', 'lab-health.json']) writeFileSync(join(copy, f), green(f));
     writeFileSync(join(copy, 'deployments.json'), deployments);
     writeFileSync(join(copy, 'lab-kits-runs.json'), labRuns);
     const code = await main(['--fixture', copy, '--now', '2026-01-02T00:00:00Z', '--out', dir]);
@@ -938,7 +951,7 @@ test('main() fixture replay: a lab-kits run whose conclusion is not a success is
   const copy = mkdtempSync(join(tmpdir(), 'factory-staleness-fixture-'));
   const out = mkdtempSync(join(tmpdir(), 'factory-staleness-out-'));
   t.after(() => { rmSync(copy, { recursive: true, force: true }); rmSync(out, { recursive: true, force: true }); });
-  for (const name of ['commit-main.json', 'deployments.json', 'deployment-statuses.json', 'publish-runs.json', 'pulls.json']) {
+  for (const name of ['commit-main.json', 'deployments.json', 'deployment-statuses.json', 'publish-runs.json', 'pulls.json', 'lab-health.json']) {
     writeFileSync(join(copy, name), readFileSync(join(FIXTURES, 'synthetic-green', name)));
   }
   writeFileSync(join(copy, 'lab-kits-runs.json'), JSON.stringify({ workflow_runs: [{ id: 2, created_at: '2026-01-01T22:00:00Z', ...LAB_RUN, conclusion: 'failure' }] }));
@@ -991,6 +1004,73 @@ test('main() --out writes staleness.json and staleness.md', async t => {
   const report = JSON.parse(read(join(dir, 'staleness.json'), 'utf8'));
   assert.equal(report.overall, 'GREEN');
   assert.match(read(join(dir, 'staleness.md'), 'utf8'), /Factory staleness/);
+});
+
+// ---- lab-record-age, and the chat alert ----
+
+const DAILY = Object.keys(CADENCE).filter(lab => CADENCE[lab] === 'daily').sort();
+const dailyEntry = latest => ({ experiment: 'rogue', cadence: 'daily', latest });
+
+test('labRecordAgeSignal: 27h59m is GREEN, 28h01m is RED, and RED comes before the public page says Stale', () => {
+  assert.equal(labRecordAgeSignal([dailyEntry('2026-01-01T00:00:00Z')], '2026-01-02T03:59:00Z').status, 'GREEN');
+  assert.equal(labRecordAgeSignal([dailyEntry('2026-01-01T00:00:00Z')], '2026-01-02T04:01:00Z').status, 'RED');
+  assert.ok(LAB_RECORD_AGE_HOURS < STALE_AFTER_HOURS);
+});
+
+test('labRecordAgeSignal: one old daily lab among fresh ones is RED and named; a one-shot lab is never aged', () => {
+  const signal = labRecordAgeSignal([{ ...dailyEntry('2026-01-02T05:00:00Z'), experiment: 'review' }, dailyEntry('2026-01-01T05:00:00Z'),
+    { experiment: 'failover', cadence: 'one-shot', recorded: '2020-01-01' }], '2026-01-02T13:17:00Z');
+  assert.equal(signal.status, 'RED');
+  assert.match(signal.observed, /: rogue 32\.3h \(over\), review 8\.3h$/);
+});
+
+test('labRecordAgeSignal: a missing, malformed or future run time is RED/unreadable, and no daily lab at all throws', () => {
+  for (const latest of [undefined, '2026-02-31T00:00:00Z', '2026-03-05T00:00:00Z']) {
+    const signal = labRecordAgeSignal([dailyEntry(latest)], '2026-03-04T00:00:00Z');
+    assert.equal(signal.status, 'RED', latest);
+    assert.equal(signal.evidence.cause, 'unreadable', latest);
+  }
+  assert.throws(() => labRecordAgeSignal([], '2026-03-04T00:00:00Z'), /no daily lab/);
+});
+
+test('buildReport: the live read ages every CADENCE daily lab from the committed site; a site labHealth refuses is RED/unreadable', async t => {
+  withFetch(t, () => new Response('{}', { status: 500 }));
+  const live = (await buildReport({ token: 'tok', now: new Date().toISOString() })).signals.find(s => s.id === 'lab-record-age');
+  assert.equal(live.evidence.cause, undefined, live.evidence.error);
+  assert.deepEqual(live.evidence.labs.map(l => l.lab).sort(), DAILY);
+  // A clock before the committed runs: labHealth throws, and the signal must not read as healthy.
+  const refused = (await buildReport({ token: 'tok', now: '2020-01-01T00:00:00Z' })).signals.find(s => s.id === 'lab-record-age');
+  assert.equal(refused.status, 'RED');
+  assert.equal(refused.evidence.cause, 'unreadable');
+  // labHealth lists every reason; the rendered row is cut, so the alert stays short enough to post.
+  assert.ok(refused.evidence.error.length > 1000);
+  const md = renderMarkdown({ now: 'x', overall: 'RED', signals: [refused] });
+  assert.match(md, /RED \| unreadable: Lab runs refused/);
+  assert.ok(md.length < 1000);
+});
+
+test('main() --post: a RED report is posted once, as rendered; a GREEN one is not posted', async t => {
+  const { out } = withConsole(t);
+  const calls = withFetch(t, () => new Response('ok', { status: 200 }));
+  process.env.MM_WEBHOOK_URL = 'https://chat.invalid/hooks/k3y';
+  t.after(() => { delete process.env.MM_WEBHOOK_URL; });
+  assert.equal(await main(['--post', '--fixture', join(FIXTURES, 'synthetic-green'), '--now', '2026-01-02T00:00:00Z']), 0);
+  assert.equal(calls.length, 0);
+  out.length = 0;
+  assert.equal(await main(['--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']), 1);
+  assert.deepEqual(calls.map(c => c.url), ['https://chat.invalid/hooks/k3y']);
+  const { text } = JSON.parse(calls[0].init.body);
+  assert.equal(text, out.join('\n'));
+  assert.match(text, /lab-record-age \| .*RED \| newest counted run per daily lab: red-build 153\.5h \(over\)/);
+});
+
+test('--post: a webhook that cannot be reached fails the run without printing any part of its URL', () => {
+  // fetch quotes a URL it cannot parse in its error, so this value would reach the log if the error did.
+  const result = spawnSync(process.execPath, [join(FIXTURES, '..', 'factory-staleness.mjs'), '--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z'],
+    { encoding: 'utf8', env: { ...process.env, MM_WEBHOOK_URL: 'chat.invalid/hooks/k3y' } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /could not reach the webhook/);
+  assert.doesNotMatch(result.stdout + result.stderr, /k3y|chat\.invalid/);
 });
 
 // ---- the workflow: each job holds only the token scopes it needs, and a replay that wrote no report
@@ -1047,6 +1127,20 @@ test('workflow: the live probe runs only off a pull request AND on refs/heads/ma
   assert.match(runLine(jobStep(job, 'Live probe')), /^node scripts\/factory-staleness\.mjs --out staleness\/$/);
   assert.doesNotMatch(workflowJob('tests'), /Live probe/);
   assert.doesNotMatch(job, /Fixture replay/);
+});
+
+test('workflow: only the one daily tick posts, the secret is in that step alone, and no half-hourly run cancels it', () => {
+  const job = workflowJob('probe');
+  const alert = jobStep(job, 'Daily probe with chat alert');
+  const daily = alert.match(/\n        if: always\(\) && github\.event\.schedule == '([^']+)'\n/)?.[1];
+  assert.match(daily ?? '', /^\d+ \d+ \* \* \*$/, 'one minute of one hour, every day');
+  assert.ok(WORKFLOW.includes(`\n    - cron: '${daily}'`), 'the step names a cron this workflow has');
+  assert.ok(jobStep(job, 'Live probe').includes(`\n        if: github.event.schedule != '${daily}'\n`), 'the same tick never probes twice');
+  assert.equal(runLine(alert), 'node scripts/factory-staleness.mjs --out staleness/ --post');
+  assert.match(alert, /\n          MM_WEBHOOK_URL: \$\{\{ secrets\.ODIN_MM_RND_WEBHOOK_URL \}\}/);
+  assert.equal(WORKFLOW.match(/\$\{\{ *secrets/g).length, 1);
+  assert.equal(WORKFLOW.match(/ --post$/gm).length, 1);
+  assert.match(WORKFLOW, /\n  group: .*\$\{\{ github\.event\.schedule \}\}\n/);
 });
 
 test('workflow: every action is pinned by full commit SHA, and no run: line interpolates an expression', () => {

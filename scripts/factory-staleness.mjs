@@ -1,17 +1,16 @@
 // scripts/factory-staleness.mjs — a $0, no-model-call staleness probe for the R&D factory.
 //
-// Three fail-closed REST signals, no secret, same-repo GITHUB_TOKEN only:
+// Four fail-closed signals, same-repo GITHUB_TOKEN only (signal 4 reads the checkout, no network):
 //   1. deploy-drift   HEAD vs the newest github-pages deployment with a success status.
 //   2. record-pr-age  open records/* PRs (this repo's own head only) older than 3h.
 //   3. lab-run-age    age of lab-kits.yml's newest scheduled success run ("re-run age", not
 //                      record freshness -- the daily record itself comes from an upstream
 //                      runner this token cannot read).
+//   4. lab-record-age  each daily lab's newest counted run, as the lab health page reads it
+//                      (labHealth, scripts/lab-health.mjs), older than 28h: before that page says Stale.
 //
-// What this does NOT cover: whether a record is still being produced at all. Signals 1 and 2 only
-// see a record once its PR exists -- one left unmerged (2), or merged but not deployed (1). If the
-// upstream producer simply stops opening records/* PRs, HEAD stays deployed, the queue stays empty
-// and lab-kits.yml keeps succeeding, so all three signals stay GREEN. That case needs evidence this
-// probe does not read (when the last record was produced); no signal here claims it.
+// Signal 4 says a committed record is old, not why: the upstream run may be missing, or its PR may be
+// waiting (signal 2 shows that one). It reads the checked-out site/, not the deployed page (signal 1).
 //
 // Deliberately narrower than scripts/rnd-factory-health.mjs's own PR tracking: this probe's filter
 // and output cover only the records/* prefix below, nothing wider.
@@ -23,9 +22,11 @@
 // exit 2.
 // --fixture DIR replaces every network call with the raw API bodies captured under DIR
 // (commit-main.json, deployments.json, deployment-statuses.json, publish-runs.json, pulls.json,
-// lab-kits-runs.json) and --now fixes the clock, so a fixture run is fully deterministic.
-// --post is opt-in; the workflow never passes it. With --post, the markdown is pushed to
-// MM_WEBHOOK_URL, and a missing MM_WEBHOOK_URL refuses (exit 2) rather than silently skipping it.
+// lab-kits-runs.json, and lab-health.json: labHealth's daily entries) and --now fixes the clock, so a
+// fixture run is fully deterministic.
+// With --post, a RED report's markdown is pushed to MM_WEBHOOK_URL; a GREEN one is not posted. The
+// workflow passes it on one tick a day. A missing MM_WEBHOOK_URL refuses (exit 2) rather than
+// silently skipping it.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +38,10 @@ const REPO = 'odin-rnd';
 const DEPLOY_DRIFT_MINUTES = 30;
 const RECORD_PR_AGE_HOURS = 3;
 const LAB_RUN_AGE_HOURS = 26;
+// A daily lab runs between 05:23 and about 08:00 UTC and its record lands within about two hours, so the
+// newest counted run is at most about 26h old just before the next one lands. 28h is over that, and
+// under the age a missed day has reached at the workflow's 13:17 UTC alert tick (at least 29h).
+export const LAB_RECORD_AGE_HOURS = 28;
 
 // How many github-pages deployments to look back through for one with a success status. A few
 // failed or in-progress redeploys in a row must not read as "nothing ever deployed": a failed
@@ -97,10 +102,11 @@ function checkDeploymentList(deployments) {
     seen.add(d.id);
   }
 }
-// Every state GitHub documents for a deployment status. Any other value (empty, misspelled, or a
+// Every state GitHub documents for a deployment status, and `waiting`, which the API also returns for
+// this repository's github-pages deployments before they start. Any other value (empty, misspelled, or a
 // state added later) cannot be told apart from a success the scan should have stopped at, so it is
 // refused (RED/unreadable) rather than treated as "not a success" and skipped to an older deployment.
-const DEPLOYMENT_STATES = new Set(['error', 'failure', 'inactive', 'in_progress', 'queued', 'pending', 'success']);
+const DEPLOYMENT_STATES = new Set(['error', 'failure', 'inactive', 'in_progress', 'queued', 'pending', 'waiting', 'success']);
 // A deployment id is the API's positive integer; it is also spliced into the statuses URL.
 const isDeploymentId = id => Number.isSafeInteger(id) && id > 0;
 // GitHub answers owner/repo in canonical case, but names are case-insensitive: compare without case.
@@ -347,11 +353,35 @@ export function labRunAgeSignal(run, now) {
     threshold: `${LAB_RUN_AGE_HOURS}h`, evidence: { runId: run.id, createdAt: run.created_at, ageHours } };
 }
 
+// Imported here, not at the top of the file: a lab-health module that fails to load is this signal's own
+// RED/unreadable row, and the other three still report. required: every daily lab must be present.
+async function readLabHealth(now) {
+  const { labHealth } = await import('./lab-health.mjs');
+  return labHealth(fileURLToPath(new URL('../site', import.meta.url)), { now: new Date(now), required: true });
+}
+
+/** Pure: labHealth entries + now -> the lab-record-age signal, oldest daily lab first. RED if any daily
+ * lab's newest counted run is over the threshold (raw age, as above) or has no finite age; no daily lab
+ * at all throws (RED/unreadable). */
+export function labRecordAgeSignal(entries, now) {
+  const labs = entries.filter(e => e.cadence === 'daily').map(e => {
+    const raw = elapsedMs(now, e.latest) / 3600000;
+    const finite = Number.isFinite(raw);
+    return { lab: e.experiment, latest: e.latest, ageHours: finite ? Math.round(raw * 10) / 10 : null, over: !finite || raw > LAB_RECORD_AGE_HOURS };
+  }).sort((a, b) => (b.ageHours ?? Infinity) - (a.ageHours ?? Infinity));
+  if (!labs.length) throw new Error('lab health: no daily lab');
+  const evidence = { labs };
+  if (labs.some(l => l.ageHours === null)) evidence.cause = 'unreadable';
+  return { id: 'lab-record-age', status: labs.some(l => l.over) ? 'RED' : 'GREEN',
+    observed: `newest counted run per daily lab: ${labs.map(l => `${l.lab} ${l.ageHours === null ? 'unreadable' : `${l.ageHours}h`}${l.over ? ' (over)' : ''}`).join(', ')}`,
+    threshold: `${LAB_RECORD_AGE_HOURS}h`, evidence };
+}
+
 const unreadable = (id, threshold, error) => ({ id, status: 'RED', observed: null, threshold, evidence: { cause: 'unreadable', error: error.message } });
 
 /** The full report. Each signal's own gather-and-compute step is isolated: a read failure on one
  * signal is reported as that signal's own RED/unreadable row, never a thrown exception that would
- * drop the other two signals along with it. */
+ * drop the other signals along with it. */
 export async function buildReport({ token, fixtureDir, now, requestTimeoutMs = REQUEST_TIMEOUT_MS, runBudgetMs = RUN_BUDGET_MS }) {
   const ctx = { token, timeoutMs: requestTimeoutMs, deadline: AbortSignal.timeout(runBudgetMs) };
   const signals = [];
@@ -370,6 +400,10 @@ export async function buildReport({ token, fixtureDir, now, requestTimeoutMs = R
     signals.push(labRunAgeSignal(raw, now));
   } catch (error) { signals.push(unreadable('lab-run-age', `${LAB_RUN_AGE_HOURS}h`, error)); }
 
+  try {
+    signals.push(labRecordAgeSignal(fixtureDir ? readFixture(fixtureDir, 'lab-health.json') : await readLabHealth(now), now));
+  } catch (error) { signals.push(unreadable('lab-record-age', `${LAB_RECORD_AGE_HOURS}h`, error)); }
+
   return { now, signals, overall: signals.some(s => s.status === 'RED') ? 'RED' : 'GREEN' };
 }
 
@@ -383,7 +417,8 @@ const plain = text => Array.from(String(text), ch => (isLineLike(ch) ? ' ' : ch)
 
 /** The report as a markdown table, safe to drop straight into a GitHub Step Summary or a Mattermost
  * post: every attacker-reachable string (a PR's head ref, a GitHub error message) goes through
- * plain() first, since both render as markdown and a ref is public-repo, fork-PR-controlled text. */
+ * plain() first, since both render as markdown and a ref is public-repo, fork-PR-controlled text.
+ * An unreadable signal's reason is cut at 300 characters (staleness.json keeps it whole). */
 export function renderMarkdown(report) {
   const emoji = s => (s === 'RED' ? '\u{1F534}' : '\u{1F7E2}');
   const lines = [
@@ -392,7 +427,7 @@ export function renderMarkdown(report) {
     '',
     '| Signal | Status | Observed | Threshold |',
     '|---|---|---|---|',
-    ...report.signals.map(s => `| ${s.id} | ${emoji(s.status)} ${s.status} | ${plain(s.observed ?? `unreadable: ${s.evidence?.error ?? s.evidence?.reason ?? 'see evidence'}`)} | ${s.threshold} |`),
+    ...report.signals.map(s => `| ${s.id} | ${emoji(s.status)} ${s.status} | ${plain(s.observed ?? `unreadable: ${s.evidence?.error ?? s.evidence?.reason ?? 'see evidence'}`.slice(0, 300))} | ${s.threshold} |`),
   ];
   const prs = report.signals.find(s => s.id === 'record-pr-age')?.evidence?.prs ?? [];
   if (prs.length) {
@@ -404,7 +439,10 @@ export function renderMarkdown(report) {
 
 async function postToMattermost(markdown) {
   const url = process.env.MM_WEBHOOK_URL;
-  const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: markdown }) });
+  let response;
+  // A fetch or URL-parse error can quote the webhook URL, whole or in part: its details never reach the log.
+  try { response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: markdown }), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }); }
+  catch { throw new Error('factory-staleness: could not reach the webhook (details withheld: they can contain its URL)'); }
   if (response.status >= 300) throw new Error(`factory-staleness: webhook answered ${response.status}`);
 }
 
@@ -484,7 +522,7 @@ export async function main(argv) {
   } else {
     console.log(markdown);
   }
-  if (opt.post) await postToMattermost(markdown);
+  if (opt.post && report.overall === 'RED') await postToMattermost(markdown);
   return report.overall === 'RED' ? 1 : 0;
 }
 
