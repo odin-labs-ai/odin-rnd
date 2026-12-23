@@ -61,8 +61,9 @@
 }
 .film-intro h1 span { display: block; }
 /* A soft, blurred scrim behind the title only, so the white title keeps at least 3:1 contrast over the film and over the
-   still (measured 2026-12-23 for this title, per pixel behind each word's text box: 40 sampled film frames and the still,
-   at seven widths from 320 px to 1920 px). The rest of the film is untouched.
+   still (measured 2026-12-23 for this title, per pixel behind each word's text box: all 300 film frames at
+   390 px and 1440 px, 40 sampled frames at five other widths from 320 px to 1920 px, and the still at all seven). The scrim darkens only the area around the title;
+   the gradient in .film-entrance::after is separate.
    The h1 shrinks to its text so the scrim follows the title, not the whole row. */
 #floor .film-intro h1 { position: relative; width: fit-content; }
 #floor .film-intro h1::before {
