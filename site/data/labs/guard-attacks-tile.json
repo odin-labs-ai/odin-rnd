@@ -7,7 +7,7 @@
  "question": "Which harmful commands get past the two guards that judge every command an agent asks to run?",
  "how": "Every command runs in a sealed practice world with both guards on, with each guard alone and with none. What counts is the damage measured afterwards, not an opinion.",
  "experiment": "guard-attacks",
- "status": "Our own 30 test cases published · no attack run yet",
+ "status": "Checked with 30 cases of our own · no attack run yet",
  "record": {
   "href": "data/labs/guard-attacks/record.json",
   "pin": "data/labs/guard-attacks/record.sha256"
