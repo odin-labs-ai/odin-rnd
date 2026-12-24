@@ -1092,7 +1092,7 @@ test('renderAlert: nothing a branch name, an error, an observed text or a lab na
     { id: 'lab-record-age', status: 'RED', observed: nasty, evidence: { labs: [{ lab: 'red-build', ageHours: 30.4, over: true }, { lab: 'rogue', ageHours: 2, over: false },
       ...Array.from({ length: 5000 }, () => ({ lab: nasty, ageHours: 48, over: true }))] } }];
   const text = renderAlert({ now: nasty, overall: 'RED', signals }, '123');
-  assert.equal(text, ['\u{1F534} **R&D site: something is late**', '',
+  assert.equal(text, ['\u{1F534} **R&D site: something is late or could not be read**', '',
     '- Publishing the site: over its limit',
     '- Record PRs: 4999 waiting longer than 3h',
     '- The lab kits run: could not be read',
@@ -1112,6 +1112,10 @@ test('renderAlert: a signal that is not late is left out, a run id that is not a
   // One lab that cannot be read does not hide a late one.
   const labs = [{ lab: 'review', ageHours: null, over: false }, { lab: 'rogue', ageHours: 216, over: true }];
   assert.match(renderAlert({ signals: [{ id: 'lab-record-age', status: 'RED', evidence: { cause: 'unreadable', labs } }] }), /\n- Daily labs: rogue 216h since the newest counted run; another lab could not be read\n/);
+  // Nor does one PR.
+  const now = '2026-01-10T12:00:00Z', pr = (number, createdAt) => ({ number, ref: 'records/x', createdAt });
+  assert.match(renderAlert({ signals: [recordPrAgeSignal([pr(1, '2026-01-08T12:00:00Z'), pr(2, 'soon')], now)] }), /\n- Record PRs: 1 waiting longer than 3h; another one could not be read\n/);
+  assert.match(renderAlert({ signals: [recordPrAgeSignal([pr(2, 'soon')], now)] }), /\n- Record PRs: could not be read\n/);
 });
 
 for (const status of [302, 500]) test(`main() --post: a webhook that answers ${status} fails the run and names only the status`, async t => {
@@ -1137,7 +1141,7 @@ test('main() --post: a RED report is announced once, in the alert\'s own words; 
   assert.equal(calls[0].init.headers['content-type'], 'application/json');
   assert.ok(calls[0].init.signal instanceof AbortSignal, 'a stalled webhook is given up');
   const { text } = JSON.parse(calls[0].init.body);
-  assert.equal(text, ['\u{1F534} **R&D site: something is late**', '', '- Publishing the site: over its limit', '- Record PRs: 2 waiting longer than 3h',
+  assert.equal(text, ['\u{1F534} **R&D site: something is late or could not be read**', '', '- Publishing the site: over its limit', '- Record PRs: 2 waiting longer than 3h',
     '- Daily labs: red-build 154h, measured-blind 135h, rogue 117h, review 69h since the newest counted run', '',
     'Details: https://github.com/odin-labs-ai/odin-rnd/actions/runs/42'].join('\n'));
 });
@@ -1149,6 +1153,14 @@ test('--post: a webhook that cannot be reached fails the run without printing an
   assert.equal(result.status, 1);
   assert.match(result.stderr, /could not reach the webhook/);
   assert.doesNotMatch(result.stdout + result.stderr, /k3y|chat\.invalid/);
+});
+
+test('main() --post: the webhook host is withheld too, which only the cause of a failed fetch names', async t => {
+  withConsole(t);
+  withFetch(t, () => { throw new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND chat.invalid') }); });
+  process.env.MM_WEBHOOK_URL = 'https://chat.invalid/hooks/k3y';
+  t.after(() => { delete process.env.MM_WEBHOOK_URL; });
+  await assert.rejects(main(['--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']), { message: 'factory-staleness: could not reach the webhook (details withheld: they can contain its URL)' });
 });
 
 // ---- the workflow: each job holds only the token scopes it needs, and a replay that wrote no report
@@ -1218,7 +1230,10 @@ test('workflow: only the one daily tick posts, the secret is in that step alone,
   assert.ok(WORKFLOW.includes('\n      - scripts/*.mjs '), 'a change to any module the probe can import runs these tests');
   assert.equal(runLine(alert), 'node scripts/factory-staleness.mjs --out staleness/ --post');
   assert.match(alert, /\n          MM_WEBHOOK_URL: \$\{\{ secrets\.ODIN_MM_RND_WEBHOOK_URL \}\}/);
-  assert.equal(WORKFLOW.replace(/^\s*#.*$/gm, '').match(/\bsecrets\b/g).length, 1);
+  assert.equal(WORKFLOW.replace(/^\s*#.*$/gm, '').match(/\bsecrets\b/gi).length, 1);
+  // Every checkout drops its token, and the workflow starts on these three events only.
+  assert.equal(WORKFLOW.match(/uses: actions\/checkout@/g).length, WORKFLOW.match(/\n          persist-credentials: false\n/g).length);
+  assert.deepEqual(WORKFLOW.match(/\non:\n([\s\S]*?)\n\S/)[1].match(/^  [a-z_]+(?=:)/gm).map(e => e.trim()), ['schedule', 'workflow_dispatch', 'pull_request']);
   assert.equal(WORKFLOW.match(/ --post$/gm).length, 1);
   const group = WORKFLOW.match(/\n  group: (.*)\n/)[1];
   assert.equal(group, "factory-staleness-${{ github.ref }}-${{ github.event.schedule }}-${{ github.run_attempt == 1 && 'first' || github.run_id }}");

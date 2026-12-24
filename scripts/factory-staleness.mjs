@@ -334,7 +334,7 @@ const fixtureLabRunRaw = dir => newestLabRun(readFixture(dir, 'lab-kits-runs.jso
  * lab-run-age signal. null (never a run found) is RED/unreadable, same as a read failure -- fail closed,
  * never read "nothing found yet" as healthy. Labelled "re-run age" on purpose: lab-kits.yml writes no
  * record itself, so this is not a record-freshness signal -- and neither are signals 1 and 2, which
- * only see a record once its PR exists (see "What this does NOT cover" at the top of this file). */
+ * only see a record once its PR exists. */
 export function labRunAgeSignal(run, now) {
   if (!run) return { id: 'lab-run-age', status: 'RED', observed: null, threshold: `${LAB_RUN_AGE_HOURS}h`,
     evidence: { cause: 'unreadable', reason: 'no scheduled success run of lab-kits.yml found' } };
@@ -449,13 +449,15 @@ export function renderMarkdown(report) {
 export function renderAlert(report, runId) {
   const lines = report.signals.filter(s => s.status === 'RED').map(({ id, evidence }) => {
     if (!Object.hasOwn(ALERT_WORDS, id)) throw new Error('factory-staleness: a signal has no alert text');
-    if (evidence?.cause === 'unreadable' && !evidence.labs?.some(l => l.over)) return `- ${ALERT_WORDS[id]}: could not be read`;
-    if (id === 'record-pr-age') return `- ${ALERT_WORDS[id]}: ${evidence.prs.filter(pr => pr.over).length} waiting longer than ${RECORD_PR_AGE_HOURS}h`;
-    if (id === 'lab-record-age') return `- ${ALERT_WORDS[id]}: ${evidence.labs.filter(l => l.over).map(l => `${/^[a-z]{1,20}(-[a-z]{1,20}){0,3}$/.test(l.lab) ? l.lab : 'a lab'} ${Math.round(l.ageHours)}h`).slice(0, 10).join(', ')} since the newest counted run${evidence.cause === 'unreadable' ? '; another lab could not be read' : ''}`;
+    const late = (evidence?.prs ?? evidence?.labs ?? []).filter(x => x.over && x.ageHours !== null); // an unreadable PR counts as over, but has no age
+    const unread = evidence?.cause === 'unreadable';
+    if (unread && !late.length) return `- ${ALERT_WORDS[id]}: could not be read`;
+    if (id === 'record-pr-age') return `- ${ALERT_WORDS[id]}: ${late.length} waiting longer than ${RECORD_PR_AGE_HOURS}h${unread ? '; another one could not be read' : ''}`;
+    if (id === 'lab-record-age') return `- ${ALERT_WORDS[id]}: ${late.map(l => `${/^[a-z]{1,20}(-[a-z]{1,20}){0,3}$/.test(l.lab) ? l.lab : 'a lab'} ${Math.round(l.ageHours)}h`).slice(0, 10).join(', ')} since the newest counted run${unread ? '; another lab could not be read' : ''}`;
     return `- ${ALERT_WORDS[id]}: over its limit`;
   });
   const run = /^[0-9]{1,20}$/.test(runId ?? '') ? `runs/${runId}` : 'workflows/factory-staleness.yml';
-  return ['\u{1F534} **R&D site: something is late**', '', ...lines, '', `Details: https://github.com/${OWNER}/${REPO}/actions/${run}`].join('\n');
+  return ['\u{1F534} **R&D site: something is late or could not be read**', '', ...lines, '', `Details: https://github.com/${OWNER}/${REPO}/actions/${run}`].join('\n');
 }
 const ALERT_WORDS = { 'deploy-drift': 'Publishing the site', 'record-pr-age': 'Record PRs', 'lab-run-age': 'The lab kits run', 'lab-record-age': 'Daily labs' };
 
