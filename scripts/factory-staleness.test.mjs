@@ -1148,10 +1148,11 @@ test('workflow: the live probe runs only off a pull request AND on refs/heads/ma
 test('workflow: only the one daily tick posts, the secret is in that step alone, and no half-hourly run cancels it', () => {
   const job = workflowJob('probe');
   const alert = jobStep(job, 'Daily probe with chat alert');
-  const daily = alert.match(/\n        if: always\(\) && github\.event\.schedule == '([^']+)'\n/)?.[1];
+  const daily = alert.match(/\n        if: \$\{\{ !cancelled\(\) && steps\.setup\.outcome == 'success' && github\.event\.schedule == '([^']+)' \}\}\n/)?.[1];
+  assert.match(job, /\n      - uses: actions\/setup-node@\S+ # v4\n        id: setup\b/, 'the gate names the real setup step');
   assert.match(daily ?? '', /^\d+ \d+ \* \* \*$/, 'one minute of one hour, every day');
   assert.ok(WORKFLOW.includes(`\n    - cron: '${daily}'`), 'the step names a cron this workflow has');
-  assert.ok(jobStep(job, 'Live probe').includes(`\n        if: always() && github.event.schedule != '${daily}'\n`), 'the same tick never probes twice, and a failed test never skips the probe');
+  assert.ok(jobStep(job, 'Live probe').includes(`\n        if: \${{ !cancelled() && steps.setup.outcome == 'success' && github.event.schedule != '${daily}' }}\n`), 'the same tick never probes twice, and a failed test never skips the probe');
   assert.equal(runLine(alert), 'node scripts/factory-staleness.mjs --out staleness/ --post');
   assert.match(alert, /\n          MM_WEBHOOK_URL: \$\{\{ secrets\.ODIN_MM_RND_WEBHOOK_URL \}\}/);
   assert.equal(WORKFLOW.match(/\$\{\{ *secrets/g).length, 1);
