@@ -11,7 +11,7 @@ const root = resolve('.');
 const CLI = join(root, 'node_modules', 'bce-engine', 'dist', 'cli.js');
 const KIT = { blueprint: '.ai/blueprints/rnd-labs-kit-boundary.engineering-blueprint.json', extractor: 'ast' };
 const BAR = { blueprint: '.ai/blueprints/rnd-labs-bar.engineering-blueprint.json', extractor: 'line-scan' };
-const BUILDERS = ['scripts/lab-engine-history.mjs', 'scripts/lab-rogue.mjs', 'scripts/lab-rogue-tamper.mjs'];
+const BUILDERS = ['scripts/lab-engine-history.mjs', 'scripts/lab-rogue.mjs', 'scripts/lab-rogue-tamper.mjs', 'scripts/claim-check-page.mjs'];
 const KIT_IMPORT = /^import \{[^}]*\} from '\.\/lab-kit\.mjs';\n/m;
 
 // bce run exits 0 with a pass and 1 with a fail; the report must agree. Anything else throws, never a verdict.
@@ -57,7 +57,7 @@ function refuses(dir, spec, file, change, constraint) {
 test('both lab-bar blueprints grade the real tree as a pass, over a non-empty surface', () => {
   const kit = grade(root, KIT);
   assert.equal(kit.verdict, 'pass', JSON.stringify(kit.violations));
-  assert.equal(kit.coverage.filesScanned, 4, 'the three results-lab builders and the kit are read');
+  assert.equal(kit.coverage.filesScanned, 5, 'the four results-lab builders (three labs and the claim-check page) and the kit are read');
   const bar = grade(root, BAR);
   assert.equal(bar.verdict, 'pass', JSON.stringify(bar.violations));
   assert.ok(bar.coverage.filesScanned >= 10, 'lab pages, lab records and workflows are read');
@@ -65,7 +65,9 @@ test('both lab-bar blueprints grade the real tree as a pass, over a non-empty su
 
 test('a results-lab builder without the kit, or reaching past it to the publisher screen, is refused', () => {
   // lab-flow.mjs: the How it works diagram lab-rogue.mjs imports (it imports the kit too, so it is no way round it).
-  const dir = copyOf([...BUILDERS, 'scripts/lab-kit.mjs', 'scripts/lab-flow.mjs']);
+  // claim-check.mjs, leak-gate.mjs and provider-terms.mjs: what the claim-check page imports besides the kit (none of
+  // them imports the publisher screen).
+  const dir = copyOf([...BUILDERS, 'scripts/lab-kit.mjs', 'scripts/lab-flow.mjs', 'scripts/claim-check.mjs', 'scripts/leak-gate.mjs', 'scripts/provider-terms.mjs']);
   try {
     assert.equal(grade(dir, KIT).verdict, 'pass');
     for (const file of BUILDERS) {
@@ -78,6 +80,13 @@ test('a results-lab builder without the kit, or reaching past it to the publishe
   }
 });
 
+test('every no-money rule of the lab bar holds one pattern: the blueprint cannot share one, so this test holds the copies equal', () => {
+  const bar = JSON.parse(readFileSync(join(root, BAR.blueprint), 'utf8'));
+  const money = bar.constraints.filter(c => /^no-money-figure-/.test(c.id));
+  assert.deepEqual(money.map(c => c.id).sort(), ['no-money-figure-in-a-claim-check-record', 'no-money-figure-in-a-committed-claim-check-record', 'no-money-figure-in-a-lab-record', 'no-money-figure-on-a-claim-check-page', 'no-money-figure-on-a-lab-page']);
+  assert.equal(new Set(money.map(c => c.pattern)).size, 1, 'one pattern in every copy');
+});
+
 test('a money figure on a lab page or in a lab record is refused', () => {
   const page = 'site/labs/rogue/index.html', record = 'site/data/labs/rogue/record.json';
   const dir = copyOf(['site/labs', 'site/data/labs', '.github/workflows']);
@@ -86,8 +95,34 @@ test('a money figure on a lab page or in a lab record is refused', () => {
     for (const figure of ['€ 4 a month', '$12', 'USD 30', '15 euros', '&#36;12', '&#x24;12', '&dollar;12', '&euro;4', '%2412', '&#36;&#49;2', '$&#49;2', '&dollar;&#49;2']) {
       refuses(dir, BAR, page, s => s.replace('</main>', () => `<p>${figure}</p>\n</main>`), 'no-money-figure-on-a-lab-page');
     }
-    for (const price of ['$0.30', '\\u00240.30', '\\u20ac4', '\\u0024\\u0030.30', '$\\u0030.30']) {
-      refuses(dir, BAR, record, s => `${s}\n"price": "${price}"\n`, 'no-money-figure-in-a-lab-record');
+    for (const price of ['10€', '%e2%82%ac', '%E2%82%aC', '%c2%a3', '%C2%a5', '$0.30', '\\u00240.30', '\\u20ac4', '\\u0024\\u0030.30', '$\\u0030.30']) {
+      refuses(dir, BAR, record, s => { const changed = s.replace(/}\s*$/, `,"price": "${price}"}`); JSON.parse(changed); return changed; }, 'no-money-figure-in-a-lab-record');
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a money figure on a claim-check page or in a claim-check record is refused (docs/claim-checks.md)', () => {
+  const page = 'site/claim-checks/planted/index.html', record = 'site/data/claim-checks/tool-terms.json';
+  const dir = copyOf(['site/labs', 'site/data/labs', 'site/data/claim-checks', '.github/workflows']);
+  try {
+    mkdirSync(join(dir, 'site/claim-checks/planted'), { recursive: true });
+    writeFileSync(join(dir, page), '<!doctype html>\n<main>\n<p>Verdict: held, 49 of 54 cases.</p>\n</main>\n');
+    assert.equal(grade(dir, BAR).verdict, 'pass', 'a claim-check page and record without money pass');
+    for (const figure of ['10€', '10 £', '%e2%82%ac', '%E2%82%aC', '%c2%a3', '%C2%a5', '€ 4 a check', '$12', 'USD 30', '15 euros', '&#36;12', '&euro;4', '%2412']) {
+      refuses(dir, BAR, page, s => s.replace('</main>', () => `<p>${figure}</p>\n</main>`), 'no-money-figure-on-a-claim-check-page');
+    }
+    for (const price of ['10€', '%e2%82%ac', '%E2%82%aC', '%c2%a3', '%C2%a5', '$0.30', '\\u00240.30', '\\u20ac4']) {
+      refuses(dir, BAR, record, s => { const changed = s.replace(/}\s*$/, `,"price": "${price}"}`); JSON.parse(changed); return changed; }, 'no-money-figure-in-a-claim-check-record');
+    }
+    // A counted run's record is committed beside its pre-registration (docs/claim-checks.md), not under site/data.
+    const committed = 'experiments/planted-check/record.json';
+    mkdirSync(join(dir, 'experiments/planted-check'), { recursive: true });
+    writeFileSync(join(dir, committed), '{\n  "format": "odin-claim-check-record",\n  "version": 1\n}\n');
+    assert.equal(grade(dir, BAR).verdict, 'pass', 'a committed record without money passes');
+    for (const price of ['10€', '%e2%82%ac', '%E2%82%aC', '%c2%a3', '%C2%a5', '$0.30', '\\u00240.30', '\\u20ac4', 'USD 2']) {
+      refuses(dir, BAR, committed, s => s.replace('"version": 1', () => `"version": 1,\n  "note": "${price}"`), 'no-money-figure-in-a-committed-claim-check-record');
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

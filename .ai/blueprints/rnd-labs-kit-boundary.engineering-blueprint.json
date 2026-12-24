@@ -17,7 +17,8 @@
       "scopePaths": [
         "scripts/lab-engine-history.mjs",
         "scripts/lab-rogue.mjs",
-        "scripts/lab-rogue-tamper.mjs"
+        "scripts/lab-rogue-tamper.mjs",
+        "scripts/claim-check-page.mjs"
       ],
       "severity": "high",
       "to": "module:scripts/lab-kit.mjs",
@@ -28,7 +29,8 @@
       "scopePaths": [
         "scripts/lab-engine-history.mjs",
         "scripts/lab-rogue.mjs",
-        "scripts/lab-rogue-tamper.mjs"
+        "scripts/lab-rogue-tamper.mjs",
+        "scripts/claim-check-page.mjs"
       ],
       "severity": "high",
       "to": "module:scripts/lab-dispatch-publish.mjs",
@@ -43,11 +45,12 @@
     }
   ],
   "extraction": {
-    "minFiles": 4,
+    "minFiles": 5,
     "paths": [
       "scripts/lab-engine-history.mjs",
       "scripts/lab-rogue.mjs",
       "scripts/lab-rogue-tamper.mjs",
+      "scripts/claim-check-page.mjs",
       "scripts/lab-kit.mjs"
     ],
     "profile": "typescript-module-graph"
@@ -70,6 +73,7 @@
       "scripts/lab-engine-history.mjs",
       "scripts/lab-rogue.mjs",
       "scripts/lab-rogue-tamper.mjs",
+      "scripts/claim-check-page.mjs",
       "scripts/lab-kit.mjs"
     ],
     "repositories": [

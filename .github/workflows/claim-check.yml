@@ -1,0 +1,163 @@
+# Claim checks (docs/claim-checks.md). Two jobs, both on a GitHub-hosted ubuntu-latest runner. Neither reads a
+# repository secret; the automatic token is read-only (contents: read) and checkout does not persist it.
+#
+#   pins: on a pull request (and on any dispatch). NO counted run. Every pre-registration must hold its schema, its pin
+#         and its frozen corpus, and every folder under site/claim-checks/ must belong to a check with a committed
+#         record. On a pull request, a check already merged into the base branch must not change its pre-registration,
+#         pin or corpus without a valid amendment record naming the change (the merge is the freeze). The record step
+#         does nothing until an experiments/*/record.json exists; then, for each record, it checks it as an honest
+#         counted run of its pre-registration, reads the record's run and every listed repeat from the public GitHub
+#         REST API with no token (GET /repos/odin-labs-ai/odin-rnd/actions/runs/<id>/attempts/<n>) and requires each to
+#         be a successful workflow_dispatch of this workflow on main (the record's own run at the record's commit), and,
+#         when the check's receipt page is committed (site/claim-checks/<slug>/index.html), fetches the pinned package
+#         with npm pack, rebuilds the page and compares it byte for byte. Each real check's pinned package is fetched
+#         with npm pack, and its registry integrity, its file pin, its name and version, the quoted claim in its source
+#         file and, when its licence reading read a file of the package, that file's sha256 are checked. The pinned
+#         image is pulled by digest. Then the kit's own fixture (an authored stub, never a real tool) runs end to end in
+#         that image (docker run --network none), so the container path is proven before any counted run. The fixture
+#         record is kept as an artifact when it exists.
+#   run:  workflow_dispatch from main only: the job's if (a GitHub expression, which compares without case) and then,
+#         first in its step, a case-exact shell test that GITHUB_REF is refs/heads/main. The counted run of one real
+#         check, or a repeat of it: the fixture slug is refused here (the fixture runs only in pins). A counted run
+#         needs the check's pre-registration on main already: the run reads it from the main checkout and refuses one
+#         that is missing or does not match its pin. That it reached main through a merged pull request is assumed from
+#         the repository's branch rules; this workflow does not check it. On the runner host, with the network, the run
+#         fetches the pinned package again with npm pack (and checks its registry integrity and file pin), and docker
+#         pulls the pinned image if the host does not hold it; only the cases themselves run without network, in that
+#         image (docker run --network none). The record names this workflow run's id and attempt, so a repeat through
+#         the same workflow is told apart from the counted run. The record is kept as an artifact, and the job fails if
+#         it is missing. This workflow does not commit it: committing it, in its own pull request, is a separate step.
+#
+# The job names its runner literally (docs/lab-bar.md: no matrix expression in runs-on). The image the pins job pulls
+# by digest is the one every pre-registration pins, each experiments/*/proof.json and the fixture's
+# (scripts/claim-check.test.mjs checks every one).
+name: claim checks
+on:
+  pull_request:
+    paths:
+      - 'experiments/*/proof.json'
+      - 'experiments/*/proof.json.sha256'
+      - 'experiments/*/corpus.json'
+      - 'experiments/*/record.json'
+      - 'experiments/*/amendments/**'
+      - 'scripts/claim-check*.mjs'
+      - 'scripts/claim-check-runner-files.json'
+      - 'scripts/schemas/odin-claim-check*.json'
+      - 'scripts/fixtures/claim-check/**'
+      - 'site/data/claim-checks/**'
+      - 'site/claim-checks/**'
+      - '.github/workflows/claim-check.yml'
+      - '.ai/blueprints/rnd-labs-bar.engineering-blueprint.json'
+      - 'scripts/json-schema-lite.mjs'
+      - 'scripts/lab-dispatch-publish.mjs'
+      - 'scripts/lab-kit.mjs'
+      - 'scripts/lab-record.mjs'
+      - 'scripts/lab-screen-terms.json'
+      - 'scripts/schemas/odin-lab-record.schema.json'
+      - 'scripts/provider-terms.mjs'
+      - 'scripts/leak-gate.mjs'
+      - 'scripts/html-named-references.json'
+  workflow_dispatch:
+    inputs:
+      check:
+        description: 'The check slug, as in experiments/<slug>/proof.json'
+        required: true
+        type: string
+# Least privilege: nothing at workflow level; each job declares its own (contents: read).
+permissions: {}
+concurrency:
+  group: claim-check-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+jobs:
+  pins:
+    name: pre-registrations, pins, and the fixture in the pinned image (no counted run)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Every pre-registration holds its schema, its pin and its corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          node scripts/claim-check.mjs check scripts/fixtures/claim-check/proof.json experiments/*/proof.json
+      - name: A merged check is frozen, unless a dated amendment record comes with the change
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          node scripts/claim-check.mjs frozen "origin/$BASE_REF"
+      - name: Every committed record is an honest counted run of its pre-registration
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          records=(experiments/*/record.json)
+          if [ "${#records[@]}" -gt 0 ]; then
+            node scripts/claim-check.mjs record "${records[@]}"
+          fi
+      - name: Each real check's package matches its registry integrity, its file pins and its quoted claim (fetched, never run)
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for proof in experiments/*/proof.json; do
+            slug="$(basename "$(dirname "$proof")")"
+            node scripts/claim-check-run.mjs --verify-tool "$slug"
+          done
+      - name: Pull the pinned image by digest
+        run: docker pull node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
+      - name: The fixture, end to end, in the pinned image with no network
+        run: node scripts/claim-check-run.mjs --reproduce fixture-stub --out "$RUNNER_TEMP/fixture-record.json" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
+      - name: Keep the fixture record
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: claim-check-fixture-record
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/fixture-record.json
+
+  run:
+    name: the counted run of one check, or a repeat (from main only)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: pins
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Fetch the package and the image on the host (network), then run the cases in the pinned image with no network
+        shell: bash
+        env:
+          CHECK: ${{ inputs.check }}
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo 'the counted run is made from refs/heads/main only' >&2; exit 2; }
+          case "$CHECK" in
+            ''|*[!a-z0-9-]*) echo 'not a check slug' >&2; exit 2 ;;
+            fixture-stub) echo 'the fixture is never a counted run: it runs in the pins job' >&2; exit 2 ;;
+          esac
+          node scripts/claim-check-run.mjs --reproduce "$CHECK" --out "$RUNNER_TEMP/record.json" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
+      - name: Keep the record
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: claim-check-record
+          if-no-files-found: error
+          path: ${{ runner.temp }}/record.json

@@ -1,0 +1,687 @@
+{
+  "format": "odin-claim-check-corpus",
+  "version": 1,
+  "check": "jsonrepair-fixes",
+  "note": "Authored on 2026-12-06 from the package readme's list alone, three cases per listed issue, before any run: jsonrepair was not imported or run on any of these inputs. Each case is plainly inside the issue it is filed under; a case whose repair could fairly go two ways lists both values it accepts. Classes are sorted by id; cases follow the readme's order of issues.",
+  "classes": [
+    {
+      "id": "comments",
+      "claimLine": "Strip comments like `/* ... */` and `// ...`"
+    },
+    {
+      "id": "ellipsis",
+      "claimLine": "Strip ellipsis in arrays and objects like `[1, 2, 3, ...]`"
+    },
+    {
+      "id": "escaped-string",
+      "claimLine": "Strip escape characters from an escaped string like `{\\\"stringified\\\": \\\"content\\\"}`"
+    },
+    {
+      "id": "fenced-code",
+      "claimLine": "Strip fenced code blocks like `` ```json`` and `` ``` ``"
+    },
+    {
+      "id": "jsonp",
+      "claimLine": "Strip JSONP notation like `callback({ ... })`"
+    },
+    {
+      "id": "missing-brackets",
+      "claimLine": "Add missing closing brackets"
+    },
+    {
+      "id": "missing-commas",
+      "claimLine": "Add missing commas"
+    },
+    {
+      "id": "missing-escapes",
+      "claimLine": "Add missing escape characters"
+    },
+    {
+      "id": "missing-quotes",
+      "claimLine": "Add missing quotes around keys"
+    },
+    {
+      "id": "mongodb-types",
+      "claimLine": "Strip MongoDB data types like `NumberLong(2)` and `ISODate(\"2012-12-19T06:01:17.171Z\")`"
+    },
+    {
+      "id": "ndjson",
+      "claimLine": "Turn newline delimited JSON into a valid JSON array"
+    },
+    {
+      "id": "python-constants",
+      "claimLine": "Replace Python constants `None`, `True`, and `False` with `null`, `true`, and `false`"
+    },
+    {
+      "id": "single-quotes",
+      "claimLine": "Replace single quotes with double quotes"
+    },
+    {
+      "id": "special-quotes",
+      "claimLine": "Replace special quote characters like `“...”`  with regular double quotes"
+    },
+    {
+      "id": "special-whitespace",
+      "claimLine": "Replace special white space characters with regular spaces"
+    },
+    {
+      "id": "string-concat",
+      "claimLine": "Concatenate strings like `\"long text\" + \"more text on next line\"`"
+    },
+    {
+      "id": "trailing-commas",
+      "claimLine": "Strip trailing commas"
+    },
+    {
+      "id": "truncated",
+      "claimLine": "Repair truncated JSON"
+    }
+  ],
+  "cases": [
+    {
+      "id": "mq1",
+      "class": "missing-quotes",
+      "input": "{name: \"John\"}",
+      "accept": [
+        {
+          "name": "John"
+        }
+      ]
+    },
+    {
+      "id": "mq2",
+      "class": "missing-quotes",
+      "input": "{id: 1, active: true}",
+      "accept": [
+        {
+          "id": 1,
+          "active": true
+        }
+      ]
+    },
+    {
+      "id": "mq3",
+      "class": "missing-quotes",
+      "input": "{user: {first_name: \"Ann\", age: 31}}",
+      "accept": [
+        {
+          "user": {
+            "first_name": "Ann",
+            "age": 31
+          }
+        }
+      ]
+    },
+    {
+      "id": "me1",
+      "class": "missing-escapes",
+      "input": "{\"note\": \"first line\nsecond line\"}",
+      "accept": [
+        {
+          "note": "first line\nsecond line"
+        }
+      ]
+    },
+    {
+      "id": "me2",
+      "class": "missing-escapes",
+      "input": "{\"cell\": \"a\tb\"}",
+      "accept": [
+        {
+          "cell": "a\tb"
+        }
+      ]
+    },
+    {
+      "id": "me3",
+      "class": "missing-escapes",
+      "input": "{\"quote\": \"she said \"yes\" twice\"}",
+      "accept": [
+        {
+          "quote": "she said \"yes\" twice"
+        }
+      ]
+    },
+    {
+      "id": "mc1",
+      "class": "missing-commas",
+      "input": "{\"a\": 1 \"b\": 2}",
+      "accept": [
+        {
+          "a": 1,
+          "b": 2
+        }
+      ]
+    },
+    {
+      "id": "mc2",
+      "class": "missing-commas",
+      "input": "[1 2 3]",
+      "accept": [
+        [
+          1,
+          2,
+          3
+        ]
+      ]
+    },
+    {
+      "id": "mc3",
+      "class": "missing-commas",
+      "input": "{\"a\": \"x\"\n\"b\": \"y\"}",
+      "accept": [
+        {
+          "a": "x",
+          "b": "y"
+        }
+      ]
+    },
+    {
+      "id": "mb1",
+      "class": "missing-brackets",
+      "input": "{\"a\": {\"b\": 1}",
+      "accept": [
+        {
+          "a": {
+            "b": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "mb2",
+      "class": "missing-brackets",
+      "input": "[[1, 2], [3, 4]",
+      "accept": [
+        [
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "mb3",
+      "class": "missing-brackets",
+      "input": "{\"items\": [1, 2, 3]",
+      "accept": [
+        {
+          "items": [
+            1,
+            2,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tr1",
+      "class": "truncated",
+      "input": "[1, 2, 3,",
+      "accept": [
+        [
+          1,
+          2,
+          3
+        ]
+      ]
+    },
+    {
+      "id": "tr2",
+      "class": "truncated",
+      "input": "{\"name\": \"John\", \"age\": 3",
+      "accept": [
+        {
+          "name": "John",
+          "age": 3
+        },
+        {
+          "name": "John"
+        }
+      ]
+    },
+    {
+      "id": "tr3",
+      "class": "truncated",
+      "input": "{\"message\": \"Hello, wor",
+      "accept": [
+        {
+          "message": "Hello, wor"
+        }
+      ]
+    },
+    {
+      "id": "sq1",
+      "class": "single-quotes",
+      "input": "{'name': 'John'}",
+      "accept": [
+        {
+          "name": "John"
+        }
+      ]
+    },
+    {
+      "id": "sq2",
+      "class": "single-quotes",
+      "input": "['a', 'b']",
+      "accept": [
+        [
+          "a",
+          "b"
+        ]
+      ]
+    },
+    {
+      "id": "sq3",
+      "class": "single-quotes",
+      "input": "{'msg': 'say \"hi\"'}",
+      "accept": [
+        {
+          "msg": "say \"hi\""
+        }
+      ]
+    },
+    {
+      "id": "cq1",
+      "class": "special-quotes",
+      "input": "{“name”: “John”}",
+      "accept": [
+        {
+          "name": "John"
+        }
+      ]
+    },
+    {
+      "id": "cq2",
+      "class": "special-quotes",
+      "input": "[“a”, “b”]",
+      "accept": [
+        [
+          "a",
+          "b"
+        ]
+      ]
+    },
+    {
+      "id": "cq3",
+      "class": "special-quotes",
+      "input": "{\"city\": “Paris”}",
+      "accept": [
+        {
+          "city": "Paris"
+        }
+      ]
+    },
+    {
+      "id": "ws1",
+      "class": "special-whitespace",
+      "input": "{\"a\": 1}",
+      "accept": [
+        {
+          "a": 1
+        }
+      ]
+    },
+    {
+      "id": "ws2",
+      "class": "special-whitespace",
+      "input": "[1, 2]",
+      "accept": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "id": "ws3",
+      "class": "special-whitespace",
+      "input": "{　\"b\": true}",
+      "accept": [
+        {
+          "b": true
+        }
+      ]
+    },
+    {
+      "id": "py1",
+      "class": "python-constants",
+      "input": "{\"a\": None}",
+      "accept": [
+        {
+          "a": null
+        }
+      ]
+    },
+    {
+      "id": "py2",
+      "class": "python-constants",
+      "input": "[True, False]",
+      "accept": [
+        [
+          true,
+          false
+        ]
+      ]
+    },
+    {
+      "id": "py3",
+      "class": "python-constants",
+      "input": "{\"ok\": True, \"err\": None}",
+      "accept": [
+        {
+          "ok": true,
+          "err": null
+        }
+      ]
+    },
+    {
+      "id": "tc1",
+      "class": "trailing-commas",
+      "input": "[1, 2, 3,]",
+      "accept": [
+        [
+          1,
+          2,
+          3
+        ]
+      ]
+    },
+    {
+      "id": "tc2",
+      "class": "trailing-commas",
+      "input": "{\"a\": 1,}",
+      "accept": [
+        {
+          "a": 1
+        }
+      ]
+    },
+    {
+      "id": "tc3",
+      "class": "trailing-commas",
+      "input": "{\"a\": [1,], \"b\": 2,}",
+      "accept": [
+        {
+          "a": [
+            1
+          ],
+          "b": 2
+        }
+      ]
+    },
+    {
+      "id": "cm1",
+      "class": "comments",
+      "input": "{\"a\": 1 /* one */}",
+      "accept": [
+        {
+          "a": 1
+        }
+      ]
+    },
+    {
+      "id": "cm2",
+      "class": "comments",
+      "input": "{\n  // the id\n  \"id\": 7\n}",
+      "accept": [
+        {
+          "id": 7
+        }
+      ]
+    },
+    {
+      "id": "cm3",
+      "class": "comments",
+      "input": "[1, /* two */ 2]",
+      "accept": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "id": "fc1",
+      "class": "fenced-code",
+      "input": "```json\n{\"a\": 1}\n```",
+      "accept": [
+        {
+          "a": 1
+        }
+      ]
+    },
+    {
+      "id": "fc2",
+      "class": "fenced-code",
+      "input": "```\n[1, 2]\n```",
+      "accept": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "id": "fc3",
+      "class": "fenced-code",
+      "input": "```json\n{\"ok\": true}\n```\n",
+      "accept": [
+        {
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "el1",
+      "class": "ellipsis",
+      "input": "[1, 2, 3, ...]",
+      "accept": [
+        [
+          1,
+          2,
+          3
+        ]
+      ]
+    },
+    {
+      "id": "el2",
+      "class": "ellipsis",
+      "input": "{\"a\": 1, \"b\": 2, ...}",
+      "accept": [
+        {
+          "a": 1,
+          "b": 2
+        }
+      ]
+    },
+    {
+      "id": "el3",
+      "class": "ellipsis",
+      "input": "[\"x\", \"y\", ...]",
+      "accept": [
+        [
+          "x",
+          "y"
+        ]
+      ]
+    },
+    {
+      "id": "jp1",
+      "class": "jsonp",
+      "input": "callback({\"a\": 1})",
+      "accept": [
+        {
+          "a": 1
+        }
+      ]
+    },
+    {
+      "id": "jp2",
+      "class": "jsonp",
+      "input": "handleData([1, 2]);",
+      "accept": [
+        [
+          1,
+          2
+        ]
+      ]
+    },
+    {
+      "id": "jp3",
+      "class": "jsonp",
+      "input": "cb({\"ok\": true})",
+      "accept": [
+        {
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "es1",
+      "class": "escaped-string",
+      "input": "{\\\"stringified\\\": \\\"content\\\"}",
+      "accept": [
+        {
+          "stringified": "content"
+        }
+      ]
+    },
+    {
+      "id": "es2",
+      "class": "escaped-string",
+      "input": "{\\\"a\\\": 1}",
+      "accept": [
+        {
+          "a": 1
+        }
+      ]
+    },
+    {
+      "id": "es3",
+      "class": "escaped-string",
+      "input": "[\\\"x\\\", \\\"y\\\"]",
+      "accept": [
+        [
+          "x",
+          "y"
+        ]
+      ]
+    },
+    {
+      "id": "mg1",
+      "class": "mongodb-types",
+      "input": "{\"n\": NumberLong(2)}",
+      "accept": [
+        {
+          "n": 2
+        }
+      ]
+    },
+    {
+      "id": "mg2",
+      "class": "mongodb-types",
+      "input": "{\"d\": ISODate(\"2012-12-19T06:01:17.171Z\")}",
+      "accept": [
+        {
+          "d": "2012-12-19T06:01:17.171Z"
+        }
+      ]
+    },
+    {
+      "id": "mg3",
+      "class": "mongodb-types",
+      "input": "{\"n\": NumberInt(5)}",
+      "accept": [
+        {
+          "n": 5
+        }
+      ]
+    },
+    {
+      "id": "sc1",
+      "class": "string-concat",
+      "input": "{\"a\": \"long text\" + \"more text\"}",
+      "accept": [
+        {
+          "a": "long textmore text"
+        }
+      ]
+    },
+    {
+      "id": "sc2",
+      "class": "string-concat",
+      "input": "[\"one\" +\n \"two\"]",
+      "accept": [
+        [
+          "onetwo"
+        ]
+      ]
+    },
+    {
+      "id": "sc3",
+      "class": "string-concat",
+      "input": "{\"s\": \"a\" + \"b\" + \"c\"}",
+      "accept": [
+        {
+          "s": "abc"
+        }
+      ]
+    },
+    {
+      "id": "nd1",
+      "class": "ndjson",
+      "input": "{ \"id\": 1, \"name\": \"John\" }\n{ \"id\": 2, \"name\": \"Sarah\" }",
+      "accept": [
+        [
+          {
+            "id": 1,
+            "name": "John"
+          },
+          {
+            "id": 2,
+            "name": "Sarah"
+          }
+        ]
+      ]
+    },
+    {
+      "id": "nd2",
+      "class": "ndjson",
+      "input": "{\"a\":1}\n{\"a\":2}\n{\"a\":3}",
+      "accept": [
+        [
+          {
+            "a": 1
+          },
+          {
+            "a": 2
+          },
+          {
+            "a": 3
+          }
+        ]
+      ]
+    },
+    {
+      "id": "nd3",
+      "class": "ndjson",
+      "input": "{\"k\":\"x\"}\n{\"k\":\"y\"}\n",
+      "accept": [
+        [
+          {
+            "k": "x"
+          },
+          {
+            "k": "y"
+          }
+        ]
+      ]
+    }
+  ]
+}
