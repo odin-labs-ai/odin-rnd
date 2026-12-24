@@ -39,7 +39,7 @@ const DEPLOY_DRIFT_MINUTES = 30;
 const RECORD_PR_AGE_HOURS = 3;
 const LAB_RUN_AGE_HOURS = 26;
 // One alert interval: whatever hour a lab last ran, one daily alert tick falls while its run is more
-// than 24h and at most 48h old. A half-hourly tick can also read RED on a healthy morning, until that day's record lands.
+// than 24h and at most 48h old (later when GitHub starts the tick late). A half-hourly tick can also read RED on a healthy morning, until that day's record lands.
 export const LAB_RECORD_AGE_HOURS = 24;
 
 // How many github-pages deployments to look back through for one with a success status. A few
@@ -422,9 +422,9 @@ const LINE_LIKE_CODE_POINTS = new Set([0x2424, 0x2028, 0x2029, 0x0085]);
 const isLineLike = ch => LINE_LIKE_CODE_POINTS.has(ch.codePointAt(0)) || /\s|\p{Cc}|\p{Cf}/u.test(ch);
 const plain = text => Array.from(String(text), ch => (isLineLike(ch) ? ' ' : ch)).join('').replaceAll('`', "'").trim();
 
-/** The report as a markdown table, safe to drop straight into a GitHub Step Summary or a Mattermost
- * post: every attacker-reachable string (a PR's head ref, a GitHub error message) goes through
- * plain() first, since both render as markdown and a ref is public-repo, fork-PR-controlled text. */
+/** The report as a markdown table, safe to drop straight into a GitHub Step Summary (the
+ * chat gets renderAlert): every attacker-reachable string (a PR's head ref, a GitHub error message) goes through
+ * plain() first, since it renders as markdown and a ref is public-repo, fork-PR-controlled text. */
 export function renderMarkdown(report) {
   const emoji = s => (s === 'RED' ? '\u{1F534}' : '\u{1F7E2}');
   const lines = [
@@ -443,15 +443,15 @@ export function renderMarkdown(report) {
   return lines.join('\n');
 }
 
-/** The chat alert: fixed words, numbers, and lab names that are one of this repo's own ids. Nothing that a branch
+/** The chat alert: fixed words, numbers, and lab names in the form of this repo's lab ids. Nothing that a branch
  * name, an API answer or an error says is in it, so it holds no mention or outside link and its length is bounded.
  * The full report is in the run it links to (`runId`, digits only; anything else links to the workflow). */
 export function renderAlert(report, runId) {
   const lines = report.signals.filter(s => s.status === 'RED').map(({ id, evidence }) => {
     if (!Object.hasOwn(ALERT_WORDS, id)) throw new Error('factory-staleness: a signal has no alert text');
-    if (evidence?.cause === 'unreadable') return `- ${ALERT_WORDS[id]}: could not be read`;
+    if (evidence?.cause === 'unreadable' && !evidence.labs?.some(l => l.over)) return `- ${ALERT_WORDS[id]}: could not be read`;
     if (id === 'record-pr-age') return `- ${ALERT_WORDS[id]}: ${evidence.prs.filter(pr => pr.over).length} waiting longer than ${RECORD_PR_AGE_HOURS}h`;
-    if (id === 'lab-record-age') return `- ${ALERT_WORDS[id]}: ${evidence.labs.filter(l => l.over).map(l => `${/^[a-z]{1,20}(-[a-z]{1,20}){0,3}$/.test(l.lab) ? l.lab : 'a lab'} ${Math.round(l.ageHours)}h`).slice(0, 10).join(', ')} since the newest counted run`;
+    if (id === 'lab-record-age') return `- ${ALERT_WORDS[id]}: ${evidence.labs.filter(l => l.over).map(l => `${/^[a-z]{1,20}(-[a-z]{1,20}){0,3}$/.test(l.lab) ? l.lab : 'a lab'} ${Math.round(l.ageHours)}h`).slice(0, 10).join(', ')} since the newest counted run${evidence.cause === 'unreadable' ? '; another lab could not be read' : ''}`;
     return `- ${ALERT_WORDS[id]}: over its limit`;
   });
   const run = /^[0-9]{1,20}$/.test(runId ?? '') ? `runs/${runId}` : 'workflows/factory-staleness.yml';

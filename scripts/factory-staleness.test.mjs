@@ -1109,14 +1109,17 @@ test('renderAlert: a signal that is not late is left out, a run id that is not a
     assert.doesNotMatch(text, /lab kits|@/);
   }
   assert.throws(() => renderAlert({ signals: [{ ...late, id: 'constructor' }] }), /no alert text/);
+  // One lab that cannot be read does not hide a late one.
+  const labs = [{ lab: 'review', ageHours: null, over: false }, { lab: 'rogue', ageHours: 216, over: true }];
+  assert.match(renderAlert({ signals: [{ id: 'lab-record-age', status: 'RED', evidence: { cause: 'unreadable', labs } }] }), /\n- Daily labs: rogue 216h since the newest counted run; another lab could not be read\n/);
 });
 
-test('main() --post: a webhook that answers with an error fails the run and names only the status', async t => {
+for (const status of [302, 500]) test(`main() --post: a webhook that answers ${status} fails the run and names only the status`, async t => {
   withConsole(t);
-  withFetch(t, () => new Response('k3y', { status: 500 }));
+  withFetch(t, () => new Response('k3y', { status }));
   process.env.MM_WEBHOOK_URL = 'https://chat.invalid/hooks/k3y';
   t.after(() => { delete process.env.MM_WEBHOOK_URL; });
-  await assert.rejects(main(['--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']), { message: 'factory-staleness: webhook answered 500' });
+  await assert.rejects(main(['--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']), { message: `factory-staleness: webhook answered ${status}` });
 });
 
 test('main() --post: a RED report is announced once, in the alert\'s own words; a GREEN one is not', async t => {
@@ -1215,7 +1218,7 @@ test('workflow: only the one daily tick posts, the secret is in that step alone,
   assert.ok(WORKFLOW.includes('\n      - scripts/*.mjs '), 'a change to any module the probe can import runs these tests');
   assert.equal(runLine(alert), 'node scripts/factory-staleness.mjs --out staleness/ --post');
   assert.match(alert, /\n          MM_WEBHOOK_URL: \$\{\{ secrets\.ODIN_MM_RND_WEBHOOK_URL \}\}/);
-  assert.equal(WORKFLOW.match(/\$\{\{ *secrets/g).length, 1);
+  assert.equal(WORKFLOW.replace(/^\s*#.*$/gm, '').match(/\bsecrets\b/g).length, 1);
   assert.equal(WORKFLOW.match(/ --post$/gm).length, 1);
   assert.match(WORKFLOW, /\n  group: .*\$\{\{ github\.event\.schedule \}\}\n/);
 });
