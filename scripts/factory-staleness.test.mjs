@@ -1119,7 +1119,7 @@ test('renderAlert: a signal that is not late is left out, a run id that is not a
   assert.match(renderAlert({ signals: [recordPrAgeSignal([pr(2, 'soon')], now)] }), /\n- Record PRs: could not be read\n/);
 });
 
-for (const status of [302, 500]) test(`main() --post: a webhook that answers ${status} fails the run and names only the status`, async t => {
+for (const status of [301, 302, 303, 307, 308, 500]) test(`main() --post: a webhook that answers ${status} fails the run and names only the status`, async t => {
   withConsole(t);
   const calls = withFetch(t, () => new Response('k3y', { status, headers: { location: 'https://elsewhere.invalid/' } }));
   process.env.MM_WEBHOOK_URL = 'https://chat.invalid/hooks/k3y';
