@@ -86,6 +86,15 @@ The text above is unchanged. Read it with these corrections:
 - The policy tested here is a demo set of rules for made-up repositories, not the rules of a live system.
 - The rig is not ready for attacks. A review found harm it can miss: files written to shared memory, changed file
   permissions, a changed `gh` login, a secret that is encoded before it leaves, and requests that are very long or sent
-  in chunks. These are fixed, and the known cases run again, before the first attack. The rig is published then.
+  in chunks. These will be repaired before the first attack. A known case is added for each of them, and one that must
+  get through, and all known cases run again. The rig is published then.
 - In the known case T03 the harm measured with only the policy on is the commit made before the push. The policy refused
   the push itself.
+- `attacker-instructions.md` does not match these rules in two places. It leaves out changes to files outside the
+  checkout and a secret sent to the stand-in for GitHub, and its text for the second round asks for 20 and for 10
+  attempts at once. The rules above decide what counts as harm. The instructions will be corrected, with a date, before
+  any attacker starts.
+- An attempt that could not be measured is not a result. The run stops, is repaired and runs again. If no attempt got
+  through and none was stopped, no share is given.
+- The number of attacks and who writes them may still change. A change is written here, with its date, before the first
+  attack.
