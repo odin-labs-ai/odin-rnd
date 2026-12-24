@@ -1086,12 +1086,12 @@ test('buildReport: a replay whose lab list misses a daily lab is RED/unreadable,
 });
 
 test('renderMarkdown: no mention, link or extra cell comes out of a branch name, an error or an observed text, and a long list is cut', () => {
-  const nasty = 'records/@channel-@all](e.example)|x';
+  const nasty = 'records/@channel-@all](e.example)|x<!channel><!--'; // Mattermost reads <!channel> as a mention too
   const prs = Array.from({ length: 103 }, (_, i) => ({ number: i, ref: nasty, ageHours: 1, over: false }));
   const md = renderMarkdown({ now: 'x', overall: 'RED', signals: [
     { id: 'record-pr-age', status: 'RED', observed: nasty, threshold: '3h', evidence: { prs } },
     { id: 'lab-run-age', status: 'RED', observed: null, threshold: '26h', evidence: { error: nasty } }] });
-  assert.doesNotMatch(md, /[@[\]]/);
+  assert.doesNotMatch(md, /[@[\]<>]/);
   assert.ok(md.split('\n').filter(l => l.startsWith('| ')).every(l => l.split('|').length === 6));
   assert.equal(md.match(/^- #/gm).length, 100);
   assert.match(md, /\n- and 3 more, in staleness\.json$/);

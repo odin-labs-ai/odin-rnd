@@ -420,7 +420,7 @@ export async function buildReport({ token, fixtureDir, now, requestTimeoutMs = R
 // will treat as a real line break before looking for a closing fence.
 const LINE_LIKE_CODE_POINTS = new Set([0x2424, 0x2028, 0x2029, 0x0085]);
 const isLineLike = ch => LINE_LIKE_CODE_POINTS.has(ch.codePointAt(0)) || /\s|\p{Cc}|\p{Cf}/u.test(ch);
-const plain = text => Array.from(String(text), ch => (isLineLike(ch) ? ' ' : ch)).join('').replaceAll('`', "'").replaceAll('@', '(at)').replaceAll('|', '/').replaceAll('[', '(').replaceAll(']', ')').trim();
+const plain = text => Array.from(String(text), ch => (isLineLike(ch) ? ' ' : ch)).join('').replaceAll('`', "'").replaceAll('@', '(at)').replaceAll('|', '/').replaceAll('[', '(').replaceAll(']', ')').replaceAll('<', '(').replaceAll('>', ')').trim();
 
 const MAX_LISTED_PRS = 100;
 
