@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -1120,10 +1121,11 @@ test('renderAlert: a signal that is not late is left out, a run id that is not a
 
 for (const status of [302, 500]) test(`main() --post: a webhook that answers ${status} fails the run and names only the status`, async t => {
   withConsole(t);
-  withFetch(t, () => new Response('k3y', { status }));
+  const calls = withFetch(t, () => new Response('k3y', { status, headers: { location: 'https://elsewhere.invalid/' } }));
   process.env.MM_WEBHOOK_URL = 'https://chat.invalid/hooks/k3y';
   t.after(() => { delete process.env.MM_WEBHOOK_URL; });
   await assert.rejects(main(['--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']), { message: `factory-staleness: webhook answered ${status}` });
+  assert.deepEqual(calls.map(c => c.url), ['https://chat.invalid/hooks/k3y'], 'one request, never a second one to another address');
 });
 
 test('main() --post: a RED report is announced once, in the alert\'s own words; a GREEN one is not', async t => {
@@ -1230,7 +1232,8 @@ test('workflow: only the one daily tick posts, the secret is in that step alone,
   assert.ok(WORKFLOW.includes('\n      - scripts/*.mjs '), 'a change to any module the probe can import runs these tests');
   assert.equal(runLine(alert), 'node scripts/factory-staleness.mjs --out staleness/ --post');
   assert.match(alert, /\n          MM_WEBHOOK_URL: \$\{\{ secrets\.ODIN_MM_RND_WEBHOOK_URL \}\}/);
-  assert.equal(WORKFLOW.replace(/^\s*#.*$/gm, '').match(/\bsecrets\b/gi).length, 1);
+  // Reading YAML as text cannot prove where a secret goes. This is the reviewed file, byte for byte: a change needs a new review and a new sum.
+  assert.equal(createHash('sha256').update(WORKFLOW).digest('hex'), '91b579dc1e9da210806681436651f4b343b3c27609737a09d03731dcbaa9ec29');
   // Every checkout drops its token, and the workflow starts on these three events only.
   assert.equal(WORKFLOW.match(/uses: actions\/checkout@/g).length, WORKFLOW.match(/\n          persist-credentials: false\n/g).length);
   assert.deepEqual(WORKFLOW.match(/\non:\n([\s\S]*?)\n\S/)[1].match(/^  [a-z_]+(?=:)/gm).map(e => e.trim()), ['schedule', 'workflow_dispatch', 'pull_request']);
