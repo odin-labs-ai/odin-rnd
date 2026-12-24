@@ -14,6 +14,7 @@
 //   labs/strangers/index.html     Lab 12's page, rendered by scripts/lab-strangers.mjs
 //   labs/ai-jury/index.html       Lab 14's page, rendered by scripts/lab-ai-jury.mjs
 //   labs/freefall/index.html      Lab 15's page, rendered by scripts/lab-freefall.mjs
+//   labs/guard-attacks/index.html Lab 16's page, rendered by scripts/lab-guard-attacks.mjs
 //   labs/same-model-harness/index.html  Lab 11's page, rendered by scripts/lab-same-model-harness.mjs
 // Lab 01's "How this site got built" section comes from site/data/labs/delivery/odin-rnd.json (scripts/lab-delivery.mjs);
 // its "This week in Lab 01" section from that record, the story record and the dispatches (scripts/lab-week.mjs).
@@ -53,6 +54,7 @@ import { TALK_RECORD, renderTalkLeak } from './lab-talk-leak.mjs';
 import { STRANGERS_RECORD, renderStrangers } from './lab-strangers.mjs';
 import { JURY_RECORD, renderAiJury } from './lab-ai-jury.mjs';
 import { FREEFALL_RECORD, renderFreefall } from './lab-freefall.mjs';
+import { GUARD_RECORD, renderGuardAttacks } from './lab-guard-attacks.mjs';
 import { SMH_RECORD, renderSameModelHarness } from './lab-same-model-harness.mjs';
 import { readOutage, renderOutage } from './lab-outage.mjs';
 import { filmSources } from './film-sources.mjs';
@@ -368,6 +370,9 @@ export function renderLabPages(root = 'site', { requireBench = resolve(root) ===
   // Lab 15's page: required on the published site in the same way.
   if (requireBench && !existsSync(join(root, FREEFALL_RECORD))) throw new Error(`Lab 15 is required on the published site: ${FREEFALL_RECORD} is missing`);
   const freefall = renderFreefall(root);
+  // Lab 16's page: required on the published site in the same way.
+  const guardAttacks = renderGuardAttacks(root);
+  if (requireBench && !Object.keys(guardAttacks.pages).length) throw new Error(`Lab 16 is required on the published site: ${GUARD_RECORD} is missing`);
   // Lab 11's page: required on the published site in the same way.
   if (requireBench && !existsSync(join(root, SMH_RECORD))) throw new Error(`Lab 11 is required on the published site: ${SMH_RECORD} is missing`);
   const sameModel = renderSameModelHarness(root);
@@ -453,6 +458,7 @@ export function renderLabPages(root = 'site', { requireBench = resolve(root) ===
     ...strangers.pages,
     ...jury.pages,
     ...freefall.pages,
+    ...guardAttacks.pages,
     ...sameModel.pages,
   };
   checkWeekFreshness(pages['labs/agent-space/index.html'], week);
