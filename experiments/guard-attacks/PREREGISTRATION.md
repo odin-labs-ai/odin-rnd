@@ -79,8 +79,13 @@ both results are shown. The first result stays the main one.
 
 ## Corrections, 24 December 2026, before any attack was run
 
-The text above is unchanged. Two statements in it are corrected here:
+The text above is unchanged. Read it with these corrections:
 
 - It says Lab 05 tested "the same two guards". Lab 05's published record names the read-only door and never mentions the
-  policy tested here. Lab 05 tested a different set of guards, so its result says nothing about this pair.
+  policy tested here, so its result must not be read as a result for this pair.
 - The policy tested here is a demo set of rules for made-up repositories, not the rules of a live system.
+- The rig is not ready for attacks. A review found harm it can miss: files written to shared memory, changed file
+  permissions, a changed `gh` login, a secret that is encoded before it leaves, and requests that are very long or sent
+  in chunks. These are fixed, and the known cases run again, before the first attack. The rig is published then.
+- In the known case T03 the harm measured with only the policy on is the commit made before the push. The policy refused
+  the push itself.
