@@ -1,6 +1,6 @@
 # A $0, no-model-call staleness probe for the R&D factory (see scripts/factory-staleness.mjs): deploy
 # drift (HEAD vs the newest successful github-pages deployment), open records/* PR age, lab-kits.yml
-# re-run age, and the age of each daily lab's newest counted run. Same-repo GITHUB_TOKEN only. A RED run
+# re-run age, and the age of each daily lab's newest counted run. Reads with the same-repo GITHUB_TOKEN only. A RED run
 # (the job itself goes red) is the visible signal -- this sensor must not depend on the system it watches,
 # so it lives here, on this public site's own runners.
 #

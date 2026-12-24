@@ -1,6 +1,6 @@
 // scripts/factory-staleness.mjs — a $0, no-model-call staleness probe for the R&D factory.
 //
-// Four fail-closed signals, same-repo GITHUB_TOKEN only (signal 4 reads the checkout, no network):
+// Four fail-closed signals, read with the same-repo GITHUB_TOKEN only (signal 4 reads the checkout, no network):
 //   1. deploy-drift   HEAD vs the newest github-pages deployment with a success status.
 //   2. record-pr-age  open records/* PRs (this repo's own head only) older than 3h.
 //   3. lab-run-age    age of lab-kits.yml's newest scheduled success run ("re-run age", not
@@ -353,10 +353,17 @@ export function labRunAgeSignal(run, now) {
 }
 
 // Imported here, not at the top of the file: a lab-health module that fails to load is this signal's own
-// RED/unreadable row, and the other three still report. required: every daily lab must be present.
+// RED/unreadable row, and the other three still report.
 async function readLabHealth(now) {
-  const { labHealth } = await import('./lab-health.mjs');
-  return labHealth(fileURLToPath(new URL('../site', import.meta.url)), { now: new Date(now), required: true });
+  const { CADENCE, labHealth } = await import('./lab-health.mjs');
+  return everyDailyLab(labHealth(fileURLToPath(new URL('../site', import.meta.url)), { now: new Date(now), required: true }), CADENCE);
+}
+
+/** Pure: the entries as they are, or a throw (RED/unreadable) when a lab that CADENCE calls daily has no daily entry. */
+export function everyDailyLab(entries, cadence) {
+  const missing = Object.keys(cadence).filter(lab => cadence[lab] === 'daily' && !entries.some(e => e.experiment === lab && e.cadence === 'daily'));
+  if (missing.length) throw new Error(`lab health: no daily entry for ${missing.join(', ')}`);
+  return entries;
 }
 
 /** Pure: labHealth entries + now -> the lab-record-age signal, oldest daily lab first. RED if any daily

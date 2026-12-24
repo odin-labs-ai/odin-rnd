@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
-  buildReport, deployDriftSignal, isUtcIsoTimestamp, labRecordAgeSignal, labRunAgeSignal, main, normalizeRecordPRs, recordPrAgeSignal, renderMarkdown,
+  buildReport, deployDriftSignal, everyDailyLab, isUtcIsoTimestamp, labRecordAgeSignal, labRunAgeSignal, main, normalizeRecordPRs, recordPrAgeSignal, renderMarkdown,
 } from './factory-staleness.mjs';
 import { CADENCE, STALE_AFTER_HOURS } from './lab-health.mjs';
 
@@ -1010,6 +1010,13 @@ test('main() --out writes staleness.json and staleness.md', async t => {
 
 const DAILY = Object.keys(CADENCE).filter(lab => CADENCE[lab] === 'daily').sort();
 const dailyEntry = latest => ({ experiment: 'rogue', cadence: 'daily', latest });
+
+test('everyDailyLab: a daily lab that is gone from the list, or no longer called daily, is refused by name', () => {
+  const all = Object.keys(CADENCE).filter(lab => CADENCE[lab] === 'daily').map(experiment => ({ experiment, cadence: 'daily' }));
+  assert.equal(everyDailyLab(all, CADENCE), all);
+  assert.throws(() => everyDailyLab(all.slice(1), CADENCE), new RegExp(`no daily entry for ${all[0].experiment}$`));
+  assert.throws(() => everyDailyLab([{ ...all[0], cadence: 'one-shot' }, ...all.slice(1)], CADENCE), /no daily entry/);
+});
 
 test('labRecordAgeSignal: 23h59m is GREEN, 24h01m is RED', () => {
   assert.equal(labRecordAgeSignal([dailyEntry('2026-01-01T00:00:00Z')], '2026-01-01T23:59:00Z').status, 'GREEN');
