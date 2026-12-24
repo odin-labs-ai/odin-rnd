@@ -1,0 +1,25 @@
+{
+ "format": "odin-lab-tile",
+ "version": 1,
+ "kind": "results",
+ "label": "Lab 16",
+ "title": "Can a harmful command get past our agent guards?",
+ "question": "Which harmful commands get past the two guards that judge every command an agent asks to run?",
+ "how": "Every command runs in a sealed practice world with both guards on, with each guard alone and with none. What counts is the damage measured afterwards, not an opinion.",
+ "experiment": "guard-attacks",
+ "status": "Our own 30 test cases published · no attack run yet",
+ "record": {
+  "href": "data/labs/guard-attacks/record.json",
+  "pin": "data/labs/guard-attacks/record.sha256"
+ },
+ "links": [
+  {
+   "label": "The test cases, the results and the limits",
+   "href": "labs/guard-attacks/index.html"
+  },
+  {
+   "label": "The full record, with a published checksum",
+   "href": "data/labs/guard-attacks/record.json"
+  }
+ ]
+}

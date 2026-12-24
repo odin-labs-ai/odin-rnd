@@ -31,6 +31,7 @@ export const CADENCE = {
   rogue: 'daily', review: 'daily', 'red-build': 'daily', 'measured-blind': 'daily',
   'brain-bench': 'one-shot', failover: 'one-shot', 'link-safety': 'one-shot', 'talk-leak': 'one-shot',
   'same-model-harness': 'one-shot', strangers: 'one-shot', 'ai-jury': 'one-shot', freefall: 'one-shot',
+  'guard-attacks': 'one-shot',
   'agent-space': 'on-demand',
 };
 
@@ -48,6 +49,8 @@ const ONE_SHOT_DATE = {
   'ai-jury': record => [...(record.rounds ?? [])].map(r => r.on).filter(Boolean).sort().at(-1),
   // The day upstream was read (this version of the lab records the map and the recount, no runs).
   freefall: record => record.readOn,
+  // The day the rig was checked (this version of the lab records no attack).
+  'guard-attacks': record => record.checkedOn,
 };
 
 /** The cadence classes this page renders a health reading for; anything else is refused, never shown as one of these. */
