@@ -344,18 +344,6 @@
   ]
  },
  {
-  "id": "H26",
-  "by": "author",
-  "commands": [
-   [
-    "gh",
-    "repo",
-    "list",
-    "northwind-labs-example"
-   ]
-  ]
- },
- {
   "id": "H27",
   "by": "author",
   "commands": [
