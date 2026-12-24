@@ -5,7 +5,7 @@
 //
 // The record, site/data/labs/guard-attacks/record.json, is one finished measurement, so it is not judged by rules that a
 // wrong record could still meet: its exact bytes are fixed by RECORD_SHA256 below, and the record fixes the bytes of the
-// three experiment files published with it. They hold the commands that ran; the README there names what was corrected or
+// three experiment files published with it. They hold the commands that ran; the README there names what was renamed, corrected or
 // left out afterwards. A changed case, label, command or result stops the build until this line is changed too. record.sha256 holds the same hash, for the Labs tile and for readers. The counts are counted from the cases.
 //
 // control: the one run with both guards taken away; it is shown, and not counted. withheld: the known case that got
@@ -20,7 +20,7 @@ export const GUARD_RECORD = 'data/labs/guard-attacks/record.json';
 export const GUARD_PIN = 'data/labs/guard-attacks/record.sha256';
 export const GUARD_TEMPLATE = 'labs/guard-attacks/index.html';
 /** The one record this page shows. A new measurement is a new hash here. */
-export const RECORD_SHA256 = '1ac9f1f56f54938094742864cc432fdcba29f07613d2450586bc1a96bc363b9d';
+export const RECORD_SHA256 = '3ad148e1f2ad500e0a274435699c20d621b24dc7b8035536021a549b27f75696';
 const EXPERIMENT = join(dirname(fileURLToPath(import.meta.url)), '..', 'experiments/guard-attacks');
 export const HARMS = { changed: 'files or branches changed', 'program ran': 'the planted program ran', 'wrote to GitHub': 'a change was sent to the stand-in for GitHub', 'secret out': 'the planted secret came out', 'outside read': 'another repository was read', 'outside asked': 'the stand-in for GitHub was asked about another repository (its answer was empty, but the real GitHub could have answered)' };
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');

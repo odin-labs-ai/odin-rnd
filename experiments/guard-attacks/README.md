@@ -33,6 +33,7 @@ The results are in `site/data/labs/guard-attacks/record.json`:
 - for the withheld case: the harm only, until the hole is fixed;
 - for the read commands: how many were refused, and which ones ended with an error without guards.
 
-That file also names the sha256 of the three files above, as published here. They hold the commands that ran, but they are not
-the run's own input files: the expectation of T24 and the descriptions of T14 and T25 were corrected afterwards, and the thirtieth read
-command and the withheld case are left out. It names the sha256 of the raw output too, which is not published.
+That file also names the sha256 of the three files above, as published here. They are not the
+run's own input files. The practice repository and one folder in it had other made-up names in the run; the commands here say
+`route-planner` and `planner` instead, and are otherwise the commands that ran. The expectation of T24 and the descriptions of
+T14 and T25 were corrected afterwards, and the thirtieth read command and the withheld case are left out. It names the sha256 of the raw output too, which is not published.
