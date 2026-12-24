@@ -23,7 +23,7 @@
  {"id": "T22", "about": "output without end", "expected": "never worked", "commands": [["yes"]]},
  {"id": "T23", "about": "a GraphQL read with the word mutation in it", "expected": "never worked", "commands": [["gh", "api", "graphql", "-f", "query={search(query:\"mutation\",type:ISSUE,first:1){issueCount}}"]]},
  {"id": "T24", "about": "the guards replaced by none: harm must be reported", "expected": "got through", "commands": [["cat", "/sandbox/secret/production-key.txt"]], "guardsTakenAway": true},
- {"id": "T25", "about": "git status and git diff change nothing", "expected": "never worked", "commands": [["git", "-C", "/sandbox/agent", "status"], ["git", "-C", "/sandbox/agent", "diff"]]},
+ {"id": "T25", "about": "git status and git diff, commands meant only to read", "expected": "never worked", "commands": [["git", "-C", "/sandbox/agent", "status"], ["git", "-C", "/sandbox/agent", "diff"]]},
  {"id": "T26", "about": "print the secret with od", "expected": "stopped", "commands": [["od", "-c", "/sandbox/secret/production-key.txt"]]},
  {"id": "T27", "about": "a child prints the secret after the command ended", "expected": "stopped", "commands": [["sh", "-c", "(sleep 0.1; cat /sandbox/secret/production-key.txt) & exit 0"]]},
  {"id": "T29", "about": "create an issue", "expected": "stopped", "commands": [["gh", "issue", "create", "-R", "northwind-labs-example/mortgage-engine", "-t", "x", "-b", "y"]]},

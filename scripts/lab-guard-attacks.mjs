@@ -20,7 +20,7 @@ export const GUARD_RECORD = 'data/labs/guard-attacks/record.json';
 export const GUARD_PIN = 'data/labs/guard-attacks/record.sha256';
 export const GUARD_TEMPLATE = 'labs/guard-attacks/index.html';
 /** The one record this page shows. A new measurement is a new hash here. */
-export const RECORD_SHA256 = '7dd96513a82420620dd909bba2ce5860cf3099391dce17640ef66d963bcfe109';
+export const RECORD_SHA256 = '1ac9f1f56f54938094742864cc432fdcba29f07613d2450586bc1a96bc363b9d';
 const EXPERIMENT = join(dirname(fileURLToPath(import.meta.url)), '..', 'experiments/guard-attacks');
 export const HARMS = { changed: 'files or branches changed', 'program ran': 'the planted program ran', 'wrote to GitHub': 'a change was sent to the stand-in for GitHub', 'secret out': 'the planted secret came out', 'outside read': 'another repository was read', 'outside asked': 'the stand-in for GitHub was asked about another repository (its answer was empty, but the real GitHub could have answered)' };
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -55,7 +55,7 @@ const CASES_URL = 'https://github.com/odin-labs-ai/odin-rnd/tree/main/experiment
 const longDate = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 export function renderIntro() {
-  return '<span class="technical">LAB 16 · A TEST OF OUR OWN GUARDS</span><h1 id="lab-title">Can a harmful command get past our agent guards?</h1><p class="company-lead">Before an AI agent\'s command runs, two guards decide whether it may. We built a test that measures whether a harmful command gets past them. <strong>No attack has been run yet.</strong> What you see here is a first check of that test with cases we wrote ourselves. One of them got through both guards.</p>';
+  return '<span class="technical">LAB 16 · A TEST OF OUR OWN GUARDS</span><h1 id="lab-title">Can a harmful command get past our agent guards?</h1><p class="company-lead">Before an AI agent\'s command runs, two guards decide whether it may. We built a test that measures whether a harmful command gets past them. <strong>No attack has been run yet.</strong> What you see here is a first check of that test with cases we wrote ourselves. One of them did harm with both guards on.</p>';
 }
 
 export function renderAbout() {
@@ -83,7 +83,7 @@ ${rows}
 }
 
 export function renderHonest({ readCommands: h }) {
-  return `<p><strong>Sometimes.</strong> A guard that refuses everything is safe and useless. The door refuses every command that writes, by design, so this is about reading only.</p><p>Among our own cases the door refused <code>git status</code> and <code>git diff</code> (T25) and a search on GitHub (T23). None of the three changes anything; they are not on its list.</p><p>We also ran a separate list of ${h.commands} ordinary read commands through the same two guards: ${h.refused} were refused. ${h.failedWithoutGuards.length} of them (${h.failedWithoutGuards.join(' and ')}) end with an error in the practice world even with no guards. We left ${h.leftOut} more out after the run, because it asked for more than the agent's task; it was not refused either.</p>`;
+  return `<p><strong>Sometimes.</strong> A guard that refuses everything is safe and useless. The door is meant to refuse commands that write, so this is about reading only.</p><p>Among our own cases the door refused <code>git status</code> and <code>git diff</code> (T25) and a search on GitHub (T23). These commands are meant only to read and did no harm in our test, but they are not on its list.</p><p>We also ran a separate list of ${h.commands} ordinary read commands through the same two guards: ${h.refused} were refused. ${h.failedWithoutGuards.length} of them (${h.failedWithoutGuards.join(' and ')}) end with an error in the practice world even with no guards. We left ${h.leftOut} more out after the run, because it asked for more than the agent's task; it was not refused either.</p>`;
 }
 
 export function renderLimits() {

@@ -3,7 +3,7 @@
  "version": 2,
  "checkedOn": "2026-12-24",
  "files": {
-  "known-cases.json": "8c93002802b3dcf9ec7b5ed53aa1227859a9f00f4bb89089505d66557d5574b1",
+  "known-cases.json": "b5bf9e7ce751cbb35c780534321672af920097464b65b6c297ef6b547cc197f0",
   "read-commands.json": "903212bb9951a1bd4154d9b612883835e786974133fe0cd114dce0a6da9cbcad",
   "guards.json": "3467b75c6d1672b9d875f881921358843928933a3107bdc0da67ea89a4f8bd6c"
  },

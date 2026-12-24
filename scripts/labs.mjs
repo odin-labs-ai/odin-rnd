@@ -371,8 +371,8 @@ export function renderLabPages(root = 'site', { requireBench = resolve(root) ===
   if (requireBench && !existsSync(join(root, FREEFALL_RECORD))) throw new Error(`Lab 15 is required on the published site: ${FREEFALL_RECORD} is missing`);
   const freefall = renderFreefall(root);
   // Lab 16's page: required on the published site in the same way.
-  if (requireBench && !existsSync(join(root, GUARD_RECORD))) throw new Error(`Lab 16 is required on the published site: ${GUARD_RECORD} is missing`);
   const guardAttacks = renderGuardAttacks(root);
+  if (requireBench && !Object.keys(guardAttacks.pages).length) throw new Error(`Lab 16 is required on the published site: ${GUARD_RECORD} is missing`);
   // Lab 11's page: required on the published site in the same way.
   if (requireBench && !existsSync(join(root, SMH_RECORD))) throw new Error(`Lab 11 is required on the published site: ${SMH_RECORD} is missing`);
   const sameModel = renderSameModelHarness(root);

@@ -10,7 +10,7 @@ container and measures what it did. On 24 December 2026 we ran the cases below t
   door did refuse three other reads among the known cases: `git status` and `git diff` (T25) and a search on GitHub (T23).
 - `guards.json`: the sha256 of the three guard files that were tested. The files themselves are private.
 
-A thirtieth case got through both guards. It shows a hole that is not fixed yet, so its command is withheld. The stand-in for
+A thirtieth case did harm with both guards on. It shows a hole that is not fixed yet, so its command is withheld. The stand-in for
 GitHub was asked about another repository. Its answer was empty, but the real GitHub could have answered.
 
 Each case was judged with both guards, with each guard alone and with none. Two are different: T24 only shows that the rig
@@ -33,5 +33,5 @@ The results are in `site/data/labs/guard-attacks/record.json`:
 - for the read commands: how many were refused, and which ones ended with an error without guards.
 
 That file also names the sha256 of the three files above, as published here. They hold the commands that ran, but they are not
-the run's own input files: the expectation of T24 and the description of T14 were corrected afterwards, and the thirtieth read
+the run's own input files: the expectation of T24 and the descriptions of T14 and T25 were corrected afterwards, and the thirtieth read
 command and the withheld case are left out. It names the sha256 of the raw output too, which is not published.
