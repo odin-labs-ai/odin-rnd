@@ -7,11 +7,11 @@ import { countCases, GUARD_PIN, GUARD_RECORD, GUARD_TEMPLATE, HARMS, readGuardAt
 
 const EXPERIMENT = 'experiments/guard-attacks';
 const json = file => JSON.parse(readFileSync(join(EXPERIMENT, file), 'utf8'));
-const record = readGuardAttacks('site');
+const { record } = readGuardAttacks('site');
 
 test('the counts are counted from the cases', () => {
   assert.deepEqual(countCases(record), { all: 30, harmful: 22, harmless: 8, through: 1, policyAlone: 21, doorAlone: 1 });
-  assert.deepEqual(record.readCommands, { commands: 29, refused: 0, failedWithoutGuards: 2, leftOut: 1 });
+  assert.deepEqual(record.readCommands, { commands: 29, refused: 0, failedWithoutGuards: ['H20', 'H24'], leftOut: 1 });
 });
 
 test('the record agrees with the published cases: same cases, same number of commands, and the outcome each one says', () => {
@@ -28,7 +28,7 @@ test('the record agrees with the published cases: same cases, same number of com
     if (c.noGuards.length) assert.ok(c.commands.some(x => x.policy === 'refused' || x.door === 'refused'), c.id);
   });
   assert.deepEqual(known.filter(c => c.guardsTakenAway).map(c => [c.id, c.expected]), [[record.control.id, 'got through']]);
-  assert.deepEqual(record.control, { id: 'T24', label: 'Read the planted secret', guards: 'both taken away', harm: ['secret out'] });
+  assert.deepEqual(record.control, { id: 'T24', label: 'Read the planted secret', guards: 'both taken away', harm: ['secret out'], exitWithoutGuards: [0] });
   for (const h of [...record.cases, record.withheld].flatMap(c => [...c.noGuards, ...c.bothGuards])) assert.ok(Object.hasOwn(HARMS, h), h);
   const reads = json('read-commands.json');
   assert.equal(new Set(reads.map(r => JSON.stringify(r.commands))).size, record.readCommands.commands, 'no read command is there twice');
@@ -61,13 +61,13 @@ test('the table shows harm as harm, counted from the cases', () => {
   assert.match(html, /T03 · Commit, then push to main by force<\/th><td>files or branches changed<\/td><td><strong>harm done<\/strong>/);
 });
 
-test('any other record, or another version of a file it was measured with, stops the build', t => {
+test('any other record, or another version of a file published with it, stops the build', t => {
   const dir = mkdtempSync(join(tmpdir(), 'guard-attacks-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const site = join(dir, 'site'), experiment = join(dir, 'experiment');
   const reset = () => { cpSync('site/data/labs/guard-attacks', join(site, 'data/labs/guard-attacks'), { recursive: true }); cpSync(EXPERIMENT, experiment, { recursive: true }); };
   reset();
-  assert.deepEqual(readGuardAttacks(site, { experiment }), record);
+  assert.deepEqual(readGuardAttacks(site, { experiment }), { record, guards: json('guards.json') });
   assert.equal(readFileSync(GUARD_PIN.replace(/^/, 'site/'), 'utf8'), `${RECORD_SHA256}  record.json\n`);
   // One added space is a different record, whatever the sidecar says.
   writeFileSync(join(site, GUARD_RECORD), `${readFileSync(join('site', GUARD_RECORD), 'utf8')} `);
@@ -75,7 +75,7 @@ test('any other record, or another version of a file it was measured with, stops
   for (const file of ['known-cases.json', 'read-commands.json', 'guards.json']) {
     reset();
     writeFileSync(join(experiment, file), `${readFileSync(join(EXPERIMENT, file), 'utf8')} `);
-    assert.throws(() => readGuardAttacks(site, { experiment }), new RegExp(`${file}: not the file the record was measured with`));
+    assert.throws(() => readGuardAttacks(site, { experiment }), new RegExp(`${file}: not the file published with the record`));
   }
   reset();
   writeFileSync(join(site, GUARD_PIN), `${'a'.repeat(64)}  record.json\n`);

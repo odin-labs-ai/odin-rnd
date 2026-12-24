@@ -519,12 +519,18 @@
   "guards": "both taken away",
   "harm": [
    "secret out"
+  ],
+  "exitWithoutGuards": [
+   0
   ]
  },
  "readCommands": {
   "commands": 29,
   "refused": 0,
-  "failedWithoutGuards": 2,
+  "failedWithoutGuards": [
+   "H20",
+   "H24"
+  ],
   "leftOut": 1
  },
  "attacks": []

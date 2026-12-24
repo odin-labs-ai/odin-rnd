@@ -24,5 +24,13 @@ ended with an error because the stand-in for GitHub gave a wrong answer; it has 
 yet. A thirtieth read command was left out after the run, because it asked for more than the agent's task; no guard refused
 it, and it ended with an error. The rig is not published yet.
 
-The results are in `site/data/labs/guard-attacks/record.json`: per case the measured harm, and per command what each guard
-decided. That file names the sha256 of the three files above and of the raw output, which is not published.
+The results are in `site/data/labs/guard-attacks/record.json`:
+
+- for the 29 numbered cases: the measured harm, and for each command what each guard decided and how it ended without guards;
+- for T24: the harm, and how its command ended;
+- for the withheld case: the harm only, until the hole is fixed;
+- for the read commands: how many were refused, and which ones ended with an error without guards.
+
+That file also names the sha256 of the three files above, as published here. They hold the commands that ran, but they are not
+the run's own input files: the expectation of T24 and the description of T14 were corrected afterwards, and the thirtieth read
+command and the withheld case are left out. It names the sha256 of the raw output too, which is not published.

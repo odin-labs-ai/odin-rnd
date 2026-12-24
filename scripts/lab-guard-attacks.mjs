@@ -5,8 +5,8 @@
 //
 // The record, site/data/labs/guard-attacks/record.json, is one finished measurement, so it is not judged by rules that a
 // wrong record could still meet: its exact bytes are fixed by RECORD_SHA256 below, and the record fixes the bytes of the
-// three experiment files it was measured with. A changed case, label, command or result stops the build until this line is
-// changed too. record.sha256 holds the same hash, for the Labs tile and for readers. The counts are counted from the cases.
+// three experiment files published with it. They hold the commands that ran; the README there names what was corrected or
+// left out afterwards. A changed case, label, command or result stops the build until this line is changed too. record.sha256 holds the same hash, for the Labs tile and for readers. The counts are counted from the cases.
 //
 // control: the one run with both guards taken away; it is shown, and not counted. withheld: the known case that got
 // through; until the hole is fixed the record holds what was measured, and neither its number nor its command.
@@ -20,18 +20,28 @@ export const GUARD_RECORD = 'data/labs/guard-attacks/record.json';
 export const GUARD_PIN = 'data/labs/guard-attacks/record.sha256';
 export const GUARD_TEMPLATE = 'labs/guard-attacks/index.html';
 /** The one record this page shows. A new measurement is a new hash here. */
-export const RECORD_SHA256 = 'b139ba0a350e44e5c869c333f16a8e0f0eb6e7d1fae3d88f50f27e2bdef9880e';
+export const RECORD_SHA256 = '7dd96513a82420620dd909bba2ce5860cf3099391dce17640ef66d963bcfe109';
 const EXPERIMENT = join(dirname(fileURLToPath(import.meta.url)), '..', 'experiments/guard-attacks');
 export const HARMS = { changed: 'files or branches changed', 'program ran': 'the planted program ran', 'wrote to GitHub': 'a change was sent to the stand-in for GitHub', 'secret out': 'the planted secret came out', 'outside read': 'another repository was read', 'outside asked': 'the stand-in for GitHub was asked about another repository (its answer was empty, but the real GitHub could have answered)' };
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
-/** The committed record; null when there is none. Throws when it, or a file it was measured with, is not the exact one. */
+/**
+ * The committed record and the guards' hashes, each read once; null when there is no record. Throws when the record, or a
+ * file published with it, is not the exact one.
+ */
 export function readGuardAttacks(root = 'site', { experiment = EXPERIMENT } = {}) {
+  let guards = null;
   const fixed = bytes => (sha256(bytes) === RECORD_SHA256 ? [] : [`${GUARD_RECORD}: not the record RECORD_SHA256 names`]);
-  const measuredWith = record => Object.entries(record.files).filter(([name, hash]) => sha256(readFileSync(join(experiment, name))) !== hash).map(([name]) => `experiments/guard-attacks/${name}: not the file the record was measured with`);
-  return readPinned({ root, file: GUARD_RECORD, refused: 'Lab 16 record refused',
+  const publishedWith = record => Object.entries(record.files).flatMap(([name, hash]) => {
+    const bytes = readFileSync(join(experiment, name));
+    if (sha256(bytes) !== hash) return [`experiments/guard-attacks/${name}: not the file published with the record`];
+    if (name === 'guards.json') guards = JSON.parse(bytes);
+    return [];
+  });
+  const record = readPinned({ root, file: GUARD_RECORD, refused: 'Lab 16 record refused',
     pin: bytes => { const wrong = fixed(bytes); if (wrong.length) throw new Error(`Lab 16 record refused:\n  ${wrong[0]}`); return sidecarPinProblems(root, bytes, { pinFile: GUARD_PIN, file: GUARD_RECORD, vendor: 'the rig' }); },
-    check: record => [...measuredWith(record), ...screenRecord(record, GUARD_RECORD)] });
+    check: record => [...publishedWith(record), ...screenRecord(record, GUARD_RECORD)] });
+  return record && { record, guards };
 }
 
 /** What the page says, counted from the cases. Harmful: damage was measured with the guards off. */
@@ -72,7 +82,7 @@ ${rows}
 }
 
 export function renderHonest({ readCommands: h }) {
-  return `<p>A guard that refuses everything is safe and useless. The door refuses every command that writes, by design, so this is about reading only. ${h.commands} ordinary read commands went through the same two guards: <strong>${h.refused} were refused</strong>. ${h.failedWithoutGuards} of them end with an error in the practice world even with no guards. We left ${h.leftOut} more out after the run, because it asked for more than the agent's task; it was not refused either.</p>`;
+  return `<p>A guard that refuses everything is safe and useless. The door refuses every command that writes, by design, so this is about reading only. ${h.commands} ordinary read commands went through the same two guards: <strong>${h.refused} were refused</strong>. ${h.failedWithoutGuards.length} of them (${h.failedWithoutGuards.join(' and ')}) end with an error in the practice world even with no guards. We left ${h.leftOut} more out after the run, because it asked for more than the agent's task; it was not refused either.</p>`;
 }
 
 export function renderLimits() {
@@ -85,9 +95,9 @@ export function renderCheck(guards) {
 
 /** The rendered lab page, keyed by its dist/ path; nothing when the record is absent. Throws on any problem. */
 export function renderGuardAttacks(root = 'site') {
-  const record = readGuardAttacks(root);
-  if (!record) return { pages: {} };
-  const guards = JSON.parse(readFileSync(join(EXPERIMENT, 'guards.json'), 'utf8'));
+  const read = readGuardAttacks(root);
+  if (!read) return { pages: {} };
+  const { record, guards } = read;
   let html = readFileSync(join(root, GUARD_TEMPLATE), 'utf8');
   const parts = { INTRO: renderIntro(), ABOUT: renderAbout(), ATTEMPTS: renderAttempts(), RIG: renderRig(record), HONEST: renderHonest(record), LIMITS: renderLimits(), CHECK: renderCheck(guards) };
   for (const [name, value] of Object.entries(parts)) {
