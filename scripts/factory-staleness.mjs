@@ -38,8 +38,8 @@ const REPO = 'odin-rnd';
 const DEPLOY_DRIFT_MINUTES = 30;
 const RECORD_PR_AGE_HOURS = 3;
 const LAB_RUN_AGE_HOURS = 26;
-// One alert interval: whatever hour a lab last ran, one daily alert tick falls while its run is 24h to 48h
-// old. A half-hourly tick can also read RED on a healthy morning, until that day's record lands.
+// One alert interval: whatever hour a lab last ran, one daily alert tick falls while its run is more
+// than 24h and at most 48h old. A half-hourly tick can also read RED on a healthy morning, until that day's record lands.
 export const LAB_RECORD_AGE_HOURS = 24;
 
 // How many github-pages deployments to look back through for one with a success status. A few
@@ -354,9 +354,11 @@ export function labRunAgeSignal(run, now) {
 
 // Imported here, not at the top of the file: a lab-health module that fails to load is this signal's own
 // RED/unreadable row, and the other three still report.
-async function readLabHealth(now) {
+// A replay's entries go through the same completeness check as the live ones.
+async function readLabHealth(now, fixtureDir) {
   const { CADENCE, labHealth } = await import('./lab-health.mjs');
-  return everyDailyLab(labHealth(fileURLToPath(new URL('../site', import.meta.url)), { now: new Date(now), required: true }), CADENCE);
+  const entries = fixtureDir ? readFixture(fixtureDir, 'lab-health.json') : labHealth(fileURLToPath(new URL('../site', import.meta.url)), { now: new Date(now), required: true });
+  return everyDailyLab(entries, CADENCE);
 }
 
 /** Pure: the entries as they are, or a throw (RED/unreadable) when a lab that CADENCE calls daily has no daily entry. */
@@ -366,19 +368,18 @@ export function everyDailyLab(entries, cadence) {
   return entries;
 }
 
-/** Pure: labHealth entries + now -> the lab-record-age signal, oldest daily lab first. RED if any daily
- * lab's newest counted run is over the threshold (raw age, as above) or has no finite age; no daily lab
- * at all throws (RED/unreadable). */
+/** Pure: labHealth entries + now -> the lab-record-age signal, unreadable labs first, then oldest first
+ * (raw age). RED if any daily lab's newest counted run is over the threshold (raw age, as above) or has no
+ * finite age; `over` is true only for a measured age. No daily lab at all throws (RED/unreadable). */
 export function labRecordAgeSignal(entries, now) {
-  const labs = entries.filter(e => e.cadence === 'daily').map(e => {
-    const raw = elapsedMs(now, e.latest) / 3600000;
-    const finite = Number.isFinite(raw);
-    return { lab: e.experiment, latest: e.latest, ageHours: finite ? Math.round(raw * 10) / 10 : null, over: !finite || raw > LAB_RECORD_AGE_HOURS };
-  }).sort((a, b) => (b.ageHours ?? Infinity) - (a.ageHours ?? Infinity));
+  const rank = raw => (Number.isFinite(raw) ? raw : Number.MAX_VALUE);
+  const labs = entries.filter(e => e.cadence === 'daily').map(e => ({ e, raw: elapsedMs(now, e.latest) / 3600000 }))
+    .sort((a, b) => rank(b.raw) - rank(a.raw))
+    .map(({ e, raw }) => ({ lab: e.experiment, latest: e.latest, ageHours: Number.isFinite(raw) ? Math.round(raw * 10) / 10 : null, over: raw > LAB_RECORD_AGE_HOURS }));
   if (!labs.length) throw new Error('lab health: no daily lab');
   const evidence = { labs };
   if (labs.some(l => l.ageHours === null)) evidence.cause = 'unreadable';
-  return { id: 'lab-record-age', status: labs.some(l => l.over) ? 'RED' : 'GREEN',
+  return { id: 'lab-record-age', status: labs.some(l => l.over || l.ageHours === null) ? 'RED' : 'GREEN',
     observed: `newest counted run per daily lab: ${labs.map(l => `${l.lab} ${l.ageHours === null ? 'unreadable' : `${l.ageHours}h`}${l.over ? ' (over)' : ''}`).join(', ')}`,
     threshold: `${LAB_RECORD_AGE_HOURS}h`, evidence };
 }
@@ -407,7 +408,7 @@ export async function buildReport({ token, fixtureDir, now, requestTimeoutMs = R
   } catch (error) { signals.push(unreadable('lab-run-age', `${LAB_RUN_AGE_HOURS}h`, error)); }
 
   try {
-    signals.push(labRecordAgeSignal(fixtureDir ? readFixture(fixtureDir, 'lab-health.json') : await readLabHealth(now), now));
+    signals.push(labRecordAgeSignal(await readLabHealth(now, fixtureDir), now));
   } catch (error) { signals.push(unreadable('lab-record-age', `${LAB_RECORD_AGE_HOURS}h`, error)); }
 
   return { now, signals, overall: signals.some(s => s.status === 'RED') ? 'RED' : 'GREEN' };
@@ -419,11 +420,14 @@ export async function buildReport({ token, fixtureDir, now, requestTimeoutMs = R
 // will treat as a real line break before looking for a closing fence.
 const LINE_LIKE_CODE_POINTS = new Set([0x2424, 0x2028, 0x2029, 0x0085]);
 const isLineLike = ch => LINE_LIKE_CODE_POINTS.has(ch.codePointAt(0)) || /\s|\p{Cc}|\p{Cf}/u.test(ch);
-const plain = text => Array.from(String(text), ch => (isLineLike(ch) ? ' ' : ch)).join('').replaceAll('`', "'").trim();
+const plain = text => Array.from(String(text), ch => (isLineLike(ch) ? ' ' : ch)).join('').replaceAll('`', "'").replaceAll('@', '(at)').replaceAll('|', '/').replaceAll('[', '(').replaceAll(']', ')').trim();
+
+const MAX_LISTED_PRS = 100;
 
 /** The report as a markdown table, safe to drop straight into a GitHub Step Summary or a Mattermost
  * post: every attacker-reachable string (a PR's head ref, a GitHub error message) goes through
- * plain() first, since both render as markdown and a ref is public-repo, fork-PR-controlled text.
+ * plain() first, since both render as markdown and a ref is public-repo, fork-PR-controlled text: no
+ * mention, link or extra table cell can come out of it. The PR list stops at MAX_LISTED_PRS lines.
  * An unreadable signal's reason is cut at 300 characters (staleness.json keeps it whole). */
 export function renderMarkdown(report) {
   const emoji = s => (s === 'RED' ? '\u{1F534}' : '\u{1F7E2}');
@@ -438,7 +442,8 @@ export function renderMarkdown(report) {
   const prs = report.signals.find(s => s.id === 'record-pr-age')?.evidence?.prs ?? [];
   if (prs.length) {
     lines.push('', 'Open records/* PRs:');
-    for (const pr of prs) lines.push(`- #${pr.number} (${plain(pr.ref)}) ${pr.ageHours}h${pr.over ? ' -- over threshold' : ''}`);
+    for (const pr of prs.slice(0, MAX_LISTED_PRS)) lines.push(`- #${pr.number} (${plain(pr.ref)}) ${pr.ageHours}h${pr.over ? ' -- over threshold' : ''}`);
+    if (prs.length > MAX_LISTED_PRS) lines.push(`- and ${prs.length - MAX_LISTED_PRS} more, in staleness.json`);
   }
   return lines.join('\n');
 }

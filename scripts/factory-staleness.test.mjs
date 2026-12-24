@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -1018,17 +1018,20 @@ test('everyDailyLab: a daily lab that is gone from the list, or no longer called
   assert.throws(() => everyDailyLab([{ ...all[0], cadence: 'one-shot' }, ...all.slice(1)], CADENCE), /no daily entry/);
 });
 
-test('labRecordAgeSignal: 23h59m is GREEN, 24h01m is RED', () => {
+test('labRecordAgeSignal: 23h59m and exactly 24h are GREEN, 24h01m is RED', () => {
+  assert.equal(labRecordAgeSignal([dailyEntry('2026-01-01T00:00:00Z')], '2026-01-02T00:00:00Z').status, 'GREEN');
   assert.equal(labRecordAgeSignal([dailyEntry('2026-01-01T00:00:00Z')], '2026-01-01T23:59:00Z').status, 'GREEN');
   assert.equal(labRecordAgeSignal([dailyEntry('2026-01-01T00:00:00Z')], '2026-01-02T00:01:00Z').status, 'RED');
 });
 
-test('labRecordAgeSignal: whatever hour a lab last ran, a 13:17 tick reads RED before the page says Stale', () => {
-  for (let hour = 0; hour < 24; hour++) {
-    const ran = Date.UTC(2026, 0, 1, hour);
+test('labRecordAgeSignal: whatever hour a lab last ran, a 13:17 tick reads RED no later than 48h after it, the last moment before the page says Stale', () => {
+  for (let minute = 0; minute < 24 * 60; minute++) {
+    const ran = Date.UTC(2026, 0, 1, 0, minute);
     const first = [1, 2, 3, 4].map(day => Date.UTC(2026, 0, day, 13, 17)).find(tick => tick > ran
       && labRecordAgeSignal([dailyEntry(new Date(ran).toISOString())], new Date(tick).toISOString()).status === 'RED');
-    assert.ok((first - ran) / 3600000 < STALE_AFTER_HOURS, `last ran at ${hour}:00`);
+    assert.ok((first - ran) / 3600000 <= STALE_AFTER_HOURS, `last ran at minute ${minute}`);
+    // A run at exactly 13:17 is 24h old at the next tick, which is not over: its first alert is at 48h.
+    if (minute === 13 * 60 + 17) assert.equal((first - ran) / 3600000, 48);
   }
 });
 
@@ -1044,6 +1047,8 @@ test('labRecordAgeSignal: a missing, malformed or future run time is RED/unreada
     const signal = labRecordAgeSignal([dailyEntry(latest)], '2026-03-04T00:00:00Z');
     assert.equal(signal.status, 'RED', latest);
     assert.equal(signal.evidence.cause, 'unreadable', latest);
+    assert.equal(signal.evidence.labs[0].over, false, 'no age was measured, so none is over');
+    assert.match(signal.observed, /: rogue unreadable$/);
   }
   assert.throws(() => labRecordAgeSignal([], '2026-03-04T00:00:00Z'), /no daily lab/);
 });
@@ -1064,6 +1069,42 @@ test('buildReport: the live read ages every CADENCE daily lab from the committed
   assert.ok(md.length < 1000);
 });
 
+test('labRecordAgeSignal: oldest first by the real age, also when both round to the same hour', () => {
+  const signal = labRecordAgeSignal([{ ...dailyEntry('2026-01-01T00:02:00Z'), experiment: 'review' }, dailyEntry('2026-01-01T00:00:00Z')], '2026-01-02T00:01:00Z');
+  assert.match(signal.observed, /: rogue 24h \(over\), review 24h$/);
+});
+
+test('buildReport: a replay whose lab list misses a daily lab is RED/unreadable, as the live read is', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-staleness-replay-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync(join(FIXTURES, 'synthetic-green'), dir, { recursive: true });
+  const file = join(dir, 'lab-health.json');
+  writeFileSync(file, JSON.stringify(JSON.parse(readFileSync(file, 'utf8')).filter(e => e.experiment !== 'review')));
+  const signal = (await buildReport({ fixtureDir: dir, now: '2026-01-02T00:00:00Z' })).signals.find(s => s.id === 'lab-record-age');
+  assert.equal(signal.status, 'RED');
+  assert.match(signal.evidence.error, /no daily entry for review$/);
+});
+
+test('renderMarkdown: no mention, link or extra cell comes out of a branch name, an error or an observed text, and a long list is cut', () => {
+  const nasty = 'records/@channel-@all](e.example)|x';
+  const prs = Array.from({ length: 103 }, (_, i) => ({ number: i, ref: nasty, ageHours: 1, over: false }));
+  const md = renderMarkdown({ now: 'x', overall: 'RED', signals: [
+    { id: 'record-pr-age', status: 'RED', observed: nasty, threshold: '3h', evidence: { prs } },
+    { id: 'lab-run-age', status: 'RED', observed: null, threshold: '26h', evidence: { error: nasty } }] });
+  assert.doesNotMatch(md, /[@[\]]/);
+  assert.ok(md.split('\n').filter(l => l.startsWith('| ')).every(l => l.split('|').length === 6));
+  assert.equal(md.match(/^- #/gm).length, 100);
+  assert.match(md, /\n- and 3 more, in staleness\.json$/);
+});
+
+test('main() --post: a webhook that answers with an error fails the run and names only the status', async t => {
+  withConsole(t);
+  withFetch(t, () => new Response('k3y', { status: 500 }));
+  process.env.MM_WEBHOOK_URL = 'https://chat.invalid/hooks/k3y';
+  t.after(() => { delete process.env.MM_WEBHOOK_URL; });
+  await assert.rejects(main(['--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']), { message: 'factory-staleness: webhook answered 500' });
+});
+
 test('main() --post: a RED report is posted once, as rendered; a GREEN one is not posted', async t => {
   const { out } = withConsole(t);
   const calls = withFetch(t, () => new Response('ok', { status: 200 }));
@@ -1075,6 +1116,9 @@ test('main() --post: a RED report is posted once, as rendered; a GREEN one is no
   assert.equal(await main(['--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']), 1);
   assert.deepEqual(calls.map(c => c.url), ['https://chat.invalid/hooks/k3y']);
   assert.equal(calls[0].init.redirect, 'manual', 'a redirect is a failed post, never followed');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers['content-type'], 'application/json');
+  assert.ok(calls[0].init.signal instanceof AbortSignal, 'a stalled webhook is given up');
   const { text } = JSON.parse(calls[0].init.body);
   assert.equal(text, out.join('\n'));
   assert.match(text, /lab-record-age \| .*RED \| newest counted run per daily lab: red-build 153\.5h \(over\)/);
@@ -1150,7 +1194,7 @@ test('workflow: only the one daily tick posts, the secret is in that step alone,
   const alert = jobStep(job, 'Daily probe with chat alert');
   const daily = alert.match(/\n        if: \$\{\{ !cancelled\(\) && steps\.setup\.outcome == 'success' && github\.event\.schedule == '([^']+)' \}\}\n/)?.[1];
   assert.match(job, /\n      - uses: actions\/setup-node@\S+ # v4\n        id: setup\b/, 'the gate names the real setup step');
-  assert.match(daily ?? '', /^\d+ \d+ \* \* \*$/, 'one minute of one hour, every day');
+  assert.equal(daily, '17 13 * * *', 'the time the description promises');
   assert.ok(WORKFLOW.includes(`\n    - cron: '${daily}'`), 'the step names a cron this workflow has');
   assert.ok(jobStep(job, 'Live probe').includes(`\n        if: \${{ !cancelled() && steps.setup.outcome == 'success' && github.event.schedule != '${daily}' }}\n`), 'the same tick never probes twice, and a failed test never skips the probe');
   assert.equal(runLine(alert), 'node scripts/factory-staleness.mjs --out staleness/ --post');
