@@ -24,7 +24,7 @@
 // (commit-main.json, deployments.json, deployment-statuses.json, publish-runs.json, pulls.json,
 // lab-kits-runs.json, and lab-health.json: labHealth's daily entries) and --now fixes the clock, so a
 // fixture run is fully deterministic.
-// With --post, a RED report's markdown is pushed to MM_WEBHOOK_URL; a GREEN one is not posted. The
+// With --post, a RED report is announced on MM_WEBHOOK_URL (renderAlert, not the report); a GREEN one is not. The
 // workflow passes it on one tick a day. A missing MM_WEBHOOK_URL refuses (exit 2) rather than
 // silently skipping it.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -420,15 +420,11 @@ export async function buildReport({ token, fixtureDir, now, requestTimeoutMs = R
 // will treat as a real line break before looking for a closing fence.
 const LINE_LIKE_CODE_POINTS = new Set([0x2424, 0x2028, 0x2029, 0x0085]);
 const isLineLike = ch => LINE_LIKE_CODE_POINTS.has(ch.codePointAt(0)) || /\s|\p{Cc}|\p{Cf}/u.test(ch);
-const plain = text => Array.from(String(text), ch => (isLineLike(ch) ? ' ' : ch)).join('').replaceAll('`', "'").replaceAll('@', '(at)').replaceAll('|', '/').replaceAll('[', '(').replaceAll(']', ')').replaceAll('<', '(').replaceAll('>', ')').trim();
-
-const MAX_LISTED_PRS = 100;
+const plain = text => Array.from(String(text), ch => (isLineLike(ch) ? ' ' : ch)).join('').replaceAll('`', "'").trim();
 
 /** The report as a markdown table, safe to drop straight into a GitHub Step Summary or a Mattermost
  * post: every attacker-reachable string (a PR's head ref, a GitHub error message) goes through
- * plain() first, since both render as markdown and a ref is public-repo, fork-PR-controlled text: no
- * mention, link or extra table cell can come out of it. The PR list stops at MAX_LISTED_PRS lines.
- * An unreadable signal's reason is cut at 300 characters (staleness.json keeps it whole). */
+ * plain() first, since both render as markdown and a ref is public-repo, fork-PR-controlled text. */
 export function renderMarkdown(report) {
   const emoji = s => (s === 'RED' ? '\u{1F534}' : '\u{1F7E2}');
   const lines = [
@@ -437,22 +433,37 @@ export function renderMarkdown(report) {
     '',
     '| Signal | Status | Observed | Threshold |',
     '|---|---|---|---|',
-    ...report.signals.map(s => `| ${s.id} | ${emoji(s.status)} ${s.status} | ${plain(s.observed ?? `unreadable: ${s.evidence?.error ?? s.evidence?.reason ?? 'see evidence'}`.slice(0, 300))} | ${s.threshold} |`),
+    ...report.signals.map(s => `| ${s.id} | ${emoji(s.status)} ${s.status} | ${plain(s.observed ?? `unreadable: ${s.evidence?.error ?? s.evidence?.reason ?? 'see evidence'}`)} | ${s.threshold} |`),
   ];
   const prs = report.signals.find(s => s.id === 'record-pr-age')?.evidence?.prs ?? [];
   if (prs.length) {
     lines.push('', 'Open records/* PRs:');
-    for (const pr of prs.slice(0, MAX_LISTED_PRS)) lines.push(`- #${pr.number} (${plain(pr.ref)}) ${pr.ageHours}h${pr.over ? ' -- over threshold' : ''}`);
-    if (prs.length > MAX_LISTED_PRS) lines.push(`- and ${prs.length - MAX_LISTED_PRS} more, in staleness.json`);
+    for (const pr of prs) lines.push(`- #${pr.number} (${plain(pr.ref)}) ${pr.ageHours}h${pr.over ? ' -- over threshold' : ''}`);
   }
   return lines.join('\n');
 }
 
-async function postToMattermost(markdown) {
+/** The chat alert: fixed words, numbers, and lab names that are one of this repo's own ids. Nothing that a branch
+ * name, an API answer or an error says is in it, so it holds no mention or outside link and its length is bounded.
+ * The full report is in the run it links to (`runId`, digits only; anything else links to the workflow). */
+export function renderAlert(report, runId) {
+  const lines = report.signals.filter(s => s.status === 'RED').map(({ id, evidence }) => {
+    if (!Object.hasOwn(ALERT_WORDS, id)) throw new Error('factory-staleness: a signal has no alert text');
+    if (evidence?.cause === 'unreadable') return `- ${ALERT_WORDS[id]}: could not be read`;
+    if (id === 'record-pr-age') return `- ${ALERT_WORDS[id]}: ${evidence.prs.filter(pr => pr.over).length} waiting longer than ${RECORD_PR_AGE_HOURS}h`;
+    if (id === 'lab-record-age') return `- ${ALERT_WORDS[id]}: ${evidence.labs.filter(l => l.over).map(l => `${/^[a-z]{1,20}(-[a-z]{1,20}){0,3}$/.test(l.lab) ? l.lab : 'a lab'} ${Math.round(l.ageHours)}h`).slice(0, 10).join(', ')} since the newest counted run`;
+    return `- ${ALERT_WORDS[id]}: over its limit`;
+  });
+  const run = /^[0-9]{1,20}$/.test(runId ?? '') ? `runs/${runId}` : 'workflows/factory-staleness.yml';
+  return ['\u{1F534} **R&D site: something is late**', '', ...lines, '', `Details: https://github.com/${OWNER}/${REPO}/actions/${run}`].join('\n');
+}
+const ALERT_WORDS = { 'deploy-drift': 'Publishing the site', 'record-pr-age': 'Record PRs', 'lab-run-age': 'The lab kits run', 'lab-record-age': 'Daily labs' };
+
+async function postToMattermost(text) {
   const url = process.env.MM_WEBHOOK_URL;
   let response;
   // A fetch or URL-parse error can quote the webhook URL, whole or in part: its details never reach the log.
-  try { response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: markdown }), redirect: 'manual', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }); }
+  try { response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }), redirect: 'manual', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }); }
   catch { throw new Error('factory-staleness: could not reach the webhook (details withheld: they can contain its URL)'); }
   if (response.status >= 300) throw new Error(`factory-staleness: webhook answered ${response.status}`);
 }
@@ -533,7 +544,7 @@ export async function main(argv) {
   } else {
     console.log(markdown);
   }
-  if (opt.post && report.overall === 'RED') await postToMattermost(markdown);
+  if (opt.post && report.overall === 'RED') await postToMattermost(renderAlert(report, process.env.GITHUB_RUN_ID));
   return report.overall === 'RED' ? 1 : 0;
 }
 

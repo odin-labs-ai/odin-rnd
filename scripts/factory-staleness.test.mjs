@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
-  buildReport, deployDriftSignal, everyDailyLab, isUtcIsoTimestamp, labRecordAgeSignal, labRunAgeSignal, main, normalizeRecordPRs, recordPrAgeSignal, renderMarkdown,
+  buildReport, deployDriftSignal, everyDailyLab, isUtcIsoTimestamp, labRecordAgeSignal, labRunAgeSignal, main, normalizeRecordPRs, recordPrAgeSignal, renderAlert, renderMarkdown,
 } from './factory-staleness.mjs';
 import { CADENCE, STALE_AFTER_HOURS } from './lab-health.mjs';
 
@@ -1062,11 +1062,9 @@ test('buildReport: the live read ages every CADENCE daily lab from the committed
   const refused = (await buildReport({ token: 'tok', now: '2020-01-01T00:00:00Z' })).signals.find(s => s.id === 'lab-record-age');
   assert.equal(refused.status, 'RED');
   assert.equal(refused.evidence.cause, 'unreadable');
-  // labHealth lists every reason; the rendered row is cut, so the alert stays short enough to post.
+  // labHealth lists every reason, which is far too long for a chat message; the alert repeats none of it.
   assert.ok(refused.evidence.error.length > 1000);
-  const md = renderMarkdown({ now: 'x', overall: 'RED', signals: [refused] });
-  assert.match(md, /RED \| unreadable: Lab runs refused/);
-  assert.ok(md.length < 1000);
+  assert.match(renderAlert({ signals: [refused] }), /\n- Daily labs: could not be read\n/);
 });
 
 test('labRecordAgeSignal: oldest first by the real age, also when both round to the same hour', () => {
@@ -1085,16 +1083,32 @@ test('buildReport: a replay whose lab list misses a daily lab is RED/unreadable,
   assert.match(signal.evidence.error, /no daily entry for review$/);
 });
 
-test('renderMarkdown: no mention, link or extra cell comes out of a branch name, an error or an observed text, and a long list is cut', () => {
-  const nasty = 'records/@channel-@all](e.example)|x<!channel><!--'; // Mattermost reads <!channel> as a mention too
-  const prs = Array.from({ length: 103 }, (_, i) => ({ number: i, ref: nasty, ageHours: 1, over: false }));
-  const md = renderMarkdown({ now: 'x', overall: 'RED', signals: [
-    { id: 'record-pr-age', status: 'RED', observed: nasty, threshold: '3h', evidence: { prs } },
-    { id: 'lab-run-age', status: 'RED', observed: null, threshold: '26h', evidence: { error: nasty } }] });
-  assert.doesNotMatch(md, /[@[\]<>]/);
-  assert.ok(md.split('\n').filter(l => l.startsWith('| ')).every(l => l.split('|').length === 6));
-  assert.equal(md.match(/^- #/gm).length, 100);
-  assert.match(md, /\n- and 3 more, in staleness\.json$/);
+test('renderAlert: nothing a branch name, an error, an observed text or a lab name says reaches the chat, and it stays short', () => {
+  const nasty = 'records/@channel-<!channel>[x](https://e.example)|`www.e.example';
+  const signals = [
+    { id: 'deploy-drift', status: 'RED', observed: nasty, threshold: nasty, evidence: { reason: nasty } },
+    { id: 'record-pr-age', status: 'RED', observed: nasty, evidence: { prs: Array.from({ length: 5000 }, (_, i) => ({ number: i, ref: nasty.repeat(50), ageHours: 9, over: i > 0 })) } },
+    { id: 'lab-run-age', status: 'RED', observed: null, evidence: { cause: 'unreadable', error: nasty.repeat(5000) } },
+    { id: 'lab-record-age', status: 'RED', observed: nasty, evidence: { labs: [{ lab: 'red-build', ageHours: 30.4, over: true }, { lab: 'rogue', ageHours: 2, over: false },
+      ...Array.from({ length: 5000 }, () => ({ lab: nasty, ageHours: 48, over: true }))] } }];
+  const text = renderAlert({ now: nasty, overall: 'RED', signals }, '123');
+  assert.equal(text, ['\u{1F534} **R&D site: something is late**', '',
+    '- Publishing the site: over its limit',
+    '- Record PRs: 4999 waiting longer than 3h',
+    '- The lab kits run: could not be read',
+    `- Daily labs: red-build 30h, ${Array(9).fill('a lab 48h').join(', ')} since the newest counted run`, '',
+    'Details: https://github.com/odin-labs-ai/odin-rnd/actions/runs/123'].join('\n'));
+  assert.ok(text.length < 1000);
+});
+
+test('renderAlert: a signal that is not late is left out, a run id that is not a number is not used, and an unknown signal is refused', () => {
+  const late = { id: 'deploy-drift', status: 'RED', evidence: {} };
+  for (const runId of [undefined, '', '1/../@all', '1\n@all']) {
+    const text = renderAlert({ signals: [late, { id: 'lab-run-age', status: 'GREEN', evidence: {} }] }, runId);
+    assert.ok(text.endsWith('/odin-rnd/actions/workflows/factory-staleness.yml'), text);
+    assert.doesNotMatch(text, /lab kits|@/);
+  }
+  assert.throws(() => renderAlert({ signals: [{ ...late, id: 'constructor' }] }), /no alert text/);
 });
 
 test('main() --post: a webhook that answers with an error fails the run and names only the status', async t => {
@@ -1105,14 +1119,14 @@ test('main() --post: a webhook that answers with an error fails the run and name
   await assert.rejects(main(['--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']), { message: 'factory-staleness: webhook answered 500' });
 });
 
-test('main() --post: a RED report is posted once, as rendered; a GREEN one is not posted', async t => {
-  const { out } = withConsole(t);
+test('main() --post: a RED report is announced once, in the alert\'s own words; a GREEN one is not', async t => {
+  withConsole(t);
   const calls = withFetch(t, () => new Response('ok', { status: 200 }));
-  process.env.MM_WEBHOOK_URL = 'https://chat.invalid/hooks/k3y';
-  t.after(() => { delete process.env.MM_WEBHOOK_URL; });
+  const runId = process.env.GITHUB_RUN_ID;
+  Object.assign(process.env, { MM_WEBHOOK_URL: 'https://chat.invalid/hooks/k3y', GITHUB_RUN_ID: '42' });
+  t.after(() => { delete process.env.MM_WEBHOOK_URL; if (runId === undefined) delete process.env.GITHUB_RUN_ID; else process.env.GITHUB_RUN_ID = runId; });
   assert.equal(await main(['--post', '--fixture', join(FIXTURES, 'synthetic-green'), '--now', '2026-01-02T00:00:00Z']), 0);
   assert.equal(calls.length, 0);
-  out.length = 0;
   assert.equal(await main(['--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']), 1);
   assert.deepEqual(calls.map(c => c.url), ['https://chat.invalid/hooks/k3y']);
   assert.equal(calls[0].init.redirect, 'manual', 'a redirect is a failed post, never followed');
@@ -1120,8 +1134,9 @@ test('main() --post: a RED report is posted once, as rendered; a GREEN one is no
   assert.equal(calls[0].init.headers['content-type'], 'application/json');
   assert.ok(calls[0].init.signal instanceof AbortSignal, 'a stalled webhook is given up');
   const { text } = JSON.parse(calls[0].init.body);
-  assert.equal(text, out.join('\n'));
-  assert.match(text, /lab-record-age \| .*RED \| newest counted run per daily lab: red-build 153\.5h \(over\)/);
+  assert.equal(text, ['\u{1F534} **R&D site: something is late**', '', '- Publishing the site: over its limit', '- Record PRs: 2 waiting longer than 3h',
+    '- Daily labs: red-build 154h, measured-blind 135h, rogue 117h, review 69h since the newest counted run', '',
+    'Details: https://github.com/odin-labs-ai/odin-rnd/actions/runs/42'].join('\n'));
 });
 
 test('--post: a webhook that cannot be reached fails the run without printing any part of its URL', () => {
@@ -1192,11 +1207,12 @@ test('workflow: the live probe runs only off a pull request AND on refs/heads/ma
 test('workflow: only the one daily tick posts, the secret is in that step alone, and no half-hourly run cancels it', () => {
   const job = workflowJob('probe');
   const alert = jobStep(job, 'Daily probe with chat alert');
-  const daily = alert.match(/\n        if: \$\{\{ !cancelled\(\) && steps\.setup\.outcome == 'success' && github\.event\.schedule == '([^']+)' \}\}\n/)?.[1];
+  const daily = alert.match(/\n        if: \$\{\{ !cancelled\(\) && steps\.setup\.outcome == 'success' && github\.event\.schedule == '([^']+)' && github\.run_attempt == 1 \}\}\n/)?.[1];
   assert.match(job, /\n      - uses: actions\/setup-node@\S+ # v4\n        id: setup\b/, 'the gate names the real setup step');
   assert.equal(daily, '17 13 * * *', 'the time the description promises');
   assert.ok(WORKFLOW.includes(`\n    - cron: '${daily}'`), 'the step names a cron this workflow has');
-  assert.ok(jobStep(job, 'Live probe').includes(`\n        if: \${{ !cancelled() && steps.setup.outcome == 'success' && github.event.schedule != '${daily}' }}\n`), 'the same tick never probes twice, and a failed test never skips the probe');
+  assert.ok(jobStep(job, 'Live probe').includes(`\n        if: \${{ !cancelled() && steps.setup.outcome == 'success' && (github.event.schedule != '${daily}' || github.run_attempt != 1) }}\n`), 'the same tick never probes twice, a re-run probes without posting, and a failed test never skips the probe');
+  assert.ok(WORKFLOW.includes('\n      - scripts/*.mjs '), 'a change to any module the probe can import runs these tests');
   assert.equal(runLine(alert), 'node scripts/factory-staleness.mjs --out staleness/ --post');
   assert.match(alert, /\n          MM_WEBHOOK_URL: \$\{\{ secrets\.ODIN_MM_RND_WEBHOOK_URL \}\}/);
   assert.equal(WORKFLOW.match(/\$\{\{ *secrets/g).length, 1);
