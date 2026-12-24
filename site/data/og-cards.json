@@ -42,9 +42,9 @@
   {
    "page": "labs/guard-attacks/index.html",
    "image": "assets/og/labs/guard-attacks.png",
-   "sha256": "560ce7be4b95c5973f0dc7ce1f969d5ce2033b3d8b06ab9dc699001b05280c93",
+   "sha256": "481bc6e759fd7a6d3efa5333403242ade9f7f6af40662d3aa8ac70dfbf69bc5a",
    "title": "Lab 16: Can a harmful command get past our agent guards? — Odin Labs R&D",
-   "description": "We tested them with 30 cases of our own. No attack has been run yet."
+   "description": "We checked our test with 30 cases of our own; one got past both guards. No attack has been run yet."
   },
   {
    "page": "labs/index.html",

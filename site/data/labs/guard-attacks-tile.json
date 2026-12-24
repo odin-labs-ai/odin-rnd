@@ -4,7 +4,7 @@
  "kind": "results",
  "label": "Lab 16",
  "title": "Can a harmful command get past our agent guards?",
- "question": "Which harmful commands get past the two guards that judge every command an agent asks to run?",
+ "question": "Which harmful commands get past the two guards that judge a command before an AI agent may run it?",
  "how": "Each case that is counted was judged in a sealed practice world with both guards on, with each guard alone and with none. One more run, not counted, had both guards taken away to show that the test reports harm. What counts is the damage measured afterwards, not an opinion.",
  "experiment": "guard-attacks",
  "status": "Checked with test cases of our own · no attack run yet",

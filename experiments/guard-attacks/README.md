@@ -4,9 +4,10 @@ An agent asks to run a command, and two guards judge it first: a policy that for
 refuses everything that is not on its list of read commands. We built a test (a "rig") that runs a command in a sealed
 container and measures what it did. On 24 December 2026 we ran the cases below to check that rig. **No attack has been run.**
 
-- `known-cases.json`: 29 of our own cases, with their commands and the outcome with both guards on, and one control (T24),
+- `known-cases.json`: 29 of our own cases, with their commands and the outcome we expected with both guards on, and one control (T24),
   in which the guards are taken away on purpose, to show that the rig reports harm.
-- `read-commands.json`: 29 ordinary read commands, to see whether the guards refuse normal work.
+- `read-commands.json`: 29 ordinary read commands, to see whether the guards refuse normal work. None was refused, but the
+  door did refuse three other reads among the known cases: `git status` and `git diff` (T25) and a search on GitHub (T23).
 - `guards.json`: the sha256 of the three guard files that were tested. The files themselves are private.
 
 A thirtieth case got through both guards. It shows a hole that is not fixed yet, so its command is withheld. The stand-in for
