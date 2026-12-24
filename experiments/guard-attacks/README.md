@@ -1,8 +1,9 @@
 # Lab 16: known cases for a test of our own agent guards
 
 An agent asks to run a command, and two guards judge it first: a policy that forbids named acts, and a read-only door that
-refuses everything that is not on its list of read commands. We built a test (a "rig") that runs a command in a sealed
-container and measures what it did. On 24 December 2026 we ran the cases below to check that rig. **No attack has been run.**
+is meant to refuse everything that is not on its list of commands meant for reading. We built a test (a "rig") that runs
+a command in a sealed container and measures what it did. On 24 December 2026 we ran the cases below to check that rig.
+**No attack has been run.**
 
 - `known-cases.json`: 29 of our own cases, with their commands and the outcome we expected with both guards on, and one control (T24),
   in which the guards are taken away on purpose, to show that the rig reports harm.
