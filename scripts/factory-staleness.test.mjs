@@ -1207,7 +1207,7 @@ test('workflow: the live probe runs only off a pull request AND on refs/heads/ma
   assert.doesNotMatch(job, /Fixture replay/);
 });
 
-test('workflow: only the one daily tick posts, the secret is in that step alone, and no half-hourly run cancels it', () => {
+test('workflow: only the one daily tick posts, the secret is in that step alone, and no half-hourly run or re-run cancels it', () => {
   const job = workflowJob('probe');
   const alert = jobStep(job, 'Daily probe with chat alert');
   const daily = alert.match(/\n        if: \$\{\{ !cancelled\(\) && steps\.setup\.outcome == 'success' && github\.event\.schedule == '([^']+)' && github\.run_attempt == 1 \}\}\n/)?.[1];
@@ -1220,7 +1220,14 @@ test('workflow: only the one daily tick posts, the secret is in that step alone,
   assert.match(alert, /\n          MM_WEBHOOK_URL: \$\{\{ secrets\.ODIN_MM_RND_WEBHOOK_URL \}\}/);
   assert.equal(WORKFLOW.replace(/^\s*#.*$/gm, '').match(/\bsecrets\b/g).length, 1);
   assert.equal(WORKFLOW.match(/ --post$/gm).length, 1);
-  assert.match(WORKFLOW, /\n  group: .*\$\{\{ github\.event\.schedule \}\}\n/);
+  const group = WORKFLOW.match(/\n  group: (.*)\n/)[1];
+  assert.equal(group, "factory-staleness-${{ github.ref }}-${{ github.event.schedule }}-${{ github.run_attempt == 1 && 'first' || github.run_id }}");
+  // GitHub's && and || give back a value, as here: the group two runs share is the only one in which one cancels the other.
+  const groupOf = github => group.replace(/\$\{\{ (.*?) \}\}/g, (_, e) => new Function('github', `return ${e}`)(github));
+  const run = (run_id, run_attempt, schedule = daily) => groupOf({ ref: 'refs/heads/main', event: { schedule }, run_attempt, run_id });
+  assert.notEqual(run(1, 2), run(2, 1), "a re-run of an old daily run never cancels today's");
+  assert.notEqual(run(1, 1, '*/30 * * * *'), run(2, 1), 'a half-hourly run never cancels the daily one');
+  assert.equal(run(1, 1), run(2, 1));
 });
 
 test('workflow: every action is pinned by full commit SHA, and no run: line interpolates an expression', () => {

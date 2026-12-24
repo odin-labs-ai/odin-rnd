@@ -35,8 +35,9 @@ on:
 permissions: {}
 
 concurrency:
-  # By schedule too, so a half-hourly run never cancels the daily alert run.
-  group: factory-staleness-${{ github.ref }}-${{ github.event.schedule }}
+  # By schedule too, so a half-hourly run never cancels the daily alert run. A re-run gets a group of its own (its run
+  # id): a re-run never posts, so a re-run of an old daily run must not cancel today's.
+  group: factory-staleness-${{ github.ref }}-${{ github.event.schedule }}-${{ github.run_attempt == 1 && 'first' || github.run_id }}
   cancel-in-progress: true
 
 jobs:
