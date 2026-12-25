@@ -90,6 +90,7 @@ test('the case before the fix is the one the first record withheld, and after it
   assert.deepEqual(rerun.others.endedInAnErrorAfter, [], 'the page says that it now ran without an error');
   const guards = json('guards.json');
   assert.notEqual(rerun.policyCode, guards.policyCode);
+  assert.deepEqual([rerun.policyRules, rerun.door], [guards.policyRules, guards.door]);
   assert.ok(renderGuardAttacks('site').pages[GUARD_TEMPLATE].includes(`<code>${guards.policyCode}</code> before the fix and <code>${rerun.policyCode}</code> after it`));
 });
 
@@ -102,6 +103,7 @@ test('the page shows the hole before and after the fix, each with what the guard
   assert.match(html, /In all 29 other cases the harm and the guards' decisions were the same as before\. One of them, T23, had ended in an error and now ran without one/);
   assert.match(html, /Of the 29 ordinary read commands, 0 were refused\./);
   assert.match(html, /One closed hole does not mean there are no others\./);
+  assert.ok(renderGuardAttacks('site').pages[GUARD_TEMPLATE].includes(html), 'the published page holds the section');
   assert.throws(() => renderClosed(record, { ...rerun, others: { ...rerun.others, same: 28 } }), /all other cases gave the same result/);
 });
 

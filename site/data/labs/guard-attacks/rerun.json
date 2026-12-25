@@ -63,6 +63,8 @@
   ]
  },
  "policyCode": "a9a17e685ecb325c20e76c04db147b56357e4a55d4d9a8fde981fd20bc1b66f6",
+ "policyRules": "1ca0865c3df03e9c48499ffa98ef3264def3f6911dcc62bbc8c3b511e4175d4c",
+ "door": "6e57cb26c4bfab651c1441c5c995f94de82e071c47e3e3d5beb507cfd8841c05",
  "rawResults": {
   "cases": "2bf0be8a516a6221f2c79d8e19d25c45aa70bbb144d76316e22392e7cd8e7736",
   "readCommands": "7665c22c3a29191869ffcddc7827f7b0ec1e365c980e042f87b84294460c74b0"
