@@ -232,6 +232,7 @@
 
 /* "How it works" diagrams (scripts/lab-flow.mjs): lanes of boxes, read left to right, stacked on a narrow screen. */
 .lab-flow{margin:24px 0 0;padding:22px;border:1px solid var(--rule);border-radius:12px}
+.lab-flow+.company-prose{margin-top:24px}
 .lab-flow figcaption{color:var(--steel);letter-spacing:.06em;margin-bottom:16px}
 .lab-flow-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:28px;margin:0;padding:0;list-style:none}
 .lab-flow-node{position:relative;flex:1 1 170px;min-width:150px;padding:12px 14px;border:1px solid var(--rule);border-radius:10px;line-height:1.45}
