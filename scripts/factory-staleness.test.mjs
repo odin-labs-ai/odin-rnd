@@ -1130,10 +1130,13 @@ test('renderAlert: a lab\'s age is the number the report shows, rounded once, on
   }
 });
 
-for (const [name, reason] of [['no reason', ''], ['null', 'null'], ['a text', "'k3y'"], ['an object that cannot become text', 'Object.create(null)']]) test(`buildReport: lab-health.mjs failing to load with ${name} is one unreadable signal; the other three and the alert are kept`, t => {
+for (const [name, reason] of [['no reason', ''], ['null', 'null'], ['a text', "'k3y'"], ['an object without a message', 'Object.create(null)'],
+  ['an error whose message cannot become text', 'Object.assign(new Error(), { message: Object.create(null) })'],
+  ['an error whose message throws when it is read', "Object.defineProperty(new Error(), 'message', { get() { throw 1; } })"],
+  ['a value that throws at every look', 'new Proxy({}, { get() { throw 1; }, has() { throw 1; }, getPrototypeOf() { throw 1; } })']]) test(`buildReport: lab-health.mjs failing to load with ${name} is one unreadable signal; the other three and the alert are kept`, t => {
   const dir = mkdtempSync(join(tmpdir(), 'staleness-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  cpSync(join(FIXTURES, '..'), dir, { recursive: true, filter: from => !from.endsWith('.test.mjs') });
+  cpSync(join(FIXTURES, '..', 'factory-staleness.mjs'), join(dir, 'factory-staleness.mjs'));
   writeFileSync(join(dir, 'lab-health.mjs'), `await Promise.reject(${reason});\n`);
   writeFileSync(join(dir, 'run.mjs'), `import { buildReport, renderAlert } from './factory-staleness.mjs';
     const report = await buildReport({ fixtureDir: process.argv[2], now: '2026-12-05T02:28:08Z' });
@@ -1142,7 +1145,7 @@ for (const [name, reason] of [['no reason', ''], ['null', 'null'], ['a text', "'
   assert.equal(run.status, 0, run.stderr);
   const { report, alert } = JSON.parse(run.stdout);
   assert.deepEqual(report.signals.map(s => [s.id, s.evidence.cause === 'unreadable']), [['deploy-drift', false], ['record-pr-age', false], ['lab-run-age', false], ['lab-record-age', true]]);
-  assert.equal(report.signals[3].evidence.error, 'failed without an error message');
+  assert.equal(report.signals[3].evidence.error, 'failed without a readable message');
   assert.match(alert, /\n- Publishing the site: over its limit\n- Record PRs: 2 waiting longer than 3h\n- Daily labs: could not be read\n/);
 });
 
@@ -1193,19 +1196,20 @@ test('main() --post: the webhook host is withheld too, which only the cause of a
 
 test('main() --post: a webhook that takes the request and never answers is given up at the 15 s limit', { timeout: 10000 }, async t => {
   withConsole(t);
-  // A real fetch to a real server that never answers. Only the clock is faked: the 15 s limit passes once the request has
-  // arrived. Without a limit, or with another one, nothing gives the request up and this test's own timeout fails it.
+  // A real fetch to a real server that never answers. Only the clock is faked: any limit passes once the request has
+  // arrived, and the test then checks that 15 s was asked for. Without a limit this test's own timeout fails it.
   const limit = new AbortController();
   let requests = 0;
   const server = createServer(() => { requests += 1; limit.abort(new DOMException('timed out', 'TimeoutError')); });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const timeout = AbortSignal.timeout;
-  t.mock.method(AbortSignal, 'timeout', ms => (ms === 15000 ? limit.signal : timeout.call(AbortSignal, ms)));
+  const asked = [];
+  t.mock.method(AbortSignal, 'timeout', ms => { asked.push(ms); return limit.signal; });
   process.env.MM_WEBHOOK_URL = `http://127.0.0.1:${server.address().port}/hooks/k3y`;
   t.after(() => { delete process.env.MM_WEBHOOK_URL; server.close(); server.closeAllConnections(); });
   await assert.rejects(main(['--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']), { message: 'factory-staleness: could not reach the webhook (details withheld: they can contain its URL)' });
   assert.equal(requests, 1, 'the request arrived, and is not sent again');
+  assert.equal(asked.at(-1), 15000, 'the limit of the request itself, not a shorter or longer one');
 });
 
 // ---- the workflow: each job holds only the token scopes it needs, and a replay that wrote no report

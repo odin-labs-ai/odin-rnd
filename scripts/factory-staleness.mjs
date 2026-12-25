@@ -384,8 +384,12 @@ export function labRecordAgeSignal(entries, now) {
     threshold: `${LAB_RECORD_AGE_HOURS}h`, evidence };
 }
 
-// Code can throw any value, also undefined (a module that fails to load can reject without a reason): only an Error's own message is read.
-const unreadable = (id, threshold, error) => ({ id, status: 'RED', observed: null, threshold, evidence: { cause: 'unreadable', error: error instanceof Error ? String(error.message) : 'failed without an error message' } });
+// Code can throw any value: undefined, or an object that throws when it is looked at. Whatever happens while the message is read, the signal gets a text.
+const reasonOf = thrown => {
+  try { const { message } = thrown; if (typeof message === 'string') return message; } catch { /* the text below */ }
+  return 'failed without a readable message';
+};
+const unreadable = (id, threshold, error) => ({ id, status: 'RED', observed: null, threshold, evidence: { cause: 'unreadable', error: reasonOf(error) } });
 
 /** The full report. Each signal's own gather-and-compute step is isolated: a read failure on one
  * signal is reported as that signal's own RED/unreadable row, never a thrown exception that would
