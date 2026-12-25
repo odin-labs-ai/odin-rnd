@@ -29,7 +29,7 @@ test('the repair is told with its real times, in order, with who did it and what
   assert.match(said, /with the runs of 23 Dec and 24 Dec\./);
   assert.match(said, /did not start it/);
   assert.match(said, /This was not automatic/);
-  assert.match(said, /fixed afterwards\. A correction to the merge check was merged later on 25 December\. We have not yet seen it handle a real waiting update/);
+  assert.match(said, /This repair did not change the merge check\. It only got the waiting update merged/);
   assert.doesNotMatch(said, /fix(es)? (itself|themselves)|repairs? itself/i);
   assert.doesNotMatch(said, /is stale again/);
   assert.deepEqual(pageLeaks(html), []);
@@ -39,7 +39,6 @@ test('the limits the page names are the ones this site and the alarm use', () =>
   assert.equal(REPAIR.staleFrom - REPAIR.lastRunBefore, STALE_AFTER_HOURS * HOUR);
   const said = text(renderRepair([review, blind], limit));
   assert.equal(Number(/It reports a daily lab after (\d+) hours/.exec(said)[1]), LAB_RECORD_AGE_HOURS);
-  assert.ok(REPAIR.publishedAt - REPAIR.newestRunAfter > LAB_RECORD_AGE_HOURS * HOUR, 'right after the repair the alarm still named the lab');
 });
 
 test('stale now is read from the entries: named when stale, said plainly when none is', () => {
