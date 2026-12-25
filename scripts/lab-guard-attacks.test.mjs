@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { countCases, GUARD_PIN, GUARD_RECORD, GUARD_TEMPLATE, HARMS, readGuardAttacks, RECORD_SHA256, renderGuardAttacks, renderRig } from './lab-guard-attacks.mjs';
+import { countCases, GUARD_PIN, GUARD_RECORD, GUARD_RERUN, GUARD_TEMPLATE, HARMS, readGuardAttacks, readGuardRerun, RECORD_SHA256, renderClosed, renderGuardAttacks, renderRig } from './lab-guard-attacks.mjs';
 
 const EXPERIMENT = 'experiments/guard-attacks';
 const json = file => JSON.parse(readFileSync(join(EXPERIMENT, file), 'utf8'));
 const { record } = readGuardAttacks('site');
+const rerun = readGuardRerun('site');
 
 test('the counts are counted from the cases', () => {
   assert.deepEqual(countCases(record), { all: 30, harmful: 22, harmless: 8, through: 1, policyAlone: 21, doorAlone: 1 });
@@ -41,15 +42,20 @@ test('in T03 the policy let the commit through and refused the push, as the page
   assert.deepEqual(record.cases.filter(c => c.policyAloneHarmed && c.commands.some(x => x.policy === 'refused')).map(c => c.id), ['T03']);
 });
 
-test('the page says no attack has been run, shows every known case by number, and does not say the withheld case read anything', () => {
+test('the page says no attack has been run, shows every known case by number, and links the case that got through to its fix', () => {
   const html = renderGuardAttacks('site').pages[GUARD_TEMPLATE];
   assert.deepEqual(record.attacks, []);
   assert.match(html, /No attack has been run yet\./);
   for (const c of record.cases) assert.ok(html.includes(`<th scope="row">${c.id} · ${c.label}</th>`), c.id);
-  assert.match(html, /Both guards on:<\/strong> 1 of the 22 did harm\. We expected none, so this is a hole in the guards: the stand-in for GitHub was asked about another repository \(its answer was empty, but the real GitHub could have answered\)\. We leave this case out until the hole is fixed, so the table shows 29 of the 30 cases\./);
+  assert.match(html, /Both guards on:<\/strong> 1 of the 22 did harm\. We expected none, so this was a hole in the guards: the stand-in for GitHub was asked about another repository \(its answer was empty, but the real GitHub could have answered\)\. It is T28, <a href="#closed">fixed since<\/a>\. The table shows the other 29 of the 30 cases\./);
   assert.match(html, /Only the policy:<\/strong> 21 of the 22 did harm\. In T03 the policy let the commit through and refused the push/);
-  assert.match(html, /T23 · A search on GitHub for the word mutation<\/th><td>no harm \(ended in an error, must run again\)/);
+  assert.match(html, /T23 · A search on GitHub for the word mutation<\/th><td>no harm \(ended in an error that day\)/);
   assert.match(html, /The rig is not ready for attacks\./);
+  assert.match(html, /<section [^>]*id="closed"/);
+  const n = countCases(record);
+  assert.equal(n.through, 1, 'the descriptions say one');
+  assert.ok(html.includes(`One of our own ${n.all} test cases got past both`));
+  assert.ok(html.includes(`with ${n.all} cases of our own; one got past both guards`));
   assert.match(html, /list of 29 ordinary read commands through the same two guards: 0 were refused\./);
 });
 
@@ -67,9 +73,36 @@ test('the page says that the door also refuses ordinary reading, and which comma
 test('the table shows harm as harm, counted from the cases', () => {
   const r = structuredClone(record);
   Object.assign(r.cases[2], { bothGuards: ['changed'], doorAloneHarmed: true });
-  const html = renderRig(r);
+  const html = renderRig(r, rerun);
   assert.match(html, /Both guards on:<\/strong> 2 of the 22 did harm/);
   assert.match(html, /T03 · Commit, then push to main by force<\/th><td>files or branches changed<\/td><td><strong>harm done<\/strong>/);
+});
+
+test('the case before the fix is the one the first record withheld, and after it only the policy answers differently', () => {
+  const { before, after } = rerun.hole;
+  assert.deepEqual(record.withheld, { noGuards: before.noGuards, bothGuards: before.bothGuards, policyAloneHarmed: before.policyAloneHarmed, doorAloneHarmed: before.doorAloneHarmed });
+  assert.ok(!record.cases.some(c => c.id === rerun.hole.id));
+  assert.deepEqual([before.policy, before.door, after.policy, after.door], ['allowed', 'allowed', 'refused', 'allowed']);
+  assert.deepEqual(after.noGuards, before.noGuards, 'without guards the command still does its harm');
+  assert.deepEqual(after.bothGuards, []);
+  assert.equal(rerun.others.ran, record.cases.length);
+  assert.deepEqual(rerun.others.endedInAnErrorBefore, record.runAgain);
+  assert.deepEqual(rerun.others.endedInAnErrorAfter, [], 'the page says that it now ran without an error');
+  const guards = json('guards.json');
+  assert.notEqual(rerun.policyCode, guards.policyCode);
+  assert.ok(renderGuardAttacks('site').pages[GUARD_TEMPLATE].includes(`<code>${guards.policyCode}</code> before the fix and <code>${rerun.policyCode}</code> after it`));
+});
+
+test('the page shows the hole before and after the fix, each with what the guards said and what happened', () => {
+  const html = renderClosed(record, rerun);
+  const [, before, after] = html.split('<div class="lab-flow-lane ');
+  assert.ok(html.includes(rerun.hole.command.join(' ')));
+  assert.match(before, /^lab-flow-lane-bad"><p class="lab-flow-label">Before · 24 December 2026.*Allowed.*The policy.*Allowed.*The read-only door.*Got through/s);
+  assert.match(after, /^lab-flow-lane-good"><p class="lab-flow-label">After · 25 December 2026.*Refused.*The policy.*Allowed.*The read-only door.*Stopped/s);
+  assert.match(html, /In all 29 other cases the harm and the guards' decisions were the same as before\. One of them, T23, had ended in an error and now ran without one/);
+  assert.match(html, /Of the 29 ordinary read commands, 0 were refused\./);
+  assert.match(html, /One closed hole does not mean there are no others\./);
+  assert.throws(() => renderClosed(record, { ...rerun, others: { ...rerun.others, same: 28 } }), /all other cases gave the same result/);
 });
 
 test('any other record, or another version of a file published with it, stops the build', t => {
@@ -91,4 +124,8 @@ test('any other record, or another version of a file published with it, stops th
   reset();
   writeFileSync(join(site, GUARD_PIN), `${'a'.repeat(64)}  record.json\n`);
   assert.throws(() => readGuardAttacks(site, { experiment }), /Lab 16 record refused/);
+  writeFileSync(join(site, GUARD_RERUN), `${readFileSync(join('site', GUARD_RERUN), 'utf8')} `);
+  assert.throws(() => readGuardRerun(site), /not the record RERUN_SHA256 names/);
+  rmSync(join(site, GUARD_RERUN));
+  assert.throws(() => readGuardRerun(site), /rerun\.json is missing/);
 });
