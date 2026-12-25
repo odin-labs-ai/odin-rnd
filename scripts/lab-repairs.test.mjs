@@ -77,13 +77,14 @@ test('a daily lab without a readable age stops the build, and stale now is about
 });
 
 test('on the real site, both sections stand above the table and stale now names exactly the labs the table calls past the window', () => {
-  for (const at of ['2026-12-25T18:00:00Z', '2026-12-29T18:00:00Z']) {
-    const html = withLabHealth(renderLabs('site'), 'site', { now: new Date(at) })[HEALTH_PAGE];
+  // Today, whatever is stale; and a far moment, at which every daily lab is.
+  for (const [now, some] of [[new Date(Math.max(Date.now(), REPAIR.publishedAt)), false], [new Date('2099-01-01T00:00:00Z'), true]]) {
+    const html = withLabHealth(renderLabs('site'), 'site', { now })[HEALTH_PAGE];
     const [stale, repair, table] = ['id="stale"', 'id="repair"', 'id="health"'].map(id => html.indexOf(id));
     assert.ok(stale > 0 && stale < repair && repair < table);
     const named = [...html.slice(stale, repair).matchAll(/<li>.*?>(Lab \d+):/g)].map(m => m[1]).sort();
     const past = [...html.slice(table).matchAll(/<tr>.*?<\/tr>/g)].filter(m => /past the 48h daily window/.test(m[0])).map(m => /Lab \d+/.exec(m[0])[0]).sort();
-    assert.ok(past.length > 0);
+    if (some) assert.ok(past.length > 0 && /Lab 06 is stale again/.test(text(html)));
     assert.deepEqual(named, past);
     assert.doesNotMatch(html, /undefined|NaN/);
   }

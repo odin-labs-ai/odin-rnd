@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { diagnose, main, render, UNKNOWN } from './lab-stale-cause.mjs';
 
 // The real alarm of 25 December 2026 (its published report) and GitHub's public answer about the record pull requests,
-// fetched later that day and cut to the fields read here. #430 is already merged in it: the script rewinds it.
+// fetched later that day and cut to those pull requests and the fields read here. #430 is already merged in it: the script rewinds it.
 const DIR = 'scripts/fixtures/2026-12-25-lab-06-waiting';
 const read = name => JSON.parse(readFileSync(`${DIR}/${name}`, 'utf8'));
 const report = read('staleness.json'), pulls = read('pulls.json');
