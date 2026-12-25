@@ -23,7 +23,7 @@ test('the repair is told with its real times, in order, with who did it and what
   assert.match(said, /The repair came 28 hours after the first report/);
   assert.match(said, /passed the 48-hour limit on 24 Dec, 06:00 UTC/);
   assert.match(said, /waiting for 3 hours/);
-  assert.match(said, /Past the limit for 32 hours\. From the first alarm to the repaired site: 28 hours/);
+  assert.match(said, /24 Dec to 25 Dec 2026\. Past the limit for 32 hours\. From the first alarm to the repaired site: 28 hours/);
   assert.match(said, /31\.1 hours old at that moment/);
   assert.match(said, /did run on 23 Dec, 06:16 UTC/);
   assert.match(said, /with the runs of 23 Dec and 24 Dec\./);

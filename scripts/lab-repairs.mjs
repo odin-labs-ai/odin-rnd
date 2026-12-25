@@ -62,14 +62,14 @@ export function renderRepair(entries, { now, staleAfterHours }) {
   const name = escape(entry.label);
   const past = Math.round((t.publishedAt - t.staleFrom) / HOUR), alarmed = Math.round((t.publishedAt - t.firstAlarmAt) / HOUR);
   const steps = [
-    ['Found', at(t.firstAlarmAt), `<p>Our public check reported that an update for ${name} had been waiting for ${Math.round((t.firstAlarmAt - t.updateOfferedAt) / HOUR)} hours. The lab had passed the ${staleAfterHours}-hour limit on ${at(t.staleFrom)}.</p><p>The check kept reporting it. From ${at(t.labNamedAt)}, when we taught it to read each lab's age, it named the lab itself too. The repair came ${alarmed} hours after the first report. That is too slow.</p>`],
+    ['Found', at(t.firstAlarmAt), `<p>Our public check reported that an update for ${name} had been waiting for ${Math.round((t.firstAlarmAt - t.updateOfferedAt) / HOUR)} hours. The lab had passed the ${staleAfterHours}-hour limit on ${at(t.staleFrom)}.</p><p>From ${at(t.labNamedAt)}, when we taught it to read each lab's age, it named the lab itself too. The repair came ${alarmed} hours after the first report. That is too slow.</p>`],
     ['The cause', `${day(t.cancelledRunAt)} to ${day(t.mergedAt)}`, `<p>The lab did run on ${at(t.cancelledRunAt)}, but the job that publishes its result was cancelled. So nothing new appeared, and the lab went past the limit.</p><p>The next update was offered on ${at(t.updateOfferedAt)}, already too late. Then our own merge check kept refusing it, because it could not read one log. That made the delay longer; it did not start it.</p>`],
     ['The repair', at(t.mergedAt), `<p>A person started an AI session. It worked out the cause, had the waiting update reviewed and got it merged: <a href="${escape(t.update)}">the update on GitHub</a>, with the runs of ${day(t.cancelledRunAt)} and ${day(t.newestRunAfter)}.</p>`],
     ['The proof', at(t.publishedAt), `<p>The site was published again with ${name}'s run of ${at(t.newestRunAfter)}. That run was ${hours(t.newestRunAfter, t.publishedAt)} hours old at that moment, so the lab was current again.</p>`],
   ].map(([title, when, body], i) => `<li><span class="phase-number">${i + 1}</span><div><h3>${title}</h3><p class="lab-repair-when">${when}</p></div><div class="lab-repair-body">${body}</div></li>`).join('\n');
   const again = entry.ageHours > staleAfterHours ? `<p><strong>${name} is stale again.</strong> When this page was built, its last published run was more than ${staleAfterHours} hours old.</p>` : '';
   return `<section class="company-section company-width" id="repair" aria-labelledby="repair-title">
-<div class="company-section-heading"><h2 id="repair-title">How ${name} became current again</h2><p>Past the limit for ${past} hours. From the first alarm to the repaired site: ${alarmed} hours.</p></div>
+<div class="company-section-heading"><h2 id="repair-title">How ${name} became current again</h2><p>${day(t.staleFrom)} to ${day(t.publishedAt)} ${t.publishedAt.getUTCFullYear()}. Past the limit for ${past} hours. From the first alarm to the repaired site: ${alarmed} hours.</p></div>
 <ol class="bench-phases">
 ${steps}
 </ol>
