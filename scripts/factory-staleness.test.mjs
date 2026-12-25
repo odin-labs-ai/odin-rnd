@@ -1133,6 +1133,8 @@ test('renderAlert: a lab\'s age is the number the report shows, rounded once, on
 for (const [name, reason] of [['no reason', ''], ['null', 'null'], ['a text', "'k3y'"], ['an object without a message', 'Object.create(null)'],
   ['an error whose message cannot become text', 'Object.assign(new Error(), { message: Object.create(null) })'],
   ['an error whose message throws when it is read', "Object.defineProperty(new Error(), 'message', { get() { throw 1; } })"],
+  ['an error with an empty message', "new Error('')"], ['an object that inherits its message', "Object.create({ message: 'k3y' })"],
+  ['an error whose message getter is async and rejects', "Object.defineProperty(new Error(), 'message', { get: async () => { throw 1; } })"],
   ['a value that throws at every look', 'new Proxy({}, { get() { throw 1; }, has() { throw 1; }, getPrototypeOf() { throw 1; } })']]) test(`buildReport: lab-health.mjs failing to load with ${name} is one unreadable signal; the other three and the alert are kept`, t => {
   const dir = mkdtempSync(join(tmpdir(), 'staleness-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -1145,7 +1147,7 @@ for (const [name, reason] of [['no reason', ''], ['null', 'null'], ['a text', "'
   assert.equal(run.status, 0, run.stderr);
   const { report, alert } = JSON.parse(run.stdout);
   assert.deepEqual(report.signals.map(s => [s.id, s.evidence.cause === 'unreadable']), [['deploy-drift', false], ['record-pr-age', false], ['lab-run-age', false], ['lab-record-age', true]]);
-  assert.equal(report.signals[3].evidence.error, 'failed without a readable message');
+  assert.equal(report.signals[3].evidence.error, 'lab-health.mjs failed to load');
   assert.match(alert, /\n- Publishing the site: over its limit\n- Record PRs: 2 waiting longer than 3h\n- Daily labs: could not be read\n/);
 });
 
@@ -1209,7 +1211,7 @@ test('main() --post: a webhook that takes the request and never answers is given
   t.after(() => { delete process.env.MM_WEBHOOK_URL; server.close(); server.closeAllConnections(); });
   await assert.rejects(main(['--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']), { message: 'factory-staleness: could not reach the webhook (details withheld: they can contain its URL)' });
   assert.equal(requests, 1, 'the request arrived, and is not sent again');
-  assert.equal(asked.at(-1), 15000, 'the limit of the request itself, not a shorter or longer one');
+  assert.deepEqual(asked, [150000, 15000], 'every limit that was asked for: the budget of the whole run, then the one of this request');
 });
 
 // ---- the workflow: each job holds only the token scopes it needs, and a replay that wrote no report

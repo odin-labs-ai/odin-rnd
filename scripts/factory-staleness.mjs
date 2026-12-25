@@ -356,7 +356,8 @@ export function labRunAgeSignal(run, now) {
 // RED/unreadable row, and the other three still report.
 // A replay's entries go through the same completeness check as the live ones.
 async function readLabHealth(now, fixtureDir) {
-  const { CADENCE, labHealth } = await import('./lab-health.mjs');
+  // A module can reject with any value, so what it rejected with is never looked at.
+  const { CADENCE, labHealth } = await import('./lab-health.mjs').catch(() => { throw new Error('lab-health.mjs failed to load'); });
   const entries = fixtureDir ? readFixture(fixtureDir, 'lab-health.json') : labHealth(fileURLToPath(new URL('../site', import.meta.url)), { now: new Date(now), required: true });
   return everyDailyLab(entries, CADENCE);
 }
@@ -384,12 +385,7 @@ export function labRecordAgeSignal(entries, now) {
     threshold: `${LAB_RECORD_AGE_HOURS}h`, evidence };
 }
 
-// Code can throw any value: undefined, or an object that throws when it is looked at. Whatever happens while the message is read, the signal gets a text.
-const reasonOf = thrown => {
-  try { const { message } = thrown; if (typeof message === 'string') return message; } catch { /* the text below */ }
-  return 'failed without a readable message';
-};
-const unreadable = (id, threshold, error) => ({ id, status: 'RED', observed: null, threshold, evidence: { cause: 'unreadable', error: reasonOf(error) } });
+const unreadable = (id, threshold, error) => ({ id, status: 'RED', observed: null, threshold, evidence: { cause: 'unreadable', error: error.message } });
 
 /** The full report. Each signal's own gather-and-compute step is isolated: a read failure on one
  * signal is reported as that signal's own RED/unreadable row, never a thrown exception that would
