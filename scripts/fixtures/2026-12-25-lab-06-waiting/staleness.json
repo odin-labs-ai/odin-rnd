@@ -1,0 +1,84 @@
+{
+  "now": "2026-12-25T13:19:08.495Z",
+  "signals": [
+    {
+      "id": "deploy-drift",
+      "status": "GREEN",
+      "observed": "deployed matches head 9ef4117",
+      "threshold": "30m",
+      "evidence": {
+        "headSha": "9ef4117f973627731abf36d0ee1fb86c49c73253",
+        "headDate": "2026-12-25T10:23:47Z",
+        "deployedSha": "9ef4117f973627731abf36d0ee1fb86c49c73253",
+        "deployedAt": "2026-12-25T10:40:15Z",
+        "gapMinutes": 175,
+        "publishRunForHead": {
+          "id": 51769998465,
+          "conclusion": "success"
+        }
+      }
+    },
+    {
+      "id": "record-pr-age",
+      "status": "RED",
+      "observed": "1 open records/* PR(s), oldest 30.2h",
+      "threshold": "3h",
+      "evidence": {
+        "prs": [
+          {
+            "number": 430,
+            "ref": "records/review-20261223-20261224-070446",
+            "ageHours": 30.2,
+            "over": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "lab-run-age",
+      "status": "GREEN",
+      "observed": "8.6h since lab-kits.yml's last scheduled success (re-run age, not record freshness)",
+      "threshold": "26h",
+      "evidence": {
+        "runId": 51726471271,
+        "createdAt": "2026-12-25T04:43:37Z",
+        "ageHours": 8.6
+      }
+    },
+    {
+      "id": "lab-record-age",
+      "status": "RED",
+      "observed": "newest counted run per daily lab: measured-blind 127.3h (over), review 79.3h (over), rogue 7.7h, red-build 5.5h",
+      "threshold": "24h",
+      "evidence": {
+        "labs": [
+          {
+            "lab": "measured-blind",
+            "latest": "2026-12-20T06:00:45Z",
+            "ageHours": 127.3,
+            "over": true
+          },
+          {
+            "lab": "review",
+            "latest": "2026-12-22T06:00:22Z",
+            "ageHours": 79.3,
+            "over": true
+          },
+          {
+            "lab": "rogue",
+            "latest": "2026-12-25T05:38:13Z",
+            "ageHours": 7.7,
+            "over": false
+          },
+          {
+            "lab": "red-build",
+            "latest": "2026-12-25T07:51:26Z",
+            "ageHours": 5.5,
+            "over": false
+          }
+        ]
+      }
+    }
+  ],
+  "overall": "RED"
+}
