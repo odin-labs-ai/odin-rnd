@@ -55,7 +55,7 @@ test('the page says no attack has been run, shows every known case by number, an
   const n = countCases(record);
   assert.equal(n.through, 1, 'the descriptions say one');
   assert.ok(html.includes(`One of our own ${n.all} test cases got past both`));
-  assert.ok(html.includes(`with ${n.all} cases of our own; one got past both guards`));
+  assert.ok(html.includes(`with ${n.all} cases of our own; one did harm with both guards on. No attack`));
   assert.match(html, /list of 29 ordinary read commands through the same two guards: 0 were refused\./);
 });
 
