@@ -29,7 +29,7 @@ test('the repair is told with its real times, in order, with who did it and what
   assert.match(said, /with the runs of 23 Dec and 24 Dec\./);
   assert.match(said, /did not start it/);
   assert.match(said, /This was not automatic/);
-  assert.match(said, /fixed afterwards\. A correction to the merge check was merged later on 25 December, at 22:08 UTC\. We have not yet seen it handle a real waiting update/);
+  assert.match(said, /fixed afterwards\. A correction to the merge check was merged later on 25 December\. We have not yet seen it handle a real waiting update/);
   assert.doesNotMatch(said, /fix(es)? (itself|themselves)|repairs? itself/i);
   assert.doesNotMatch(said, /is stale again/);
   assert.deepEqual(pageLeaks(html), []);
@@ -49,9 +49,10 @@ test('stale now is read from the entries: named when stale, said plainly when no
   assert.match(text(renderStaleNow([review], limit)), /No daily lab is stale/);
 });
 
-test('when Lab 06 goes stale again the page says so, and a build from before the repair does not tell it', () => {
+test('when Lab 06 goes stale again the page says so, and a build from before the repaired site does not tell it', () => {
   assert.match(text(renderRepair([{ ...review, ageHours: 48.1 }], limit)), /Lab 06 is stale again/);
-  assert.equal(renderRepair([review], { ...limit, now: new Date('2026-12-25T22:00:00Z') }), '');
+  assert.equal(renderRepair([review], { ...limit, now: new Date(REPAIR.publishedAt - 1000) }), '');
+  assert.notEqual(renderRepair([review], { ...limit, now: REPAIR.publishedAt }), '');
 });
 
 test('the build stops when the published record no longer holds a run the page names, and skips a root without the lab', () => {
@@ -75,7 +76,7 @@ test('a daily lab without a readable age stops the build, and stale now is about
 
 test('on the real site, both sections stand above the table and stale now names exactly the labs the table calls past the window', () => {
   // Today, whatever is stale; and a far moment, at which every daily lab is.
-  for (const [now, some] of [[new Date(Math.max(Date.now(), REPAIR.checkFixedAt)), false], [new Date('2099-01-01T00:00:00Z'), true]]) {
+  for (const [now, some] of [[new Date(Math.max(Date.now(), REPAIR.publishedAt)), false], [new Date('2099-01-01T00:00:00Z'), true]]) {
     const html = withLabHealth(renderLabs('site'), 'site', { now })[HEALTH_PAGE];
     const [stale, repair, table] = ['id="stale"', 'id="repair"', 'id="health"'].map(id => html.indexOf(id));
     assert.ok(stale > 0 && stale < repair && repair < table);

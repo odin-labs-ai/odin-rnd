@@ -3,7 +3,7 @@
 // "Stale now" comes from the same labHealth entries as the table below it, never from a typed list.
 //
 // The repair is one closed case, told once: Lab 06 on 25 December 2026. Its times are constants here, next to the words
-// about them, because the words fit no other case. Each time but checkFixedAt is public (the pull request, the alarm's
+// about them, because the words fit no other case. Each time is public (the pull request, the alarm's
 // reports, the publish run). The three run times must be in the lab's published record or the build stops; a root without
 // that record, such as a test's, does not tell the story. Ages and durations are computed.
 import { existsSync, readFileSync } from 'node:fs';
@@ -31,7 +31,6 @@ export const REPAIR = Object.freeze({
   labNamedAt: time('2026-12-25T10:37:15Z'), // the first report that holds each lab's age
   mergedAt: time('2026-12-25T13:51:56Z'),
   publishedAt: time('2026-12-25T14:08:07Z'),
-  checkFixedAt: time('2026-12-25T22:08:07Z'), // the correction to our merge check, in a private repository
   newestRunAfter: time('2026-12-24T07:01:54Z'),
 });
 
@@ -54,16 +53,16 @@ export function renderStaleNow(entries, { now, staleAfterHours }) {
   return `<h2 id="stale-title">${head}</h2><p class="lab-source">When this page was built, ${at(now, { year: true })}. A daily lab is stale when its last published run is more than ${staleAfterHours} hours old.</p>${stale.length ? `<ul class="lab-stale-now">${list}</ul>` : ''}`;
 }
 
-/** The repair as four steps. Empty when the page is built for a moment before the case was closed. */
+/** The repair as four steps. Empty when the page is built for a moment before the repaired site was published. */
 export function renderRepair(entries, { now, staleAfterHours }) {
   const t = REPAIR;
-  if (now < t.checkFixedAt) return '';
+  if (now < t.publishedAt) return '';
   const entry = entries.find(e => e.experiment === t.lab);
   if (!entry) return '';
   const name = escape(entry.label);
   const past = Math.round((t.publishedAt - t.staleFrom) / HOUR), alarmed = Math.round((t.publishedAt - t.firstAlarmAt) / HOUR);
   const steps = [
-    ['Found', at(t.firstAlarmAt), `<p>A check that runs about every half hour reported that an update for ${name} had been waiting for ${Math.round((t.firstAlarmAt - t.updateOfferedAt) / HOUR)} hours. The lab had passed the ${staleAfterHours}-hour limit on ${at(t.staleFrom)}.</p><p>The check kept reporting it. From ${at(t.labNamedAt)}, when we taught it to read each lab's age, it named the lab itself too. The repair came ${alarmed} hours after the first report. That is too slow.</p>`],
+    ['Found', at(t.firstAlarmAt), `<p>Our public check reported that an update for ${name} had been waiting for ${Math.round((t.firstAlarmAt - t.updateOfferedAt) / HOUR)} hours. The lab had passed the ${staleAfterHours}-hour limit on ${at(t.staleFrom)}.</p><p>The check kept reporting it. From ${at(t.labNamedAt)}, when we taught it to read each lab's age, it named the lab itself too. The repair came ${alarmed} hours after the first report. That is too slow.</p>`],
     ['The cause', `${day(t.cancelledRunAt)} to ${day(t.mergedAt)}`, `<p>The lab did run on ${at(t.cancelledRunAt)}, but the job that publishes its result was cancelled. So nothing new appeared, and the lab went past the limit.</p><p>The next update was offered on ${at(t.updateOfferedAt)}, already too late. Then our own merge check kept refusing it, because it could not read one log. That made the delay longer; it did not start it.</p>`],
     ['The repair', at(t.mergedAt), `<p>A person started an AI session. It worked out the cause, had the waiting update reviewed and got it merged: <a href="${escape(t.update)}">the update on GitHub</a>, with the runs of ${day(t.cancelledRunAt)} and ${day(t.newestRunAfter)}.</p>`],
     ['The proof', at(t.publishedAt), `<p>The site was published again with ${name}'s run of ${at(t.newestRunAfter)}. That run was ${hours(t.newestRunAfter, t.publishedAt)} hours old at that moment, so the lab was current again.</p>`],
@@ -74,6 +73,6 @@ export function renderRepair(entries, { now, staleAfterHours }) {
 <ol class="bench-phases">
 ${steps}
 </ol>
-<div class="company-prose lab-repair-honest"><p><strong>This was not automatic.</strong> The alarm runs by itself, but it only reports. A person started the session that did the rest.</p><p><strong>The fault behind the refusals was fixed afterwards.</strong> A correction to the merge check was merged later on 25 December, at ${clock(t.checkFixedAt)} UTC. We have not yet seen it handle a real waiting update.</p><p><strong>The alarm is stricter than this page.</strong> It reports a daily lab after 24 hours, this page after ${staleAfterHours}. So a lab can be current here while the alarm still names it, as ${name} was right after this repair.</p>${again}<p class="lab-source">What you can check: the run times in <a href="../../data/labs/${escape(t.lab)}/record.json">${name}'s record</a>, the update and its merge on GitHub, and the public runs of <a href="${REPO}/actions/workflows/factory-staleness.yml">the alarm</a> and <a href="${REPO}/actions/workflows/publish.yml">the publishing job</a>. What you cannot check: the cancelled job, the refusals, the review and the correction, because those systems are private.</p></div>
+<div class="company-prose lab-repair-honest"><p><strong>This was not automatic.</strong> The alarm runs by itself, but it only reports. A person started the session that did the rest.</p><p><strong>The fault behind the refusals was fixed afterwards.</strong> A correction to the merge check was merged later on 25 December. We have not yet seen it handle a real waiting update.</p><p><strong>The alarm is stricter than this page.</strong> It reports a daily lab after 24 hours, this page after ${staleAfterHours}. So a lab can be current here while the alarm still names it, as ${name} was right after this repair.</p>${again}<p class="lab-source">What you can check: the run times in <a href="../../data/labs/${escape(t.lab)}/record.json">${name}'s record</a>, the update and its merge on GitHub, and the public runs of <a href="${REPO}/actions/workflows/factory-staleness.yml">the alarm</a> and <a href="${REPO}/actions/workflows/publish.yml">the publishing job</a>. What you cannot check: the cancelled job, the refusals, the review and the correction, because those systems are private.</p></div>
 </section>`;
 }
