@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -1119,7 +1121,7 @@ test('renderAlert: a signal that is not late is left out, a run id that is not a
   assert.match(renderAlert({ signals: [recordPrAgeSignal([pr(2, 'soon')], now)] }), /\n- Record PRs: could not be read\n/);
 });
 
-for (const status of [301, 302, 303, 307, 308, 500]) test(`main() --post: a webhook that answers ${status} fails the run and names only the status`, async t => {
+for (const status of [301, 302, 303, 307, 308, 404, 500]) test(`main() --post: a webhook that answers ${status} fails the run and names only the status`, async t => {
   withConsole(t);
   const calls = withFetch(t, () => new Response('k3y', { status, headers: { location: 'https://elsewhere.invalid/' } }));
   process.env.MM_WEBHOOK_URL = 'https://chat.invalid/hooks/k3y';
@@ -1141,7 +1143,6 @@ test('main() --post: a RED report is announced once, in the alert\'s own words; 
   assert.equal(calls[0].init.redirect, 'manual', 'a redirect is a failed post, never followed');
   assert.equal(calls[0].init.method, 'POST');
   assert.equal(calls[0].init.headers['content-type'], 'application/json');
-  assert.ok(calls[0].init.signal instanceof AbortSignal, 'a stalled webhook is given up');
   const { text } = JSON.parse(calls[0].init.body);
   assert.equal(text, ['\u{1F534} **R&D site: something is late or could not be read**', '', '- Publishing the site: over its limit', '- Record PRs: 2 waiting longer than 3h',
     '- Daily labs: red-build 154h, measured-blind 135h, rogue 117h, review 69h since the newest counted run', '',
@@ -1163,6 +1164,23 @@ test('main() --post: the webhook host is withheld too, which only the cause of a
   process.env.MM_WEBHOOK_URL = 'https://chat.invalid/hooks/k3y';
   t.after(() => { delete process.env.MM_WEBHOOK_URL; });
   await assert.rejects(main(['--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']), { message: 'factory-staleness: could not reach the webhook (details withheld: they can contain its URL)' });
+});
+
+test('main() --post: a webhook that takes the request and never answers is given up at the 15 s limit', { timeout: 10000 }, async t => {
+  withConsole(t);
+  // A real fetch to a real server that never answers. Only the clock is faked: the 15 s limit passes once the request has
+  // arrived. Without a limit, or with another one, nothing gives the request up and this test's own timeout fails it.
+  const limit = new AbortController();
+  let requests = 0;
+  const server = createServer(() => { requests += 1; limit.abort(new DOMException('timed out', 'TimeoutError')); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const timeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, 'timeout', ms => (ms === 15000 ? limit.signal : timeout.call(AbortSignal, ms)));
+  process.env.MM_WEBHOOK_URL = `http://127.0.0.1:${server.address().port}/hooks/k3y`;
+  t.after(() => { delete process.env.MM_WEBHOOK_URL; server.close(); server.closeAllConnections(); });
+  await assert.rejects(main(['--post', '--fixture', join(FIXTURES, '2026-12-05-drift'), '--now', '2026-12-05T02:28:08Z']), { message: 'factory-staleness: could not reach the webhook (details withheld: they can contain its URL)' });
+  assert.equal(requests, 1, 'the request arrived, and is not sent again');
 });
 
 // ---- the workflow: each job holds only the token scopes it needs, and a replay that wrote no report
