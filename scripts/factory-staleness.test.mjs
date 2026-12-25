@@ -1099,7 +1099,7 @@ test('renderAlert: nothing a branch name, an error, an observed text or a lab na
     '- Publishing the site: over its limit',
     '- Record PRs: 4999 waiting longer than 3h',
     '- The lab kits run: could not be read',
-    `- Daily labs: red-build 30h, ${Array(9).fill('a lab 48h').join(', ')} since the newest counted run`, '',
+    `- Daily labs: red-build 30.4h, ${Array(9).fill('a lab 48h').join(', ')} since the newest counted run`, '',
     'Details: https://github.com/odin-labs-ai/odin-rnd/actions/runs/123'].join('\n'));
   assert.ok(text.length < 1000);
 });
@@ -1119,6 +1119,31 @@ test('renderAlert: a signal that is not late is left out, a run id that is not a
   const now = '2026-01-10T12:00:00Z', pr = (number, createdAt) => ({ number, ref: 'records/x', createdAt });
   assert.match(renderAlert({ signals: [recordPrAgeSignal([pr(1, '2026-01-08T12:00:00Z'), pr(2, 'soon')], now)] }), /\n- Record PRs: 1 waiting longer than 3h; another one could not be read\n/);
   assert.match(renderAlert({ signals: [recordPrAgeSignal([pr(2, 'soon')], now)] }), /\n- Record PRs: could not be read\n/);
+});
+
+test('renderAlert: a lab\'s age is the number the report shows, rounded once, on both sides of a half hour', () => {
+  const now = '2026-01-10T12:00:00Z';
+  for (const [latest, age] of [['2026-01-08T06:31:00Z', '53.5h'], ['2026-01-08T06:29:00Z', '53.5h'], ['2026-01-08T06:35:00Z', '53.4h'], ['2026-01-08T06:25:00Z', '53.6h']]) {
+    const signal = labRecordAgeSignal([{ experiment: 'rogue', cadence: 'daily', latest }], now);
+    assert.ok(signal.observed.includes(`rogue ${age} (over)`), signal.observed);
+    assert.ok(renderAlert({ signals: [signal] }).includes(`\n- Daily labs: rogue ${age} since the newest counted run\n`), latest);
+  }
+});
+
+for (const [name, reason] of [['no reason', ''], ['null', 'null'], ['a text', "'k3y'"], ['an object that cannot become text', 'Object.create(null)']]) test(`buildReport: lab-health.mjs failing to load with ${name} is one unreadable signal; the other three and the alert are kept`, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'staleness-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync(join(FIXTURES, '..'), dir, { recursive: true, filter: from => !from.endsWith('.test.mjs') });
+  writeFileSync(join(dir, 'lab-health.mjs'), `await Promise.reject(${reason});\n`);
+  writeFileSync(join(dir, 'run.mjs'), `import { buildReport, renderAlert } from './factory-staleness.mjs';
+    const report = await buildReport({ fixtureDir: process.argv[2], now: '2026-12-05T02:28:08Z' });
+    console.log(JSON.stringify({ report, alert: renderAlert(report, '1') }));`);
+  const run = spawnSync(process.execPath, [join(dir, 'run.mjs'), join(FIXTURES, '2026-12-05-drift')], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const { report, alert } = JSON.parse(run.stdout);
+  assert.deepEqual(report.signals.map(s => [s.id, s.evidence.cause === 'unreadable']), [['deploy-drift', false], ['record-pr-age', false], ['lab-run-age', false], ['lab-record-age', true]]);
+  assert.equal(report.signals[3].evidence.error, 'failed without an error message');
+  assert.match(alert, /\n- Publishing the site: over its limit\n- Record PRs: 2 waiting longer than 3h\n- Daily labs: could not be read\n/);
 });
 
 for (const status of [301, 302, 303, 307, 308, 404, 500]) test(`main() --post: a webhook that answers ${status} fails the run and names only the status`, async t => {
@@ -1145,7 +1170,7 @@ test('main() --post: a RED report is announced once, in the alert\'s own words; 
   assert.equal(calls[0].init.headers['content-type'], 'application/json');
   const { text } = JSON.parse(calls[0].init.body);
   assert.equal(text, ['\u{1F534} **R&D site: something is late or could not be read**', '', '- Publishing the site: over its limit', '- Record PRs: 2 waiting longer than 3h',
-    '- Daily labs: red-build 154h, measured-blind 135h, rogue 117h, review 69h since the newest counted run', '',
+    '- Daily labs: red-build 153.5h, measured-blind 135.1h, rogue 117h, review 68.7h since the newest counted run', '',
     'Details: https://github.com/odin-labs-ai/odin-rnd/actions/runs/42'].join('\n'));
 });
 

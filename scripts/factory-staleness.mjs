@@ -384,7 +384,8 @@ export function labRecordAgeSignal(entries, now) {
     threshold: `${LAB_RECORD_AGE_HOURS}h`, evidence };
 }
 
-const unreadable = (id, threshold, error) => ({ id, status: 'RED', observed: null, threshold, evidence: { cause: 'unreadable', error: error.message } });
+// Code can throw any value, also undefined (a module that fails to load can reject without a reason): only an Error's own message is read.
+const unreadable = (id, threshold, error) => ({ id, status: 'RED', observed: null, threshold, evidence: { cause: 'unreadable', error: error instanceof Error ? String(error.message) : 'failed without an error message' } });
 
 /** The full report. Each signal's own gather-and-compute step is isolated: a read failure on one
  * signal is reported as that signal's own RED/unreadable row, never a thrown exception that would
@@ -453,7 +454,7 @@ export function renderAlert(report, runId) {
     const unread = evidence?.cause === 'unreadable';
     if (unread && !late.length) return `- ${ALERT_WORDS[id]}: could not be read`;
     if (id === 'record-pr-age') return `- ${ALERT_WORDS[id]}: ${late.length} waiting longer than ${RECORD_PR_AGE_HOURS}h${unread ? '; another one could not be read' : ''}`;
-    if (id === 'lab-record-age') return `- ${ALERT_WORDS[id]}: ${late.map(l => `${/^[a-z]{1,20}(-[a-z]{1,20}){0,3}$/.test(l.lab) ? l.lab : 'a lab'} ${Math.round(l.ageHours)}h`).slice(0, 10).join(', ')} since the newest counted run${unread ? '; another lab could not be read' : ''}`;
+    if (id === 'lab-record-age') return `- ${ALERT_WORDS[id]}: ${late.map(l => `${/^[a-z]{1,20}(-[a-z]{1,20}){0,3}$/.test(l.lab) ? l.lab : 'a lab'} ${l.ageHours}h`).slice(0, 10).join(', ')} since the newest counted run${unread ? '; another lab could not be read' : ''}`;
     return `- ${ALERT_WORDS[id]}: over its limit`;
   });
   const run = /^[0-9]{1,20}$/.test(runId ?? '') ? `runs/${runId}` : 'workflows/factory-staleness.yml';
