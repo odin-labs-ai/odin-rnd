@@ -24,6 +24,9 @@ test('an update closed without a merge, and one merged but not in the copy read,
   const at = '2026-12-25T10:00:00Z';
   assert.equal(of(diagnose(report, change(430, { merged_at: null, closed_at: at })), 'review').cause, 'update-closed');
   assert.equal(of(diagnose(report, change(430, { merged_at: at, closed_at: at })), 'review').cause, 'copy-behind');
+  const both = change(430, { merged_at: null, closed_at: at });
+  both.push({ ...both.find(pr => pr.number === 430), number: 431 });
+  assert.match(of(diagnose(report, both), 'review').words, /no newer one is open or merged/, 'two closed updates');
 });
 
 test('it says "cause not known" rather than guess', () => {

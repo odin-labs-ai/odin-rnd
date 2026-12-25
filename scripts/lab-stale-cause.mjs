@@ -54,7 +54,7 @@ function causeOf({ lab, latest }, pulls, at) {
   const named = (cause, pr, words) => ({ cause, pull: pr.number, words });
   if (waiting) return named('update-waiting', waiting, `a newer update is waiting to be merged: #${waiting.number}, open for ${((at - waiting.created) / HOUR).toFixed(1)}h`);
   if (merged) return named('copy-behind', merged, `a newer update is merged (#${merged.number}), but the newest run this report counts is older than its days`);
-  if (closed) return named('update-closed', closed, `its newer update, #${closed.number}, was closed without being merged, and no other one carries newer runs`);
+  if (closed) return named('update-closed', closed, `its newer update, #${closed.number}, was closed without being merged, and no newer one is open or merged`);
   return unknown('no update with newer runs was offered in public');
 }
 

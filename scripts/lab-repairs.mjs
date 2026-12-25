@@ -4,7 +4,8 @@
 //
 // The repair is one closed case, told once: Lab 06 on 25 December 2026. Its times are constants here, next to the words
 // about them, because the words fit no other case. Each time is public (the pull request, the alarm's reports, the publish
-// run); the two run times must be in the lab's published record or the build stops. Ages and durations are computed.
+// run); the two run times must be in the lab's published record or the build stops (a root without that record, such as a
+// test's, does not tell the story). Ages and durations are computed.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { escape, realInstant } from './lab-kit.mjs';
