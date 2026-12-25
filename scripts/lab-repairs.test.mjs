@@ -1,36 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { pageLeaks } from './lab-kit.mjs';
-import { HEALTH_PAGE, STALE_AFTER_HOURS } from './lab-health.mjs';
-import { readRepair, renderRepair, renderStaleNow, REPAIRS_FILE } from './lab-repairs.mjs';
+import { HEALTH_PAGE, STALE_AFTER_HOURS, withLabHealth } from './lab-health.mjs';
+import { REPAIR, renderRepair, renderStaleNow, repairInRecord } from './lab-repairs.mjs';
 import { diagnose } from './lab-stale-cause.mjs';
 import { renderLabs } from './labs.mjs';
 
-const committed = JSON.parse(readFileSync(join('site', REPAIRS_FILE), 'utf8'));
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').replace(/ ([,.])/g, '$1');
 const now = new Date('2026-12-25T18:00:00Z');
 const limit = { now, staleAfterHours: STALE_AFTER_HOURS };
 const daily = (experiment, label, latest) => ({ experiment, label, title: 'A question?', cadence: 'daily', page: `labs/${experiment}/index.html`, latest, ageHours: (now - new Date(latest)) / 3600000 });
 const review = daily('review', 'Lab 06', '2026-12-24T07:01:54Z'), blind = daily('measured-blind', 'Lab 13', '2026-12-20T06:00:45Z');
 
-// A root with the review record and a changed repair record.
-function withRepair(change, check) {
-  const root = mkdtempSync(join(tmpdir(), 'lab-repairs-'));
-  try {
-    const record = 'data/labs/review/record.json';
-    mkdirSync(join(root, dirname(record)), { recursive: true });
-    cpSync(join('site', record), join(root, record));
-    const copy = structuredClone(committed); change(copy.case);
-    writeFileSync(join(root, REPAIRS_FILE), JSON.stringify(copy));
-    check(root);
-  } finally { rmSync(root, { recursive: true, force: true }); }
-}
-
 test('the repair is told with its real times, in order, with who did it and what is not fixed', () => {
-  const html = renderRepair(readRepair('site', STALE_AFTER_HOURS), [review, blind], limit), said = text(html);
+  const html = renderRepair([review, blind], limit), said = text(html);
   assert.deepEqual([...html.matchAll(/<h3>([^<]+)</g)].map(m => m[1]), ['Found', 'The cause', 'The repair', 'The proof']);
   assert.match(said, /Found 24 Dec, 10:09 UTC/);
   assert.match(said, /The repair came 28 hours after the first report/);
@@ -49,8 +35,13 @@ test('the repair is told with its real times, in order, with who did it and what
 test('what the page says the script finds is what the script finds on that alarm', () => {
   const read = name => JSON.parse(readFileSync(`scripts/fixtures/2026-12-25-lab-06-waiting/${name}`, 'utf8'));
   const report = read('staleness.json');
+  assert.equal(REPAIR.staleFrom - REPAIR.lastRunBefore, STALE_AFTER_HOURS * 3600000);
+  assert.match(report.signals.find(s => s.id === 'lab-record-age').threshold, /^24h$/); // 'the alarm is stricter' says 24 hours
+  assert.ok(REPAIR.publishedAt - REPAIR.newestRunAfter > 24 * 3600000); // and that it still named Lab 06
+  const pull = read('pulls.json').find(p => p.number === 430);
+  assert.deepEqual([pull.created_at, pull.merged_at], [REPAIR.updateOfferedAt, REPAIR.mergedAt].map(d => d.toISOString().replace('.000Z', 'Z')));
   assert.equal(report.now.slice(0, 16), '2026-12-25T13:19');
-  assert.match(text(renderRepair(readRepair('site', STALE_AFTER_HOURS), [review, blind], limit)), /alarm of 25 December, 13:19 UTC/);
+  assert.match(text(renderRepair([review, blind], limit)), /alarm of 25 December, 13:19 UTC/);
   assert.deepEqual(Object.fromEntries(diagnose(report, read('pulls.json')).map(f => [f.lab, f.cause])), { review: 'update-waiting', 'measured-blind': null });
 });
 
@@ -62,26 +53,38 @@ test('stale now is read from the entries: named when stale, said plainly when no
 });
 
 test('when Lab 06 goes stale again the page says so, and a build from before the repair does not tell it', () => {
-  const repair = readRepair('site', STALE_AFTER_HOURS);
-  assert.match(text(renderRepair(repair, [{ ...review, ageHours: 48.1 }], limit)), /Lab 06 is stale again/);
-  assert.equal(renderRepair(repair, [review], { ...limit, now: new Date('2026-12-25T14:00:00Z') }), '');
+  assert.match(text(renderRepair([{ ...review, ageHours: 48.1 }], limit)), /Lab 06 is stale again/);
+  assert.equal(renderRepair([review], { ...limit, now: new Date('2026-12-25T14:00:00Z') }), '');
 });
 
-test('a repair record the words no longer fit stops the build', () => {
-  const refused = (change, why) => withRepair(change, root => assert.throws(() => readRepair(root, STALE_AFTER_HOURS), why));
-  refused(c => { c.startedBy = 'the alarm'; }, /rewrite the words/);
-  refused(c => { c.underlyingFixLive = true; }, /rewrite the words/);
-  refused(c => { c.newestRunAfter = '2026-12-24T07:01:55Z'; }, /not a run in review's published record/);
-  refused(c => { c.updateOfferedAt = '2026-12-24T05:00:00Z'; }, /updateOfferedAt is not after staleFrom/);
-  refused(c => { c.firstAlarmAt = '2026-12-24T07:00:00Z'; }, /firstAlarmAt is not after updateOfferedAt/);
-  refused(c => { c.publishedAt = '2026-12-26T07:02:00Z'; }, /not current when the site was published/);
-  refused(c => { c.mergedAt = '2026-12-32T13:51:56Z'; }, /not a real time/);
-  refused(c => { c.update = 'https://github.com/someone/else/pull/1'; }, /not a pull request of this repository/);
-  withRepair(() => {}, root => assert.ok(readRepair(root, STALE_AFTER_HOURS)));
+test('the build stops when the published record no longer holds a run the page names, and skips a root without the lab', () => {
+  assert.equal(repairInRecord('site'), true);
+  const root = mkdtempSync(join(tmpdir(), 'lab-repairs-'));
+  try {
+    assert.equal(repairInRecord(root), false);
+    mkdirSync(join(root, 'data/labs/review'), { recursive: true });
+    const { runs } = JSON.parse(readFileSync('site/data/labs/review/record.json', 'utf8'));
+    for (const gone of ['2026-12-22T06:00:22Z', '2026-12-24T07:01:54Z']) {
+      writeFileSync(join(root, 'data/labs/review/record.json'), JSON.stringify({ runs: runs.filter(r => r.ranAt !== gone) }));
+      assert.throws(() => repairInRecord(root), /is not in it/);
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('the health page carries both sections above the table', () => {
-  const html = renderLabs('site')[HEALTH_PAGE];
-  const order = ['id="stale"', 'id="repair"', 'id="health"'].map(id => html.indexOf(id));
-  assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], String(order));
+test('a daily lab without a readable age stops the build, and stale now is about this delay only', () => {
+  assert.throws(() => renderStaleNow([{ ...review, ageHours: null }], limit), /without a readable age/);
+  assert.match(text(renderStaleNow([{ ...review, ageHours: 48.1 }], limit)), /no repair is published yet for this delay/);
+});
+
+test('on the real site, both sections stand above the table and stale now names exactly the labs the table calls past the window', () => {
+  for (const at of ['2026-12-25T18:00:00Z', '2026-12-29T18:00:00Z']) {
+    const html = withLabHealth(renderLabs('site'), 'site', { now: new Date(at) })[HEALTH_PAGE];
+    const [stale, repair, table] = ['id="stale"', 'id="repair"', 'id="health"'].map(id => html.indexOf(id));
+    assert.ok(stale > 0 && stale < repair && repair < table);
+    const named = [...html.slice(stale, repair).matchAll(/<li>.*?>(Lab \d+):/g)].map(m => m[1]).sort();
+    const past = [...html.slice(table).matchAll(/<tr>.*?<\/tr>/g)].filter(m => /past the 48h daily window/.test(m[0])).map(m => /Lab \d+/.exec(m[0])[0]).sort();
+    assert.ok(past.length > 0);
+    assert.deepEqual(named, past);
+    assert.doesNotMatch(html, /undefined|NaN/);
+  }
 });

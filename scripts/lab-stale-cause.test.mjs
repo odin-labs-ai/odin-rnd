@@ -17,7 +17,7 @@ test('the real alarm: Lab 06 has an update waiting, Lab 13 has no known cause, t
   assert.equal(of(found, 'review').pull, 430);
   assert.match(of(found, 'review').words, /waiting to be merged: #430, open for 30\.2h/);
   assert.ok(of(found, 'measured-blind').words.startsWith(UNKNOWN));
-  assert.match(render(report, found), /- review: stale, 79\.3h\. a finished update is waiting/);
+  assert.match(render(report, found), /- review: stale, 79\.3h\. a newer update is waiting/);
 });
 
 test('an update closed without a merge, and one merged but not in the copy read, are named as such', () => {
@@ -47,6 +47,9 @@ test('late (over 24h) and stale (over 48h) are told apart, and an unreadable lab
   assert.deepEqual(state('2026-12-23T13:19:09Z'), ['late']);
   assert.deepEqual(state('2026-12-23T13:19:08Z'), ['stale']);
   assert.deepEqual(state(null), ['unreadable']);
+  assert.deepEqual(state('2026-12-25T13:19:09Z'), ['unreadable'], 'a run dated after the report');
+  const swapped = structuredClone(report); swapped.signals.find(s => s.id === 'lab-record-age').evidence.labs.reverse();
+  assert.deepEqual(diagnose(swapped, pulls).map(f => f.lab), ['measured-blind', 'review'], 'oldest first, whatever the report order');
   assert.match(render(report, []), /No daily lab is behind/);
 });
 
@@ -57,7 +60,7 @@ test('a report or a list it cannot read is refused, never read as healthy', () =
   assert.throws(() => diagnose(report, change(430, { merged_at: undefined })), /does not say whether/);
 });
 
-test('the command prints and exits 0, 1 or 2; the script can only read', () => {
+test('the command prints and exits 0, 1 or 2; this file itself has no write, network or start call', () => {
   const run = (...argv) => { const out = []; return [main(argv, t => out.push(t), t => out.push(t)), out.join('\n')]; };
   const files = ['--report', `${DIR}/staleness.json`, '--pulls', `${DIR}/pulls.json`];
   assert.equal(run(...files)[0], 0);

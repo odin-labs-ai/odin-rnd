@@ -4,9 +4,10 @@
 //
 // --report is what `node scripts/factory-staleness.mjs --out DIR` writes. --pulls is GitHub's own public answer:
 //   curl 'https://api.github.com/repos/odin-labs-ai/odin-rnd/pulls?state=all&sort=created&direction=desc&per_page=100'
-// It reads those two files and prints. It has no network call, writes no file and starts nothing.
+// It reads those two files and prints. This file makes no network call, writes no file and starts nothing.
 //
-// Pull requests are read as they stood at the report's own time, so an old report can be replayed later.
+// Pull requests are read back to the report's own time, so an old report can be replayed later. GitHub's list holds only
+// the last close, so one that was closed, reopened and closed again is read as open in between.
 // A cause is named only when the public data shows it. It says what holds the lab back at that moment, not what began
 // the delay: the lab runner is private, so a run that never became a pull request reads "cause not known".
 //
@@ -51,8 +52,8 @@ function causeOf({ lab, latest }, pulls, at) {
   const find = state => newer.filter(pr => pr.state === state).sort((a, b) => a.created - b.created)[0];
   const waiting = find('open'), merged = find('merged'), closed = find('closed');
   const named = (cause, pr, words) => ({ cause, pull: pr.number, words });
-  if (waiting) return named('update-waiting', waiting, `a finished update is waiting to be merged: #${waiting.number}, open for ${((at - waiting.created) / HOUR).toFixed(1)}h`);
-  if (merged) return named('copy-behind', merged, `a newer update is merged (#${merged.number}), but the copy this report read does not hold it`);
+  if (waiting) return named('update-waiting', waiting, `a newer update is waiting to be merged: #${waiting.number}, open for ${((at - waiting.created) / HOUR).toFixed(1)}h`);
+  if (merged) return named('copy-behind', merged, `a newer update is merged (#${merged.number}), but the newest run this report counts is older than its days`);
   if (closed) return named('update-closed', closed, `its newer update, #${closed.number}, was closed without being merged, and no other one carries newer runs`);
   return unknown('no update with newer runs was offered in public');
 }
@@ -66,10 +67,10 @@ export function diagnose(report, rawPulls) {
   return labs.flatMap(entry => {
     if (!LAB.test(entry?.lab ?? '')) throw new Error('report: a lab has no readable name');
     const age = isUtcIsoTimestamp(entry.latest) ? (at - Date.parse(entry.latest)) / HOUR : null;
-    if (age !== null && age <= LAB_RECORD_AGE_HOURS) return [];
-    const state = age === null ? 'unreadable' : age > STALE_AFTER_HOURS ? 'stale' : 'late';
-    return [{ lab: entry.lab, state, ageHours: age === null ? null : Math.round(age * 10) / 10, ...causeOf(entry, pulls, at) }];
-  });
+    if (age !== null && age >= 0 && age <= LAB_RECORD_AGE_HOURS) return [];
+    const state = age === null || age < 0 ? 'unreadable' : age > STALE_AFTER_HOURS ? 'stale' : 'late';
+    return [{ lab: entry.lab, state, ageHours: age === null ? null : Math.round(age * 10) / 10, ...(age < 0 ? { cause: null, words: `${UNKNOWN}: its last run is dated after the report itself` } : causeOf(entry, pulls, at)) }];
+  }).sort((a, b) => (b.ageHours ?? Infinity) - (a.ageHours ?? Infinity));
 }
 
 export function render(report, found) {
