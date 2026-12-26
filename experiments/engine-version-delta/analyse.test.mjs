@@ -357,11 +357,12 @@ test('CLI: a one-byte edit to analyse.mjs itself makes --check (and every other 
 // them unchanged and passes on both scripts.
 // erratum-03.json's tests are the cases added to the two 'erratum-02 #6' --runs-dir/--out tests below and the
 // 'erratum-03' test; each fails against the analyse.mjs committed with erratum-02 and passes after it. Its correction
-// 2's tests are the two 'erratum-03 #2' tests; each fails against the analyse.mjs of correction 1 alone (head
+// 2's tests were two 'erratum-03 #2' tests, of which the one about runs/ remains (erratum-05 replaced the one about
+// the committed results.json); each failed against the analyse.mjs of correction 1 alone (head
 // 9711a4f) and passes after it. The two erratum-03 pin tests (the erratum-02 -> erratum-03 chain, and recovering
 // the preregistration erratum-02 pinned) are guards of the erratum's own pins, not discriminating tests.
 // erratum-05.json removed the comparison of --out with the committed results.json, and with it the tests that only
-// made a stat of that file fail (erratum-03 #2); the cases whose outcome still matters (a hard link, another case of
+// made a stat of that file fail (in erratum-03 #2); the cases whose outcome still matters (a hard link, another case of
 // the name, the committed file moved onto --out) are kept under the new refusals. Its own tests are the 'erratum-05'
 // ones; its evidence says which cases fail against the analyse.mjs before it and which are guards. ---
 
@@ -1054,22 +1055,20 @@ test('erratum-05 #1: records read without provenance.json leave this record\'s d
   withReplication('exp030-own-dir-', ({ dir, other, run, unverified }) => {
     symlinkSync(dir, join(other, 'dir-alias'), 'dir');
     const outs = [null, join(dir, 'results.json'), join(dir, 'Results.json'), join(dir, 'RESULTS.JSON'), join(other, 'dir-alias', 'results.json'), join(dir, 'new-name.json'), join(other, 'dir-alias', 'new-name.json')];
-    const committed = join(dir, 'results.json');
-    const states = [
-      // On a case-sensitive volume results.json is then absent beside Results.json, the case the finding describes.
-      ['stored as Results.json', () => renameSync(committed, join(dir, 'Results.json'))],
-      ['stored as results.json', () => renameSync(join(dir, 'Results.json'), committed)],
-      ['absent', () => rmSync(committed)],
-    ];
+    const committed = readFileSync(join(dir, 'results.json'));
+    // The committed file's name in each state, set up afresh for each --out so no case sees what another one wrote.
+    // On a case-sensitive volume results.json is absent beside Results.json, the case the finding describes.
+    const states = [['stored as Results.json', 'Results.json'], ['stored as results.json', 'results.json'], ['absent', null]];
     const changed = [], results = [];
-    for (const [state, arrange] of states) {
-      arrange();
+    for (const [state, name] of states) {
       for (const out of outs) {
+        for (const n of readdirSync(dir)) if (/^(results|new-name)\.json$/i.test(n)) rmSync(join(dir, n));
+        if (name) writeFileSync(join(dir, name), committed);
         const before = snapshot(dir);
         const res = run(out === null ? unverified : [...unverified, '--out', out]);
         const at = `${state}, --out ${out ?? '(absent)'}`;
         const after = snapshot(dir);
-        for (const name of new Set([...Object.keys(before), ...Object.keys(after)])) if (before[name] !== after[name]) changed.push(`${at}: ${name} ${name in before ? 'changed' : 'created'}, exit ${res.status}`);
+        for (const n of new Set([...Object.keys(before), ...Object.keys(after)])) if (before[n] !== after[n]) changed.push(`${at}: ${n} ${n in before ? 'changed' : 'created'}, exit ${res.status}`);
         results.push([at, res]);
       }
     }
@@ -1078,6 +1077,10 @@ test('erratum-05 #1: records read without provenance.json leave this record\'s d
       assert.equal(res.status, 1, `${at}: refused\n${res.stderr}`);
       assert.match(res.stderr, OWN_DIRECTORY, at);
     }
+    // Refused before any record is read: a record that is not JSON does not change the refusal.
+    writeFileSync(join(other, 'runs', '0.3.1-rep1.json'), 'not JSON');
+    assert.match(run(unverified).stderr, OWN_DIRECTORY);
+    assert.doesNotMatch(run([...unverified, '--out', join(other, 'new.json')]).stderr, OWN_DIRECTORY, 'elsewhere, that record is what fails');
   });
 });
 
@@ -1178,7 +1181,7 @@ test('erratum-05 #1: the analyse job\'s own command, read from the workflow file
   }
 });
 
-test('erratum-05 #2: a FIFO at --out, or in place of the committed results.json, ends the run with a refusal instead of blocking it -- also when the first stat of it fails once with "not found"', { skip: process.platform === 'win32' && 'no mkfifo' }, () => {
+test('erratum-05 #2: a FIFO at --out, or in place of the committed results.json, ends the run with a refusal instead of blocking it -- also under a fault that would fail the first stat of it, which is never made', { skip: process.platform === 'win32' && 'no mkfifo' }, () => {
   withReplication('exp030-fifo-', ({ dir, other, run, unverified }) => {
     const fifo = join(other, 'pipe.json');
     execFileSync('mkfifo', [fifo]);
@@ -1189,13 +1192,18 @@ test('erratum-05 #2: a FIFO at --out, or in place of the committed results.json,
       assert.match(res.stderr, re, at);
       assert.ok(lstatSync(fifo).isFIFO(), `${at}: the FIFO is still there`);
     };
-    for (const [label, options] of [['transient "not found"', transient], ['no fault', {}]]) {
-      refused(run([...unverified, '--out', fifo], options), /cannot write .*\(EEXIST/, `records not verified, ${label}`);
-      refused(run(['--out', fifo], options), /cannot write .*\(ENXIO\)/, `records verified, no reader, ${label}`);
+    // The analyse.mjs before erratum-05 stat'd --out and blocked when that stat failed once with "not found". There is
+    // no such stat now, so the fault must fire zero times; what decides is the open.
+    const notStatted = /FAULT fired 0\n/;
+    for (const [label, options] of [['the fault armed', transient], ['no fault', {}]]) {
+      const results = [run([...unverified, '--out', fifo], options), run(['--out', fifo], options)];
+      refused(results[0], /cannot write .*\(EEXIST/, `records not verified, ${label}`);
+      refused(results[1], /cannot write .*\(ENXIO\)/, `records verified, no reader, ${label}`);
+      if (options.preload) for (const res of results) assert.match(res.stderr, notStatted, 'no stat of --out is made');
     }
     // With a reader attached the open succeeds, so the type of what was opened decides.
     const reader = openSync(fifo, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK);
-    try { refused(run(['--out', fifo], transient), /cannot write .*\(it is not a regular file\)/, 'records verified, reader attached'); } finally { closeSync(reader); }
+    try { refused(run(['--out', fifo]), /cannot write .*\(it is not a regular file\)/, 'records verified, reader attached'); } finally { closeSync(reader); }
     rmSync(join(dir, 'results.json'));
     execFileSync('mkfifo', [join(dir, 'results.json')]);
     refused(run([]), /cannot write .*\(ENXIO\)/, 'the default output is a FIFO');
@@ -1259,6 +1267,13 @@ test('erratum-05 #3: the committed runs/ may hold nothing but the six listed fil
       undo();
     }
     assert.deepEqual(accepted, [], 'every case is refused, by its own name, in every mode');
+    // An extra entry is refused before any record is read.
+    writeFileSync(join(runs, 'unexpected.txt'), 'x');
+    let reads = 0;
+    const { problems } = analyseModule.verifiedRuns(runs, JSON.parse(readFileSync(join(dir, 'provenance.json'), 'utf8')), path => { reads++; return readFileSync(path); });
+    assert.deepEqual(problems, ["runs/unexpected.txt is not one of the counted run's records listed in provenance.json"]);
+    assert.equal(reads, 0, 'no record is read');
+    rmSync(join(runs, 'unexpected.txt'));
     // Missing is still refused, and the restored directory passes.
     rmSync(listed);
     assert.match(run(['--check']).stderr, /provenance\.json lists runs\/0\.6\.4-rep1\.json, which is missing/);
