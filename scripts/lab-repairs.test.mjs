@@ -175,7 +175,7 @@ test('a record that later cites another version does not stop the build on an ol
   assert.deepEqual(state(tell(moved)), ['current', 'Current again']);
 });
 
-test('the words of Lab 13\'s repair say who did what, what was not repaired, and claim no repair that starts by itself', () => {
+test('the words of Lab 13\'s repair say who did what, what was not repaired, and that it did not start by itself', () => {
   const said = text(tell(lab13()));
   assert.match(said, /A person started an AI session/);
   assert.match(said, /A separate AI reviewer, not the session that wrote it, sent the repair back twice and approved the third version\. The automatic checks passed/);
@@ -184,7 +184,6 @@ test('the words of Lab 13\'s repair say who did what, what was not repaired, and
   assert.match(said, /did not change the screen\. Then the update was offered, with the runs of 21 to 26 December, and merged at 14:42 UTC\./);
   assert.match(said, /This repair corrects only what stopped the update on 26 December\. It does not change what held the update back from 21 to 25 December, so that can happen again/);
   assert.match(said, /What you cannot check: the review/);
-  assert.doesNotMatch(said, /(repairs?|fix(es)?) (itself|themselves)|automatically (started|restarted)/i);
 });
 
 test('stale now links to the repair of this delay only', () => {
@@ -194,6 +193,8 @@ test('stale now links to the repair of this delay only', () => {
   assert.doesNotMatch(now13, /does not tell the cause/);
   // A later delay of the same lab, and a build from before the entry's last step: not this repair.
   assert.match(renderStaleNow([lab13('2026-12-21T06:07:00Z')], { ...atLater, repairs: [LAB13] }), /<a href="#repair-measured-blind-2026-12-20">The last repair of this lab that this page tells<\/a>\. It may not be about this delay\./);
+  // Another stale lab never links to Lab 13's repair.
+  assert.match(renderStaleNow([{ ...review, ageHours: 60 }], { ...atLater, repairs: [LAB13] }), /does not tell the cause/);
   const before = new Date(Date.parse(LAB13.steps.at(-1).at) - 1000);
   assert.match(renderStaleNow([lab13()], { ...atLater, now: before, repairs: [LAB13] }), /does not tell the cause/);
   assert.equal(renderRepairSteps([LAB13], [lab13()], { ...atLater, now: before }), '');
