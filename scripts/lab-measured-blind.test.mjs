@@ -93,16 +93,33 @@ test('the live run is the write-up\'s summary only, inside its marked box', () =
   assert.doesNotMatch(main.replace(live, ''), /\b15 of their answers|11 partly/, 'the live figures appear only in the box');
 });
 
+// Every word with eight digits in a row, except a full hash and what this record itself publishes for one of its runs: the
+// short hash, the short commit and the run's anchor (runAnchor: lab, class, a 14-digit time, its hash). The first two can
+// hold that many digits by chance. The word must be that value and nothing more; where it stands does not matter, since
+// the value is public already.
+function longNumbers(text, runs) {
+  const published = new Set(runs.flatMap(r => [r.recordHash.slice(0, 12), r.commit.sha.slice(0, 8), runAnchor(r)]));
+  return (text.match(/[0-9A-Za-z-]+/g) ?? []).filter(word => /\d{8}/.test(word) && !published.has(word) && !/^[0-9a-f]{40,64}$/.test(word));
+}
+
+test('a long number passes only when it is exactly a value the record publishes for a run', () => {
+  // Lab 13's daily update stopped on 2026-12-26 on a run whose short hash, 151c09567934, holds eight digits in a row.
+  const run = { ...record.runs[0], recordHash: `151c09567934${'a'.repeat(52)}`, commit: { ...record.runs[0].commit, sha: `40718253${'b'.repeat(32)}` } };
+  for (const value of ['151c09567934', '40718253', runAnchor(run)]) {
+    assert.match(value, /\d{8}/);
+    assert.deepEqual(longNumbers(`<code>${value}</code>`, [run]), [], value);
+    assert.deepEqual(longNumbers(`<code>${value}</code>`, []), [value], `${value}, of no run`);
+    for (const other of [`${value}7`, `7${value}`, `${value}-51747516896`]) assert.deepEqual(longNumbers(other, [run]), [other]);
+  }
+  // Numbers of another kind, and a part of a published value: its hash without the first digit, the time in its anchor.
+  for (const id of ['51747516896', '516472968001', '51647296', '51c09567934', run.ranAt.replace(/\D/g, '')]) assert.deepEqual(longNumbers(`<!-- ${id} --><a href="x_${id}">`, [run]), [id, id]);
+});
+
 test('no private id: no item key, no CI run id, no repository name, on the page, in the record or the tile', () => {
   const tile = readFileSync('site/data/labs/measured-blind-tile.json', 'utf8');
   for (const [name, text] of [['page', main], ['record', raw], ['tile', tile]]) {
     assert.doesNotMatch(text, /\bwi-[a-z]|\bho-(ci|pr|issue)/, `${name}: an item key`);
-    // The record's own run anchors (runAnchor: lab, class, a 14-digit time, its hash) are masked whole, as hashes are.
-    const anchored = (record.runs ?? []).map(runAnchor).reduce((t, a) => t.split(a).join('RUN'), text);
-    // So is each run's short hash in the two places where the page prints it: in the badge, and in a run's line before
-    // the link to that run. Twelve hex characters can hold eight digits in a row. The same digits elsewhere still fail.
-    const masked = (record.runs ?? []).reduce((t, r) => [['<span>', '</span>'], [' state hash; ', '; <a href="../runs/#run-']].reduce((u, [before, after]) => u.split(`${before}record <code>${r.recordHash.slice(0, 12)}</code>${after}`).join('HASH'), t), anchored.replace(/\b[0-9a-f]{40,64}\b/g, ''));
-    assert.doesNotMatch(masked, /\d{8,}/, `${name}: a run id or another long number`);
+    assert.deepEqual(longNumbers(text, record.runs ?? []), [], `${name}: a run id or another long number`);
     assert.doesNotMatch(text, /odin-(next|labs|website|sales)|wo06|hq_eval|agent_space/i, `${name}: a private repository, path or file name`);
     assert.ok(!namesRestricted(text, { anyWindow: true }), `${name}: a restricted name, even inside a longer word`);
   }
