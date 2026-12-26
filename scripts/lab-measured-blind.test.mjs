@@ -93,56 +93,33 @@ test('the live run is the write-up\'s summary only, inside its marked box', () =
   assert.doesNotMatch(main.replace(live, ''), /\b15 of their answers|11 partly/, 'the live figures appear only in the box');
 });
 
-// A run's short hash is twelve hex characters and its short commit eight, and those can hold eight digits in a row. They
-// are masked only where the page prints them for a run of the record: in a run's line, when the line's link is to a run
-// with that very hash, and in the badge, when all of it is one run's. Never inside a comment. Then the run anchors
-// (runAnchor: lab, class, a 14-digit time, its hash) and full hashes are masked whole. The same digits anywhere else fail.
-const shortHash = r => r.recordHash.slice(0, 12);
-const badgeOf = r => ` · <span>${r.runner}</span> · <span>commit <code>${r.commit.sha.slice(0, 8)}</code></span> · <span>record <code>${shortHash(r)}</code></span></p>`;
-const RUN_LINE = /(<li data-state="[a-z]+"><time datetime="([\d-]{10})">\2<\/time>: [^<]* state hash; record <code>)([0-9a-f]{12})(?=<\/code>; <a href="\.\.\/runs\/#([^"]+)")/g;
-function maskRunHashes(text, runs) {
-  const hashAt = new Map(runs.map(r => [runAnchor(r), shortHash(r)]));
-  const shown = text.split(/(<!--[\s\S]*?-->)/).map((part, i) => (i % 2 ? part : runs.reduce((t, r) => t.split(`LATEST RUN${badgeOf(r)}`).join('BADGE'), part)
-    .replace(RUN_LINE, (line, before, day, hash, anchor) => (hashAt.get(anchor) === hash ? before : line)))).join('');
-  return runs.map(runAnchor).reduce((t, a) => t.split(a).join('RUN'), shown).replace(/\b[0-9a-f]{40,64}\b/g, '');
+// Every word with eight digits in a row, except a full hash and what this record itself publishes for one of its runs: the
+// short hash, the short commit and the run's anchor (runAnchor: lab, class, a 14-digit time, its hash). The first two can
+// hold that many digits by chance. The word must be that value and nothing more; where it stands does not matter, since
+// the value is public already.
+function longNumbers(text, runs) {
+  const published = new Set(runs.flatMap(r => [r.recordHash.slice(0, 12), r.commit.sha.slice(0, 8), runAnchor(r)]));
+  return (text.match(/[0-9A-Za-z-]+/g) ?? []).filter(word => /\d{8}/.test(word) && !published.has(word) && !/^[0-9a-f]{40,64}$/.test(word));
 }
 
-test('a run hash with many digits is no private id where the page prints it, and still is one anywhere else', () => {
+test('a long number passes only when it is exactly a value the record publishes for a run', () => {
   // Lab 13's daily update stopped on 2026-12-26 on a run whose short hash, 151c09567934, holds eight digits in a row.
-  // Here every hash of the record gets that shape, each its own, and so does the commit in the badge.
-  const shorts = [...new Set(record.runs.map(shortHash))];
-  const many = short => `${String(shorts.indexOf(short)).padStart(3, 'a')}c09567934`;
-  assert.ok(shorts.length >= 2, 'the record holds two different hashes');
-  const badged = record.runs.find(r => main.includes(badgeOf(r)));
-  const runs = record.runs.map(r => ({ ...r, recordHash: many(shortHash(r)) + r.recordHash.slice(12), commit: { ...r.commit, sha: r.commit.sha === badged.commit.sha ? `09567934${r.commit.sha.slice(8)}` : r.commit.sha } }));
-  const badge = badgeOf(runs[record.runs.indexOf(badged)]);
-  const text = shorts.reduce((t, short) => t.split(short).join(many(short)), main.replace(badgeOf(badged), badge));
-  assert.ok(text.includes(`LATEST RUN${badge}`), 'the badge carries the digits');
-  const [line, , , hash, anchor] = [...text.matchAll(RUN_LINE)][0];
-  assert.match(hash, /\d{8}/, 'a run line carries the digits');
-  assert.doesNotMatch(maskRunHashes(text, runs), /\d{8,}/);
-
-  const link = `</code>; <a href="../runs/#${anchor}">x</a></li>`;
-  const other = runAnchor(runs.find(r => shortHash(r) !== hash));
-  for (const [what, planted] of [
-    ['the hash alone', `<p>${hash}</p>`],
-    ['a run line in a comment', `<!-- ${line}${link} -->`],
-    ['the end of a run line outside one', `<p> state hash; record <code>${hash}${link}`],
-    ['a run line with the link of a run with another hash', `${line}</code>; <a href="../runs/#${other}">x</a></li>`],
-    ['a run line with the link of no run', `${line}</code>; <a href="../runs/#run-other">x</a></li>`],
-    ['another number in a run line', `${line.replace(hash, '516472968001')}${link}`],
-    ['another number in the badge', `LATEST RUN${badge.replace(many(shortHash(badged)), '516472968001')}`],
-    ['another commit in the badge', `LATEST RUN${badge.replace('09567934', '51647296')}`],
-    ['the badge in a comment', `<!-- LATEST RUN${badge} -->`],
-  ]) assert.match(maskRunHashes(text + planted, runs), /\d{8,}/, `still refused: ${what}`);
+  const run = { ...record.runs[0], recordHash: `151c09567934${'a'.repeat(52)}`, commit: { ...record.runs[0].commit, sha: `09567934${'b'.repeat(32)}` } };
+  for (const value of ['151c09567934', '09567934', runAnchor(run)]) {
+    assert.match(value, /\d{8}/);
+    assert.deepEqual(longNumbers(`<code>${value}</code>`, [run]), [], value);
+    assert.deepEqual(longNumbers(`<code>${value}</code>`, []), [value], `${value}, of no run`);
+    for (const other of [`${value}7`, `7${value}`, `${value}-51747516896`]) assert.deepEqual(longNumbers(other, [run]), [other]);
+  }
+  // Numbers of another kind, and a part of a published value: its hash without the first digit, the time in its anchor.
+  for (const id of ['51747516896', '516472968001', '51647296', '51c09567934', run.ranAt.replace(/\D/g, '')]) assert.deepEqual(longNumbers(`<!-- ${id} --><a href="x_${id}">`, [run]), [id, id]);
 });
 
 test('no private id: no item key, no CI run id, no repository name, on the page, in the record or the tile', () => {
   const tile = readFileSync('site/data/labs/measured-blind-tile.json', 'utf8');
   for (const [name, text] of [['page', main], ['record', raw], ['tile', tile]]) {
     assert.doesNotMatch(text, /\bwi-[a-z]|\bho-(ci|pr|issue)/, `${name}: an item key`);
-    const masked = maskRunHashes(text, record.runs ?? []);
-    assert.doesNotMatch(masked, /\d{8,}/, `${name}: a run id or another long number`);
+    assert.deepEqual(longNumbers(text, record.runs ?? []), [], `${name}: a run id or another long number`);
     assert.doesNotMatch(text, /odin-(next|labs|website|sales)|wo06|hq_eval|agent_space/i, `${name}: a private repository, path or file name`);
     assert.ok(!namesRestricted(text, { anyWindow: true }), `${name}: a restricted name, even inside a longer word`);
   }
