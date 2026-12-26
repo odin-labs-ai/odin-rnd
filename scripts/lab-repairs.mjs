@@ -43,12 +43,13 @@ export function renderStaleNow(entries, { now, staleAfterHours }) {
   return `<h2 id="stale-title">${head}</h2><p class="lab-source">When this page was built, ${at(now, { year: true })}. A daily lab is stale when its last published run is more than ${staleAfterHours} hours old.</p>${stale.length ? `<ul class="lab-stale-now">${list}</ul>` : ''}`;
 }
 
-/** The repair as four steps. Empty for a moment before the repaired site was published. */
+/** The repair as four steps. Empty for a moment before the repaired site was published, and for a root without the lab. */
 export function renderRepair(entries, { now, staleAfterHours }) {
   const t = REPAIR;
   if (now < t.publishedAt) return '';
   const entry = entries.find(e => e.experiment === t.lab);
-  if (!entry) throw new Error(`the health page tells the repair of ${t.lab}, but that lab has no entry`);
+  // Only a test's own root can lack the lab: for the published site labHealth refuses a missing or unreadable daily lab.
+  if (!entry) return '';
   for (const run of [t.lastRunBefore, t.cancelledRunAt, t.newestRunAfter].map(utc)) if (!entry.ranAt.includes(run)) throw new Error(`${t.lab}: the run of ${run}, which the health page names, is not among its published runs`);
   const name = escape(entry.label);
   const past = Math.round((t.publishedAt - t.staleFrom) / HOUR), alarmed = Math.round((t.publishedAt - t.firstAlarmAt) / HOUR);

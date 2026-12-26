@@ -5,7 +5,8 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pageLeaks } from './lab-kit.mjs';
-import { HEALTH_PAGE, STALE_AFTER_HOURS, withLabHealth } from './lab-health.mjs';
+import { readTiles } from './lab-tiles.mjs';
+import { HEALTH_PAGE, labHealth, STALE_AFTER_HOURS, withLabHealth } from './lab-health.mjs';
 import { REPAIR, renderRepair, renderStaleNow } from './lab-repairs.mjs';
 import { LAB_RECORD_AGE_HOURS } from './factory-staleness.mjs';
 import { renderLabs } from './labs.mjs';
@@ -53,7 +54,8 @@ test('when Lab 06 goes stale again the page says so, and a build from before the
   assert.match(text(renderRepair([{ ...review, ageHours: 48.1 }], limit)), /Lab 06 is stale again/);
   assert.equal(renderRepair([review], { ...limit, now: new Date(REPAIR.publishedAt - 1000) }), '');
   assert.notEqual(renderRepair([review], { ...limit, now: REPAIR.publishedAt }), '');
-  assert.throws(() => renderRepair([blind], limit), /that lab has no entry/);
+  assert.equal(renderRepair([blind], limit), '', 'a root without the lab');
+  assert.throws(() => labHealth('site', { tiles: readTiles('site').filter(t => t.experiment !== REPAIR.lab) }), /review: CADENCE names a lab/, 'the published site cannot be without it');
 });
 
 test('the build stops when a run the page names is not, as exact text, among the published runs of the lab', () => {
