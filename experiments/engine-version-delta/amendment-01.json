@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "kind": "amendment",
+  "id": "amendment-01",
+  "experiment": "EXP 030",
+  "title": "Amendment 01: an engine process that fails with an ordinary exit status is recorded, so an infrastructure fault of that kind can reach a verdict",
+  "date": "2026-12-26",
+  "statusText": "Amended 26 Dec 2026, after the counted run",
+  "parent": {
+    "file": "preregistration.json",
+    "sha256": "5a7689713d33c7e9ac5d639b247fbfb9cb0853d2a0c805a6630b2dc9dc1ca5f4",
+    "published": "preregistration.json as pinned by erratum-05.json. This amendment changes no byte of it and no pin: preregistration.json, preregistration.sha256, analyse.mjs, run.mjs, vendor/, provenance.json, runs/ and results.json are unchanged."
+  },
+  "appliesTo": [
+    "preregistration.json#/stoppingRule",
+    "preregistration.json#/limits"
+  ],
+  "limit": "The stopping rule re-runs an infrastructure failure (it names an npm install error, a runner cancellation and a job timeout) and does not re-run a run that has produced a verdict. The harness recognises an engine process as an infrastructure failure only when it did not launch, timed out, was ended by a signal or gave no integer exit status (erratum-02.json #2). An engine process that fails for an infrastructure reason with an ordinary exit status, such as a missing module or a full disk (exit 1), is recorded as a measurement. If that happens in all three candidate reps alike, the verdict is VERDICT-CHANGED (FORMAT); in one candidate rep, UNSTABLE; in a baseline rep, INVALID-HARNESS. Those verdicts therefore do not by themselves show that the engine release behaves differently.",
+  "whyNoNewRule": "A non-zero exit with no readable score line does not tell the two apart. Both pinned engines, 0.3.1 and 0.6.4, exit 1 and print only an error line when asked for a recipe they do not have, and exit 1 with the usage text for a command they do not have. A release that dropped or renamed a recipe or the demo command would look the same in every parsed field, and preregistration.json#/decision makes a candidate transcript with no readable score a VERDICT-CHANGED (FORMAT). Refusing such records would turn that frozen outcome into a re-run, so no rule is added and the decision rule is unchanged.",
+  "howToRead": "For a later run with one of these verdicts, each recipe record carries its processExitCode and its full transcript, standard error included. Read them before attributing the verdict to the engine. This is advice for the reader: analyse.mjs does not do it, and it does not permit a re-run.",
+  "effectOnPublishedResults": "None. All 18 recipe records of the counted run have processExitCode 0 and passed true, so the limit does not bear on its SAME verdict.",
+  "evidence": "analyse.test.mjs 'amendment-01 (a stated limit, not a guard)' runs runRecipe() on three stand-in CLIs (a missing module, a thrown ENOSPC, and the engines' unknown-recipe message with exit 1): all three give the same five fields, and each gives the three verdicts above. The engines' own behaviour was observed by hand on 2026-12-26, on macOS with Node 22, on installs of bce-engine 0.3.1 and 0.6.4 whose lock files name the pinned integrity values: `demo --recipe no-such-recipe` and `demoo --recipe module-layering` each exit 1 with no GREEN or RED line."
+}

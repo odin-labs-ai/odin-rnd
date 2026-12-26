@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "kind": "erratum",
+  "id": "erratum-06",
+  "experiment": "EXP 030",
+  "title": "Erratum 06: what the parser drift test covered, and on which platforms a symlink at --out is refused",
+  "date": "2026-12-26",
+  "statusText": "Erratum 26 Dec 2026",
+  "parent": {
+    "file": "preregistration.json",
+    "sha256": "5a7689713d33c7e9ac5d639b247fbfb9cb0853d2a0c805a6630b2dc9dc1ca5f4",
+    "published": "preregistration.json as pinned by erratum-05.json. This erratum changes no byte of it and no pin: preregistration.json, preregistration.sha256, analyse.mjs, run.mjs, vendor/, provenance.json, runs/ and results.json are unchanged."
+  },
+  "scope": "Two statements found too strong by a review of pull request #350 at head c213db45. One is in the frozen preregistration and is left as frozen; the other is in erratum-05.json. analyse.test.mjs changes; no script the counted result depends on does.",
+  "corrections": [
+    {
+      "finding": 1,
+      "where": "preregistration.json#/harness/parser; the header of vendor/parse-demo.mjs; the comment on PROVENANCE_SHA256 in analyse.mjs",
+      "was": "The preregistration says analyse.test.mjs cross-checks the vendored parser against scripts/transcript.mjs 'to catch silent drift between the two'. Until this erratum the test compared them only on three conformant transcripts and one unreadable one. A vendored copy without the conditions 'clean score is 100' and 'drift score is below 100' passed every test. The comment in analyse.mjs speaks of 'the same frozen chain as everything else', but vendor/parse-demo.mjs and run.mjs are not in that chain of hashes.",
+      "now": "The test also compares the two on eight transcripts that each fail one condition of passed: clean score 99, drift score 100, a non-zero exit status, another recipe's completion line, no completion line, and a doubled clean, drift or completion line. Read the frozen sentence as: it catches a difference that shows on the transcripts it compares, not every possible one. Read the comment as covering provenance.json, analyse.mjs, preregistration.json and results.json only.",
+      "evidence": "Removing either score condition from the vendored copy, one at a time, now fails the test. The two copies of the function are identical at this commit."
+    },
+    {
+      "finding": 2,
+      "where": "erratum-05.json, corrections 1 and 2",
+      "was": "An --out whose final name is a symlink is refused 'in any mode', and verified writes and the read of results.json use O_NOFOLLOW and O_NONBLOCK, with no platform named.",
+      "now": "That holds on POSIX systems. Node does not define O_NOFOLLOW or O_NONBLOCK on Windows, and analyse.mjs then opens without them, so on Windows a run on verified records can write through a symlink at --out. The counted run and the workflow use Linux. No Windows code is added.",
+      "evidence": "From reading analyse.mjs withRegularFile() and Node's documentation of fs constants; nothing was run on Windows."
+    }
+  ],
+  "effectOnPublishedResults": "None. No counted field, pin or script changes."
+}

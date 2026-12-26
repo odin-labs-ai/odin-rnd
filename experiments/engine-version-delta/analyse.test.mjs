@@ -305,6 +305,35 @@ test('vendor/parse-demo.mjs has not drifted from the live scripts/transcript.mjs
   // failure, with the same null/false shape, not just agree on happy-path transcripts.
   const garbage = 'not a bce transcript at all\n';
   assert.deepEqual(vendoredParseDemo(garbage, 'module-layering', 1), liveParseDemo(garbage, 'module-layering', 1));
+  // And on transcripts that each fail exactly one condition of `passed` (erratum-06 #1): a copy that lost that
+  // condition would answer true where the live one answers false.
+  const good = transcripts['module-layering'];
+  const failing = [
+    ['clean score below 100', good.replace('GREEN conformant: score 100', 'GREEN conformant: score 99'), 0],
+    ['drift score 100', good.replace('RED drift: score 60', 'RED drift: score 100'), 0],
+    ['non-zero exit status', good, 1],
+    ['another recipe completed', good.replace('bce demo: module-layering', 'bce demo: python-module-layering'), 0],
+    ['no completion line', good.replace(/^bce demo: .*\n/m, ''), 0],
+    ['two clean lines', good.replace(/^GREEN .*\n/m, '$&$&'), 0],
+    ['two drift lines', good.replace(/^RED .*\n/m, '$&$&'), 0],
+    ['two completion lines', good.replace(/^bce demo: .*\n/m, '$&$&'), 0],
+  ];
+  assert.equal(vendoredParseDemo(good, 'module-layering', 0).passed, true);
+  for (const [label, transcript, exitCode] of failing) {
+    const live = liveParseDemo(transcript, 'module-layering', exitCode);
+    assert.equal(live.passed, false, label);
+    assert.deepEqual(vendoredParseDemo(transcript, 'module-layering', exitCode), live, label);
+  }
+});
+
+test('the validity and self-consistency controls compare every field, violation included: one rep that differs only there is INVALID-HARNESS in the baseline arm and UNSTABLE in the candidate arm', () => {
+  const other = { 'module-layering': { violation: 'a-different-violation-id' } };
+  const baseline = sixJobs();
+  baseline[1] = job('0.3.1', 2, other);
+  assert.equal(analyse(baseline, PREREG).verdict, 'INVALID-HARNESS');
+  const candidate = sixJobs();
+  candidate[4] = job('0.6.4', 2, other);
+  assert.equal(analyse(candidate, PREREG).verdict, 'UNSTABLE');
 });
 
 test('compareRecipe/validityProblems/selfConsistency are pure field comparisons: recipeFields ignores extra fields such as durationMs or transcript', () => {
@@ -340,6 +369,23 @@ test('CLI: a one-byte edit to analyse.mjs itself makes --check (and every other 
       () => execFileSync(process.execPath, [join(dir, 'analyse.mjs'), '--check'], { encoding: 'utf8', stdio: 'pipe' }),
       e => e.status === 1 && /no longer matches preregistration\.json#\/analysis\/sha256/.test(e.stderr.toString()),
     );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI: a preregistration.json that no longer matches preregistration.sha256 makes --check and the default mode refuse, with nothing written', () => {
+  const dir = experimentCopy('exp030-prereg-pin-', COMMITTED_COPY);
+  try {
+    // One newline: the parsed preregistration and the pin of analyse.mjs inside it are unchanged.
+    writeFileSync(join(dir, 'preregistration.json'), readFileSync(join(dir, 'preregistration.json'), 'utf8') + '\n');
+    writeFileSync(join(dir, 'results.json'), 'keep-me\n');
+    for (const args of [['--check'], []]) {
+      const res = spawnSync(process.execPath, [join(dir, 'analyse.mjs'), ...args], { encoding: 'utf8' });
+      assert.equal(res.status, 1, res.stderr);
+      assert.match(res.stderr, /preregistration\.json \(sha256 [0-9a-f]{64}\) no longer matches its own pin/);
+      assert.equal(readFileSync(join(dir, 'results.json'), 'utf8'), 'keep-me\n');
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -423,6 +469,38 @@ test('erratum-02 #2: run.mjs\'s runRecipe() records a normally exiting recipe, a
     assert.throws(() => runModule.runRecipe(hangs.cli, 'module-layering', { timeoutMs: 300 }), /did not run to completion: ETIMEDOUT.*harness fault/);
   } finally {
     good.done(); killed.done(); hangs.done();
+  }
+});
+
+test('runRecipe() records the exit status the process gave, and a conformant transcript with a failing exit does not pass', () => {
+  const failsAfterwards = fakeCli("const id = process.argv[4]; console.log('GREEN conformant: score 100, exit 0'); console.log('RED drift: score 60, would exit 1, violation v'); console.log(`bce demo: ${id} discriminates GREEN from RED`); process.exitCode = 3;\n");
+  try {
+    assert.deepEqual(recipeFields(runModule.runRecipe(failsAfterwards.cli, 'module-layering')), { passed: false, cleanScore: 100, driftScore: 60, violation: 'v', processExitCode: 3 });
+  } finally {
+    failsAfterwards.done();
+  }
+});
+
+test('amendment-01 (a stated limit, not a guard): an engine process that crashes with an ordinary failing exit gives the same recorded fields as an engine that no longer knows the recipe, so it is recorded and reaches the decision rule', () => {
+  const clis = [
+    fakeCli("import './no-such-module.mjs';\n"),
+    fakeCli("throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });\n"),
+    // What both pinned engines print, with exit 1, for a recipe they do not have.
+    fakeCli("console.error(`::error::unknown demo recipe '${process.argv[4]}' (use 'bce demo --list')`); process.exitCode = 1;\n"),
+  ];
+  try {
+    for (const { cli } of clis) {
+      const record = runModule.runRecipe(cli, 'module-layering');
+      assert.deepEqual(recipeFields(record), { passed: false, cleanScore: null, driftScore: null, violation: null, processExitCode: 1 });
+      const replaced = (...indexes) => {
+        const jobs = sixJobs();
+        for (const i of indexes) jobs[i].recipes[0] = record;
+        return analyse(jobs, PREREG).verdict;
+      };
+      assert.deepEqual([replaced(3, 4, 5), replaced(4), replaced(1)], ['VERDICT-CHANGED (FORMAT)', 'UNSTABLE', 'INVALID-HARNESS']);
+    }
+  } finally {
+    for (const c of clis) c.done();
   }
 });
 
@@ -1380,6 +1458,16 @@ test('erratum-04: pinned by its own .sha256, its parent is the preregistration e
   // transcripts it points to are the ones the counted run reproduced.
   for (const { recipes } of loadRuns(join(HERE, 'runs'))) {
     for (const r of recipes) assert.match(text, new RegExp(`${r.id} ${r.transcriptSha256}`), `${r.id}: the erratum names the transcript hash the counted record carries`);
+  }
+});
+
+test('erratum-06 and amendment-01: each pinned by its own .sha256, and each names the committed preregistration, which it leaves unchanged', () => {
+  const preregPin = readFileSync(join(HERE, 'preregistration.sha256'), 'utf8').trim().split(/\s+/)[0];
+  for (const name of ['erratum-06', 'amendment-01']) {
+    const bytes = readFileSync(join(HERE, `${name}.json`));
+    assert.equal(readFileSync(join(HERE, `${name}.sha256`), 'utf8').trim().split(/\s+/)[0], sha256Hex(bytes), name);
+    assert.equal(JSON.parse(bytes).id, name);
+    assert.equal(JSON.parse(bytes).parent.sha256, preregPin, name);
   }
 });
 
