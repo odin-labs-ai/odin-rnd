@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pageLeaks } from './lab-kit.mjs';
@@ -80,16 +80,22 @@ test('the page build itself stops on a record without a run the page names, with
     const pin = join(root, 'data/labs/review/record.sha256');
     writeFileSync(pin, readFileSync(pin, 'utf8').replace(/[0-9a-f]{64}/, createHash('sha256').update(less).digest('hex')));
     assert.throws(() => withLabHealth(pages, root, at), /which the health page names, is not among its published runs/);
-    // A newest run without its zone, beside all three named runs: refused where the table's entries are read.
-    const newest = record.runs.map(r => r.ranAt).sort().at(-1);
-    const zoneless = JSON.stringify({ ...record, runs: [...record.runs, { ...record.runs.find(r => r.ranAt === newest), ranAt: '2026-12-25T07:00:00' }] });
-    writeFileSync(file, zoneless);
-    writeFileSync(pin, readFileSync(pin, 'utf8').replace(/[0-9a-f]{64}/, createHash('sha256').update(zoneless).digest('hex')));
-    assert.throws(() => withLabHealth(pages, root, at), /ranAt/);
-    // A record that is there by name and cannot be read (a link to nothing): refused, never left out.
+    // A newest run that is not an exact UTC text, beside all three named runs: refused where the entries are read.
+    const newest = record.runs.find(r => r.ranAt === record.runs.map(x => x.ranAt).sort().at(-1));
+    for (const ranAt of ['2026-12-25T07:00:00', ['2026-12-25T07:00:00Z']]) {
+      const text = JSON.stringify({ ...record, runs: [...record.runs, { ...newest, ranAt }] });
+      writeFileSync(file, text);
+      writeFileSync(pin, readFileSync(pin, 'utf8').replace(/[0-9a-f]{64}/, createHash('sha256').update(text).digest('hex')));
+      assert.throws(() => withLabHealth(pages, root, at), /record\.json runs\[\d+\][^\n]*ranAt/);
+    }
+    // A record that is there by name and cannot be read: refused by name, never left out.
+    const refused = () => assert.throws(() => withLabHealth(pages, root, at), /data\/labs\/review/);
     rmSync(file);
     symlinkSync(join(root, 'nowhere.json'), file);
-    assert.throws(() => withLabHealth(pages, root, at), /data\/labs\/review\/record\.json/);
+    refused();
+    const dir = join(root, 'data/labs/review');
+    chmodSync(dir, 0);
+    try { if (process.getuid?.() !== 0) refused(); } finally { chmodSync(dir, 0o755); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
