@@ -5866,6 +5866,110 @@
    },
    "runner": "github-hosted",
    "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "6404ecefda8bbb2ce7ab45063cc89de493950200",
+    "onMain": true,
+    "sha": "6404ecefda8bbb2ce7ab45063cc89de493950200"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "earlier",
+     "sha256": "d18cb552d2c78eb7851ee02a7fb0f177c2da5c3cde599eca4677c8cee320d05d"
+    },
+    {
+     "role": "heldout",
+     "sha256": "fe23e1e80ae2ef2a2491745dc85a0169a8e0ce69e296c5f846ffea4191012338"
+    },
+    {
+     "role": "score",
+     "sha256": "1ac7a1ba6910ac9b3465666cc7b1200b5aca346c2b7f851a1d97e0b826cd03f2"
+    },
+    {
+     "role": "verdicts-a",
+     "sha256": "16943c1528c5ea89465aac63877b129737a50187c996a0742e29356c4aae1999"
+    },
+    {
+     "role": "verdicts-b",
+     "sha256": "f6c9f8650090f9ef658ecaff6c9f3e514b70e58e8e92eb02f09a9bae98b26ac4"
+    }
+   ],
+   "lab": "red-build",
+   "machineClass": "org-ci-heavy",
+   "ranAt": "2026-12-26T07:20:51Z",
+   "recordHash": "3a9643587f845e2d1c5743696b1f54bc76af3d1dccba5c67d0464c581defb4d9",
+   "replicatedOn": [
+    {
+     "machineClass": "ubuntu-latest",
+     "recordHash": "3a9643587f845e2d1c5743696b1f54bc76af3d1dccba5c67d0464c581defb4d9"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "24d90a3fe509c653508a0826301c187fd43c835b00283e4899d94f966886320d",
+    "now": "24d90a3fe509c653508a0826301c187fd43c835b00283e4899d94f966886320d",
+    "verdict": "SAME"
+   },
+   "runner": "org-hosted",
+   "version": 1
+  },
+  {
+   "command": "the lab's own recount",
+   "commit": {
+    "compare": "identical",
+    "mainHead": "6404ecefda8bbb2ce7ab45063cc89de493950200",
+    "onMain": true,
+    "sha": "6404ecefda8bbb2ce7ab45063cc89de493950200"
+   },
+   "differedOn": [],
+   "format": "odin-lab-record",
+   "image": "node:22-bookworm@sha256:94c973596a8581a87ba42746ceb0b0e0b5246d098de45b1ce04dcc967cfc5dfb",
+   "inputs": [
+    {
+     "role": "earlier",
+     "sha256": "d18cb552d2c78eb7851ee02a7fb0f177c2da5c3cde599eca4677c8cee320d05d"
+    },
+    {
+     "role": "heldout",
+     "sha256": "fe23e1e80ae2ef2a2491745dc85a0169a8e0ce69e296c5f846ffea4191012338"
+    },
+    {
+     "role": "score",
+     "sha256": "1ac7a1ba6910ac9b3465666cc7b1200b5aca346c2b7f851a1d97e0b826cd03f2"
+    },
+    {
+     "role": "verdicts-a",
+     "sha256": "16943c1528c5ea89465aac63877b129737a50187c996a0742e29356c4aae1999"
+    },
+    {
+     "role": "verdicts-b",
+     "sha256": "f6c9f8650090f9ef658ecaff6c9f3e514b70e58e8e92eb02f09a9bae98b26ac4"
+    }
+   ],
+   "lab": "red-build",
+   "machineClass": "ubuntu-latest",
+   "ranAt": "2026-12-26T07:19:46Z",
+   "recordHash": "3a9643587f845e2d1c5743696b1f54bc76af3d1dccba5c67d0464c581defb4d9",
+   "replicatedOn": [
+    {
+     "machineClass": "org-ci-heavy",
+     "recordHash": "3a9643587f845e2d1c5743696b1f54bc76af3d1dccba5c67d0464c581defb4d9"
+    }
+   ],
+   "result": {
+    "breaches": 0,
+    "committed": "24d90a3fe509c653508a0826301c187fd43c835b00283e4899d94f966886320d",
+    "now": "24d90a3fe509c653508a0826301c187fd43c835b00283e4899d94f966886320d",
+    "verdict": "SAME"
+   },
+   "runner": "github-hosted",
+   "version": 1
   }
  ]
 }
