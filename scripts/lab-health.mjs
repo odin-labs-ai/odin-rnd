@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { escape, pageLeaks, realInstant } from './lab-kit.mjs';
 import { readTiles } from './lab-tiles.mjs';
 import { boundToRecord, readLabRuns, RUNS_PAGE } from './lab-runs.mjs';
+import { renderRepair, renderStaleNow } from './lab-repairs.mjs';
 
 export const HEALTH_PAGE = 'labs/health/index.html';
 export const HEALTH_TEMPLATE = 'labs/health/index.html';
@@ -148,7 +149,7 @@ export function labHealth(root = 'site', { now = new Date(), tiles = readTiles(r
       if (!latest) { if (required) problems.push(`${tile.experiment}: its record carries runs, but none of the version it cites`); continue; }
       const group = lab.runs.filter(r => r.commit.sha === latest.commit.sha);
       const ageHours = (now - new Date(latest.ranAt)) / 3600000;
-      entries.push({ experiment: tile.experiment, label: tile.label, title: tile.title, cadence, page, latest: latest.ranAt, ageHours, different: new Set(group.map(r => r.recordHash)).size > 1, uncounted: lab.runs.some(r => r.ranAt > latest.ranAt) });
+      entries.push({ experiment: tile.experiment, label: tile.label, title: tile.title, cadence, page, latest: latest.ranAt, ranAt: lab.runs.map(r => r.ranAt), ageHours, different: new Set(group.map(r => r.recordHash)).size > 1, uncounted: lab.runs.some(r => r.ranAt > latest.ranAt) });
     } else if (cadence === 'one-shot') {
       const extract = ONE_SHOT_DATE[tile.experiment];
       if (!extract) { if (required) problems.push(`${tile.experiment}: one-shot cadence but no date extractor in ONE_SHOT_DATE`); continue; }
@@ -236,8 +237,12 @@ export function withLabHealth(pages, root = 'site', { now = new Date() } = {}) {
   const templatePath = join(root, HEALTH_TEMPLATE);
   if (!existsSync(templatePath)) throw new Error(`${HEALTH_TEMPLATE}: the lab health template is required on the published site`);
   let html = readFileSync(templatePath, 'utf8');
-  if (!html.includes('<!--LAB_HEALTH-->')) throw new Error(`${HEALTH_TEMPLATE}: <!--LAB_HEALTH--> is missing`);
+  for (const marker of ['<!--LAB_HEALTH-->', '<!--LAB_STALE_NOW-->', '<!--LAB_REPAIR-->']) if (!html.includes(marker)) throw new Error(`${HEALTH_TEMPLATE}: ${marker} is missing`);
   html = html.replace('<!--LAB_HEALTH-->', () => renderLabHealth(entries, { now }));
+  // What is stale at this build, and the one published repair, above the table (scripts/lab-repairs.mjs).
+  const limit = { now, staleAfterHours: STALE_AFTER_HOURS };
+  html = html.replace('<!--LAB_STALE_NOW-->', () => renderStaleNow(entries, limit))
+    .replace('<!--LAB_REPAIR-->', () => renderRepair(entries, limit));
   if (/<!--[A-Z_]+-->/.test(html)) throw new Error(`${HEALTH_TEMPLATE}: unresolved content marker`);
   const leaks = pageLeaks(html);
   if (leaks.length) throw new Error(`${HEALTH_PAGE}: the rendered page fails the screen:\n  ${leaks.join('\n  ')}`);
