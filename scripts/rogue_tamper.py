@@ -12,8 +12,9 @@ with it, each run through the same check.
 The check is the engine's own rule (Journal.verify in the agent space's outbox): a row's hash is the sha256 of
 json.dumps(the row without its hash, sort_keys=True, ensure_ascii=False), with Python's default separators, in UTF-8;
 each row's prev is the hash of the row above, the first row's is 64 zeros. It runs in Python on purpose: a row's time
-is a Python float (1793100004.0), which JavaScript would write as 1793100004, so a JavaScript re-hash would differ
-from the engine's on every row. Standard library only. The private repository and its paths are given only on the
+is a Python float (1793100004.0), which JavaScript would write as 1793100004, so a plain JavaScript re-hash would
+differ from the engine's on every row (the page's own editor keeps the number's text: site/assets/rogue-journal.mjs).
+Standard library only. The private repository and its paths are given only on the
 command line and are never written: --vendor reads a file the caller has already taken out of it.
 """
 import argparse

@@ -38,7 +38,8 @@
   "EXP 020": ["databases"],
   "EXP 021": ["databases", "infrastructure"],
   "EXP 023": ["infrastructure"],
-  "EXP 025": ["infrastructure"]
+  "EXP 025": ["infrastructure"],
+  "EXP 026": ["reviewers", "evaluation"]
  },
  "labs": {
   "Lab 01": ["agents"],
@@ -52,9 +53,12 @@
   "Lab 11": ["models", "agents", "evaluation"],
   "Lab 12": ["agents", "infrastructure"],
   "Lab 13": ["agents", "evaluation"],
-  "Lab 14": ["evaluation", "models"]
+  "Lab 14": ["evaluation", "models"],
+  "Lab 15": ["agents", "evaluation"],
+  "Lab 16": ["security", "agents"]
  },
  "notes": {
+  "planted-fault-replay-results": ["reviewers", "evaluation"],
   "publish-latency-results": ["infrastructure"],
   "a-passing-pipeline": ["infrastructure", "evaluation"],
   "broker-same-model-results": ["cost", "models"],

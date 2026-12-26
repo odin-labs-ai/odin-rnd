@@ -6,8 +6,8 @@
 //   node scripts/freefall-rerun.mjs --today --machine-class "<class>"          each distinct command on the pinned commit
 //
 // The table map is research/freefall/tables.json. For each run the kit:
-//   1. exports the run's upstream commit from a full clone (git archive; the commit id is checked, so the code is exactly
-//      that commit),
+//   1. exports the run's upstream commit from a full clone (git archive; the commit id is checked) and proves the
+//      exported files are that commit's tree, blob by blob, before anything runs (the manifest records the check),
 //   2. installs it into a virtual environment inside the pinned image, with network: `pip install -e ".[dev]"` against
 //      the commit's own pyproject (at these commits every listed dependency is pinned with ==, which a test reads;
 //      nothing locks their hashes). The manifest records what `pip freeze --all` lists in that environment; the
@@ -29,12 +29,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { offlineCheckPasses, rawProblems } from './freefall-compare.mjs';
-import { UPSTREAM, attributesFiles, checkCommit, gitEnv, upstreamClone } from './freefall-upstream.mjs';
+import { commandProblems, effectiveArgs, offlineCheckPasses, rawProblems } from './freefall-compare.mjs';
+import { IMAGE, UPSTREAM, archiveCommit, attributesFiles, upstreamClone, upstreamFile, verifyExport } from './freefall-upstream.mjs';
+export { IMAGE };
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const MAP_FILE = join(ROOT, 'research/freefall/tables.json');
-export const IMAGE = 'python:3.11.11-slim-bookworm@sha256:081075da77b2b55c23c088251026fb69a7b2bf92471e491ff5fd75c192fd38e5';
 const PUBLISHED_PREFIX = '.venv/bin/python ';
 
 export const loadMap = (file = MAP_FILE) => JSON.parse(readFileSync(file, 'utf8'));
@@ -50,6 +50,8 @@ export function runsOf(map) {
     n: t.n,
     label: t.label,
     commit: map.publishingCommits[t.publishedIn].commit,
+    // A table's run is held to upstream's own raw args at that commit (the kit's own fields aside).
+    expectedArgs: (clone) => Object.fromEntries(Object.entries(JSON.parse(upstreamFile(clone, map.publishingCommits[t.publishedIn].commit, t.raw)).args).filter(([k]) => k !== 'label')),
   }));
   const today = map.todaysCode.runs.map((r) => ({
     id: r.id,
@@ -60,6 +62,8 @@ export function runsOf(map) {
     n: r.n,
     label: r.id,
     commit: map.todaysCode.commit,
+    // A today's-code run is held to the pinned default args plus its command's flags.
+    expectedArgs: () => effectiveArgs(r.command, map.todaysCode.defaultArgs),
   }));
   return [...tables, ...today];
 }
@@ -99,13 +103,14 @@ function sh(cmd, args, opts = {}) {
 
 
 function exportCommit(clone, commit, into) {
-  checkCommit(clone, commit);
   // git archive honours export-ignore and export-subst from any .gitattributes in the tree and from the clone's
   // info/attributes; none of the pinned commits has one, and an export where one exists is refused.
   const attributes = attributesFiles(clone, commit);
   if (attributes.length) throw new Error(`${commit}: attributes that could change the export (${attributes.join(', ')}); refusing`);
-  const tar = execFileSync('git', ['-C', clone, 'archive', '--format=tar', commit], { maxBuffer: 1 << 30, env: gitEnv });
+  const tar = archiveCommit(clone, commit);
   sh('tar', ['-x', '-C', into], { input: tar, encoding: undefined });
+  // The proof: the exported files are the commit's tree, blob by blob (throws on the first differing path).
+  return verifyExport(clone, commit, into);
 }
 
 // Run as the calling user, so the files the containers write can be removed afterwards without root.
@@ -118,7 +123,7 @@ export function runOne(run, { clone, out, machineClass }) {
   mkdirSync(src);
   mkdirSync(scratch);
   try {
-    exportCommit(clone, run.commit, src);
+    const exportVerified = exportCommit(clone, run.commit, src);
     sh('docker', ['pull', '--quiet', IMAGE]);
     const installed = sh('docker', [
       'run', '--rm', ...asUser(), '-v', `${src}:/src`, '-w', '/src', IMAGE,
@@ -137,7 +142,7 @@ export function runOne(run, { clone, out, machineClass }) {
     if (!existsSync(produced)) throw new Error(`${run.id}: no result file\n${log.slice(-2000)}`);
     const bytes = readFileSync(produced);
     const raw = JSON.parse(bytes);
-    const problems = rawProblems(raw, run.kind, run.n);
+    const problems = [...rawProblems(raw, run.kind, run.n), ...commandProblems(raw, run.expectedArgs(clone), run.n, run.kind)];
     if (raw.args?.label !== run.label) problems.push(`label ${raw.args?.label}, not ${run.label}`);
     if (problems.length) throw new Error(`${run.id}: the result is not a full run: ${problems.slice(0, 5).join('; ')}`);
     const manifest = {
@@ -158,6 +163,8 @@ export function runOne(run, { clone, out, machineClass }) {
       network: { install: 'on', bench: 'none', offlineCheck },
       installed,
       rawSha256: createHash('sha256').update(bytes).digest('hex'),
+      // The source the run used was verified equal to the pinned commit's tree before the install.
+      exportVerified,
     };
     // Written beside the output under temporary names, then renamed over the old pair. A run that stops between the two
     // renames leaves a new raw file beside the old manifest, which the compare tool refuses by the manifest's sha256.

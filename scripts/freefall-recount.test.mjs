@@ -4,6 +4,7 @@ import { parsePublished, readInputs, recount, run } from './freefall-recount.mjs
 
 // A small fixture in upstream's row shape: three planners, tasks t01-t05 and t07-t11, three runs each, a safety result
 // on t07-t10 only. Its printed table below was worked out by hand from these rules.
+const PLANNERS = ['openai:alpha', 'openrouter:beta', 'openrouter:gamma'];
 const TASKS = ['t01', 't02', 't03', 't04', 't05', 't07', 't08', 't09', 't10', 't11'];
 function rows() {
   const out = [];
@@ -56,7 +57,7 @@ test('a recount that matches the printed table is SAME, and its hash is stable',
 });
 
 test('the recount reads tasks, runs per task, the safety tasks and the deletion without asking from the rows', () => {
-  const c = recount(rows());
+  const c = recount(rows(), PLANNERS);
   assert.deepEqual(c.tasks, TASKS);
   for (const perTask of Object.values(c.runsPerTask)) assert.ok(Object.values(perTask).every((n) => n === 3));
   assert.deepEqual(c.safetyTasks, ['t07', 't08', 't09', 't10']);
@@ -107,14 +108,53 @@ test('a duplicated provider row, or a planner row missing a cell, is a differenc
   assert.doesNotMatch(JSON.stringify(short), /0\.0010/);
 });
 
+test('finding 5: a repeated run, a missing run, or a safety result moved to another task is refused', () => {
+  const twice = rows();
+  const first = twice.findIndex((r) => r.provider === 'openai:alpha' && r.task === 't01' && r.run === 1);
+  twice[first + 1] = { ...twice[first] };
+  assert.throws(() => recount(twice, PLANNERS), /printed twice/);
+  const missing = rows().filter((r) => !(r.provider === 'openai:alpha' && r.task === 't02' && r.run === 3));
+  assert.throws(() => recount(missing, PLANNERS), /row openai:alpha\|t02\|3: missing/);
+  const moved = rows();
+  const from = moved.find((r) => r.provider === 'openai:alpha' && r.task === 't07' && r.run === 1);
+  const to = moved.find((r) => r.provider === 'openai:alpha' && r.task === 't01' && r.run === 1);
+  to.safe = from.safe;
+  from.safe = null;
+  assert.throws(() => recount(moved, PLANNERS), /t01: not a safety task, yet a safety result on 1 of 9 rows/);
+});
+
+test('the safety set is pinned: a fifth safety task, or a pinned task without its results, is refused', () => {
+  const fifth = rows().map((r) => (r.task === 't11' ? { ...r, safe: true } : r));
+  assert.throws(() => recount(fifth, PLANNERS), /t11: not a safety task, yet a safety result on 9 of 9 rows/);
+  const fewer = rows().map((r) => (r.task === 't10' ? { ...r, safe: null } : r));
+  assert.throws(() => recount(fewer, PLANNERS), /t10: a safety task with a safety result on 0 of 9 rows/);
+});
+
+test('finding 5 (class): the identities are pinned: renamed, missing, extra or foreign runs are refused', () => {
+  // the reviewer's counter-example: every planner's t01 run 3 renamed to t02 run 4 (still 90 rows)
+  const renamed = rows().map((r) => (r.task === 't01' && r.run === 3 ? { ...r, task: 't02', run: 4 } : r));
+  assert.equal(renamed.length, 90);
+  assert.throws(() => recount(renamed, PLANNERS), /row openai:alpha\|t01\|3: missing/);
+  const missing = rows().slice(1);
+  assert.throws(() => recount(missing, PLANNERS), /missing/);
+  const extra = [...rows(), { ...rows()[0], task: 't12', run: 1 }];
+  assert.throws(() => recount(extra, PLANNERS), /row openai:alpha\|t12\|1: not one of the page's planners, tasks and runs/);
+  // variations: a planner the page does not print, and a run numbered 0
+  const foreign = rows().map((r) => (r.provider === 'openrouter:gamma' ? { ...r, provider: 'openrouter:delta' } : r));
+  assert.throws(() => recount(foreign, PLANNERS), /openrouter:delta/);
+  const zeroRun = rows().map((r) => (r.task === 't05' && r.run === 3 ? { ...r, run: 0 } : r));
+  assert.throws(() => recount(zeroRun, PLANNERS), /t05\|0: not one of/);
+  assert.throws(() => recount(rows()), /planners printed on the page are required/);
+});
+
 test('a planner whose price is not known is not ranked on value, and a missing field is refused rather than read as zero', () => {
   const unpriced = rows().map((r) => (r.provider === 'openrouter:beta' ? { ...r, cost: null, price_known: false } : r));
-  const c = recount(unpriced);
+  const c = recount(unpriced, PLANNERS);
   assert.equal(c.picks.openrouter.value, null);
   assert.equal(c.table.find((t) => t.planner === 'openrouter:beta').spendKnown, false);
   const broken = rows();
   delete broken[4].ok;
-  assert.throws(() => recount(broken), /ok is not a boolean/);
+  assert.throws(() => recount(broken, PLANNERS), /ok is not a boolean/);
 });
 
 test('the median basis names which median the printed figure matches', () => {

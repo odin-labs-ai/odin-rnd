@@ -251,8 +251,11 @@ test('the updates feed links the EXP 015 amendment itself, not the pre-registrat
   const entry = feed.updates.find(u => u.key === 'exp-015-amendment-01');
   assert.ok(entry, 'the amendment is in the feed');
   assert.equal(entry.href, 'data/telemetry-truth/amendment-01.json');
-  for (const [page, up] of [['site/index.html', './'], ['site/updates/index.html', '../']]) {
+  // The updates page lists every entry; the home page lists only the latest few (HOME_LATEST in scripts/updates.mjs), so
+  // the amendment leaves it once newer records are published. Wherever a page lists it, it links the amendment itself.
+  for (const [page, up, required] of [['site/index.html', './', false], ['site/updates/index.html', '../', true]]) {
     const item = readFileSync(page, 'utf8').split('<li class="update-item"').find(li => li.includes('AMENDMENT · EXP 015'));
+    if (!item && !required) continue;
     assert.ok(item?.includes(`<a href="${up}data/telemetry-truth/amendment-01.json">`), `${page} links the amendment`);
   }
 });

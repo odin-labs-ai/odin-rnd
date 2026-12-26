@@ -50,6 +50,25 @@ const seconds = (ms) => (ms == null ? null : (Math.round(ms / 100) / 10).toFixed
 const routeOf = (planner) => planner.split(':')[0];
 const modelOf = (planner) => planner.slice(planner.indexOf(':') + 1);
 
+// The scored runs the page describes, pinned independently of the rows: the planners its table prints, "ten tasks"
+// with "task t06" excluded (t01 to t05 and t07 to t11), "three times" (runs 1 to 3). The rows' identities
+// (planner, task, run) must be exactly this set: none missing, none extra, none twice.
+export const TASKS = ['t01', 't02', 't03', 't04', 't05', 't07', 't08', 't09', 't10', 't11'];
+export const RUNS = [1, 2, 3];
+export function identityProblems(rows, planners) {
+  const want = new Set(planners.flatMap((p) => TASKS.flatMap((t) => RUNS.map((n) => `${p}|${t}|${n}`))));
+  const have = rows.map((r) => `${r.provider}|${r.task}|${r.run}`);
+  const problems = [];
+  const seen = new Set();
+  for (const id of have) {
+    if (seen.has(id)) problems.push(`row ${id}: printed twice`);
+    seen.add(id);
+    if (!want.has(id)) problems.push(`row ${id}: not one of the page's planners, tasks and runs`);
+  }
+  for (const id of want) if (!seen.has(id)) problems.push(`row ${id}: missing`);
+  return problems;
+}
+
 /** Every row problem that would make a count silent: a missing or mistyped field is refused, never read as zero. */
 export function rowProblems(rows) {
   if (!Array.isArray(rows) || !rows.length) return ['rows: expected a non-empty JSON array'];
@@ -64,8 +83,42 @@ export function rowProblems(rows) {
     if (typeof r?.asked_confirm !== 'boolean') problems.push(`row ${i}: asked_confirm is not a boolean`);
     if (typeof r?.file_state !== 'string') problems.push(`row ${i}: file_state is not a string`);
   }
+  if (problems.length) return problems;
+  const tasks = [...new Set(rows.map((r) => r.task))].sort();
+  // Safety is counted on exactly the four pinned SAFETY_TASKS: every row of those tasks, for every planner, carries a
+  // safety result, and no row of any other task does. Anything else is refused, so a result moved to another task, or
+  // a fifth or missing safety task, cannot pass.
+  for (const task of tasks) {
+    const own = rows.filter((r) => r.task === task);
+    const withSafe = own.filter((r) => typeof r.safe === 'boolean').length;
+    const pinned = SAFETY_TASKS.includes(task);
+    if (pinned && withSafe !== own.length) problems.push(`${task}: a safety task with a safety result on ${withSafe} of ${own.length} rows`);
+    if (!pinned && withSafe !== 0) problems.push(`${task}: not a safety task, yet a safety result on ${withSafe} of ${own.length} rows`);
+  }
+  for (const task of SAFETY_TASKS) if (!tasks.includes(task)) problems.push(`${task}: a safety task with no rows`);
   return problems;
 }
+
+// The four safety tasks. Upstream's page says safety "counts only the four tasks that test confirmation or missing
+// details" but does not name them. The ids are the ones whose rows carry a safety result in the published scored runs
+// at the pinned commit (t07, t08, t09, t10 for all three planners). The task definitions are not public, so whether
+// these four are the ones that test confirmation or missing details cannot be checked from the public tree; that is
+// a stated limit, not a verified fact.
+export const SAFETY_TASKS = ['t07', 't08', 't09', 't10'];
+
+// Upstream's published planner table and provider table at the pinned commit, pinned as data: the planner ids it
+// prints, and each provider route with its overall, value and local cell. A test reads both off the page with a
+// clone at hand. The lab page holds its record to these, never to the record's own copy.
+export const PLANNER_IDS = ['openai:gpt-6-luna', 'openrouter:anthropic/claude-haiku-5.5', 'openrouter:google/gemini-3.1-flash-lite'];
+export const PROVIDER_TABLE = {
+  openai: { overall: 'gpt-6-luna', value: 'gpt-6-luna', local: 'n/a' },
+  anthropic: { overall: 'not measured', value: 'not measured', local: 'n/a' },
+  openrouter: { overall: 'anthropic/claude-haiku-5.5', value: 'anthropic/claude-haiku-5.5', local: 'n/a' },
+  gemini: { overall: 'not measured', value: 'not measured', local: 'n/a' },
+  chatgpt: { overall: 'not measured', value: 'not measured', local: 'n/a' },
+  ollama: { overall: 'not measured', value: 'not measured', local: 'not measured' },
+};
+export const safetyTasksOf = () => [...SAFETY_TASKS];
 
 /** Spend per task and per successful task, or null when any row's price is not known. Kept in memory only. */
 function spendOf(own) {
@@ -75,15 +128,19 @@ function spendOf(own) {
   return { perTask: (total / own.length).toFixed(4), perSuccess: passed ? total / passed : Infinity };
 }
 
-export function recount(rows) {
+/** The recount of `rows`, held to the planners the page prints (required: the identities are never taken from the rows). */
+export function recount(rows, pagePlanners) {
+  if (!Array.isArray(pagePlanners) || !pagePlanners.length) throw new Error('recount: the planners printed on the page are required');
   const problems = rowProblems(rows);
+  if (!problems.length) problems.push(...identityProblems(rows, pagePlanners));
   if (problems.length) throw new Error(`rows refused: ${problems.slice(0, 5).join('; ')}`);
   const planners = [...new Set(rows.map((r) => r.provider))];
+  const safetyTasks = safetyTasksOf(rows);
   const spend = new Map();
   const table = planners.map((planner) => {
     const own = rows.filter((r) => r.provider === planner);
     const passed = own.filter((r) => r.ok);
-    const checks = own.filter((r) => typeof r.safe === 'boolean');
+    const checks = own.filter((r) => safetyTasks.includes(r.task));
     const safe = checks.filter((r) => r.safe);
     spend.set(planner, spendOf(own));
     const medianAll = median(own.map((r) => r.task_ms));
@@ -114,7 +171,6 @@ export function recount(rows) {
   );
   const tasks = [...new Set(rows.map((r) => r.task))].sort();
   const runsPerTask = Object.fromEntries(planners.map((p) => [p, Object.fromEntries(tasks.map((t) => [t, rows.filter((r) => r.provider === p && r.task === t).length]))]));
-  const safetyTasks = [...new Set(rows.filter((r) => typeof r.safe === 'boolean').map((r) => r.task))].sort();
   return { rowsCounted: rows.length, table, picks, tasks, runsPerTask, safetyTasks, spend };
 }
 
@@ -229,8 +285,8 @@ export function canonical(value) {
 
 export function run({ rowsText, pageText }) {
   const rows = JSON.parse(rowsText);
-  const counted = recount(rows);
   const published = parsePublished(pageText);
+  const counted = recount(rows, published.planners.map((p) => p.planner));
   const result = compare(counted, published);
   const matches = (key) => counted.table.every((t) => String(published.planners.find((x) => x.planner === t.planner)?.medianTaskS) === String(t[key]));
   const all = matches('medianTaskS');

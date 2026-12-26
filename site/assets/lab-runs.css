@@ -21,3 +21,16 @@
 .lab-runs-table p.lab-badge{margin:0;font-size:14px;line-height:1.5}
 .lab-badge[data-state=current] strong{border-color:var(--primary);color:var(--primary)}
 .lab-badge[data-state=stale] strong{border-color:var(--orange);color:var(--orange)}
+/* Stale now, and one repair in steps (scripts/lab-repairs.mjs); the steps use company.css's .bench-phases. */
+.lab-stale-now{list-style:none;margin:26px 0 0;padding:0}
+.lab-stale-now li{padding:20px 0;border-top:1px solid var(--rule);line-height:1.6}
+.lab-stale-now .lab-badge{font-size:17px;font-weight:600}
+.lab-stale-now .lab-badge strong{margin-right:8px;font-size:14px}
+.lab-stale-now .lab-badge+p{margin-top:8px;font-size:16px;color:var(--steel)}
+.bench-phases .lab-repair-when{margin-top:8px;font:400 14px/1.6 var(--mono);color:var(--steel)}
+.lab-repair-body p+p{margin-top:12px}
+.lab-repair-honest{max-width:72ch;margin-top:12px;padding-top:28px;border-top:1px solid var(--rule)}
+.lab-repair-honest p.lab-source{font-size:14px;line-height:1.65}
+@media(max-width:760px){.lab-repair-body{grid-column:2}}
+/* On a phone each health row stacks, so its status is on screen without scrolling sideways. */
+@media(max-width:760px){#health table{min-width:0}#health thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#health tr{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;padding:14px 0;border-top:1px solid var(--rule)}#health td{padding:0;border:0}#health td:first-child,#health td:last-child{grid-column:1/-1}}
