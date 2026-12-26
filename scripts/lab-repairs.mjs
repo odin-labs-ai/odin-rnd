@@ -4,8 +4,8 @@
 //
 // The repair is one closed case, told once: Lab 06 on 25 December 2026. Its times are constants here, next to the words
 // about them, because the words fit no other case. Each time is public (the pull request, the alarm's reports, the
-// publish run, the lab's record); a test holds the three run times against the published record. The build reads no file
-// for it: the lab's entry is the one the table shows. Ages and durations are computed.
+// publish run, the lab's record). The three run times must be, as exact text, among the published runs on the entry the table shows,
+// or the build stops. Ages and durations are computed.
 import { escape, realInstant } from './lab-kit.mjs';
 
 const HOUR = 3600000;
@@ -13,7 +13,8 @@ const REPO = 'https://github.com/odin-labs-ai/odin-rnd';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const day = d => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 const clock = d => d.toISOString().slice(11, 16);
-const at = (d, { year = false } = {}) => `<time datetime="${d.toISOString().replace('.000Z', 'Z')}">${day(d)}${year ? ` ${d.getUTCFullYear()}` : ''}, ${clock(d)} UTC</time>`;
+const utc = d => d.toISOString().replace('.000Z', 'Z');
+const at = (d, { year = false } = {}) => `<time datetime="${utc(d)}">${day(d)}${year ? ` ${d.getUTCFullYear()}` : ''}, ${clock(d)} UTC</time>`;
 const hours = (from, to) => ((to - from) / HOUR).toFixed(1);
 const labLink = e => `<a href="../../${escape(e.page)}">${escape(e.label)}: ${escape(e.title)}</a>`;
 
@@ -42,13 +43,13 @@ export function renderStaleNow(entries, { now, staleAfterHours }) {
   return `<h2 id="stale-title">${head}</h2><p class="lab-source">When this page was built, ${at(now, { year: true })}. A daily lab is stale when its last published run is more than ${staleAfterHours} hours old.</p>${stale.length ? `<ul class="lab-stale-now">${list}</ul>` : ''}`;
 }
 
-/** The repair as four steps. Empty for a moment before the repaired site was published, and for a root without the lab. */
+/** The repair as four steps. Empty for a moment before the repaired site was published. */
 export function renderRepair(entries, { now, staleAfterHours }) {
   const t = REPAIR;
   if (now < t.publishedAt) return '';
   const entry = entries.find(e => e.experiment === t.lab);
-  if (!entry) return '';
-  if (!(new Date(entry.latest) >= t.newestRunAfter)) throw new Error(`${t.lab}: its newest published run is older than the repair the health page tells`);
+  if (!entry) throw new Error(`the health page tells the repair of ${t.lab}, but that lab has no entry`);
+  for (const run of [t.lastRunBefore, t.cancelledRunAt, t.newestRunAfter].map(utc)) if (!entry.ranAt.includes(run)) throw new Error(`${t.lab}: the run of ${run}, which the health page names, is not among its published runs`);
   const name = escape(entry.label);
   const past = Math.round((t.publishedAt - t.staleFrom) / HOUR), alarmed = Math.round((t.publishedAt - t.firstAlarmAt) / HOUR);
   const steps = [

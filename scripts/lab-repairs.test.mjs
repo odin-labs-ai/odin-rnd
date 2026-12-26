@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pageLeaks } from './lab-kit.mjs';
 import { HEALTH_PAGE, STALE_AFTER_HOURS, withLabHealth } from './lab-health.mjs';
 import { REPAIR, renderRepair, renderStaleNow } from './lab-repairs.mjs';
@@ -11,7 +14,7 @@ const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').replace(
 const HOUR = 3600000;
 const now = new Date('2026-12-25T23:00:00Z');
 const limit = { now, staleAfterHours: STALE_AFTER_HOURS };
-const daily = (experiment, label, latest) => ({ experiment, label, title: 'A question?', cadence: 'daily', page: `labs/${experiment}/index.html`, latest, ageHours: (now - new Date(latest)) / 3600000 });
+const daily = (experiment, label, latest) => ({ experiment, label, title: 'A question?', cadence: 'daily', page: `labs/${experiment}/index.html`, latest, ranAt: ['2026-12-22T06:00:22Z', '2026-12-23T06:16:48Z', latest], ageHours: (now - new Date(latest)) / 3600000 });
 const review = daily('review', 'Lab 06', '2026-12-24T07:01:54Z'), blind = daily('measured-blind', 'Lab 13', '2026-12-20T06:00:45Z');
 
 test('the repair is told with its real times, in order, with who did it and what is not fixed', () => {
@@ -50,13 +53,30 @@ test('when Lab 06 goes stale again the page says so, and a build from before the
   assert.match(text(renderRepair([{ ...review, ageHours: 48.1 }], limit)), /Lab 06 is stale again/);
   assert.equal(renderRepair([review], { ...limit, now: new Date(REPAIR.publishedAt - 1000) }), '');
   assert.notEqual(renderRepair([review], { ...limit, now: REPAIR.publishedAt }), '');
-  assert.equal(renderRepair([blind], limit), '', 'a root without the lab');
-  for (const latest of ['2026-12-23T06:16:48Z', null, undefined, 'x']) assert.throws(() => renderRepair([{ ...review, latest }], limit), /older than the repair/);
+  assert.throws(() => renderRepair([blind], limit), /that lab has no entry/);
 });
 
-test('the three runs the page names are in the published record', () => {
-  const ran = JSON.parse(readFileSync('site/data/labs/review/record.json', 'utf8')).runs.map(r => r.ranAt);
-  for (const k of ['lastRunBefore', 'cancelledRunAt', 'newestRunAfter']) assert.ok(ran.includes(REPAIR[k].toISOString().replace('.000Z', 'Z')), k);
+test('the build stops when a run the page names is not, as exact text, among the published runs of the lab', () => {
+  for (const gone of review.ranAt) {
+    const others = review.ranAt.filter(r => r !== gone);
+    for (const instead of [[], [[gone]], [gone.replace('Z', '')]]) assert.throws(() => renderRepair([{ ...review, ranAt: [...others, ...instead] }], limit), /is not among its published runs/);
+  }
+});
+
+test('the page build itself stops when the published record loses a run the page names', () => {
+  const root = mkdtempSync(join(tmpdir(), 'lab-repairs-site-'));
+  try {
+    for (const dir of ['data/labs', 'data/failover', 'labs', 'journal']) cpSync(join('site', dir), join(root, dir), { recursive: true });
+    const pages = renderLabs('site'), at = { now: new Date(Math.max(Date.now(), REPAIR.publishedAt)) };
+    assert.match(withLabHealth(pages, root, at)[HEALTH_PAGE], /id="repair"/);
+    const file = join(root, 'data/labs/review/record.json'), record = JSON.parse(readFileSync(file, 'utf8'));
+    const less = JSON.stringify({ ...record, runs: record.runs.filter(r => r.ranAt !== '2026-12-22T06:00:22Z') });
+    writeFileSync(file, less);
+    // The record's own pin must hold, or an earlier check stops the build and this one is never reached.
+    const pin = join(root, 'data/labs/review/record.sha256');
+    writeFileSync(pin, readFileSync(pin, 'utf8').replace(/[0-9a-f]{64}/, createHash('sha256').update(less).digest('hex')));
+    assert.throws(() => withLabHealth(pages, root, at), /which the health page names, is not among its published runs/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('a daily lab without a readable age stops the build, and stale now is about this delay only', () => {

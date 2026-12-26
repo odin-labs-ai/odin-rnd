@@ -149,7 +149,7 @@ export function labHealth(root = 'site', { now = new Date(), tiles = readTiles(r
       if (!latest) { if (required) problems.push(`${tile.experiment}: its record carries runs, but none of the version it cites`); continue; }
       const group = lab.runs.filter(r => r.commit.sha === latest.commit.sha);
       const ageHours = (now - new Date(latest.ranAt)) / 3600000;
-      entries.push({ experiment: tile.experiment, label: tile.label, title: tile.title, cadence, page, latest: latest.ranAt, ageHours, different: new Set(group.map(r => r.recordHash)).size > 1, uncounted: lab.runs.some(r => r.ranAt > latest.ranAt) });
+      entries.push({ experiment: tile.experiment, label: tile.label, title: tile.title, cadence, page, latest: latest.ranAt, ranAt: lab.runs.map(r => r.ranAt), ageHours, different: new Set(group.map(r => r.recordHash)).size > 1, uncounted: lab.runs.some(r => r.ranAt > latest.ranAt) });
     } else if (cadence === 'one-shot') {
       const extract = ONE_SHOT_DATE[tile.experiment];
       if (!extract) { if (required) problems.push(`${tile.experiment}: one-shot cadence but no date extractor in ONE_SHOT_DATE`); continue; }
