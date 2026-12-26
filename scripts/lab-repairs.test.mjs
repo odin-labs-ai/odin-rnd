@@ -52,6 +52,7 @@ test('when Lab 06 goes stale again the page says so, and a build from before the
   assert.match(text(renderRepair([{ ...review, ageHours: 48.1 }], limit)), /Lab 06 is stale again/);
   assert.equal(renderRepair([review], { ...limit, now: new Date(REPAIR.publishedAt - 1000) }), '');
   assert.notEqual(renderRepair([review], { ...limit, now: REPAIR.publishedAt }), '');
+  assert.throws(() => renderRepair([blind], limit), /no entry for it was read/);
 });
 
 test('the build stops when the published record no longer holds a run the page names, and skips a root without the lab', () => {

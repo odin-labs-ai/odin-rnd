@@ -25,7 +25,7 @@ export const REPAIR = Object.freeze({
   update: `${REPO}/pull/430`,
   staleFrom: time('2026-12-24T06:00:22Z'), // 48 hours after the last run published before the delay
   lastRunBefore: time('2026-12-22T06:00:22Z'),
-  cancelledRunAt: time('2026-12-23T06:16:48Z'), // the run whose publishing job was cancelled
+  cancelledRunAt: time('2026-12-23T06:16:48Z'), // the run whose result was not offered to this site: a private job was cancelled
   updateOfferedAt: time('2026-12-24T07:08:29Z'),
   firstAlarmAt: time('2026-12-24T10:09:33Z'), // the first report that marks #430 as waiting too long
   labNamedAt: time('2026-12-25T10:37:15Z'), // the first report that holds each lab's age
@@ -58,12 +58,12 @@ export function renderRepair(entries, { now, staleAfterHours }) {
   const t = REPAIR;
   if (now < t.publishedAt) return '';
   const entry = entries.find(e => e.experiment === t.lab);
-  if (!entry) return '';
+  if (!entry) throw new Error(`the health page tells the repair of ${t.lab}, but no entry for it was read`);
   const name = escape(entry.label);
   const past = Math.round((t.publishedAt - t.staleFrom) / HOUR), alarmed = Math.round((t.publishedAt - t.firstAlarmAt) / HOUR);
   const steps = [
     ['Found', at(t.firstAlarmAt), `<p>Our public check reported that an update for ${name} had been waiting for ${Math.round((t.firstAlarmAt - t.updateOfferedAt) / HOUR)} hours. The lab had passed the ${staleAfterHours}-hour limit on ${at(t.staleFrom)}.</p><p>From ${at(t.labNamedAt)}, when we taught it to read each lab's age, it named the lab itself too. The repair came ${alarmed} hours after the first report. That is too slow.</p>`],
-    ['The cause', `${day(t.cancelledRunAt)} to ${day(t.mergedAt)}`, `<p>The lab did run on ${at(t.cancelledRunAt)}, but the job that publishes its result was cancelled. So nothing new appeared, and the lab went past the limit.</p><p>The next update was offered on ${at(t.updateOfferedAt)}, already too late. Then our own merge check kept refusing it, because it could not read one log. That made the delay longer; it did not start it.</p>`],
+    ['The cause', `${day(t.cancelledRunAt)} to ${day(t.mergedAt)}`, `<p>The lab did run on ${at(t.cancelledRunAt)}, but the job on our own systems that offers its result to this site was cancelled. So nothing new appeared, and the lab went past the limit.</p><p>The next update was offered on ${at(t.updateOfferedAt)}, already too late. Then our own merge check kept refusing it, because it could not read one log. That made the delay longer; it did not start it.</p>`],
     ['The repair', at(t.mergedAt), `<p>A person started an AI session. It worked out the cause, had the waiting update reviewed and got it merged: <a href="${escape(t.update)}">the update on GitHub</a>, with the runs of ${day(t.cancelledRunAt)} and ${day(t.newestRunAfter)}.</p>`],
     ['The proof', at(t.publishedAt), `<p>The site was published again with ${name}'s run of ${at(t.newestRunAfter)}. That run was ${hours(t.newestRunAfter, t.publishedAt)} hours old at that moment, so the lab was current again.</p>`],
   ].map(([title, when, body], i) => `<li><span class="phase-number">${i + 1}</span><div><h3>${title}</h3><p class="lab-repair-when">${when}</p></div><div class="lab-repair-body">${body}</div></li>`).join('\n');
@@ -73,6 +73,6 @@ export function renderRepair(entries, { now, staleAfterHours }) {
 <ol class="bench-phases">
 ${steps}
 </ol>
-<div class="company-prose lab-repair-honest"><p><strong>This was not automatic.</strong> The alarm runs by itself, but it only reports. A person started the session that did the rest.</p><p><strong>This repair did not change the merge check.</strong> It only got the waiting update merged. Correcting the check that refused it is separate work.</p><p><strong>The alarm is stricter than this page.</strong> It reports a daily lab after 24 hours, this page after ${staleAfterHours}. So a lab can be current here while the alarm still names it.</p>${again}<p class="lab-source">What you can check: the run times in <a href="../../data/labs/${escape(t.lab)}/record.json">${name}'s record</a>, the update and its merge on GitHub, and the public runs of <a href="${REPO}/actions/workflows/factory-staleness.yml">the alarm</a> and <a href="${REPO}/actions/workflows/publish.yml">the publishing job</a>. What you cannot check: the cancelled job, the refusals and the review, because those systems are private.</p></div>
+<div class="company-prose lab-repair-honest"><p><strong>This was not automatic.</strong> The alarm runs by itself, but it only reports. A person started the session that did the rest.</p><p><strong>This repair did not change the merge check.</strong> It only got the waiting update merged. Correcting the check that refused it is separate work.</p><p><strong>The alarm is stricter than this page.</strong> It reports a daily lab after 24 hours, this page after ${staleAfterHours}. So a lab can be current here while the alarm still names it.</p>${again}<p class="lab-source">What you can check: the run times in <a href="../../data/labs/${escape(t.lab)}/record.json">${name}'s record</a>, the update and its merge on GitHub, and the public runs of <a href="${REPO}/actions/workflows/factory-staleness.yml">the alarm</a> and <a href="${REPO}/actions/workflows/publish.yml">the job that publishes this site</a>. What you cannot check: the cancelled job on our own systems, the refusals and the review, because those systems are private.</p></div>
 </section>`;
 }
