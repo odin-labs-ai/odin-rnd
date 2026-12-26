@@ -81,7 +81,7 @@ ${steps}
 
 export const REPAIRS_FILE = 'data/lab-repairs.json';
 /** The steps an entry may hold, in this order. The others on the page (stale, published, current) are computed. */
-export const TYPED_STEPS = Object.freeze({ cause: 'Cause found', prepared: 'Repair prepared', landed: 'Repair reviewed and merged' });
+export const TYPED_STEPS = Object.freeze({ cause: 'Cause found', prepared: 'Repair prepared', landed: 'Repair and update merged' });
 const PUBLIC_LINK = /^https:\/\/github\.com\/odin-labs-ai\/odin-rnd\/(?:pull\/[1-9]\d*|commit\/[0-9a-f]{40})$/;
 const says = value => typeof value === 'string' && value.trim() !== '';
 const repairId = r => `repair-${r.lab}-${r.lastRun.slice(0, 10)}`;
@@ -134,7 +134,6 @@ export function renderRepairSteps(repairs, entries, { now, staleAfterHours }) {
     const entry = daily(r);
     const name = escape(entry.label), record = `<a href="../../data/labs/${escape(r.lab)}/record.json">${name}'s record</a>`;
     const staleFrom = stale(r);
-    // The lab may have run all along, so its first newer run can be from before the repair: only "newer" is claimed.
     const newer = entry.counted.filter(run => run > r.lastRun).sort();
     const current = newer.length > 0 && entry.ageHours <= staleAfterHours;
     // Newer runs, but past the limit at this build: said as the lab's state today, not as this repair being unfinished.
@@ -148,7 +147,7 @@ export function renderRepairSteps(repairs, entries, { now, staleAfterHours }) {
     const steps = [
       ['Went stale', at(staleFrom), `<p>The newest counted run was from ${at(realInstant(r.lastRun))}. After ${staleAfterHours} hours without a newer one on this site, a daily lab is stale.</p>`],
       ...typed,
-      ['New runs published', newer.length ? `newest run ${newest}` : null, newer.length ? `<p>${record} now holds newer runs. The first is from ${at(realInstant(newer[0]))}, the newest from ${newest}.</p>` : `<p>Not yet. When this page was built, ${record} held no newer counted run.</p>`],
+      ['New runs published', newer.length ? `newest run ${newest}` : null, newer.length ? `<p>${record} now holds newer counted runs. The newest is from ${newest}.</p>` : `<p>Not yet. When this page was built, ${record} held no newer counted run.</p>`],
       ['Current again', newer.length ? `${current ? '' : 'not '}at this build, ${at(now)}` : null, current ? `<p>When this page was built, the newest counted run was ${entry.ageHours.toFixed(1)} hours old. That is within the ${staleAfterHours} hours.</p>` : `<p>${newer.length ? `Newer runs are published. But when this page was built, the newest counted one was ${(entry.ageHours / 24).toFixed(1)} days old, past the ${staleAfterHours} hours, so the lab was stale then. The top of this page says so too.` : 'Not yet. This step follows from the record, not from a text we change by hand.'}</p>`],
     ].map(([title, when, body], i) => `<li${when ? '' : ' data-step="open"'}><span class="phase-number">${i + 1}</span><div><h3>${title}</h3><p class="lab-repair-when">${when ?? 'open'}</p></div><div class="lab-repair-body">${body}</div></li>`).join('\n');
     const id = repairId(r);

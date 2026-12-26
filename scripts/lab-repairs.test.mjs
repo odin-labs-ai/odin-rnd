@@ -132,7 +132,7 @@ const tell = (entry, repair = LAB13) => renderRepairSteps([repair], [entry], atL
 test('a repair whose record has no newer run is in progress: the steps so far are done, the others open, in words too', () => {
   const html = tell(lab13(), { ...LAB13, steps: LAB13.steps.slice(0, 2) }), said = text(html);
   assert.deepEqual(state(html), ['in-progress', 'In progress']);
-  assert.deepEqual(stepsOf(html), [['Went stale', 'done'], ['Cause found', 'done'], ['Repair prepared', 'done'], ['Repair reviewed and merged', 'open'], ['New runs published', 'open'], ['Current again', 'open']]);
+  assert.deepEqual(stepsOf(html), [['Went stale', 'done'], ['Cause found', 'done'], ['Repair prepared', 'done'], ['Repair and update merged', 'open'], ['New runs published', 'open'], ['Current again', 'open']]);
   assert.match(said, /This delay began 22 Dec 2026, 06:00 UTC/, '48 hours after the last counted run, computed');
   assert.match(said, /New runs published open Not yet\. When this page was built, Lab 13's record held no newer counted run\./);
   assert.match(said, /Current again open Not yet\./);
@@ -144,7 +144,7 @@ test('the same entry turns into current again from the lab\'s runs alone, and sa
   const back = tell(lab13('2026-12-21T06:07:00Z', '2026-12-26T07:34:00Z'));
   assert.deepEqual(state(back), ['current', 'Current again']);
   assert.deepEqual(stepsOf(back).map(s => s[1]), Array(6).fill('done'));
-  assert.match(text(back), /The first is from 21 Dec, 06:07 UTC, the newest from 26 Dec, 07:34 UTC/);
+  assert.match(text(back), /now holds newer counted runs\. The newest is from 26 Dec, 07:34 UTC\./);
   assert.match(text(back), /the newest counted run was 7\.4 hours old/);
   assert.doesNotMatch(text(back), /Not yet/);
   const old = tell(lab13('2026-12-21T06:07:00Z'));
@@ -153,7 +153,7 @@ test('the same entry turns into current again from the lab\'s runs alone, and sa
   assert.match(text(old), /Current again not at this build, 26 Dec, 15:00 UTC Newer runs are published\. But when this page was built, the newest counted one was 5\.4 days old, past the 48 hours, so the lab was stale then\./);
 });
 
-test('an uncounted later run does not close a repair, and an entry that starts from no counted run stops the build', () => {
+test('an uncounted later run does not close a repair, and an entry that starts from no published run stops the build', () => {
   const uncounted = { ...lab13(), uncounted: true };
   uncounted.ranAt = [...uncounted.ranAt, '2026-12-26T07:34:00Z'];
   assert.deepEqual(state(tell(uncounted)), ['in-progress', 'In progress']);
@@ -234,13 +234,12 @@ test('on a site with a newer counted run in the record, the page says current ag
     cpSync(join('site', REPAIRS_FILE), join(root, REPAIRS_FILE));
     const file = join(root, 'data/labs/measured-blind/record.json'), pin = join(root, 'data/labs/measured-blind/record.sha256');
     const record = JSON.parse(readFileSync(file, 'utf8'));
-    const upTo = record.runs.filter(r => r.ranAt <= LAB13.lastRun), last = upTo.find(r => r.ranAt === LAB13.lastRun);
-    assert.ok(last && boundToRecord(record, last), 'the run the entry starts from is a counted run of the committed record');
+    // Both runs are copies of a run the record cites today, so a record that moves to another version cannot turn this red.
+    const cited = record.runs.filter(r => boundToRecord(record, r)).at(-1);
+    const runAt = ranAt => { const r = { ...structuredClone(cited), ranAt, replicatedOn: [], differedOn: [] }; r.recordHash = recordHash(r); return r; };
     // One moment after every committed run of any lab; the newer run is a few hours before it.
     const newest = Math.max(...readTiles('site').filter(t => t.record).flatMap(t => { const f = join('site', t.record.href); return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')).runs ?? []) : []; }).map(r => Date.parse(r.ranAt)).filter(Number.isFinite), Date.parse(LAB13.steps.at(-1).at));
     const now = new Date(newest + 4 * HOUR), ranAt = new Date(newest).toISOString().replace('.000Z', 'Z');
-    const fresh = { ...structuredClone(last), ranAt, replicatedOn: [], differedOn: [] };
-    fresh.recordHash = recordHash(fresh);
     const build = runs => {
       const bytes = JSON.stringify({ ...record, runs });
       writeFileSync(file, bytes);
@@ -249,7 +248,7 @@ test('on a site with a newer counted run in the record, the page says current ag
       assert.ok(from > 0);
       return html.slice(from, html.indexOf('</section>', from));
     };
-    assert.deepEqual(state(build(upTo)), ['in-progress', 'In progress']);
-    assert.deepEqual(state(build([...upTo, fresh])), ['current', 'Current again']);
+    assert.deepEqual(state(build([runAt(LAB13.lastRun)])), ['in-progress', 'In progress']);
+    assert.deepEqual(state(build([runAt(LAB13.lastRun), runAt(ranAt)])), ['current', 'Current again']);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
