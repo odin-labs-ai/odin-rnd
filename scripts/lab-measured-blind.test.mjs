@@ -93,37 +93,43 @@ test('the live run is the write-up\'s summary only, inside its marked box', () =
   assert.doesNotMatch(main.replace(live, ''), /\b15 of their answers|11 partly/, 'the live figures appear only in the box');
 });
 
-// A full hash by its form: 40 or 64 lowercase hex characters, at least one of them a letter.
-const isFullHash = word => /^(?=.*[a-f])(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(word);
+// A full hash by its form: a string of 40 or 64 lowercase hex characters, at least one of them a letter.
+const isFullHash = word => typeof word === 'string' && /^(?=.*[a-f])(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(word);
 
-// Every word (letters, digits, hyphens) with eight digits in a row, except a full hash and what the site prints of one of
-// this record's runs: the short hash and the short commit (both in the "LATEST RUN" line, renderProvenance) and the run's
-// anchor (runAnchor: lab, class, a 14-digit time, its hash). The first two can hold that many digits by chance. The word
-// must be that value and nothing more; where it stands does not matter, since the value is public already. A run counts
-// only when its hash and its commit both have the form of a full hash.
+// Every word (letters and digits of any script, hyphens) with eight digits in a row, except a full hash and what the site
+// prints of one of this record's runs: the short hash and the short commit (both in the "LATEST RUN" line,
+// renderProvenance) and the run's anchor (runAnchor: lab, class, a 14-digit time, its hash). The first two can hold that
+// many digits by chance. The word must be that value and nothing more; where it stands does not matter, since the value
+// is public already. A run counts only when its hash and its commit both have the form of a full hash.
 function longNumbers(text, runs) {
-  const published = new Set(runs.filter(r => isFullHash(r.recordHash) && isFullHash(r.commit?.sha))
+  const published = new Set(runs.filter(r => isFullHash(r?.recordHash) && isFullHash(r.commit?.sha))
     .flatMap(r => [r.recordHash.slice(0, 12), r.commit.sha.slice(0, 8), runAnchor(r)]));
-  return (text.match(/[0-9A-Za-z-]+/g) ?? []).filter(word => /\d{8}/.test(word) && !published.has(word) && !isFullHash(word));
+  return (text.match(/[\p{L}\p{M}\p{N}-]+/gu) ?? []).filter(word => /\d{8}/.test(word) && !published.has(word) && !isFullHash(word));
 }
 
 test('a long number passes only as a full hash or as exactly a value the record publishes for a run', () => {
   // Lab 13's daily update stopped on 2026-12-26 on a run whose short hash, 151c09567934, holds eight digits in a row.
-  const run = { ...record.runs[0], recordHash: `151c09567934${'a'.repeat(52)}`, commit: { ...record.runs[0].commit, sha: `40718253${'b'.repeat(32)}` } };
+  const run = { lab: 'measured-blind', machineClass: 'ubuntu-latest', ranAt: '2026-12-20T06:00:45Z', recordHash: `151c09567934${'a'.repeat(52)}`, commit: { sha: `40718253${'b'.repeat(32)}` } };
   for (const value of ['151c09567934', '40718253', runAnchor(run)]) {
     assert.match(value, /\d{8}/);
     assert.deepEqual(longNumbers(`<code>${value}</code>`, [run]), [], value);
     assert.deepEqual(longNumbers(`<code>${value}</code>`, []), [value], `${value}, of no run`);
-    for (const other of [`${value}7`, `7${value}`, `${value}-51747516896`]) assert.deepEqual(longNumbers(other, [run]), [other]);
+    for (const other of [`${value}7`, `7${value}`, `${value}-51747516896`, `é${value}`, `${value}é`, `${value}٣`]) assert.deepEqual(longNumbers(other, [run]), [other]);
   }
   const id = '516472968001', short = '51647296';
   for (const hash of [run.commit.sha, run.recordHash]) {
     assert.deepEqual(longNumbers(`<code>${hash}</code>`, []), [], 'a full hash');
-    for (const other of [hash.slice(0, -1), `${hash}7`, `7${hash}`, `${hash}${id}`, '7'.repeat(hash.length)]) assert.deepEqual(longNumbers(other, [run]), [other], 'not a full hash');
+    for (const other of [hash.slice(0, -1), `${hash}7`, `7${hash}`, `é${hash}`, `${hash}é`, `${hash}${id}`, '7'.repeat(hash.length)]) assert.deepEqual(longNumbers(other, [run]), [other], 'not a full hash');
   }
   for (const number of [id, id.padEnd(64, '0')]) assert.deepEqual(longNumbers(id, [{ ...run, recordHash: number }]), [id], 'a number in the hash field');
   for (const number of [short, short.padEnd(40, '0')]) assert.deepEqual(longNumbers(short, [{ ...run, commit: { sha: number } }]), [short], 'a number in the commit field');
-  for (const missing of [{ commit: undefined }, { recordHash: undefined }]) assert.deepEqual(longNumbers('151c09567934 40718253', [{ ...run, ...missing }]), ['151c09567934', '40718253'], 'a run without a commit or a hash');
+  // A run whose hash or commit is no such string publishes nothing and stops nothing, also beside a real run.
+  const both = '151c09567934 40718253', noText = { toString: null };
+  for (const bad of [null, undefined, {}, ...[undefined, null, noText].flatMap(v => [{ ...run, recordHash: v }, { ...run, commit: v }, { ...run, commit: { sha: v } }]),
+    { ...run, recordHash: [run.recordHash] }, { ...run, commit: { sha: [run.commit.sha] } }]) {
+    assert.deepEqual(longNumbers(both, [bad]), both.split(' '));
+    assert.deepEqual(longNumbers(both, [bad, run]), []);
+  }
   // Numbers of another kind, and a part of a published value: its hash without the first digit, the time in its anchor.
   for (const other of ['51747516896', id, short, '51c09567934', run.ranAt.replace(/\D/g, '')]) assert.deepEqual(longNumbers(`<!-- ${other} --><a href="x_${other}">`, [run]), [other, other]);
 });
