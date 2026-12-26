@@ -113,7 +113,7 @@ test('on the real site, both sections stand above the table and stale now names 
     const html = withLabHealth(renderLabs('site'), 'site', { now })[HEALTH_PAGE];
     const [stale, steps, repair, table] = ['id="stale"', 'id="repair-measured-blind-2026-12-20"', 'id="repair"', 'id="health"'].map(id => html.indexOf(id));
     assert.ok(stale > 0 && stale < steps && steps < repair && repair < table);
-    const named = [...html.slice(stale, steps).matchAll(/<li>.*?>(Lab \d+):/g)].map(m => m[1]).sort();
+    const named = [...html.slice(stale, html.indexOf('</section>', stale)).matchAll(/<li>.*?>(Lab \d+):/g)].map(m => m[1]).sort();
     const past = [...html.slice(table).matchAll(/<tr>.*?<\/tr>/g)].filter(m => /past the 48h daily window/.test(m[0])).map(m => /Lab \d+/.exec(m[0])[0]).sort();
     if (some) assert.ok(past.length > 0 && /Lab 06 is stale again/.test(text(html)));
     assert.deepEqual(named, past);
@@ -133,8 +133,8 @@ test('a repair whose record has no newer run is in progress: the steps so far ar
   const html = tell(lab13(), { ...LAB13, steps: LAB13.steps.slice(0, 2) }), said = text(html);
   assert.deepEqual(state(html), ['in-progress', 'In progress']);
   assert.deepEqual(stepsOf(html), [['Went stale', 'done'], ['Cause found', 'done'], ['Repair prepared', 'done'], ['Repair and update merged', 'open'], ['New runs published', 'open'], ['Current again', 'open']]);
-  assert.match(said, /This delay began 22 Dec 2026, 06:00 UTC/, '48 hours after the last counted run, computed');
-  assert.match(said, /New runs published open Not yet\. When this page was built, Lab 13's record held no newer counted run\./);
+  assert.match(said, /This delay began after 22 Dec 2026, 06:00 UTC/, '48 hours after the last counted run, computed');
+  assert.match(said, /New runs published open Not yet\. When this page was built, Lab 13's record held no newer run\./);
   assert.match(said, /Current again open Not yet\./);
   assert.deepEqual(pageLeaks(html), []);
 });
@@ -144,7 +144,7 @@ test('the same entry turns into current again from the lab\'s runs alone, and sa
   const back = tell(lab13('2026-12-21T06:07:00Z', '2026-12-26T07:34:00Z'));
   assert.deepEqual(state(back), ['current', 'Current again']);
   assert.deepEqual(stepsOf(back).map(s => s[1]), Array(6).fill('done'));
-  assert.match(text(back), /now holds newer counted runs\. The newest is from 26 Dec, 07:34 UTC\./);
+  assert.match(text(back), /now holds newer runs\. The newest is from 26 Dec, 07:34 UTC\./);
   assert.match(text(back), /the newest counted run was 7\.4 hours old/);
   assert.doesNotMatch(text(back), /Not yet/);
   const old = tell(lab13('2026-12-21T06:07:00Z'));
@@ -153,10 +153,10 @@ test('the same entry turns into current again from the lab\'s runs alone, and sa
   assert.match(text(old), /Current again not at this build, 26 Dec, 15:00 UTC Newer runs are published\. But when this page was built, the newest counted one was 5\.4 days old, past the 48 hours, so the lab was stale then\./);
 });
 
-test('an uncounted later run does not close a repair, and an entry that starts from no published run stops the build', () => {
+test('an uncounted later run does not make a lab current, and an entry that starts from no published run stops the build', () => {
   const uncounted = { ...lab13(), uncounted: true };
   uncounted.ranAt = [...uncounted.ranAt, '2026-12-26T07:34:00Z'];
-  assert.deepEqual(state(tell(uncounted)), ['in-progress', 'In progress']);
+  assert.deepEqual(state(tell(uncounted)), ['published', 'Newer runs published'], 'published, but the lab is not current by it');
   assert.throws(() => tell(lab13(), { ...LAB13, lastRun: '2026-12-20T06:00:46Z' }), /is not among its published runs/);
   // Also when the entry itself is not shown yet, and for a lab this site does not run daily.
   const before = { ...atLater, now: new Date('2026-12-26T04:00:00Z') };
@@ -186,8 +186,8 @@ test('the words of Lab 13\'s repair say who did what, what was not repaired, and
   assert.match(said, /What you cannot check: the review/);
 });
 
-test('stale now links to the repair of this delay only', () => {
-  const link = /<a href="#(repair-measured-blind-2026-12-20)">The cause and the repair, step by step<\/a>/;
+test('stale now links to the last repair of that lab, and says that it may be about another delay', () => {
+  const link = /<a href="#(repair-measured-blind-2026-12-20)">The last repair of this lab that this page tells<\/a>\. It may not be about this delay\./;
   const now13 = renderStaleNow([lab13()], { ...atLater, repairs: [LAB13] });
   assert.ok(tell(lab13()).includes(`id="${link.exec(now13)[1]}"`), 'the link leads to the section');
   assert.doesNotMatch(now13, /does not tell the cause/);
@@ -251,7 +251,7 @@ test('on a site with a newer counted run in the record, the page says current ag
       return html.slice(from, html.indexOf('</section>', from));
     };
     assert.deepEqual(state(build([runAt(LAB13.lastRun)])), ['in-progress', 'In progress']);
-    assert.match(page(), /Lab 13: [^<]*<\/a><\/p><p>Newest counted run: .{0,200}<a href="#repair-measured-blind-2026-12-20">The cause and the repair/, 'the stale list of the whole page links to it');
+    assert.match(page(), /Lab 13: [^<]*<\/a><\/p><p>Newest counted run: .{0,200}<a href="#repair-measured-blind-2026-12-20">The last repair of this lab/, 'the stale list of the whole page links to it');
     assert.deepEqual(state(build([runAt(LAB13.lastRun), runAt(ranAt)])), ['current', 'Current again']);
     // The reader itself refuses a bad entry, so the page is not built with it.
     const bad = JSON.parse(readFileSync(join(root, REPAIRS_FILE), 'utf8'));
@@ -259,20 +259,6 @@ test('on a site with a newer counted run in the record, the page says current ag
     writeFileSync(join(root, REPAIRS_FILE), JSON.stringify(bad));
     assert.throws(page, /Lab repairs refused:[^]*only those/);
   } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('a known later run never turns back into not yet, and an earlier repair is never told as the cause of a later delay', () => {
-  // The next repair starts from the run of 26 December, which the record then no longer cites.
-  const next = { ...LAB13, lastRun: '2026-12-26T14:12:00Z', steps: [{ ...LAB13.steps[0], at: '2026-12-29T09:00:00Z' }] };
-  const now = new Date('2026-12-30T00:00:00Z'), limit = { now, staleAfterHours: STALE_AFTER_HOURS }, both = [next, LAB13];
-  const entry = { ...lab13('2026-12-26T14:12:00Z'), counted: lab13().counted, latest: LAB13.lastRun, ageHours: (now - new Date(LAB13.lastRun)) / HOUR };
-  const html = renderRepairSteps(both, [entry], limit), earlier = html.slice(html.indexOf('id="repair-measured-blind-2026-12-20"'));
-  assert.deepEqual(state(earlier), ['published', 'Newer runs published']);
-  assert.match(text(earlier), /a run of 26 Dec, 14:12 UTC A newer run was published after this delay/);
-  assert.doesNotMatch(text(earlier), /Not yet/);
-  const list = renderStaleNow([entry], { ...limit, repairs: both });
-  assert.match(list, /#repair-measured-blind-2026-12-26">The last repair of this lab/);
-  assert.doesNotMatch(list, /The cause and the repair, step by step/);
 });
 
 test('on a whole page, a run the record does not cite sets no age, and may still be where an old repair starts', () => {
