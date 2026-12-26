@@ -133,7 +133,8 @@ export function renderRepairSteps(repairs, entries, { now, staleAfterHours }) {
     const name = escape(entry.label), record = `<a href="../../data/labs/${escape(r.lab)}/record.json">${name}'s record</a>`;
     const staleFrom = stale(r);
     const newer = entry.ranAt.filter(run => run > r.lastRun).sort(); // published, whether or not the record still cites their files
-    const current = entry.latest > r.lastRun && entry.ageHours <= staleAfterHours;
+    // Every story is shown more than the limit after lastRun, so a lab within the limit has a newer counted run.
+    const current = entry.ageHours <= staleAfterHours;
     // Newer runs, but past the limit at this build: said as the lab's state today, not as this repair being unfinished.
     const [state, word] = !newer.length ? ['in-progress', 'In progress'] : current ? ['current', 'Current again'] : ['published', 'Newer runs published'];
     const typed = Object.entries(TYPED_STEPS).map(([key, title]) => {
