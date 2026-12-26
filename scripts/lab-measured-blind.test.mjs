@@ -96,7 +96,7 @@ test('the live run is the write-up\'s summary only, inside its marked box', () =
 // A full hash by its form: a string of 40 or 64 lowercase hex characters, at least one of them a letter.
 const isFullHash = word => typeof word === 'string' && /^(?=.*[a-f])(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(word);
 
-// Every word (letters and digits of any script, hyphens) with eight digits in a row, except a full hash and what the site
+// Every word (letters, digits, hyphens) with eight digits in a row, all of any script, except a full hash and what the site
 // prints of one of this record's runs: the short hash and the short commit (both in the "LATEST RUN" line,
 // renderProvenance) and the run's anchor (runAnchor: lab, class, a 14-digit time, its hash). The first two can hold that
 // many digits by chance. The word must be that value and nothing more; where it stands does not matter, since the value
@@ -104,7 +104,7 @@ const isFullHash = word => typeof word === 'string' && /^(?=.*[a-f])(?:[0-9a-f]{
 function longNumbers(text, runs) {
   const published = new Set(runs.filter(r => isFullHash(r?.recordHash) && isFullHash(r.commit?.sha))
     .flatMap(r => [r.recordHash.slice(0, 12), r.commit.sha.slice(0, 8), runAnchor(r)]));
-  return (text.match(/[\p{L}\p{M}\p{N}-]+/gu) ?? []).filter(word => /\d{8}/.test(word) && !published.has(word) && !isFullHash(word));
+  return (text.match(/[\p{L}\p{M}\p{N}-]+/gu) ?? []).filter(word => /\p{Nd}{8}/u.test(word) && !published.has(word) && !isFullHash(word));
 }
 
 test('a long number passes only as a full hash or as exactly a value the record publishes for a run', () => {
@@ -130,6 +130,7 @@ test('a long number passes only as a full hash or as exactly a value the record 
     assert.deepEqual(longNumbers(both, [bad]), both.split(' '));
     assert.deepEqual(longNumbers(both, [bad, run]), []);
   }
+  for (const other of ['١٢٣٤٥٦٧٨', '1234567٨', '１２３４５６７８']) assert.deepEqual(longNumbers(`<p>${other}</p>`, [run]), [other], 'digits of another script, or of two');
   // Numbers of another kind, and a part of a published value: its hash without the first digit, the time in its anchor.
   for (const other of ['51747516896', id, short, '51c09567934', run.ranAt.replace(/\D/g, '')]) assert.deepEqual(longNumbers(`<!-- ${other} --><a href="x_${other}">`, [run]), [other, other]);
 });
