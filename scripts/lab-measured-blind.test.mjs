@@ -93,29 +93,48 @@ test('the live run is the write-up\'s summary only, inside its marked box', () =
   assert.doesNotMatch(main.replace(live, ''), /\b15 of their answers|11 partly/, 'the live figures appear only in the box');
 });
 
-// A run's short hash is twelve hex characters, and those can hold eight digits in a row. It is masked only in the two
-// places where the page prints it: in the badge, and in a run's line before the link to a run with that hash. Then the run
-// anchors (runAnchor: lab, class, a 14-digit time, its hash) and full hashes are masked whole. The run lines go first:
-// once an anchor is masked, a run's line no longer ends in its own link. The same digits anywhere else still fail.
+// A run's short hash is twelve hex characters and its short commit eight, and those can hold eight digits in a row. They
+// are masked only where the page prints them for a run of the record: in a run's line, when the line's link is to a run
+// with that very hash, and in the badge, when all of it is one run's. Never inside a comment. Then the run anchors
+// (runAnchor: lab, class, a 14-digit time, its hash) and full hashes are masked whole. The same digits anywhere else fail.
+const shortHash = r => r.recordHash.slice(0, 12);
+const badgeOf = r => ` · <span>${r.runner}</span> · <span>commit <code>${r.commit.sha.slice(0, 8)}</code></span> · <span>record <code>${shortHash(r)}</code></span></p>`;
+const RUN_LINE = /(<li data-state="[a-z]+"><time datetime="([\d-]{10})">\2<\/time>: [^<]* state hash; record <code>)([0-9a-f]{12})(?=<\/code>; <a href="\.\.\/runs\/#([^"]+)")/g;
 function maskRunHashes(text, runs) {
-  const lines = runs.reduce((t, r) => [['<span>', '</span>'], [' state hash; ', `; <a href="../runs/#${runAnchor(r)}"`]]
-    .reduce((u, [before, after]) => u.split(`${before}record <code>${r.recordHash.slice(0, 12)}</code>${after}`).join('HASH'), t), text);
-  return runs.map(runAnchor).reduce((t, a) => t.split(a).join('RUN'), lines).replace(/\b[0-9a-f]{40,64}\b/g, '');
+  const hashAt = new Map(runs.map(r => [runAnchor(r), shortHash(r)]));
+  const shown = text.split(/(<!--[\s\S]*?-->)/).map((part, i) => (i % 2 ? part : runs.reduce((t, r) => t.split(`LATEST RUN${badgeOf(r)}`).join('BADGE'), part)
+    .replace(RUN_LINE, (line, before, day, hash, anchor) => (hashAt.get(anchor) === hash ? before : line)))).join('');
+  return runs.map(runAnchor).reduce((t, a) => t.split(a).join('RUN'), shown).replace(/\b[0-9a-f]{40,64}\b/g, '');
 }
 
 test('a run hash with many digits is no private id where the page prints it, and still is one anywhere else', () => {
-  // The short hash of a real run, 2026-12-26: eight digits in a row. It stopped Lab 13's daily update.
-  const digits = '151c09567934';
-  // Runs with the same outcome share one hash, so every hash of the record is replaced, the way a day like that prints.
-  const shorts = [...new Set(record.runs.map(r => r.recordHash.slice(0, 12)))];
-  const text = shorts.reduce((t, short) => t.split(short).join(digits), main);
-  const runs = record.runs.map(r => ({ ...r, recordHash: digits + r.recordHash.slice(12) }));
-  assert.ok(text.includes(` state hash; record <code>${digits}</code>; <a href="../runs/#run-`), 'a run line carries the digits');
-  assert.ok(text.includes(`<span>record <code>${digits}</code></span>`), 'the badge carries the digits');
+  // Lab 13's daily update stopped on 2026-12-26 on a run whose short hash, 151c09567934, holds eight digits in a row.
+  // Here every hash of the record gets that shape, each its own, and so does the commit in the badge.
+  const shorts = [...new Set(record.runs.map(shortHash))];
+  const many = short => `${String(shorts.indexOf(short)).padStart(3, 'a')}c09567934`;
+  assert.ok(shorts.length >= 2, 'the record holds two different hashes');
+  const badged = record.runs.find(r => main.includes(badgeOf(r)));
+  const runs = record.runs.map(r => ({ ...r, recordHash: many(shortHash(r)) + r.recordHash.slice(12), commit: { ...r.commit, sha: r.commit.sha === badged.commit.sha ? `09567934${r.commit.sha.slice(8)}` : r.commit.sha } }));
+  const badge = badgeOf(runs[record.runs.indexOf(badged)]);
+  const text = shorts.reduce((t, short) => t.split(short).join(many(short)), main.replace(badgeOf(badged), badge));
+  assert.ok(text.includes(`LATEST RUN${badge}`), 'the badge carries the digits');
+  const [line, , , hash, anchor] = [...text.matchAll(RUN_LINE)][0];
+  assert.match(hash, /\d{8}/, 'a run line carries the digits');
   assert.doesNotMatch(maskRunHashes(text, runs), /\d{8,}/);
-  for (const planted of [`<p>${digits}</p>`, `record <code>${digits}</code>`, ` state hash; record <code>${digits}</code>; <a href="../runs/#run-other"`, '<span>record <code>51747516896</code></span>']) {
-    assert.match(maskRunHashes(text + planted, runs), /\d{8,}/, `still refused: ${planted}`);
-  }
+
+  const link = `</code>; <a href="../runs/#${anchor}">x</a></li>`;
+  const other = runAnchor(runs.find(r => shortHash(r) !== hash));
+  for (const [what, planted] of [
+    ['the hash alone', `<p>${hash}</p>`],
+    ['a run line in a comment', `<!-- ${line}${link} -->`],
+    ['the end of a run line outside one', `<p> state hash; record <code>${hash}${link}`],
+    ['a run line with the link of a run with another hash', `${line}</code>; <a href="../runs/#${other}">x</a></li>`],
+    ['a run line with the link of no run', `${line}</code>; <a href="../runs/#run-other">x</a></li>`],
+    ['another number in a run line', `${line.replace(hash, '516472968001')}${link}`],
+    ['another number in the badge', `LATEST RUN${badge.replace(many(shortHash(badged)), '516472968001')}`],
+    ['another commit in the badge', `LATEST RUN${badge.replace('09567934', '51647296')}`],
+    ['the badge in a comment', `<!-- LATEST RUN${badge} -->`],
+  ]) assert.match(maskRunHashes(text + planted, runs), /\d{8,}/, `still refused: ${what}`);
 });
 
 test('no private id: no item key, no CI run id, no repository name, on the page, in the record or the tile', () => {
