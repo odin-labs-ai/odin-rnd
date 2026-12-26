@@ -40,6 +40,13 @@
    "description": "Five speed tables with a candidate commit, nine without, re-runs pending; the planner table recounted."
   },
   {
+   "page": "labs/guard-attacks/index.html",
+   "image": "assets/og/labs/guard-attacks.png",
+   "sha256": "595cb59a07416ce53ce36a8fae9c34d5d4ea482d1c63102e7149a5ce0e6d329c",
+   "title": "Lab 16: Can a harmful command get past our agent guards? — Odin Labs R&D",
+   "description": "We checked our test with 30 cases of our own; one did harm with both guards on. No attack has been run yet."
+  },
+  {
    "page": "labs/index.html",
    "image": "assets/og/labs/index.png",
    "sha256": "6ad973616b2ba667cb77c53b5f76bda61292c97041553ae7b4b6eafe15a83e6e",

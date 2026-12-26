@@ -118,6 +118,8 @@ test('the EXP 023 pre-registration update does not claim the plan was published 
   assert.ok(entry, 'the feed lists the EXP 023 pre-registration');
   assert.doesNotMatch(entry.text, /published before any counted run/);
   assert.match(entry.text, /committed before the counted capture was fetched, and published in a pull request opened about eleven minutes after it/);
+  // published after the counted capture, so not Pre-registered as How we test defines the word
+  assert.equal(entry.kind, 'Registered privately');
 });
 
 // What this repository can verify on its own about when EXP 023's plan was fixed: the plan commit (named by the
