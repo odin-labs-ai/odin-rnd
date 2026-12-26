@@ -93,15 +93,36 @@ test('the live run is the write-up\'s summary only, inside its marked box', () =
   assert.doesNotMatch(main.replace(live, ''), /\b15 of their answers|11 partly/, 'the live figures appear only in the box');
 });
 
+// A run's short hash is twelve hex characters, and those can hold eight digits in a row. It is masked only in the two
+// places where the page prints it: in the badge, and in a run's line before the link to a run with that hash. Then the run
+// anchors (runAnchor: lab, class, a 14-digit time, its hash) and full hashes are masked whole. The run lines go first:
+// once an anchor is masked, a run's line no longer ends in its own link. The same digits anywhere else still fail.
+function maskRunHashes(text, runs) {
+  const lines = runs.reduce((t, r) => [['<span>', '</span>'], [' state hash; ', `; <a href="../runs/#${runAnchor(r)}"`]]
+    .reduce((u, [before, after]) => u.split(`${before}record <code>${r.recordHash.slice(0, 12)}</code>${after}`).join('HASH'), t), text);
+  return runs.map(runAnchor).reduce((t, a) => t.split(a).join('RUN'), lines).replace(/\b[0-9a-f]{40,64}\b/g, '');
+}
+
+test('a run hash with many digits is no private id where the page prints it, and still is one anywhere else', () => {
+  // The short hash of a real run, 2026-12-26: eight digits in a row. It stopped Lab 13's daily update.
+  const digits = '151c09567934';
+  // Runs with the same outcome share one hash, so every hash of the record is replaced, the way a day like that prints.
+  const shorts = [...new Set(record.runs.map(r => r.recordHash.slice(0, 12)))];
+  const text = shorts.reduce((t, short) => t.split(short).join(digits), main);
+  const runs = record.runs.map(r => ({ ...r, recordHash: digits + r.recordHash.slice(12) }));
+  assert.ok(text.includes(` state hash; record <code>${digits}</code>; <a href="../runs/#run-`), 'a run line carries the digits');
+  assert.ok(text.includes(`<span>record <code>${digits}</code></span>`), 'the badge carries the digits');
+  assert.doesNotMatch(maskRunHashes(text, runs), /\d{8,}/);
+  for (const planted of [`<p>${digits}</p>`, `record <code>${digits}</code>`, ` state hash; record <code>${digits}</code>; <a href="../runs/#run-other"`, '<span>record <code>51747516896</code></span>']) {
+    assert.match(maskRunHashes(text + planted, runs), /\d{8,}/, `still refused: ${planted}`);
+  }
+});
+
 test('no private id: no item key, no CI run id, no repository name, on the page, in the record or the tile', () => {
   const tile = readFileSync('site/data/labs/measured-blind-tile.json', 'utf8');
   for (const [name, text] of [['page', main], ['record', raw], ['tile', tile]]) {
     assert.doesNotMatch(text, /\bwi-[a-z]|\bho-(ci|pr|issue)/, `${name}: an item key`);
-    // The record's own run anchors (runAnchor: lab, class, a 14-digit time, its hash) are masked whole, as hashes are.
-    const anchored = (record.runs ?? []).map(runAnchor).reduce((t, a) => t.split(a).join('RUN'), text);
-    // So is each run's short hash in the two places where the page prints it: in the badge, and in a run's line before
-    // the link to that run. Twelve hex characters can hold eight digits in a row. The same digits elsewhere still fail.
-    const masked = (record.runs ?? []).reduce((t, r) => [['<span>', '</span>'], [' state hash; ', '; <a href="../runs/#run-']].reduce((u, [before, after]) => u.split(`${before}record <code>${r.recordHash.slice(0, 12)}</code>${after}`).join('HASH'), t), anchored.replace(/\b[0-9a-f]{40,64}\b/g, ''));
+    const masked = maskRunHashes(text, record.runs ?? []);
     assert.doesNotMatch(masked, /\d{8,}/, `${name}: a run id or another long number`);
     assert.doesNotMatch(text, /odin-(next|labs|website|sales)|wo06|hq_eval|agent_space/i, `${name}: a private repository, path or file name`);
     assert.ok(!namesRestricted(text, { anyWindow: true }), `${name}: a restricted name, even inside a longer word`);
