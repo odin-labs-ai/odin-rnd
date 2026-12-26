@@ -240,15 +240,40 @@ test('on a site with a newer counted run in the record, the page says current ag
     // One moment after every committed run of any lab; the newer run is a few hours before it.
     const newest = Math.max(...readTiles('site').filter(t => t.record).flatMap(t => { const f = join('site', t.record.href); return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')).runs ?? []) : []; }).map(r => Date.parse(r.ranAt)).filter(Number.isFinite), Date.parse(LAB13.steps.at(-1).at));
     const now = new Date(newest + 4 * HOUR), ranAt = new Date(newest).toISOString().replace('.000Z', 'Z');
+    const page = () => withLabHealth(renderLabs('site'), root, { now })[HEALTH_PAGE];
     const build = runs => {
       const bytes = JSON.stringify({ ...record, runs });
       writeFileSync(file, bytes);
       writeFileSync(pin, readFileSync(pin, 'utf8').replace(/[0-9a-f]{64}/, createHash('sha256').update(bytes).digest('hex')));
-      const html = withLabHealth(renderLabs('site'), root, { now })[HEALTH_PAGE], from = html.indexOf('id="repair-measured-blind-2026-12-20"');
+      const html = page(), from = html.indexOf('id="repair-measured-blind-2026-12-20"');
       assert.ok(from > 0);
       return html.slice(from, html.indexOf('</section>', from));
     };
     assert.deepEqual(state(build([runAt(LAB13.lastRun)])), ['in-progress', 'In progress']);
+    assert.match(page(), /Lab 13: [^<]*<\/a><\/p><p>Newest counted run: .{0,200}<a href="#repair-measured-blind-2026-12-20">The cause and the repair/, 'the stale list of the whole page links to it');
     assert.deepEqual(state(build([runAt(LAB13.lastRun), runAt(ranAt)])), ['current', 'Current again']);
+    // The reader itself refuses a bad entry, so the page is not built with it.
+    const bad = JSON.parse(readFileSync(join(root, REPAIRS_FILE), 'utf8'));
+    bad.repairs[0].steps[0].links[0].href = 'https://example.org/';
+    writeFileSync(join(root, REPAIRS_FILE), JSON.stringify(bad));
+    assert.throws(page, /Lab repairs refused:[^]*only those/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a later run of files the record does not cite is no counted run of the lab', () => {
+  const root = mkdtempSync(join(tmpdir(), 'lab-uncounted-'));
+  try {
+    for (const dir of ['data/labs', 'data/failover', 'labs', 'journal']) cpSync(join('site', dir), join(root, dir), { recursive: true });
+    const file = join(root, 'data/labs/rogue/record.json'), pin = join(root, 'data/labs/rogue/record.sha256');
+    const record = JSON.parse(readFileSync(file, 'utf8')), cited = record.runs.filter(r => boundToRecord(record, r)).at(-1);
+    const later = { ...structuredClone(cited), ranAt: '2098-12-31T00:00:00Z', replicatedOn: [], differedOn: [] };
+    later.inputs = later.inputs.map(i => i.role === 'runner' ? { ...i, sha256: 'a'.repeat(64) } : i);
+    later.recordHash = recordHash(later);
+    const bytes = JSON.stringify({ ...record, runs: [...record.runs, later] });
+    writeFileSync(file, bytes);
+    writeFileSync(pin, readFileSync(pin, 'utf8').replace(/[0-9a-f]{64}/, createHash('sha256').update(bytes).digest('hex')));
+    const entry = labHealth(root, { now: new Date('2099-01-01T00:00:00Z') }).find(e => e.experiment === 'rogue');
+    assert.ok(entry.ranAt.includes(later.ranAt), 'it is a published run');
+    assert.ok(!entry.counted.includes(later.ranAt) && entry.counted.includes(cited.ranAt));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
