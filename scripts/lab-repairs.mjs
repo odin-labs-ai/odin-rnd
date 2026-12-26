@@ -6,7 +6,7 @@
 // about them, because the words fit no other case. Each time is public (the pull request, the alarm's
 // reports, the publish run). The three run times must be in the lab's published record or the build stops; a root without
 // that record, such as a test's, does not tell the story. Ages and durations are computed.
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { escape, realInstant } from './lab-kit.mjs';
 
@@ -37,8 +37,11 @@ export const REPAIR = Object.freeze({
 /** True when this root publishes the repaired lab. Throws when its record no longer holds the three runs the page names. */
 export function repairInRecord(root) {
   const file = join(root, `data/labs/${REPAIR.lab}/record.json`);
-  if (!existsSync(file)) return false;
-  const ran = new Set(JSON.parse(readFileSync(file, 'utf8')).runs.map(r => Date.parse(r.ranAt)));
+  let json;
+  // Only a record that is not there means "no story". Any other read error stops the build.
+  try { json = readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
+  // A run counts by its exact UTC text; an array, or a time without its zone, is not a run time.
+  const ran = new Set(JSON.parse(json).runs.map(r => typeof r.ranAt === 'string' ? realInstant(r.ranAt)?.getTime() : undefined));
   for (const k of ['lastRunBefore', 'cancelledRunAt', 'newestRunAfter']) if (!ran.has(REPAIR[k].getTime())) throw new Error(`${file}: the run of ${REPAIR[k].toISOString()}, which the health page names, is not in it`);
   return true;
 }
@@ -48,7 +51,7 @@ export function renderStaleNow(entries, { now, staleAfterHours }) {
   const daily = entries.filter(e => e.cadence === 'daily');
   for (const e of daily) if (!Number.isFinite(e.ageHours)) throw new Error(`${e.experiment}: a daily lab without a readable age`);
   const stale = daily.filter(e => e.ageHours > staleAfterHours).sort((a, b) => b.ageHours - a.ageHours);
-  const list = stale.map(e => `<li><p class="lab-badge" data-state="stale"><strong>Stale</strong> ${labLink(e)}</p><p>Last published run: ${at(new Date(e.latest))}, ${(e.ageHours / 24).toFixed(1)} days before this page was built. No cause and no repair is published yet for this delay.</p></li>`).join('');
+  const list = stale.map(e => `<li><p class="lab-badge" data-state="stale"><strong>Stale</strong> ${labLink(e)}</p><p>Last published run: ${at(new Date(e.latest))}, ${(e.ageHours / 24).toFixed(1)} days before this page was built. This page does not tell the cause or a repair of this delay.</p></li>`).join('');
   const head = stale.length ? `${stale.length} of ${daily.length} daily labs ${stale.length === 1 ? 'is' : 'are'} stale` : 'No daily lab is stale';
   return `<h2 id="stale-title">${head}</h2><p class="lab-source">When this page was built, ${at(now, { year: true })}. A daily lab is stale when its last published run is more than ${staleAfterHours} hours old.</p>${stale.length ? `<ul class="lab-stale-now">${list}</ul>` : ''}`;
 }
@@ -73,6 +76,6 @@ export function renderRepair(entries, { now, staleAfterHours }) {
 <ol class="bench-phases">
 ${steps}
 </ol>
-<div class="company-prose lab-repair-honest"><p><strong>This was not automatic.</strong> The alarm runs by itself, but it only reports. A person started the session that did the rest.</p><p><strong>This repair did not change the merge check.</strong> It only got the waiting update merged. Correcting the check that refused it is separate work.</p><p><strong>The alarm is stricter than this page.</strong> It reports a daily lab after 24 hours, this page after ${staleAfterHours}. So a lab can be current here while the alarm still names it.</p>${again}<p class="lab-source">What you can check: the run times in <a href="../../data/labs/${escape(t.lab)}/record.json">${name}'s record</a>, the update and its merge on GitHub, and the public runs of <a href="${REPO}/actions/workflows/factory-staleness.yml">the alarm</a> and <a href="${REPO}/actions/workflows/publish.yml">the job that publishes this site</a>. What you cannot check: the cancelled job on our own systems, the refusals and the review, because those systems are private.</p></div>
+<div class="company-prose lab-repair-honest"><p><strong>This was not automatic.</strong> The alarm runs by itself, but it only reports. A person started the session that did the rest.</p><p><strong>This repair did not change the merge check.</strong> It only got the waiting update merged. Correcting the check that refused it is separate work.</p><p><strong>The alarm is stricter than this page.</strong> It reports a daily lab after 24 hours, this page after ${staleAfterHours}. So a lab can be current here while the alarm still names it.</p>${again}<p class="lab-source">What you can check: the run times in <a href="../../data/labs/${escape(t.lab)}/record.json">${name}'s record</a>, the update and its merge on GitHub, and the public runs: <a href="${REPO}/actions/runs/51562528356">the first alarm</a>, <a href="${REPO}/actions/runs/51771607208">the first alarm that names the lab</a> and <a href="${REPO}/actions/runs/51795259915">the publishing of the repaired site</a>. What you cannot check: the cancelled job on our own systems, the refusals and the review, because those systems are private.</p></div>
 </section>`;
 }
