@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { escape, pageLeaks, realInstant } from './lab-kit.mjs';
 import { readTiles } from './lab-tiles.mjs';
 import { boundToRecord, readLabRuns, RUNS_PAGE } from './lab-runs.mjs';
-import { renderRepair, renderStaleNow } from './lab-repairs.mjs';
+import { readRepairs, renderRepair, renderRepairSteps, renderStaleNow } from './lab-repairs.mjs';
 
 export const HEALTH_PAGE = 'labs/health/index.html';
 export const HEALTH_TEMPLATE = 'labs/health/index.html';
@@ -145,11 +145,11 @@ export function labHealth(root = 'site', { now = new Date(), tiles = readTiles(r
       // The counted run is chosen here, not through runState: runState reports a newer commit whose runs disagree as
       // 'different' at that commit even when none of its runs is cited, and that run must not set this lab's age.
       // Freshness and "different" are read at the latest cited run's own commit; the row says when newer runs exist.
-      const latest = lab.runs.filter(r => boundToRecord(lab.record, r)).sort(byTime).at(-1);
+      const counted = lab.runs.filter(r => boundToRecord(lab.record, r)).sort(byTime), latest = counted.at(-1);
       if (!latest) { if (required) problems.push(`${tile.experiment}: its record carries runs, but none of the version it cites`); continue; }
       const group = lab.runs.filter(r => r.commit.sha === latest.commit.sha);
       const ageHours = (now - new Date(latest.ranAt)) / 3600000;
-      entries.push({ experiment: tile.experiment, label: tile.label, title: tile.title, cadence, page, latest: latest.ranAt, ranAt: lab.runs.map(r => r.ranAt), ageHours, different: new Set(group.map(r => r.recordHash)).size > 1, uncounted: lab.runs.some(r => r.ranAt > latest.ranAt) });
+      entries.push({ experiment: tile.experiment, label: tile.label, title: tile.title, cadence, page, latest: latest.ranAt, ranAt: lab.runs.map(r => r.ranAt), counted: counted.map(r => r.ranAt), ageHours, different: new Set(group.map(r => r.recordHash)).size > 1, uncounted: lab.runs.some(r => r.ranAt > latest.ranAt) });
     } else if (cadence === 'one-shot') {
       const extract = ONE_SHOT_DATE[tile.experiment];
       if (!extract) { if (required) problems.push(`${tile.experiment}: one-shot cadence but no date extractor in ONE_SHOT_DATE`); continue; }
@@ -239,10 +239,11 @@ export function withLabHealth(pages, root = 'site', { now = new Date() } = {}) {
   let html = readFileSync(templatePath, 'utf8');
   for (const marker of ['<!--LAB_HEALTH-->', '<!--LAB_STALE_NOW-->', '<!--LAB_REPAIR-->']) if (!html.includes(marker)) throw new Error(`${HEALTH_TEMPLATE}: ${marker} is missing`);
   html = html.replace('<!--LAB_HEALTH-->', () => renderLabHealth(entries, { now }));
-  // What is stale at this build, and the one published repair, above the table (scripts/lab-repairs.mjs).
-  const limit = { now, staleAfterHours: STALE_AFTER_HOURS };
+  // What is stale at this build, and the repairs, above the table (scripts/lab-repairs.mjs).
+  const repairs = readRepairs(root, { required: resolve(root) === REPO_SITE });
+  const limit = { now, staleAfterHours: STALE_AFTER_HOURS, repairs };
   html = html.replace('<!--LAB_STALE_NOW-->', () => renderStaleNow(entries, limit))
-    .replace('<!--LAB_REPAIR-->', () => renderRepair(entries, limit));
+    .replace('<!--LAB_REPAIR-->', () => [renderRepairSteps(repairs, entries, limit), renderRepair(entries, limit)].filter(Boolean).join('\n'));
   if (/<!--[A-Z_]+-->/.test(html)) throw new Error(`${HEALTH_TEMPLATE}: unresolved content marker`);
   const leaks = pageLeaks(html);
   if (leaks.length) throw new Error(`${HEALTH_PAGE}: the rendered page fails the screen:\n  ${leaks.join('\n  ')}`);

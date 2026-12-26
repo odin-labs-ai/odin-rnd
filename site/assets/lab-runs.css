@@ -28,6 +28,9 @@
 .lab-stale-now .lab-badge strong{margin-right:8px;font-size:14px}
 .lab-stale-now .lab-badge+p{margin-top:8px;font-size:16px;color:var(--steel)}
 .bench-phases .lab-repair-when{margin-top:8px;font:400 14px/1.6 var(--mono);color:var(--steel)}
+.lab-repair-steps .company-section-heading .lab-badge strong{margin-right:6px;font-size:14px}
+.lab-badge[data-state=in-progress] strong{border-color:var(--steel)}
+.bench-phases li[data-step=open] h3,.bench-phases li[data-step=open] .lab-repair-body{color:var(--steel)}
 .lab-repair-body p+p{margin-top:12px}
 .lab-repair-honest{max-width:72ch;margin-top:12px;padding-top:28px;border-top:1px solid var(--rule)}
 .lab-repair-honest p.lab-source{font-size:14px;line-height:1.65}

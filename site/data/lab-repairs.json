@@ -1,0 +1,41 @@
+{
+  "about": "One entry per repair of a stale daily lab, shown on the lab health page. Typed here: the last counted run before the delay, and the steps a record cannot hold, each with its public time and links. Computed when the page is built, from the lab's own record: when the lab went stale, whether newer runs are published, and whether the lab is current again.",
+  "repairs": [
+    {
+      "lab": "measured-blind",
+      "lastRun": "2026-12-20T06:00:45Z",
+      "steps": [
+        {
+          "step": "cause",
+          "at": "2026-12-26T04:59:02Z",
+          "what": [
+            "The lab kept running every day, but its update did not reach this site. A person started an AI session. It found what stopped the update of 26 December: one of this site's own tests. That test keeps private run numbers off the page. It took the first part of a run's hash, with eight digits in a row, for such a number.",
+            "The days before had other reasons, all on our own systems. On 21, 22 and 24 December the update had to wait, because two updates of other labs were open and we allow two at a time. On 23 December the job that offers the update was cancelled. On 25 December it could not read a file it needs."
+          ],
+          "links": [{ "text": "the first commit that names the cause", "href": "https://github.com/odin-labs-ai/odin-rnd/commit/233ea8265d3639f43dade2187ed5dbb80de29bb6" }]
+        },
+        {
+          "step": "prepared",
+          "at": "2026-12-26T09:02:37Z",
+          "what": ["The AI session wrote the repair: the test now lets a number through only when it is a full hash, or exactly a value this site already prints for one of the lab's runs. A first try was refused in review and replaced by this one."],
+          "links": [
+            { "text": "the repair", "href": "https://github.com/odin-labs-ai/odin-rnd/pull/440" },
+            { "text": "the first try", "href": "https://github.com/odin-labs-ai/odin-rnd/pull/436" }
+          ]
+        },
+        {
+          "step": "landed",
+          "at": "2026-12-26T12:45:33Z",
+          "what": ["A separate AI reviewer, not the session that wrote it, sent the repair back twice and approved the third version. The automatic checks passed and the repair was merged.",
+            "That was not enough. The lab's next update was stopped before it was offered, by our own screen for public text: the words of the update printed the first part of a hash, and it held twelve digits in a row. We made those words print fewer characters and did not change the screen. Then the update, with twelve days of runs, was offered and merged at 14:42 UTC the same day."],
+          "links": [{ "text": "the merged commit", "href": "https://github.com/odin-labs-ai/odin-rnd/commit/21aa684d3b2f4e92305b804a849d154ec14caa2d" }, { "text": "the lab's update", "href": "https://github.com/odin-labs-ai/odin-rnd/pull/441" }]
+        }
+      ],
+      "honest": [
+        { "lead": "This did not start by itself.", "text": "A person started the session that did the work." },
+        { "lead": "This repair corrects only what stopped the update on 26 December.", "text": "It does not change what held the update back from 21 to 25 December, so that can happen again." }
+      ],
+      "check": "What you can check: the run times in the record, and the repair, its automatic checks and its merge on GitHub. What you cannot check: the review, the correction of the update's words and the reasons for 21 to 25 December, because those systems are private."
+    }
+  ]
+}
