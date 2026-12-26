@@ -2,8 +2,8 @@
 # upstream commit, with its published command, in a python image pinned by digest; and each distinct command once more
 # on the pinned upstream commit, as today's code. scripts/freefall-rerun.mjs does the work: install with network, then
 # the bench in a second container with networking disabled (the run refuses to start if that container can reach the
-# network). Every run keeps the raw result and a manifest (upstream commit, image digest, machine class, command, n,
-# start and end time) as an artifact. No secrets, no model calls. Two machine classes, each job naming its runner literally
+# network). Every run that succeeds keeps the raw result and a manifest (upstream commit, image digest, machine class,
+# command, n, start and end time) as an artifact; a failed run keeps none. No secrets, no model calls. Two machine classes, each job naming its runner literally
 # (docs/lab-bar.md). Not a required check: it runs on demand and on pull requests that touch the kit or the map.
 name: freefall reproduce
 on:
