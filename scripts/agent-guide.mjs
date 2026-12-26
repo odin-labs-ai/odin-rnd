@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -18,8 +19,46 @@ export const witnessMeasures = {
 // Only these tools can appear as quickstarts while they lack a witness record.
 // Once a witness exists, require its measure and cite the dated result.
 export const unrecordedTools = new Set([
-  'agent-checks-mcp', 'verify-before-done-search', 'recommendation-tracker', 'search-settle-meter', 'pgvector-filter-recall',
+  'agent-trace-replay', 'agent-checks-mcp', 'verify-before-done-search', 'recommendation-tracker', 'search-settle-meter', 'pgvector-filter-recall',
 ]);
+
+// The job a visitor can hand to an agent: run the Agent Checks demo from a fresh clone. The home page's panel shows this
+// exact text (scripts/home-shape-built.test.mjs compares the two), and llms.txt and agents.json carry it.
+export const demoCommands = [
+  'git clone --depth 1 https://github.com/odin-labs-ai/odin-rnd',
+  'cd odin-rnd/tools/agent-checks-mcp',
+  'npx --yes pnpm@10.11.1 install --frozen-lockfile',
+  'node demo.mjs --task t07',
+];
+export const demoPrompt = `Show me an Odin R&D check catching a planted bug, on this computer.
+
+1. Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. Then wait for my yes.
+2. Check that git and npx are installed and that "node --version" starts with v22. If not, stop and tell me.
+3. In a new folder, outside my own projects, run these one at a time. If one fails, stop and show me its output:
+
+${demoCommands.join('\n')}
+
+The demo runs the same checks on a correct example app, then on the same app with one planted bug.
+
+4. Quote the two verdict lines. Then tell me in plain words what was green, what was red and why, and the exit code of the last command. Expect green, then red, then exit code 0. If you see anything else, show me the exact output and do not fix it.`;
+
+const demoReceiptPath = 'tools/agent-checks-mcp/receipts/2026-12-09/demo-t07-probe.txt';
+
+const demoReceiptSha256 = '2433b75c8c77a712c6fa7848256dcc94cd1881823e7bf838abdea1d9172b91f9';
+
+/** The recorded run of that demo, read from its committed receipt: never typed by hand. A receipt whose text differs is refused; Windows line endings are allowed. */
+export function recordedDemo(receipt = readFileSync(new URL('../' + demoReceiptPath, import.meta.url), 'utf8').replaceAll('\r\n', '\n')) {
+  if (createHash('sha256').update(receipt).digest('hex') !== demoReceiptSha256) {
+    throw new Error('agent guide: the demo receipt changed. Read it again, then update what the page says about it');
+  }
+  const [, command, node, recordedAt] = /^\$ (node demo\.mjs .*?) \(in \S+, node v([\d.]+), (\S+Z)\)$/m.exec(receipt);
+  const [correctApp, plantedBug] = receipt.split(/^=== reference app /m).slice(1).map(run => ({
+    checks: [...run.matchAll(/^(PASS|FAIL) +(\S+)$/gm)].map(([, status, id]) => ({ id, status })),
+    verdict: /^verdict: (.+?) +\(/m.exec(run)[1],
+  }));
+  const exitCode = Number(/^exit (\d+), wall /m.exec(receipt)[1]);
+  return { command, node, recordedAt, correctApp, plantedBug, exitCode, receiptUrl: source + '/blob/main/' + demoReceiptPath };
+}
 
 function required(value, what) {
   if (value === undefined || value === null) throw new Error(`agent guide: ${what} is missing from the recorded data`);
@@ -75,6 +114,7 @@ export function agentGuide(experiments, witnesses, generatedAt) {
     summary: 'Odin Labs R&D tests tools on bounded examples. Match a repository’s task to a tool below. Cite the dated data file when one is listed and keep each result within the scope of its recorded fixture.',
     tools,
     quickstarts,
+    demo: { name: 'Show a check catching a planted bug', url: site + toolGuide['agent-checks-mcp'].startHref, requires: 'git and Node 22 with npx', prompt: demoPrompt, recorded: recordedDemo() },
     studies: { closedDoor: site + 'partners/#closed-door', contact: site + 'work-with-us/' },
     methods: site + 'methods/',
     source,
@@ -94,6 +134,11 @@ export function renderLlms(guide) {
       lines.push(`- [${name}](${url}): ${checks}`);
     }
   }
+  const { recorded } = guide.demo;
+  lines.push('', '## ' + guide.demo.name, '',
+    `Needs ${guide.demo.requires}. A person can paste this prompt to an agent. It downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. An agent must ask before it downloads or installs anything.`, '',
+    '```text', guide.demo.prompt, '```', '',
+    `[Recorded ${recorded.recordedAt}](${recorded.receiptUrl}) with \`${recorded.command}\` on Node ${recorded.node}: correct app ${recorded.correctApp.verdict}; planted bug ${recorded.plantedBug.verdict} (${recorded.plantedBug.checks.filter(check => check.status === 'FAIL').map(check => check.id).join(', ')} failed); exit ${recorded.exitCode}.`);
   lines.push('', '## Work with the lab', '',
     `- [Closed-door studies](${guide.studies.closedDoor}): See how the lab handles private studies under NDA.`,
     `- [Work with us](${guide.studies.contact}): Describe the workflow and the question your team wants to test.`,

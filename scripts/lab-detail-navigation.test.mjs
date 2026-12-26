@@ -31,6 +31,7 @@ test('the published render requires checked tiles and pages, and Failover metada
     cpSync('site', join(fixture, 'site'), { recursive: true });
     cpSync('scripts', join(fixture, 'scripts'), { recursive: true });
     cpSync('experiments', join(fixture, 'experiments'), { recursive: true });
+    cpSync('research', join(fixture, 'research'), { recursive: true });
     copyFileSync('package.json', join(fixture, 'package.json'));
     const source = join(fixture, 'scripts/labs.mjs');
     const original = readFileSync(source, 'utf8');

@@ -2,7 +2,8 @@
 // experiment. Entries come from the built site (pnpm build --refresh-updates): every pre-registration, amendment, erratum and results
 // record under dist/data/<slug>/, the recorded BCE recipes, the measured Laya comparison, the tools under projects/ and
 // the field notes that belong to no experiment. Each entry's text is the record's own words: an amendment's or
-// erratum's title, a result's full status as the home page's experiment ledger states it.
+// erratum's title (or ERRATUM_TEXT's line, where a frozen title overstates its record), a result's full status as
+// the home page's experiment ledger states it.
 //
 // A date, once written to site/data/updates.json, is frozen: regenerating keeps it. A new entry takes the record's own
 // `date` when it has one, otherwise the day the file was first committed to this repository; with neither, --write
@@ -28,7 +29,7 @@ const HOME_START = '<!-- updates: rendered by scripts/updates.mjs --write from s
 const HOME_END = '<!-- /updates -->';
 const PAGE_START = '<!-- updates-list: rendered by scripts/updates.mjs --write from site/data/updates.json; do not edit by hand -->';
 const PAGE_END = '<!-- /updates-list -->';
-export const KIND_ORDER = ['Results', 'Erratum', 'Amendment', 'Pre-registered', 'Measured', 'Recorded', 'Tool', 'Field note'];
+export const KIND_ORDER = ['Results', 'Erratum', 'Amendment', 'Pre-registered', 'Registered privately', 'Measured', 'Recorded', 'Tool', 'Field note'];
 
 const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const dayOf = stamp => (/^\d{4}-\d{2}-\d{2}/.exec(String(stamp ?? ''))?.[0]);
@@ -57,6 +58,31 @@ export function firstCommitDay(file, cwd = process.cwd()) {
   } catch { return null; }
 }
 
+// The Pre-registered line says the plan was published before any counted run. That is not true of every record:
+// EXP 023's plan was committed before its capture was fetched but published, in a pull request, only after it, and the
+// capture reads pull requests that already existed. EXP 026's plan was frozen privately and published only after its
+// run. Such a record gets its own line here; the frozen record itself is not edited.
+// Only an entry's date is frozen (buildFeed), so this text can be corrected without moving any published date.
+// A plan that was never published before its run is not Pre-registered at all, as How we test defines the word: it
+// gets its own kind (PREREG_KIND), so the feed, the weekly summary and Find never file it as a pre-registration.
+// Both records above are such plans (each frozen by hash, privately, before its counted run, and published after it),
+// so both map to 'Registered privately'; every key of PREREG_TEXT must have a PREREG_KIND (updates.test.mjs).
+export const PREREG_TEXT = new Map([
+  ['EXP 023', 'The question and how it will be scored were committed before the counted capture was fetched, and published in a pull request opened about eleven minutes after it; the capture is a retrospective read of pull requests that already existed.'],
+  ['EXP 026', 'The question and its decision rules were frozen privately as hashed files before any subject-bearing stage or rater call (the completion rule, which decides which calls count, was changed after outputs existed by rulings R-M to R-Q), and published here only with the results, after the run: not a public pre-registration. The public record is an edition of those files and lists their sha256 values as commitments.'],
+]);
+export const PREREG_KIND = new Map([
+  ['EXP 023', 'Registered privately'],
+  ['EXP 026', 'Registered privately'],
+]);
+
+// An amendment's or erratum's line is its own title, except where a frozen title overstates what the record says.
+// EXP 023's erratum 02 title says its code fixes left results.json unchanged, but its own parent record says the
+// preregistrationSha256 field in results.json did change. The frozen record is not edited; the feed states it plainly.
+export const ERRATUM_TEXT = new Map([
+  ['EXP 023/erratum-02.json', 'Erratum 02: ten defects from a second independent review -- three real code fixes (each verified to leave every counted number in results.json unchanged; only its preregistrationSha256 field changed), one metric\'s text corrected to match the frozen script it was always inconsistent with, and six disclosures.'],
+]);
+
 /**
  * Every entry the built site supports, without dates: { key, experiment, title, kind, text, href, source, ownDate, file }.
  * `root` is the checkout (site/ and dist/ beneath it).
@@ -81,11 +107,14 @@ export function candidates(root = '.') {
     const dir = join(dist, 'data', slug);
     const preregFile = join(dir, 'preregistration.json');
     if (!existsSync(preregFile)) continue;
-    const { id, title } = JSON.parse(readFileSync(preregFile, 'utf8')).experiment;
+    const { id, title, authoredOn } = JSON.parse(readFileSync(preregFile, 'utf8')).experiment;
     const listed = byId.get(id);
     const href = listed && !listed.href.startsWith('data/') ? listed.href : `data/${slug}/preregistration.json`;
     const n = String(expNumber(id)).padStart(3, '0');
-    add({ key: `exp-${n}-preregistration`, experiment: id, title, kind: 'Pre-registered', text: 'The question and how it will be scored were published before any counted run.', href, source: `data/${slug}/preregistration.json`, file: `site/data/${slug}/preregistration.json` });
+    // A frozen entry's date never moves (buildFeed's own `frozen` lookup), so this only ever dates a new entry: the
+    // record's own authoredOn when it has one, never the day this particular copy landed in site/data/ (which can
+    // be well after authoredOn and even after the record's own later amendments and errata, misordering the feed).
+    add({ key: `exp-${n}-preregistration`, experiment: id, title, kind: PREREG_KIND.get(id) ?? 'Pre-registered', text: PREREG_TEXT.get(id) ?? 'The question and how it will be scored were published before any counted run.', href, source: `data/${slug}/preregistration.json`, file: `site/data/${slug}/preregistration.json`, ownDate: dayOf(authoredOn) });
     for (const file of readdirSync(dir).filter(name => /^(amendment|erratum)-\d{2}\.json$/.test(name)).sort()) {
       const record = JSON.parse(readFileSync(join(dir, file), 'utf8'));
       const kind = file.startsWith('amendment') ? 'Amendment' : 'Erratum';
@@ -93,7 +122,10 @@ export function candidates(root = '.') {
       const own = typeof record.title === 'string' && record.title ? titleSentence(record.title) : typeof record.why === 'string' && record.why ? record.why.trim() : '';
       if (!own) throw new Error(`Updates: data/${slug}/${file} has no title and no why to quote`);
       const date = [record.date, record.title ? undefined : record.authoredOn].find(d => /^\d{4}-\d{2}-\d{2}$/.test(d ?? ''));
-      add({ key: `exp-${n}-${file.replace(/\.json$/, '')}`, experiment: id, title, kind, text: own, href, source: `data/${slug}/${file}`, file: `site/data/${slug}/${file}`, ownDate: date });
+      // With no page of its own the experiment links its raw pre-registration, whose frozen words an amendment may override
+      // (EXP 015's amendment 01 withdraws its promise to publish the rows): link the amendment or erratum itself instead.
+      const ownHref = href.startsWith('data/') ? `data/${slug}/${file}` : href;
+      add({ key: `exp-${n}-${file.replace(/\.json$/, '')}`, experiment: id, title, kind, text: ERRATUM_TEXT.get(`${id}/${file}`) ?? own, href: ownHref, source: `data/${slug}/${file}`, file: `site/data/${slug}/${file}`, ownDate: date });
     }
     if (existsSync(join(dir, 'results.json'))) {
       if (!listed) throw new Error(`Updates: ${id} publishes results but is not in the experiment ledger`);

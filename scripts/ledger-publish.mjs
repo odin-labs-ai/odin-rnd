@@ -23,6 +23,7 @@ export const copies = [
   { id: 'EXP 012', record: 'experiments/self-verify/amendment-01/amendment.json', pin: 'experiments/self-verify/amendment-01/amendment.sha256', site: 'site/data/self-verify/amendment-01.json' },
   { id: 'EXP 012', record: 'experiments/self-verify/results.json', pin: null, site: 'site/data/self-verify/results.json' },
   { id: 'EXP 015', record: 'experiments/telemetry-truth/preregistration.json', pin: 'experiments/telemetry-truth/preregistration.sha256', site: 'site/data/telemetry-truth/preregistration.json' },
+  { id: 'EXP 015', record: 'experiments/telemetry-truth/amendment-01/amendment.json', pin: 'experiments/telemetry-truth/amendment-01/amendment.sha256', site: 'site/data/telemetry-truth/amendment-01.json' },
   { id: 'EXP 016', record: 'experiments/broker-same-model/preregistration.json', pin: 'experiments/broker-same-model/preregistration.sha256', site: 'site/data/broker-same-model/preregistration.json' },
   { id: 'EXP 016', record: 'experiments/broker-same-model/amendment-01/amendment.json', pin: 'experiments/broker-same-model/amendment-01/amendment.sha256', site: 'site/data/broker-same-model/amendment-01.json' },
   { id: 'EXP 016', record: 'experiments/broker-same-model/results.json', pin: null, site: 'site/data/broker-same-model/results.json' },
@@ -43,6 +44,28 @@ export const copies = [
   { id: 'EXP 021', record: 'experiments/failover/amendment-02/amendment.json', pin: 'experiments/failover/amendment-02/amendment.sha256', site: 'site/data/failover/amendment-02.json' },
   { id: 'EXP 021', record: 'experiments/failover/amendment-03/amendment.json', pin: 'experiments/failover/amendment-03/amendment.sha256', site: 'site/data/failover/amendment-03.json' },
   { id: 'EXP 021', record: 'experiments/failover/results.json', pin: 'experiments/failover/results.sha256', site: 'site/data/failover/results.json' },
+  { id: 'EXP 023', record: 'experiments/record-lander-backlog/preregistration.json', pin: 'experiments/record-lander-backlog/preregistration.sha256', site: 'site/data/record-lander-backlog/preregistration.json' },
+  { id: 'EXP 023', record: 'experiments/record-lander-backlog/amendment-01.json', pin: 'experiments/record-lander-backlog/amendment-01.sha256', site: 'site/data/record-lander-backlog/amendment-01.json' },
+  { id: 'EXP 023', record: 'experiments/record-lander-backlog/erratum-01.json', pin: 'experiments/record-lander-backlog/erratum-01.sha256', site: 'site/data/record-lander-backlog/erratum-01.json' },
+  { id: 'EXP 023', record: 'experiments/record-lander-backlog/erratum-02.json', pin: 'experiments/record-lander-backlog/erratum-02.sha256', site: 'site/data/record-lander-backlog/erratum-02.json' },
+  { id: 'EXP 023', record: 'experiments/record-lander-backlog/erratum-03.json', pin: 'experiments/record-lander-backlog/erratum-03.sha256', site: 'site/data/record-lander-backlog/erratum-03.json' },
+  { id: 'EXP 023', record: 'experiments/record-lander-backlog/results.json', pin: null, site: 'site/data/record-lander-backlog/results.json' },
+  // EXP 026: registered privately as hash-frozen files and published after the run; these records are its public edition.
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/preregistration.json', pin: 'experiments/planted-fault-replay/preregistration.sha256', site: 'site/data/planted-fault-replay/preregistration.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-01.json', pin: 'experiments/planted-fault-replay/amendment-01.sha256', site: 'site/data/planted-fault-replay/amendment-01.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-02.json', pin: 'experiments/planted-fault-replay/amendment-02.sha256', site: 'site/data/planted-fault-replay/amendment-02.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-03.json', pin: 'experiments/planted-fault-replay/amendment-03.sha256', site: 'site/data/planted-fault-replay/amendment-03.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-04.json', pin: 'experiments/planted-fault-replay/amendment-04.sha256', site: 'site/data/planted-fault-replay/amendment-04.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-05.json', pin: 'experiments/planted-fault-replay/amendment-05.sha256', site: 'site/data/planted-fault-replay/amendment-05.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-06.json', pin: 'experiments/planted-fault-replay/amendment-06.sha256', site: 'site/data/planted-fault-replay/amendment-06.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-07.json', pin: 'experiments/planted-fault-replay/amendment-07.sha256', site: 'site/data/planted-fault-replay/amendment-07.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-08.json', pin: 'experiments/planted-fault-replay/amendment-08.sha256', site: 'site/data/planted-fault-replay/amendment-08.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-09.json', pin: 'experiments/planted-fault-replay/amendment-09.sha256', site: 'site/data/planted-fault-replay/amendment-09.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-10.json', pin: 'experiments/planted-fault-replay/amendment-10.sha256', site: 'site/data/planted-fault-replay/amendment-10.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-11.json', pin: 'experiments/planted-fault-replay/amendment-11.sha256', site: 'site/data/planted-fault-replay/amendment-11.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-12.json', pin: 'experiments/planted-fault-replay/amendment-12.sha256', site: 'site/data/planted-fault-replay/amendment-12.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/amendment-13.json', pin: 'experiments/planted-fault-replay/amendment-13.sha256', site: 'site/data/planted-fault-replay/amendment-13.json' },
+  { id: 'EXP 026', record: 'experiments/planted-fault-replay/results.json', pin: 'experiments/planted-fault-replay/results.sha256', site: 'site/data/planted-fault-replay/results.json' },
 ];
 
 /** The first token of a `sha256sum`-style pin file. */
@@ -69,7 +92,7 @@ export function checkDist(checked, dist = 'dist') {
 
 // Studies published WITHOUT a pre-registration (odin-rnd #42, #43). They get an experiment number so they can be
 // cited, and the ledger says in its stage that they were not pre-registered: their method and data are published,
-// but no question, metric or decision rule was frozen before they ran. Decision of record 2026-10-23
+// but no plan was published before they ran (EXP 013 and EXP 014 froze theirs locally). Decision of record 2026-10-23
 // (vp-grow-odin-r-d bundle-1 WO-02): numbered in merge order, after EXP 012. Each entry lives in
 // site/data/<slug>/ledger-entry.json; the ledger refuses one that sits beside a pre-registration.
 export const repoBlob = path => `https://github.com/odin-labs-ai/odin-rnd/blob/main/${path}`;

@@ -1,0 +1,172 @@
+{
+  "experiment": "EXP 025",
+  "window": {
+    "from": "2026-10-30T17:00:00Z",
+    "to": "2026-11-29T17:00:00Z",
+    "observeUntil": "2026-11-30T17:00:00Z"
+  },
+  "protocolSha256": "2c209857f4d82dd42d739c70d56517c17b47081f3b608a33f57944634951a32b",
+  "merges": {
+    "total": 124,
+    "onMain": 124,
+    "notOnMainPrNumbers": [],
+    "live": 124,
+    "liveByOwnCommit": 118,
+    "liveByLaterCommit": 6,
+    "liveByLaterCommitPrNumbers": [
+      173,
+      179,
+      223,
+      250,
+      299,
+      303
+    ],
+    "notLiveByObserveUntilPrNumbers": []
+  },
+  "mergeToLive": {
+    "n": 124,
+    "medianSec": 891.5,
+    "meanSec": 1269.3,
+    "minSec": 564,
+    "maxSec": 32762,
+    "p90Sec": 1521
+  },
+  "stagesOwnCommit": {
+    "n": 118,
+    "mergeToRunCreated": {
+      "n": 118,
+      "medianSec": 3,
+      "meanSec": 2.9,
+      "minSec": 2,
+      "maxSec": 4,
+      "p90Sec": 3
+    },
+    "runCreatedToDeploymentCreated": {
+      "n": 118,
+      "medianSec": 865,
+      "meanSec": 929.8,
+      "minSec": 530,
+      "maxSec": 2094,
+      "p90Sec": 1233
+    },
+    "deploymentCreatedToSuccess": {
+      "n": 118,
+      "medianSec": 15,
+      "meanSec": 19.7,
+      "minSec": 11,
+      "maxSec": 115,
+      "p90Sec": 32
+    }
+  },
+  "slowest": {
+    "prNumber": 250,
+    "mergeToLiveSec": 32762,
+    "liveByOwnCommit": false
+  },
+  "slowestDeploymentStep": {
+    "prNumber": 200,
+    "deploymentCreatedToSuccessSec": 115
+  },
+  "latency": {
+    "medianMergeToLiveSec": 891.5,
+    "band": {
+      "fasterBelowSec": 510,
+      "slowerAboveSec": 1530
+    },
+    "verdict": "matches the stated ~17 minutes"
+  },
+  "cancelRate": {
+    "totalRuns": 506,
+    "runsRead": 50,
+    "capSec": 720,
+    "shard1StoppedAtCap": 4,
+    "shard1StoppedAtCapRuns": [
+      {
+        "runId": 46175054309,
+        "event": "pull_request",
+        "headSha": "ece654ad0ac3",
+        "attempts": 2,
+        "finalConclusion": "success",
+        "stoppedAttempts": [
+          1
+        ],
+        "elapsedSec": [
+          737
+        ]
+      },
+      {
+        "runId": 46201840162,
+        "event": "pull_request",
+        "headSha": "6b35b6ae673d",
+        "attempts": 2,
+        "finalConclusion": "success",
+        "stoppedAttempts": [
+          1
+        ],
+        "elapsedSec": [
+          734
+        ]
+      },
+      {
+        "runId": 46208047097,
+        "event": "push",
+        "headSha": "9be2d908104e",
+        "attempts": 1,
+        "finalConclusion": "cancelled",
+        "stoppedAttempts": [
+          1
+        ],
+        "elapsedSec": [
+          721
+        ]
+      },
+      {
+        "runId": 46260388895,
+        "event": "pull_request",
+        "headSha": "de6fdd9d542f",
+        "attempts": 2,
+        "finalConclusion": "success",
+        "stoppedAttempts": [
+          1
+        ],
+        "elapsedSec": [
+          724
+        ]
+      }
+    ],
+    "shard1StoppedAtCapThenSucceeded": 3,
+    "shard1StoppedBeforeCap": 0,
+    "shard1StoppedBeforeCapRuns": [],
+    "anyShardStoppedAtCap": 4,
+    "endedCancelled": 6,
+    "endedCancelledNotAtCap": [
+      {
+        "runId": 41648614477,
+        "event": "push",
+        "attempts": 1
+      },
+      {
+        "runId": 43557946875,
+        "event": "pull_request",
+        "attempts": 1
+      },
+      {
+        "runId": 44182944953,
+        "event": "push",
+        "attempts": 1
+      },
+      {
+        "runId": 44281013117,
+        "event": "pull_request",
+        "attempts": 1
+      },
+      {
+        "runId": 45949562062,
+        "event": "push",
+        "attempts": 1
+      }
+    ],
+    "shard1Share": 0.0079,
+    "verdict": "a minor, recurring tail cost"
+  }
+}

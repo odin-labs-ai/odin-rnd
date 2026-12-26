@@ -8,6 +8,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { validate } from './json-schema-lite.mjs';
 import { hrefOnSite, experimentIdsInData } from './site-index.mjs';
 import { FIND_MARKER, GROUPS } from './find-build.mjs';
+import { filter, facetValues } from '../site/assets/find.mjs';
 import { FIND_EXEMPT, escapeHtml, pageTitle } from './site-chrome.mjs';
 import { journalRows } from './experiment-ledger.mjs';
 import { builtCopy } from './test-build.mjs';
@@ -34,7 +35,7 @@ test('the build writes the site index with every item schema-valid and linking a
   assert.equal(count('update'), JSON.parse(readFileSync('site/data/updates.json', 'utf8')).updates.length, 'one item per update');
   assert.equal(count('lab'), Object.keys(JSON.parse(readFileSync('site/data/find-lab-dates.json', 'utf8')).labs).length, 'one item per lab');
   assert.equal(count('tool'), readdirSync('site/projects', { withFileTypes: true }).filter(e => e.isDirectory()).length, 'one item per tool page');
-  assert.equal(index.items.length, ['experiment', 'note', 'update', 'lab', 'tool'].map(count).reduce((a, b) => a + b), 'no item of another kind');
+  assert.equal(index.items.length, ['experiment', 'note', 'update', 'lab', 'tool', 'guide'].map(count).reduce((a, b) => a + b), 'no item of another kind');
   const pages = new Set(files);
   for (const item of index.items) {
     assert.deepEqual(validate(schema, item), [], `${item.id} matches the schema`);
@@ -65,6 +66,21 @@ test('the Find page lists every item without JavaScript, grouped by kind, each l
   const headings = [...staticBlock.matchAll(/<h2 id="find-([a-z]+)">/g)].map(m => m[1]);
   assert.deepEqual(headings, GROUPS.map(([type]) => type).filter(type => index.items.some(i => i.type === type)), 'groups in kind order');
   assert.equal((staticBlock.match(/<time datetime="\d{4}-\d{2}-\d{2}">\d{4}-\d{2}-\d{2}<\/time>/g) || []).length, index.items.length, 'every row has its date in a <time>');
+});
+
+test('Find can locate How we test by title, research methods and glossary', () => {
+  const { dist, index } = built();
+  const byTitle = filter(index.items, { q: 'how we test' }).find(item => item.href === 'methods/');
+  assert.equal(byTitle?.title, 'How we test');
+  assert.equal(byTitle?.type, 'guide');
+  for (const q of ['methods', 'research methods', 'glossary']) {
+    assert.ok(filter(index.items, { q }).some(item => item.href === 'methods/'), q);
+  }
+  assert.deepEqual(filter(index.items, { type: ['guide'] }).map(item => item.href), ['methods/']);
+  assert.ok(!facetValues(index.items, 'stage').includes('guide'));
+  const html = readFileSync(join(dist, 'find/index.html'), 'utf8');
+  assert.match(html, /name="type" value="guide"><span>Guide<\/span>/);
+  assert.match(html, /<h2 id="find-guide">Guides<\/h2>\s*<ul class="find-static-list">\s*<li><a href="\.\.\/methods\/">How we test<\/a>/);
 });
 
 test('every page carries the chrome: one Find link (bar the 404 page) and one chrome stylesheet that resolves', () => {
@@ -124,8 +140,8 @@ test('each built page marks its own section current in the header, and only that
 // "site-footer-x"), and its Partners link to this site's own partners/ page, relative to the page as the header pass
 // writes it (SITE_ORIGIN on the 404 page), never any URL that merely ends in partners/ (review be20adea item 17).
 // Input contract: partnersLinks and partnersAnchors count the anchor text shape the header pass writes into the pages
-// this repository builds, by splitting the footer string. They do not parse HTML, so an anchor inside a comment or in
-// another attribute shape still counts; hand-written adversarial markup is out of scope for this build-time check.
+// this repository builds, by splitting the footer string. They do not parse HTML: an anchor inside a comment would
+// count, and the build refuses a tag inside a comment (scripts/page-shapes.mjs).
 const siteFooterOf = html => html.match(/<footer class="site-footer(?:"|\s[^"]*")[\s\S]*?<\/footer>/)?.[0];
 const prefixOf = rel => (rel === '404.html' ? SITE_ORIGIN : '../'.repeat(rel.split('/').length - 1));
 const partnersLinks = (footer, rel) => footer.split(`<a href="${prefixOf(rel)}partners/">Partners</a>`).length - 1;

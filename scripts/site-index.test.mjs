@@ -152,6 +152,12 @@ test('buildIndex refuses what it cannot place', () => {
   broken(f => { f.pages.add('labs/zzz/index.html'); }, /the lab page labs\/zzz\/index\.html, which no lab item lists/);
   broken(f => { f.pages.add('projects/zzz/index.html'); }, /the tool page projects\/zzz\/index\.html, which no tool item lists/);
   broken(f => { f.notes[1].title = 'Why &amp; how'; }, /note-why's title holds a character reference/);
+  // A plan locked privately is not a missing plan: one item may not carry both marks.
+  broken(f => { f.ledger[2].stage += ' · not pre-registered'; f.updates[1].kind = 'Registered privately'; }, /exp-005 does not match scripts\/schemas\/site-index\.schema\.json/);
+  for (const [stage, wrong] of [['results', false], ['recorded', false], ['measured', false], ['pre-registered', true], ['registered-privately', true]]) {
+    const item = { type: 'experiment', id: 'exp-099', title: 'A study', date: '2026-10-01', stage, preregistered: false, topics: ['gates'], summary: 'It ran.', href: 'journal/gate.html' };
+    assert.equal(validate(schema, item).length > 0, wrong, `${stage} beside "not pre-registered"`);
+  }
   broken(f => { f.labs[0].title = 'x'.repeat(201); }, /lab-01 does not match scripts\/schemas\/site-index\.schema\.json/);
   const exempt = fixture();
   exempt.pages.add('labs/runs/index.html');
@@ -209,7 +215,11 @@ test('the real index: every source item exactly once, schema-valid, unique ids, 
   assert.deepEqual(ofType('note'), readdirSync(join(root, 'site/journal')).filter(n => n.endsWith('.html')).map(n => `note-${n.replace(/\.html$/, '')}`).sort(), 'one item per field note');
   assert.deepEqual(ofType('update'), json(join(root, 'site/data/updates.json')).updates.map(u => `update-${u.key}`).sort(), 'one item per update');
   assert.deepEqual(ofType('tool'), readdirSync(join(root, 'site/projects'), { withFileTypes: true }).filter(e => e.isDirectory()).map(e => `tool-${e.name}`).sort(), 'one item per tool');
-  assert.equal(items.length, ledger.length + 1 + TILE_FILES.length + ofType('note').length + ofType('update').length + ofType('tool').length, 'nothing else');
+  assert.deepEqual(ofType('guide'), ['guide-methods']);
+  const publishedIndex = json(join(dist, 'data/index.json'));
+  const guide = items.find(item => item.id === 'guide-methods');
+  assert.deepEqual(guide, publishedIndex.items.find(item => item.id === guide.id));
+  assert.equal(items.length, ledger.length + 1 + TILE_FILES.length + ofType('note').length + ofType('update').length + ofType('tool').length + ofType('guide').length, 'nothing else');
 
   const updatesById = new Map(json(join(root, 'site/data/updates.json')).updates.map(u => [`update-${u.key}`, u]));
   for (const item of items.filter(i => i.type === 'update')) assert.equal(item.date, updatesById.get(item.id).date, `${item.id} keeps the feed's frozen date`);

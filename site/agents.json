@@ -55,6 +55,11 @@
   ],
   "quickstarts": [
     {
+      "name": "Agent trace replay",
+      "url": "https://research.odin-labs.ai/projects/agent-trace-replay/#first-step",
+      "checks": "A browser-only reader for Claude Code and Codex session files. Inspect messages, tool calls and explicitly flagged failures without uploading the trace."
+    },
+    {
       "name": "Agent Checks MCP server",
       "url": "https://research.odin-labs.ai/projects/agent-checks-mcp/#first-step",
       "checks": "An MCP server that lets a coding agent test its own running app without seeing the expected answers. Catch a search or memory bug that the visible tests miss, before the agent says it is done."
@@ -80,6 +85,53 @@
       "checks": "A command-line probe that checks whether a filtered pgvector search returns what an exact scan returns. Find the index settings that stop a small tenant’s search coming back short or empty."
     }
   ],
+  "demo": {
+    "name": "Show a check catching a planted bug",
+    "url": "https://research.odin-labs.ai/projects/agent-checks-mcp/#first-step",
+    "requires": "git and Node 22 with npx",
+    "prompt": "Show me an Odin R&D check catching a planted bug, on this computer.\n\n1. Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. Then wait for my yes.\n2. Check that git and npx are installed and that \"node --version\" starts with v22. If not, stop and tell me.\n3. In a new folder, outside my own projects, run these one at a time. If one fails, stop and show me its output:\n\ngit clone --depth 1 https://github.com/odin-labs-ai/odin-rnd\ncd odin-rnd/tools/agent-checks-mcp\nnpx --yes pnpm@10.11.1 install --frozen-lockfile\nnode demo.mjs --task t07\n\nThe demo runs the same checks on a correct example app, then on the same app with one planted bug.\n\n4. Quote the two verdict lines. Then tell me in plain words what was green, what was red and why, and the exit code of the last command. Expect green, then red, then exit code 0. If you see anything else, show me the exact output and do not fix it.",
+    "recorded": {
+      "command": "node demo.mjs --task t07",
+      "node": "22.22.2",
+      "recordedAt": "2026-12-10T23:08:56Z",
+      "correctApp": {
+        "checks": [
+          {
+            "id": "daily-counts",
+            "status": "PASS"
+          },
+          {
+            "id": "running-sum",
+            "status": "PASS"
+          },
+          {
+            "id": "top-groups",
+            "status": "PASS"
+          }
+        ],
+        "verdict": "3/3 checks pass -> GREEN"
+      },
+      "plantedBug": {
+        "checks": [
+          {
+            "id": "daily-counts",
+            "status": "PASS"
+          },
+          {
+            "id": "running-sum",
+            "status": "PASS"
+          },
+          {
+            "id": "top-groups",
+            "status": "FAIL"
+          }
+        ],
+        "verdict": "2/3 checks pass -> RED"
+      },
+      "exitCode": 0,
+      "receiptUrl": "https://github.com/odin-labs-ai/odin-rnd/blob/main/tools/agent-checks-mcp/receipts/2026-12-09/demo-t07-probe.txt"
+    }
+  },
   "studies": {
     "closedDoor": "https://research.odin-labs.ai/partners/#closed-door",
     "contact": "https://research.odin-labs.ai/work-with-us/"
@@ -87,5 +139,5 @@
   "methods": "https://research.odin-labs.ai/methods/",
   "source": "https://github.com/odin-labs-ai/odin-rnd",
   "licence": "https://github.com/odin-labs-ai/odin-rnd/blob/main/LICENSE",
-  "generatedAt": "2026-12-12T17:20:09.244Z"
+  "generatedAt": "2026-12-22T15:10:25.762Z"
 }

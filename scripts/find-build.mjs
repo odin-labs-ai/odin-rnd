@@ -17,7 +17,7 @@ export const INDEX_FILE = 'data/index.json';
 
 /** The groups of the static list, in page order, with their headings and their one-item labels. */
 export const GROUPS = Object.freeze([
-  ['experiment', 'Experiments'], ['lab', 'Labs'], ['note', 'Field notes'], ['update', 'Updates'], ['tool', 'Tools'],
+  ['experiment', 'Experiments'], ['lab', 'Labs'], ['note', 'Field notes'], ['update', 'Updates'], ['tool', 'Tools'], ['guide', 'Guides'],
 ]);
 
 const OUTCOME_LABELS = { supported: 'supported', refuted: 'refuted', mixed: 'mixed' };
@@ -52,7 +52,7 @@ export function renderFindList(items) {
     const rows = group.map(item => {
       const stage = STAGE_LABELS[item.stage] ?? item.stage;
       const outcome = OUTCOME_LABELS[item.outcome];
-      return `<li><a href="../${escape(item.href)}">${escape(item.title)}</a><span>${escape(stage)}${outcome ? `, ${outcome}` : ''} <time datetime="${escape(item.date)}">${escape(item.date)}</time></span></li>`;
+      return `<li><a href="../${escape(item.href)}">${escape(item.title)}</a><span>${escape(stage)}${item.preregistered === false ? ', not pre-registered' : ''}${item.registeredPrivately ? ', registered privately' : ''}${outcome ? `, ${outcome}` : ''} <time datetime="${escape(item.date)}">${escape(item.date)}</time></span></li>`;
     }).join('\n');
     return `<h2 id="find-${type}">${heading}</h2>\n<ul class="find-static-list">\n${rows}\n</ul>`;
   }).filter(Boolean).join('\n');

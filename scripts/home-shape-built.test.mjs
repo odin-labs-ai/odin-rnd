@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { agentGuide, renderLlms, unrecordedTools, witnessMeasures } from './agent-guide.mjs';
+import { agentGuide, demoCommands, demoPrompt, recordedDemo, renderLlms, unrecordedTools, witnessMeasures } from './agent-guide.mjs';
 import { projects } from './witness-records.mjs';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -24,6 +24,11 @@ const OPENED_BY_SCRIPT = ['all-experiments'];
 // for the rest of the homepage and limit each tool's actionable summary independently.
 const NON_DIRECTORY_WORDS = 562;
 const WORDS_PER_TOOL = 48;
+// The three measured answers under the hero (scripts/home-answers.mjs) have their own bound, as the tools do, so they
+// never make room for more copy elsewhere. Each limit has its own bound, and the rest of the container (its heading)
+// counts toward the rest of the page.
+const WORDS_PER_ANSWER = 50;
+const WORDS_PER_ANSWER_LIMIT = 60;
 // Measured 74 on 3 November 2026: Lane B's /journal/ redirect (PR #173) removed 46 old #journal links,
 // so the former >100 bound no longer describes links into the home.
 const MIN_HOME_LINKS = 70;
@@ -42,6 +47,9 @@ function elementEnd(html, at) {
 
 /** Offset ranges of every <details> element, nested ones included. */
 const detailsRanges = html => [...html.matchAll(/<details\b/g)].map(m => [m.index, elementEnd(html, m.index)]);
+
+/** The element whose start tag matches `open`, whole. */
+const elementOf = (html, open) => { const at = html.search(open); assert.ok(at >= 0, String(open)); return html.slice(at, elementEnd(html, at)); };
 
 /** `html` without every element whose start tag matches `open` (each matched to its own close tag). */
 function without(html, open) {
@@ -69,7 +77,7 @@ test('the built homepage exposes the featured study, tool directory, factory and
   const projects = main.slice(main.indexOf('id="projects"'), main.indexOf('id="how-we-check"'));
   const rows = [...projects.matchAll(/<article\b[^>]*class="project-row[^"]*"[^>]*>[\s\S]*?<\/article>/g)];
   // An independent count first: a row dropped from both tool-guide.mjs and the page still fails here.
-  assert.equal(rows.length, 14, 'the Tools section renders fourteen tool rows');
+  assert.equal(rows.length, 15, 'the Tools section renders fifteen tool rows');
   assert.deepEqual(rows.map(([row]) => /data-tool="([^"]+)"/.exec(row)?.[1]), Object.keys(toolGuide));
   assert.match(projects, /href="#how-we-check"/, 'Tools links to the original factory');
   const factory = main.slice(main.indexOf('id="how-we-check"'), main.indexOf('id="findings"'));
@@ -143,7 +151,8 @@ const countWords = html => stripTags(html).split(/\s+/).filter(Boolean).length;
  */
 function unopened(panel) {
   let visible = stripBlocks(homeMain, ['script', 'style', 'svg']);
-  for (let at = visible.search(/<details\b/); at >= 0; at = visible.search(/<details\b/)) visible = visible.slice(0, at) + ' ' + visible.slice(elementEnd(visible, at));
+  // A disclosure that starts open (the agent panel's first choice) is read; every closed one is not.
+  visible = without(visible, /<details\b(?![^>]*\sopen\b)[^>]*>/);
   if (panel === 'closed') {
     // On the enhanced home both dialogs are closed until requested.
     visible = stripBlocks(visible, ['dialog']);
@@ -167,6 +176,25 @@ function unopened(panel) {
   return visible;
 }
 
+/** `visible` without the three answers, each held to its bound; anything else in their container stays, and is counted. */
+function withoutAnswers(visible) {
+  const answers = elementOf(visible, /<div class="home-answers" id="answers">/);
+  const items = answers.match(/<li>[\s\S]*?<\/li>/g) ?? [];
+  assert.equal(items.length, 3, 'three answers');
+  for (const words of items.map(countWords)) assert.ok(words <= WORDS_PER_ANSWER, `an answer shows ${words} words (bound ${WORDS_PER_ANSWER})`);
+  return visible.replace(answers, () => items.reduce((left, item) => left.replace(item, ' '), answers));
+}
+
+test('nothing in the answers escapes a word bound: each answer, each limit, and any other copy beside them', () => {
+  const limits = elementOf(homeMain, /<div class="home-answers" id="answers">/).match(/<p class="lab-limit">[\s\S]*?<\/p>/g);
+  assert.equal(limits.length, 3, 'three limits');
+  for (const words of limits.map(countWords)) assert.ok(words <= WORDS_PER_ANSWER_LIMIT, `a limit shows ${words} words (bound ${WORDS_PER_ANSWER_LIMIT})`);
+  const visible = unopened('closed'), extra = 'word '.repeat(40);
+  const grown = visible.replace('<div class="home-answers" id="answers">', open => `${open}<p>${extra}</p>`);
+  assert.equal(countWords(withoutAnswers(grown)), countWords(withoutAnswers(visible)) + 40, 'a paragraph beside the answers counts');
+  assert.throws(() => withoutAnswers(visible.replace('<p class="answer-text">', open => `${open}${extra}`)), /an answer shows/);
+});
+
 test('the enhanced home a visitor sees without opening anything is short: under the word bound and under a quarter of its words', () => {
   const visible = unopened('closed');
   const count = countWords;
@@ -175,15 +203,15 @@ test('the enhanced home a visitor sees without opening anything is short: under 
   // opens on request (details, the unselected stations) still counts here, unlike in `visible`.
   const all = count(without(stripBlocks(homeMain, ['script', 'style', 'svg']), /<p class="sr-only">/));
   const directory = /<section class="projects content-section"[^>]*>[\s\S]*?<\/section>/.exec(visible)[0];
-  const rest = count(visible.replace(directory, ' '));
-  assert.ok(rest < NON_DIRECTORY_WORDS, `${rest} visible words outside Tools (bound ${NON_DIRECTORY_WORDS})`);
+  const rest = count(withoutAnswers(visible.replace(directory, ' ')));
+  assert.ok(rest < NON_DIRECTORY_WORDS, `${rest} visible words outside Tools and the answers (bound ${NON_DIRECTORY_WORDS})`);
   const checked = [];
   for (const [row, key] of directory.matchAll(/<article[^>]* data-tool="([^"]+)"[^>]*>[\s\S]*?<\/article>/g)) {
     assert.ok(count(row) <= WORDS_PER_TOOL, `${key} shows ${count(row)} words (bound ${WORDS_PER_TOOL})`);
     checked.push(key);
   }
   // Every tool row was held to its own bound: none skipped, none missing.
-  assert.equal(checked.length, 14, `the per-tool bound checked fourteen rows (${checked.join(', ')})`);
+  assert.equal(checked.length, 15, `the per-tool bound checked fifteen rows (${checked.join(', ')})`);
   assert.deepEqual(checked, Object.keys(toolGuide));
   assert.ok(all > words * 4, `under a quarter of the home's words show unopened (${words} of ${all})`);
 });
@@ -200,8 +228,8 @@ test('with the agent panel inline (no JavaScript, a failed agent-door.mjs, no :m
   const panelWords = countWords(panel);
   assert.ok(panelWords <= WORDS_PER_TOOL, `the inline agent panel shows ${panelWords} words (bound ${WORDS_PER_TOOL})`);
   const directory = /<section class="projects content-section"[^>]*>[\s\S]*?<\/section>/.exec(visible)[0];
-  const rest = countWords(visible.replace(directory, ' ').replace(panel, ' '));
-  assert.ok(rest < NON_DIRECTORY_WORDS, `${rest} visible words outside Tools and the inline panel (bound ${NON_DIRECTORY_WORDS})`);
+  const rest = countWords(withoutAnswers(visible.replace(directory, ' ').replace(panel, ' ')));
+  assert.ok(rest < NON_DIRECTORY_WORDS, `${rest} visible words outside Tools, the answers and the inline panel (bound ${NON_DIRECTORY_WORDS})`);
 });
 
 test('the factory drawing cannot regain an image-role ancestor, and Private studies cannot lose its name or regain a nested landmark', () => {
@@ -342,7 +370,7 @@ test('the built home reads plain-first: the hero, tools, the factory, measured r
   assert.doesNotMatch(hero, /factory-drawing|station-compartment|factory-boundary|domain-cannot-import-app/);
 });
 
-test('the entrance opens with the film, then the measured result and private study', () => {
+test('the entrance opens with the film, then the three answers, the measured result and private study', () => {
   const hero = home.slice(home.indexOf('id="floor"'), home.indexOf('id="projects"'));
   assert.ok(!hero.includes('<form role="search"'), 'site navigation supplies the search path');
   assert.ok(hero.includes('src="assets/home-film/audit-chain.webp"'));
@@ -355,9 +383,11 @@ test('the entrance opens with the film, then the measured result and private stu
   const phoneFilm = readFileSync(join(dist, 'assets/home-film/inside-odin-720.mp4'));
   assert.ok(phoneFilm.length <= 1_200_000, `the phone film exceeds its budget at ${phoneFilm.length} bytes`);
   assert.equal(createHash('sha256').update(phoneFilm).digest('hex'), '4b18b18002426c8f5b655d843d96a259c9113b5b113554542602b3cfe0dbbe36');
-  assert.ok(hero.includes('href="#tool-results"'));
-  const order = ['class="film-entrance"', 'id="tool-results"', 'Blueprint Conformance Engine', 'Test Witness', 'class="private-study"'].map(token => hero.indexOf(token));
+  assert.ok(hero.includes('href="#answers"'));
+  const order = ['class="film-entrance"', 'id="answers"', 'id="tool-results"', 'Blueprint Conformance Engine', 'Test Witness', 'class="private-study"'].map(token => hero.indexOf(token));
   assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])));
+  const entranceAt = home.indexOf('<div class="film-entrance"');
+  assert.ok(entranceAt >= 0 && elementEnd(home, entranceAt) <= home.indexOf('<div class="home-answers" id="answers">'), 'the answers follow the closed entrance');
   assert.ok(home.indexOf('class="failover-figure"') > home.indexOf('id="findings"'));
   assert.ok(hero.includes('href="partners/#closed-door"'));
   const { runs } = JSON.parse(readFileSync(join(dist, 'data/experiments.json')));
@@ -376,7 +406,13 @@ test('the agent handoff is readable before JavaScript and discoverable without r
   assert.match(panel, /<label for="agent-prompt">Paste this into Claude, Codex or Cursor:<\/label>/);
   assert.match(panel, /<textarea id="agent-prompt"[^>]* readonly>Read https:\/\/research\.odin-labs\.ai\/llms\.txt and tell me which Odin tool fits my repo\.<\/textarea>/);
   assert.match(panel, /<div class="agent-controls" hidden>/);
-  assert.match(panel, /<span role="status" aria-live="polite">/);
+  // Two choices of one native accordion: usable without JavaScript, the first one open.
+  assert.deepEqual([...panel.matchAll(/<details name="agent-job"( open)?>\s*<summary>([^<]+)<\/summary>/g)].map(([, open, label]) => [Boolean(open), label]),
+    [[true, 'Which tool fits my repo?'], [false, 'Show me a check catching a planted bug']]);
+  // Each choice holds one prompt, its own, with one Copy button and one status line: the script pairs them by choice.
+  const choices = [...panel.matchAll(/<details name="agent-job"[^>]*>([\s\S]*?)<\/details>/g)].map(([, choice]) => choice);
+  assert.deepEqual(choices.map(choice => [...choice.matchAll(/<textarea id="([^"]+)"/g)].map(([, id]) => id)), [['agent-prompt'], ['agent-demo-prompt']]);
+  for (const choice of choices) for (const part of [/<textarea\b/g, /\bagent-copy\b/g, /\brole="status"/g]) assert.equal(choice.match(part)?.length, 1, String(part));
   assert.match(panel, /For agents: <a href="llms\.txt">llms\.txt<\/a> · <a href="agents\.json">agents\.json<\/a>/);
   assert.match(home, /<link rel="alternate" type="text\/plain" href="llms.txt" title="Site summary for agents">/);
   // No flash: pages that can enhance hide the inline panel before first paint; a failed module reveals it again.
@@ -397,6 +433,44 @@ test('the agent handoff is readable before JavaScript and discoverable without r
   assert.match(css, /html:not\(\.agent-door-js\) #floor \.watch-film \{ visibility: visible !important; \}/);
 });
 
+test('the planted-bug job is one text everywhere, asks before installing, and its example is the committed receipt', () => {
+  const panel = /<dialog open id="agent-panel"[^>]*>([\s\S]*?)<\/dialog>/.exec(home)[1];
+  const text = html => html.replaceAll('&gt;', '>').replaceAll('&lt;', '<').replaceAll('&amp;', '&');
+  assert.equal(text(/<textarea id="agent-demo-prompt"[^>]* readonly>([^<]*)<\/textarea>/.exec(panel)[1]), demoPrompt);
+  assert.equal(JSON.parse(readFileSync(join(dist, 'agents.json'), 'utf8')).demo.prompt, demoPrompt);
+  assert.ok(readFileSync(join(dist, 'llms.txt'), 'utf8').includes('```text\n' + demoPrompt + '\n```'));
+  assert.match(panel, /<label for="agent-demo-prompt">Needs git and Node 22 with npx, and downloads the whole public odin-rnd repository, which can be slow on a weak connection\./);
+  assert.match(demoPrompt, /starts with v22/);
+  const ask = demoPrompt.indexOf('Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. Then wait for my yes.');
+  assert.ok(ask > 0 && demoCommands.every(command => demoPrompt.indexOf(command) > ask), 'it asks before the first command');
+  // The size warning is true: a plain clone of the whole repository, which holds the films and the data.
+  assert.equal(demoCommands[0], 'git clone --depth 1 https://github.com/odin-labs-ai/odin-rnd');
+  assert.ok(readFileSync(join(dist, 'llms.txt'), 'utf8').includes('It downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection.'));
+  for (const folder of ['site/assets/home-film', 'site/data']) assert.ok(readdirSync(folder).length > 0, folder);
+  // The commands are the tool's own: its pinned pnpm and its demo script.
+  const tool = JSON.parse(readFileSync('tools/agent-checks-mcp/package.json', 'utf8'));
+  assert.ok(demoCommands.includes(`npx --yes ${tool.packageManager} install --frozen-lockfile`));
+  assert.ok(demoCommands.at(-1).startsWith(tool.scripts.demo + ' --task '));
+  // The example: every line and its time come from the receipt.
+  const recorded = recordedDemo();
+  const [, datetime, shown] = /<time datetime="([^"]+)">([^<]+)<\/time>/.exec(panel);
+  assert.equal(datetime, recorded.recordedAt);
+  const at = new Date(recorded.recordedAt);
+  const part = options => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options }).format(at);
+  assert.equal(shown, `${part({ day: 'numeric', month: 'long', year: 'numeric' })}, ${part({ hour: '2-digit', minute: '2-digit' })} UTC`);
+  const lines = run => [...run.checks.map(({ id, status }) => status.padEnd(8) + id), 'verdict: ' + run.verdict].join('\n');
+  assert.deepEqual([...panel.matchAll(/<h4>([^<]*)<\/h4>\s*<pre>([^<]*)<\/pre>/g)].map(([, app, output]) => [app, text(output)]),
+    [['Correct app', lines(recorded.correctApp)], ['Same app, one planted bug', lines(recorded.plantedBug)]]);
+  // What the bug is comes from the demo app's own list of defects; how the run ended, from the receipt.
+  assert.match(readFileSync('tools/agent-checks-mcp/fixtures/reference-server.mjs', 'utf8'), /^  rownumber: 'top-conversations rank is the position \(1, 2, 3, 4\): ties do not share a rank',$/m);
+  const receipt = readFileSync(recorded.receiptUrl.split('/blob/main/')[1], 'utf8');
+  assert.match(receipt, /^=== reference app with defect "rownumber": /m);
+  assert.match(receipt, /^demo: as expected \(/m);
+  assert.ok(panel.includes(`<p>The planted bug: chats with the same number of messages do not share a rank. The demo ended “as expected”, with exit code ${recorded.exitCode}.</p>`));
+  assert.ok(panel.includes(`href="${recorded.receiptUrl}"`));
+  assert.ok(receipt.includes(recorded.recordedAt), 'the linked file is the receipt');
+});
+
 test('both agent guides cite the dated measurements in the published data, in directory order', () => {
   const read = file => readFileSync(join(dist, file), 'utf8');
   const guide = JSON.parse(read('agents.json'));
@@ -404,7 +478,7 @@ test('both agent guides cite the dated measurements in the published data, in di
   const lines = markdown.split('\n').filter(line => line.startsWith('- '));
   // Only the named tools can appear as quickstarts while they lack a witness record.
   assert.deepEqual([...unrecordedTools].sort(),
-    ['agent-checks-mcp', 'pgvector-filter-recall', 'recommendation-tracker', 'search-settle-meter', 'verify-before-done-search']);
+    ['agent-checks-mcp', 'agent-trace-replay', 'pgvector-filter-recall', 'recommendation-tracker', 'search-settle-meter', 'verify-before-done-search']);
   for (const key of unrecordedTools) assert.equal(toolGuide[key]?.group, 'Odin tools', key);
   // A synthetic witness without a measure stops the build. With a measure, the tool moves from the quickstarts
   // to the dated results in both guides.

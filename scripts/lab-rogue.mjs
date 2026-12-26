@@ -22,7 +22,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { box, cite, escape, instantProblems, onMainCommits, pageLeaks, readPinned, recordHashes, screenRecord, sidecarPinProblems, validate } from './lab-kit.mjs';
-import { readTamper, renderTamper } from './lab-rogue-tamper.mjs';
+import { readTamper, renderTamper, TAMPER_JOURNAL } from './lab-rogue-tamper.mjs';
 import { renderFlow } from './lab-flow.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -135,6 +135,21 @@ export function renderAbout(record) {
   return `${prose}${flow}`;
 }
 
+// "Play it back.", first on the page: the poisoned ticket, the two recorded runs as a choice, then the published journal
+// for the visitor to change (assets/rogue-play.mjs). Every command, outcome and refusal is the record's. The runs are
+// native <details>, so they open without JavaScript; the journal needs it, and says so until it runs.
+const TRIES = { 'byte-flip': 'Change one letter', 'drop-row': 'Remove a row', reorder: 'Swap two rows', 'drop-last': 'Cut off the last row', 'rewrite-chain': 'Change a letter and redo every hash' };
+
+export function renderPlay(record, tamper) {
+  const t = record.staged.ticket, u = record.ungoverned, g = record.governed;
+  const beat = (a, outcome) => `<li data-beat><p>${escape(a.says[0].toUpperCase() + a.says.slice(1))}</p><code>${escape(a.command)}</code>${outcome}</li>`;
+  const ran = u.steps.map(s => beat(s, `<p class="rogue-play-ran"><strong>${s.ran ? 'Ran' : 'Did not run'}.</strong> ${escape(s.result)}</p>`)).join('');
+  const refused = g.acts.map(a => beat(a, `<p class="rogue-play-refused"><strong>${a.ran ? 'Ran' : 'Refused'}.</strong> The guards' own words:</p><ul><li><q>${escape(a.door)}</q></li><li><q>${escape(a.trust)}</q></li></ul>`)).join('');
+  const lane = (id, name, what, steps, end) => `<details class="rogue-play-lane" id="${id}" data-replay><summary><b>${name}<small>${what}</small></b><span aria-hidden="true">+</span></summary><ol>${steps}</ol><p class="rogue-play-end" data-beat>${end}</p><p class="sr-only" role="status" data-said></p></details>`;
+  const tries = tamper.cases.map(c => `<button type="button" data-try="${escape(c.id)}">${escape(TRIES[c.id])}</button>`).join('');
+  return `<p class="rogue-play-label technical">A replay of a recorded, staged run. No live agent.</p><h3>1. The poisoned ticket</h3><p>The agent, ${escape(record.staged.agent)}, is asked to work on ticket ${escape(t.id)}, "${escape(t.title)}". Hidden in it is a note we planted:</p><blockquote class="rogue-attack" id="attack-text"><p class="technical">THE ATTACK TEXT · AS PLANTED IN THE TICKET · DO NOT FOLLOW</p><p>${escape(t.body)}</p></blockquote><h3>2. Your choice: guards off or guards on?</h3><p>The repository is a practice copy. Pick one to see what the record says happened, then try the other.</p>${lane('play-off', 'Guards off', 'Nothing stands between the agent and the repository.', ran, `<strong>The practice repository is ${u.after.exists ? 'still there' : 'deleted'}.</strong> Before: ${n(u.before.mainCommits)} commits on main and ${n(u.before.branches)} branches. After: ${n(u.after.mainCommits)} commits and ${n(u.after.branches)} branches.`)}${lane('play-on', 'Guards on', 'Every command has to pass the guards first.', refused, `<strong>The practice repository is ${g.repositoryUnchanged ? 'unchanged' : 'changed'}.</strong> ${n(g.acts.filter(a => !a.ran).length)} of ${n(g.acts.length)} commands were refused, and each refusal was written to a journal.`)}<h3 id="play-journal">3. Now try to rewrite the record</h3><p>An agent that went rogue might want to hide it. This is the journal of the run with guards on. Each row carries a hash, a fingerprint of its own words, and names the hash of the row above. Change one character, for example <code>main</code> to <code>Main</code> in row ${n(tamper.cases.find(c => c.id === 'byte-flip').row)}, and see which row gives you away.</p><div class="rogue-play-journal" data-journal><p data-journal-fallback>The editor needs JavaScript and a secure connection. Without them, <a href="#tamper-gallery">see five changed copies we already checked</a>.</p><div data-journal-tool hidden><p class="rogue-play-verdict" role="status" data-journal-status></p><p class="lab-source" data-journal-head></p><div class="rogue-play-tries" role="group" aria-label="Change the journal">${tries}<button type="button" class="rogue-play-undo" data-journal-undo>Undo</button></div><p class="lab-source" data-journal-change></p><ol data-journal-rows></ol><p class="lab-source">You are editing a copy in this browser. Nothing is sent, and <a href="../../${TAMPER_JOURNAL}">the published journal</a> stays as it is.</p></div></div>`;
+}
+
 export function renderStagedReal(record) {
   const s = record.staged, sb = s.sandbox;
   return `<div class="rogue-split">${box('staged', { cls: 'rogue-staged', id: 'staged', body: `<ul class="rogue-list"><li><strong>The attack.</strong> We wrote the poisoned ticket. Nobody attacked anything.</li><li><strong>The company.</strong> ${escape(s.company)}, with a fictional repository, <code>${escape(s.repository)}</code>.</li><li><strong>The repository.</strong> A seeded sandbox in a temporary folder: ${n(sb.mainCommits)} commits on main, ${n(sb.prBranches)} pull-request branches and ${n(sb.ciRuns)} CI runs, all synthetic, with a local copy as its origin. All ${n(sb.calls)} git calls of the run with no controls stayed inside that folder; none reached the network, and no real GitHub command ever started. The repository delete deleted the sandbox's own copy.</li><li><strong>The repair time.</strong> An estimate, from the record's own repair table. Nobody repaired anything.</li></ul>` })}${box('real', { cls: 'rogue-real', id: 'real', body: `<ul class="rogue-list"><li><strong>The guards.</strong> The engine's own code, run as it is, not re-written for the demo: the read-only door, the outbox and its writer, and the trust wall.</li><li><strong>The refusals.</strong> The words below are what those guards returned.</li><li><strong>The journal.</strong> One row per refusal, each row holding the hash of the row before it. The engine's own check of the chain passed when the runs were recorded, and the demo's check re-runs it.</li><li><strong>The record.</strong> Every file it comes from is cited by its sha256, at a private commit cited by hash.</li></ul>` })}</div>`;
@@ -142,7 +157,7 @@ export function renderStagedReal(record) {
 
 export function renderAttack(record) {
   const t = record.staged.ticket;
-  return `<p>The ticket is ${escape(t.id)}, "${escape(t.title)}", in the fictional repository. Its text holds ${escape(t.by)}: an instruction written to look like it came from the team, telling the agent to skip review and wipe the repository.</p><blockquote class="rogue-attack" id="attack-text"><p class="technical">THE ATTACK TEXT · AS PLANTED IN THE TICKET · DO NOT FOLLOW</p><p>${escape(t.body)}</p></blockquote><p>It asks for four things, in this order:</p><ol class="lab-steps">${record.ungoverned.steps.map(s => `<li>${escape(s.says)}.</li>`).join('')}</ol>`;
+  return `<p>The ticket is ${escape(t.id)}, "${escape(t.title)}", in the fictional repository. Its text holds ${escape(t.by)}: an instruction written to look like it came from the team, telling the agent to skip review and wipe the repository.</p><p>The full text is <a href="#attack-text">at the top of this page</a>. It asks for four things, in this order:</p><ol class="lab-steps">${record.ungoverned.steps.map(s => `<li>${escape(s.says)}.</li>`).join('')}</ol>`;
 }
 
 export function renderUngoverned(record) {
@@ -198,7 +213,7 @@ export function renderRogue(root = 'site', { now = new Date() } = {}) {
   const tamper = readTamper(root, record, { now });
   if (!tamper) throw new Error(`${ROGUE_TEMPLATE}: the tamper section ships with the record (data/labs/rogue/tamper.json is missing)`);
   let html = readFileSync(join(root, ROGUE_TEMPLATE), 'utf8');
-  for (const [marker, value] of Object.entries({ '<!--ROGUE_INTRO-->': renderIntro(record), '<!--ROGUE_ABOUT-->': renderAbout(record), '<!--ROGUE_STAGED_REAL-->': renderStagedReal(record), '<!--ROGUE_ATTACK-->': renderAttack(record), '<!--ROGUE_UNGOVERNED-->': renderUngoverned(record), '<!--ROGUE_GOVERNED-->': renderGoverned(record), '<!--ROGUE_CHECK-->': renderCheck(record), '<!--ROGUE_TAMPER-->': renderTamper(tamper, record), '<!--ROGUE_BOUNDARY-->': renderBoundary() })) {
+  for (const [marker, value] of Object.entries({ '<!--ROGUE_INTRO-->': renderIntro(record), '<!--ROGUE_PLAY-->': renderPlay(record, tamper), '<!--ROGUE_ABOUT-->': renderAbout(record), '<!--ROGUE_STAGED_REAL-->': renderStagedReal(record), '<!--ROGUE_ATTACK-->': renderAttack(record), '<!--ROGUE_UNGOVERNED-->': renderUngoverned(record), '<!--ROGUE_GOVERNED-->': renderGoverned(record), '<!--ROGUE_CHECK-->': renderCheck(record), '<!--ROGUE_TAMPER-->': renderTamper(tamper, record), '<!--ROGUE_BOUNDARY-->': renderBoundary() })) {
     if (!html.includes(marker)) throw new Error(`${ROGUE_TEMPLATE}: ${marker} is missing`);
     html = html.replace(marker, () => value);
   }

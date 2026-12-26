@@ -32,6 +32,8 @@ export function siteReader(root = 'site', repoRoot = join(root, '..')) {
     if (!cache.has(path)) { const full = join(root, path); cache.set(path, existsSync(full) ? JSON.parse(readFileSync(full, 'utf8')) : null); }
     return cache.get(path);
   };
+  // Whether a file is there, apart from what it holds: a file holding null, false or 0 is still a published file.
+  read.exists = path => isFile(join(root, path));
   // The same record check the build gate runs: a number comes only from a measured experiment record.
   read.recordProblem = path => { const full = join(root, path); return existsSync(full) ? recordProblem(path, readFileSync(full, 'utf8'), repoRoot) : `${path} does not exist`; };
   read.quoteProblem = path => { const full = join(root, path); return existsSync(full) ? quoteProblem(path, readFileSync(full, 'utf8'), repoRoot) : `${path} does not exist`; };
@@ -135,10 +137,60 @@ export function experiment(read, slug) {
   const why = read.quoteProblem ? read.quoteProblem(`data/${slug}/preregistration.json`) : 'the reader cannot check pre-registrations';
   if (why) throw new Error(`EXP title of ${slug}: ${why}`);
   const title = `<cite data-quote="data/${escape(slug)}/preregistration.json#/experiment/title">${escape(prereg.experiment.title)}</cite>`;
-  return { slug, id: prereg.experiment.id, title, prereg, results: read(`data/${slug}/results.json`) };
+  const results = read(`data/${slug}/results.json`);
+  const withheld = withheldBy(read, slug);
+  // Presence is checked apart from content: a results.json holding false, 0 or null is still a published file.
+  const published = present(read, `data/${slug}/results.json`);
+  if (withheld && published) throw new Error(`data/${slug}/${withheld.file} withholds the results, but data/${slug}/results.json is published`);
+  if (published && (results === null || typeof results !== 'object' || Array.isArray(results))) throw new Error(`data/${slug}/results.json is published but holds no result record`);
+  return { slug, id: prereg.experiment.id, title, prereg, results, withheld };
 }
 
+/** Whether `path` is there, apart from its content: the reader's own check when it has one, else a non-null read. */
+function present(read, path) {
+  if (typeof read.exists === 'function') return read.exists(path) === true;
+  const value = read(path);
+  return value !== null && value !== undefined;
+}
+
+/** Whether `value` is a real calendar date written YYYY-MM-DD: a string, not an array of one, and not 2026-02-31. */
+export function isCalendarDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * The amendment that withholds an experiment's results, or null: the first of data/<slug>/amendment-01.json,
+ * amendment-02.json, … whose `results` is 'withheld', as { file, date }. Amendments are found the way the record page
+ * lists them (every amendment-NN.json, two digits), not by stopping at the first missing number, so an amendment the
+ * record page would show can never be skipped here: a gap in the numbering (an amendment-02 with no amendment-01, or an
+ * amendment-00) stops the build, as does an amendment that is not a JSON object or a withholding one without a real
+ * calendar date. EXP 015's amendment 01 (2026-12-13) is the first: its results are not published in any form, so its
+ * pages must not say they are coming.
+ */
+export function withheldBy(read, slug) {
+  const numbers = [];
+  for (let n = 0; n < 100; n++) if (present(read, `data/${slug}/${amendmentFile(n)}`)) numbers.push(n);
+  numbers.forEach((n, i) => {
+    if (n !== i + 1) throw new Error(`data/${slug}/${amendmentFile(n)} breaks the amendment numbering: ${n === 0 ? 'amendments are numbered from 01' : `${amendmentFile(i + 1)} is missing`}`);
+  });
+  const records = numbers.map(n => {
+    const file = amendmentFile(n);
+    const amendment = read(`data/${slug}/${file}`);
+    if (amendment === null || typeof amendment !== 'object' || Array.isArray(amendment)) throw new Error(`data/${slug}/${file} is not an amendment record (a JSON object)`);
+    if (amendment.results === 'withheld' && !isCalendarDate(amendment.date)) throw new Error(`data/${slug}/${file} withholds the results but has no date (a real calendar date, YYYY-MM-DD)`);
+    return { file, amendment };
+  });
+  const first = records.find(r => r.amendment.results === 'withheld');
+  return first ? { file: first.file, date: first.amendment.date } : null;
+}
+
+const amendmentFile = n => `amendment-${String(n).padStart(2, '0')}.json`;
+
 function unpublished(e, up = '../') {
+  // Withheld results are not "not yet" published: say so, link the amendment, and give no window that implies a result.
+  if (e.withheld) return `<a href="${up}data/${e.slug}/preregistration.json">Pre-registered</a>; its results are withheld by <a href="${up}data/${e.slug}/${escape(e.withheld.file)}">an amendment</a> dated ${time(e.withheld.date)}, so nothing it measured is published.`;
   const window = e.prereg.window?.from && e.prereg.window?.to ? ` Its measurement window: ${time(e.prereg.window.from)} to ${time(e.prereg.window.to)}.` : '';
   return `<a href="${up}data/${e.slug}/preregistration.json">Pre-registered</a>; no result is published yet.${window}`;
 }
@@ -529,12 +581,12 @@ const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const decodeRefs = t => t.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, r) => (r[0] === '#' ? String.fromCodePoint(/^#x/i.test(r) ? parseInt(r.slice(2), 16) : Number(r.slice(1))) : NAMED[r.toLowerCase()] ?? m));
 
 /** The text a reader sees in an HTML fragment: block tags break words, inline tags do not; scripts, styles and drawings out.
- *  Input contract: the markup this repository's generators write, with no comment inside a word or number (a comment
- *  becomes a space here, so '1<!--x-->2' reads '1 2' where a browser shows '12'); adversarial markup is out of scope.
+ *  Input contract: the markup this repository's generators write. A comment becomes a space here, where a
+ *  browser shows nothing; the build refuses one with no white space beside it (scripts/page-shapes.mjs).
  *  The output is text for analysis, never written as HTML. The strip repeats until nothing changes, so a tag rebuilt
  *  from fragments is stripped too; a '<' left after that (an unclosed tag) becomes a space, so no "<" from raw markup
  *  survives; an escaped &lt; is decoded after that and stays, as text. */
-const BLOCK_TAG_RE = new RegExp(`</?(?:${BLOCK_TAGS})\\b[^>]*>`, 'gi');
+export const BLOCK_TAG_RE = new RegExp(`</?(?:${BLOCK_TAGS})\\b[^>]*>`, 'gi');
 export function blockText(html) {
   let text = String(html), before;
   do {
@@ -559,18 +611,23 @@ export function elementEnd(html, at) {
   throw new Error(`unclosed <${name}> at ${at}`);
 }
 
-/** Whether `text` holds `quote` at a place whose edges are not glued to more digits: '2 tests' is not found in
- *  '12 tests' or '1.2 tests'. Only the quote's two ends are checked: one that starts (ends) with a digit may not follow
- *  (precede) a digit, nor a '.' or ',' that itself touches a digit; a sentence-ending '.' after a quote is fine.
- *  A sign before a number (−, +, ±) is not checked: '2 percent' is found in '−2 percent', so an authored quote of a
- *  signed number must carry its sign itself. Input contract: `text` is blockText() of the repo's own page (no comment
- *  inside a number) and `quote` comes from the repo's own openings; adversarial markup or quotes are out of scope. */
+// What may stand right before a number: nothing, or a letter or one of . , : ) · and a space; then, if any, one opening
+// bracket or quote mark. Not after a word with "&" in it, which may be a character reference decodeRefs left alone.
+const BEFORE_NUMBER = /(?:^|(?<!&\S*)[\p{L}.,:)·] )[(\["“‘]?$/u;
+/** Whether `text` holds `quote` at a place where it states the same number. A quote that does not start with a letter
+ *  counts only after BEFORE_NUMBER: '2 percent' is not found in '12 percent', '1.2 percent', '−2 percent', '$2 percent',
+ *  '1-2 percent' or '&minus;2 percent'. A quote that ends with a digit may not precede a digit, nor a '.' or ',' that itself
+ *  touches a digit. A quote that ends with a digit and a '.' or ',' may not precede a digit. Any other mark after it ('1' in '1-2') is not checked. A sign or currency written as a word
+ *  ('minus 2') is not checked either, and neither is a word before a quote that starts with a letter ('one of six' is
+ *  found in 'none of six'). Input contract: `text` is blockText() of the repo's own page and `quote` comes from
+ *  the repo's own openings. */
 export function quotedIn(text, quote) {
-  const digit = c => c !== undefined && c >= '0' && c <= '9';
   for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1)) {
     const end = at + quote.length;
-    if (digit(quote[0]) && (digit(text[at - 1]) || (/[.,]/.test(text[at - 1] ?? '') && digit(text[at - 2])))) continue;
-    if (digit(quote.at(-1)) && (digit(text[end]) || (/[.,]/.test(text[end] ?? '') && digit(text[end + 1])))) continue;
+    if (!/^\p{L}/u.test(quote) && !BEFORE_NUMBER.test(text.slice(0, at))) continue;
+    const after = text.slice(end, end + 3);
+    if (/\p{N}[.,]$/u.test(quote) && /^\p{N}/u.test(after)) continue;
+    if (/\p{N}$/u.test(quote) && /^[.,]?\p{N}/u.test(after)) continue;
     return true;
   }
   return false;
@@ -593,22 +650,33 @@ function renderSegments(read, part, ctx, where) {
     }
     return text;
   };
+  // The checks run per segment, so no join may run two words or numbers together. Words that only mean something else
+  // side by side ('2' and 'thousand') are not caught. Two segments touch only at a space, after an
+  // opening bracket or quote mark that follows a space, or before closing punctuation that ends its segment or has a
+  // space after it. A segment that starts with a number, also in brackets or quote marks, needs BEFORE_NUMBER in front ('− ' and '2' are refused).
+  let said = '';
+  const joined = (html, text, at) => {
+    const apart = !said || / $|(?:^| )[(\["“‘]$/.test(said) || /^(?: |[.,;:!?)\]”’"]+(?: |$))/.test(text);
+    if (!apart || (/^(?:[(\["“‘][\s(\["“‘]*)?[.,]?\p{N}/u.test(text) && !BEFORE_NUMBER.test(said))) throw new Error(`${at}: joins the segment before it inside a word or number; keep each word and number in one segment`);
+    said += text;
+    return html;
+  };
   return segments.map((seg, i) => {
     const at = `${where}[${i}]`;
     if (typeof seg === 'string') {
       if (!seg) throw new Error(`${at}: empty words`);
-      // The number check runs per authored segment and assumes each segment holds whole words: a word split across
-      // segments (['t', 'wo tests passed.'] joins to 'two') is out of scope, like any other adversarial input.
       if (statesNumber(seg)) throw new Error(`${at}: plain words state a number (a digit or a number word); quote the page or read the record`);
-      return link(escape(seg));
+      return joined(link(escape(seg)), seg, at);
     }
     if (seg && typeof seg.quote === 'string') {
-      if (!seg.quote.trim()) throw new Error(`${at}: empty quote`);
+      if (!seg.quote || seg.quote !== seg.quote.trim()) throw new Error(`${at}: a quote is empty or has white space at an end`);
       if (!quotedIn(ctx.pageText, seg.quote)) throw new Error(`${at}: the page no longer says "${seg.quote}" (a quote must be the page's own words, verbatim)`);
-      return link(escape(seg.quote));
+      return joined(link(escape(seg.quote)), seg.quote, at);
     }
-    if (seg?.value) return num(read, seg.value.source, seg.value.format, ctx.up);
-    if (seg?.window) return claimWindow(read, seg.window).replace(/^Measured /, '').replace(/\.$/, '');
+    if (seg?.value || seg?.window) {
+      const html = seg.value ? num(read, seg.value.source, seg.value.format, ctx.up) : claimWindow(read, seg.window).replace(/^Measured /, '').replace(/\.$/, '');
+      return joined(html, blockText(html), at);
+    }
     throw new Error(`${at}: not words, a quote, a value or a window`);
   }).join('').replace(/\u0000(\d+)\u0000/g, (_, n) => ctx.links[n]);
 }
@@ -668,16 +736,16 @@ export function unfoldChecks(html) {
 }
 
 /** The glossary entry ids that How we test (methods/index.html under `root`) holds. A build-time guard: it reads the
- *  methods page as the repo authors it, so a <div id="glossary-…"> wrapped in an HTML comment still counts; commented-
- *  out entries and other adversarial markup are out of scope. */
+ *  methods page as the repo authors it. A <div id="glossary-…"> inside an HTML comment would count here; the build
+ *  refuses a tag inside a comment (scripts/page-shapes.mjs). */
 export function glossaryIds(root = 'site') {
   const page = readFileSync(join(root, 'methods/index.html'), 'utf8');
   return new Set([...page.matchAll(/<div id="glossary-([a-z0-9-]+)">/g)].map(m => m[1]));
 }
 
 /** `href` from the page at dist-relative `rel`, as a dist-relative file path (a folder link to its index.html).
- *  It resolves the page-relative hrefs the repo's generators write ('plan.html', '../journal/x.html'); a root-relative
- *  ('/plan.html') or absolute-path href is out of scope and is read as page-relative. */
+ *  It resolves the page-relative hrefs the repo's generators write ('plan.html', '../journal/x.html'). A href from the
+ *  site root ('/plan.html') would be read as page-relative; the build refuses one (scripts/page-shapes.mjs). */
 export function resolveHref(rel, href) {
   const parts = rel.split('/').slice(0, -1);
   for (const seg of href.split('/')) { if (seg === '..') parts.pop(); else if (seg && seg !== '.') parts.push(seg); }
@@ -688,10 +756,10 @@ const GITHUB_BLOB = 'https://github.com/odin-labs-ai/odin-rnd/blob/main/';
 
 /** Whether the page `html` at dist-relative `rel` links `target`: locally, or (a record) as its experiment file on GitHub. */
 export function pageLinks(html, rel, target) {
-  // Only an <a> anchor outside an HTML comment counts: a commented-out link is no link. Input contract: anchors as the
-  // repo's generators write them, a double-quoted href and no href text inside another attribute's value (a
-  // title='see href="plan.html"' would be read as a link); adversarial markup is out of scope.
-  const hrefs = [...String(html).replace(/<!--[\s\S]*?-->/g, ' ').matchAll(/<a\b[^>]*?\shref="([^"]*)"/gi)].map(m => m[1]);
+  // Only an <a> anchor outside a comment, <script>, <style>, <title> and <textarea> counts. This reads a double-quoted href
+  // and would take title='see href="plan.html"' for a link; the build refuses any other quoting, and href= inside
+  // another attribute (scripts/page-shapes.mjs).
+  const hrefs = [...String(html).replace(/<!--[\s\S]*?-->|<(script|style|title|textarea)\b[\s\S]*?<\/\1>/gi, ' ').matchAll(/<a\b[^>]*?\shref="([^"]*)"/gi)].map(m => m[1]);
   const local = hrefs.map(h => decodeRefs(h.replace(/[?#][\s\S]*$/, ''))).filter(h => h && !/^[a-z][a-z0-9+.-]*:/i.test(h)).map(h => resolveHref(rel, h));
   if (local.includes(target)) return true;
   const exp = /^data\/([a-z0-9-]+)\/(preregistration|results)\.json$/.exec(target);

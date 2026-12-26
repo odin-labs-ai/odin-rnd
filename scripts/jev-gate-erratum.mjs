@@ -101,8 +101,8 @@ export function amendNoteErratum(note, erratum) {
     // Input contract: `note` is this repo's own generated EXP 005 note. The build first asserts the committed note
     // equals the jev-gate-journal.mjs render byte for byte (assertNoteCurrent), then passes it through the two
     // amendment rewrites; the render and both rewrites write every href double-quoted. These asserts compare strings
-    // in that shape: they are not an HTML parser, and hand-written adversarial markup (a single-quoted or unquoted
-    // href, an anchor inside a comment) is out of scope.
+    // in that shape. The build refuses an href in any other quoting and a tag inside a comment
+    // (scripts/page-shapes.mjs); a corrected link with another attribute before its href is not checked here.
     assert(!out.includes(`<a href="${escape(c.now)}">`), `The note already carries the corrected link for ${c.sourceId}`);
     assert.equal(out.split(marker).length, 2, `The note must list ${c.sourceId} exactly once`);
     assert.equal(out.split(`href="${escape(c.was)}"`).length, 2, `The note must link the record's ${c.sourceId} DOI only in its entry`);

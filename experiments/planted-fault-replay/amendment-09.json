@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.amendment",
+  "experiment": "EXP 026",
+  "amendment": "09",
+  "title": "Amendment 09: execution only: a locked ledger append, caps counted across processes over the stage and rater ledgers, resume; no sharding",
+  "date": "2026-12-15",
+  "writtenAt": "2026-12-15T01:57:53Z",
+  "amends": {
+    "preregistration": "experiments/planted-fault-replay/preregistration.json",
+    "preregistrationSha256": "d33fd90b14a8e55ad1da7c9e10205445a532c8e53a90abb3db13c42e13a98c0a",
+    "privatePlanVersion": "v9",
+    "privatePlanSha256": "cbee5c954fce93b261568952b460bbbdae4812a0b405745f40ba6ed10df36242"
+  },
+  "privateAmendmentSha256": "2276f5c5cec5aae0f0d2faa6535920e045ff68750bb4643d8aac4ee5e730b8e9",
+  "go": true,
+  "timing": "during the stage run (about 114 calls made)",
+  "why": "The run was slow (about one minute per call, sequential). Sharding would have made calls out of the frozen order and changed which calls a cap stop leaves MISSING, so it was not built. What was built only protects the run: an atomic, locked ledger append, caps counted across processes, and a resume for an unplanned stop. Prompts, order, caps and classification are unchanged (checked by an identical dry run).",
+  "changes": [
+    "A logged execution deviation; no measured quantity changes."
+  ],
+  "publicEdition": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. No amendment changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap. Two change the frozen completion rule: rulings R-M, R-N and R-O (amendment 12) and R-P and R-Q (amendment 13), made after stage outputs existed, stopped counting a quota refusal as a failed attempt, re-made the refused calls and rater batches and stopped a pass on a lasting refusal, so they changed which calls count. results.json postReviewAdditions.completionRuleSensitivity reports the outcome without them.",
+  "gateRule": "An amendment opens the run gate only when it is GO and hashes the exact runner; the runner refuses to run under any earlier amendment.",
+  "corrections": {
+    "why": "A review of the edition first proposed for review in odin-rnd pull request #394 (head 4d654dcd) found statements the private records do not support and a definition left out. Each correction below states what that edition said; wording proposed and withdrawn during the review itself is not listed. Apart from these, only the sha256 pins moved: every amendment and the results name the plan record by its sha256, and the plan record changed.",
+    "entries": [
+      {
+        "date": "2026-12-17",
+        "field": "title",
+        "before": "Amendment 09: execution only: a locked ledger append, study-wide caps across processes, resume; no sharding",
+        "why": "The cap count covered the stage and rater ledgers only; the canary calls and the quota refusals recorded apart were outside it."
+      },
+      {
+        "date": "2026-12-17",
+        "field": "publicEdition",
+        "before": "A public summary of the private amendment, which is pinned by privateAmendmentSha256 (not published). Each ruling carries its own quoting label, checked mechanically against the private text: verbatim, verbatim apart from bracketed replacements, or edited for publication. Every amendment implements or executes the frozen rules; none changes a hypothesis, decision rule, threshold, truth table, prompt, corpus, drop order or cap.",
+        "why": "Amendments 12 and 13 changed the frozen completion rule, so \"none changes\" was false for them."
+      }
+    ]
+  }
+}

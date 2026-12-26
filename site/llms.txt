@@ -12,11 +12,35 @@
 
 ## Tool quickstarts
 
+- [Agent trace replay](https://research.odin-labs.ai/projects/agent-trace-replay/#first-step): A browser-only reader for Claude Code and Codex session files. Inspect messages, tool calls and explicitly flagged failures without uploading the trace.
 - [Agent Checks MCP server](https://research.odin-labs.ai/projects/agent-checks-mcp/#first-step): An MCP server that lets a coding agent test its own running app without seeing the expected answers. Catch a search or memory bug that the visible tests miss, before the agent says it is done.
 - [Verify before done](https://research.odin-labs.ai/projects/verify-before-done-search/#first-step): A Claude Code skill that has an agent test search on a same-version store, scratch data only, before saying done. Catch a missing filter, a new note search cannot find yet, or a deleted item that comes back.
 - [Recommendation tracker](https://research.odin-labs.ai/projects/recommendation-tracker/#first-step): A command-line tool that counts which products models suggest, and which they name when asked to set up a project. Compare a model’s advice with what its setup reply names, release by release.
 - [Search settle meter](https://research.odin-labs.ai/projects/search-settle-meter/#first-step): A command-line tool that measures how long a write takes to show up in search. Learn how long a new write can be missing from search, before your app or your tests rely on it.
 - [pgvector filter recall](https://research.odin-labs.ai/projects/pgvector-filter-recall/#first-step): A command-line probe that checks whether a filtered pgvector search returns what an exact scan returns. Find the index settings that stop a small tenant’s search coming back short or empty.
+
+## Show a check catching a planted bug
+
+Needs git and Node 22 with npx. A person can paste this prompt to an agent. It downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. An agent must ask before it downloads or installs anything.
+
+```text
+Show me an Odin R&D check catching a planted bug, on this computer.
+
+1. Before you download or install anything, tell me what you will run and that it downloads the whole public odin-rnd repository, films and data included, which can be slow on a weak connection. Then wait for my yes.
+2. Check that git and npx are installed and that "node --version" starts with v22. If not, stop and tell me.
+3. In a new folder, outside my own projects, run these one at a time. If one fails, stop and show me its output:
+
+git clone --depth 1 https://github.com/odin-labs-ai/odin-rnd
+cd odin-rnd/tools/agent-checks-mcp
+npx --yes pnpm@10.11.1 install --frozen-lockfile
+node demo.mjs --task t07
+
+The demo runs the same checks on a correct example app, then on the same app with one planted bug.
+
+4. Quote the two verdict lines. Then tell me in plain words what was green, what was red and why, and the exit code of the last command. Expect green, then red, then exit code 0. If you see anything else, show me the exact output and do not fix it.
+```
+
+[Recorded 2026-12-10T23:08:56Z](https://github.com/odin-labs-ai/odin-rnd/blob/main/tools/agent-checks-mcp/receipts/2026-12-09/demo-t07-probe.txt) with `node demo.mjs --task t07` on Node 22.22.2: correct app 3/3 checks pass -> GREEN; planted bug 2/3 checks pass -> RED (top-groups failed); exit 0.
 
 ## Work with the lab
 
