@@ -38,9 +38,9 @@ export function renderStaleNow(entries, { now, staleAfterHours }) {
   const daily = entries.filter(e => e.cadence === 'daily');
   for (const e of daily) if (!Number.isFinite(e.ageHours)) throw new Error(`${e.experiment}: a daily lab without a readable age`);
   const stale = daily.filter(e => e.ageHours > staleAfterHours).sort((a, b) => b.ageHours - a.ageHours);
-  const list = stale.map(e => `<li><p class="lab-badge" data-state="stale"><strong>Stale</strong> ${labLink(e)}</p><p>Last published run: ${at(new Date(e.latest))}, ${(e.ageHours / 24).toFixed(1)} days before this page was built. This page does not tell the cause or a repair of this delay.</p></li>`).join('');
+  const list = stale.map(e => `<li><p class="lab-badge" data-state="stale"><strong>Stale</strong> ${labLink(e)}</p><p>Newest counted run: ${at(new Date(e.latest))}, ${(e.ageHours / 24).toFixed(1)} days before this page was built.${e.uncounted ? ' Later runs checked files its record does not cite, so they do not count.' : ''} This page does not tell the cause or a repair of this delay.</p></li>`).join('');
   const head = stale.length ? `${stale.length} of ${daily.length} daily labs ${stale.length === 1 ? 'is' : 'are'} stale` : 'No daily lab is stale';
-  return `<h2 id="stale-title">${head}</h2><p class="lab-source">When this page was built, ${at(now, { year: true })}. A daily lab is stale when its last published run is more than ${staleAfterHours} hours old.</p>${stale.length ? `<ul class="lab-stale-now">${list}</ul>` : ''}`;
+  return `<h2 id="stale-title">${head}</h2><p class="lab-source">When this page was built, ${at(now, { year: true })}. A daily lab is stale when its newest counted run is more than ${staleAfterHours} hours old. A run counts when it checked the files the lab's record cites.</p>${stale.length ? `<ul class="lab-stale-now">${list}</ul>` : ''}`;
 }
 
 /** The repair as four steps. Empty for a moment before the repaired site was published, and for a root without the lab. */
@@ -59,7 +59,7 @@ export function renderRepair(entries, { now, staleAfterHours }) {
     ['The repair', at(t.mergedAt), `<p>A person started an AI session. It worked out the cause, had the waiting update reviewed and got it merged: <a href="${escape(t.update)}">the update on GitHub</a>, with the runs of ${day(t.cancelledRunAt)} and ${day(t.newestRunAfter)}.</p>`],
     ['The proof', at(t.publishedAt), `<p>The site was published again with ${name}'s run of ${at(t.newestRunAfter)}. That run was ${hours(t.newestRunAfter, t.publishedAt)} hours old at that moment, so the lab was current again.</p>`],
   ].map(([title, when, body], i) => `<li><span class="phase-number">${i + 1}</span><div><h3>${title}</h3><p class="lab-repair-when">${when}</p></div><div class="lab-repair-body">${body}</div></li>`).join('\n');
-  const again = entry.ageHours > staleAfterHours ? `<p><strong>${name} is stale again.</strong> When this page was built, its last published run was more than ${staleAfterHours} hours old.</p>` : '';
+  const again = entry.ageHours > staleAfterHours ? `<p><strong>${name} is stale again.</strong> When this page was built, its newest counted run was more than ${staleAfterHours} hours old.</p>` : '';
   return `<section class="company-section company-width" id="repair" aria-labelledby="repair-title">
 <div class="company-section-heading"><h2 id="repair-title">How ${name} became current again</h2><p>${day(t.staleFrom)} to ${day(t.publishedAt)} ${t.publishedAt.getUTCFullYear()}. Past the limit for ${past} hours. From the first alarm to the repaired site: ${alarmed} hours.</p></div>
 <ol class="bench-phases">

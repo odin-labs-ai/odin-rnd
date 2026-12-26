@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pageLeaks } from './lab-kit.mjs';
@@ -45,8 +45,10 @@ test('the limits the page names are the ones this site and the alarm use', () =>
 
 test('stale now is read from the entries: named when stale, said plainly when none is', () => {
   const html = renderStaleNow([review, blind], limit);
-  assert.match(text(html), /1 of 2 daily labs is stale .*Lab 13: A question\? Last published run: 20 Dec, 06:00 UTC, 5\.7 days/);
+  assert.match(text(html), /1 of 2 daily labs is stale .*Lab 13: A question\? Newest counted run: 20 Dec, 06:00 UTC, 5\.7 days/);
   assert.doesNotMatch(html, /Lab 06/);
+  assert.doesNotMatch(text(html), /Later runs/);
+  assert.match(text(renderStaleNow([{ ...blind, uncounted: true }], limit)), /Later runs checked files its record does not cite, so they do not count/);
   assert.match(text(renderStaleNow([review], limit)), /No daily lab is stale/);
 });
 
@@ -65,7 +67,7 @@ test('the build stops when a run the page names is not, as exact text, among the
   }
 });
 
-test('the page build itself stops when the published record loses a run the page names', () => {
+test('the page build itself stops on a record without a run the page names, with a malformed newest run, or that cannot be read', () => {
   const root = mkdtempSync(join(tmpdir(), 'lab-repairs-site-'));
   try {
     for (const dir of ['data/labs', 'data/failover', 'labs', 'journal']) cpSync(join('site', dir), join(root, dir), { recursive: true });
@@ -78,6 +80,16 @@ test('the page build itself stops when the published record loses a run the page
     const pin = join(root, 'data/labs/review/record.sha256');
     writeFileSync(pin, readFileSync(pin, 'utf8').replace(/[0-9a-f]{64}/, createHash('sha256').update(less).digest('hex')));
     assert.throws(() => withLabHealth(pages, root, at), /which the health page names, is not among its published runs/);
+    // A newest run without its zone, beside all three named runs: refused where the table's entries are read.
+    const newest = record.runs.map(r => r.ranAt).sort().at(-1);
+    const zoneless = JSON.stringify({ ...record, runs: [...record.runs, { ...record.runs.find(r => r.ranAt === newest), ranAt: '2026-12-25T07:00:00' }] });
+    writeFileSync(file, zoneless);
+    writeFileSync(pin, readFileSync(pin, 'utf8').replace(/[0-9a-f]{64}/, createHash('sha256').update(zoneless).digest('hex')));
+    assert.throws(() => withLabHealth(pages, root, at), /ranAt/);
+    // A record that is there by name and cannot be read (a link to nothing): refused, never left out.
+    rmSync(file);
+    symlinkSync(join(root, 'nowhere.json'), file);
+    assert.throws(() => withLabHealth(pages, root, at), /data\/labs\/review\/record\.json/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
