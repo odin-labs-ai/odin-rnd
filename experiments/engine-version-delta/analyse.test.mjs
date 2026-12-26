@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants as fsConstants, cpSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -359,7 +359,11 @@ test('CLI: a one-byte edit to analyse.mjs itself makes --check (and every other 
 // 'erratum-03' test; each fails against the analyse.mjs committed with erratum-02 and passes after it. Its correction
 // 2's tests are the two 'erratum-03 #2' tests; each fails against the analyse.mjs of correction 1 alone (head
 // 9711a4f) and passes after it. The two erratum-03 pin tests (the erratum-02 -> erratum-03 chain, and recovering
-// the preregistration erratum-02 pinned) are guards of the erratum's own pins, not discriminating tests. ---
+// the preregistration erratum-02 pinned) are guards of the erratum's own pins, not discriminating tests.
+// erratum-05.json removed the comparison of --out with the committed results.json, and with it the tests that only
+// made a stat of that file fail (erratum-03 #2); the cases whose outcome still matters (a hard link, another case of
+// the name, the committed file moved onto --out) are kept under the new refusals. Its own tests are the 'erratum-05'
+// ones; its evidence says which cases fail against the analyse.mjs before it and which are guards. ---
 
 /** A real temporary directory holding a copy of this experiment (no symlink anywhere in its own path). */
 function experimentCopy(prefix, files) {
@@ -706,21 +710,22 @@ test('erratum-02 #6: records read without provenance (another --runs-dir, no --c
       Object.assign(r, vendoredParseDemo(r.transcript, r.id, 1));
       writeFileSync(path, JSON.stringify(record, null, 2) + '\n');
     }
-    const refused = e => e.status === 1 && /refusing to write the committed results\.json/.test(e.stderr.toString());
+    // Decided by the directory (this record's own), or by the file being there already: neither needs to recognise it.
+    const refused = e => e.status === 1 && /refusing to write in this record's own directory/.test(e.stderr.toString());
+    const exists = e => e.status === 1 && /cannot write .*\(EEXIST/.test(e.stderr.toString());
     assert.throws(() => cli('--runs-dir', join(other, 'runs')), refused);
     assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', join(dir, 'results.json')), refused);
     assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', `${dir}/runs/../results.json`), refused);
     symlinkSync(join(dir, 'results.json'), join(other, 'link.json'));
-    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', join(other, 'link.json')), refused);
+    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', join(other, 'link.json')), exists);
     // A symlinked directory alias followed by '..': the kernel follows alias to the committed runs/ before applying
     // '..' and so reaches the committed results.json, while a lexical normalisation of the same string names
     // <other>/results.json. The path that is checked must be the path that is written.
     symlinkSync(join(dir, 'runs'), join(other, 'alias'), 'dir');
     assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', `${other}/alias/../results.json`), refused);
-    // A hard link, and (on a case-insensitive volume) another case of the name: the same file under a path string
-    // that no real-path comparison matches. Identity (device and inode) decides.
+    // A hard link, and (on a case-insensitive volume) another case of the name: the same file under another path.
     linkSync(join(dir, 'results.json'), join(other, 'hard.json'));
-    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', join(other, 'hard.json')), refused);
+    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', join(other, 'hard.json')), exists);
     if (existsSync(join(dir, 'RESULTS.JSON'))) assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', join(dir, 'RESULTS.JSON')), refused);
     const firm = `/System/Volumes/Data${join(dir, 'results.json')}`;
     if (existsSync(firm) && realpathSync.native(firm) !== realpathSync.native(join(dir, 'results.json'))) assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', firm), refused);
@@ -734,7 +739,7 @@ test('erratum-02 #6: records read without provenance (another --runs-dir, no --c
   }
 });
 
-test('erratum-03: an --out with no existing directory, naming no file (".."), ending in a separator or naming a directory is refused before anything is analysed or written', () => {
+test('erratum-03: an --out with no existing directory, naming no file (".."), ending in a separator or naming a directory is refused and nothing is written', () => {
   const dir = experimentCopy('exp030-out-dir-', COMMITTED_COPY);
   const other = realpathSync(mkdtempSync(join(tmpdir(), 'exp030-out-dir-other-')));
   try {
@@ -742,17 +747,19 @@ test('erratum-03: an --out with no existing directory, naming no file (".."), en
     cpSync(join(dir, 'runs'), join(other, 'runs'), { recursive: true });
     const noDir = e => e.status === 1 && /--out .* has no existing directory/.test(e.stderr.toString());
     assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', join(other, 'no-such-dir', 'results.json')), noDir);
-    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', `${other}/no-such-dir/..`), noDir);
+    const noFile = e => e.status === 1 && /--out .* names no file/.test(e.stderr.toString());
+    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', `${other}/no-such-dir/..`), noFile);
     assert.equal(existsSync(join(other, 'no-such-dir')), false);
     // A trailing separator: basename() would drop it and name <other>/scratch.json, which the kernel would refuse
     // to open as 'scratch.json/'. It is refused, and the existing file is left untouched.
     writeFileSync(join(other, 'scratch.json'), 'keep\n');
     assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', `${other}/scratch.json/`), e => e.status === 1 && /ends in a path separator/.test(e.stderr.toString()));
     assert.equal(readFileSync(join(other, 'scratch.json'), 'utf8'), 'keep\n');
-    // An existing directory is refused before any record is analysed, never left to fail at the write.
-    const notFile = e => e.status === 1 && /is not a regular file/.test(e.stderr.toString()) && !/EISDIR/.test(e.stderr.toString());
-    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', other), notFile);
-    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', `${other}/runs/..`), notFile);
+    // An existing directory: refused by name when the spelling names no file, else by the open.
+    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', `${other}/runs/..`), noFile);
+    assert.throws(() => cli('--runs-dir', join(other, 'runs'), '--out', other), e => e.status === 1 && /cannot write .*\(EEXIST/.test(e.stderr.toString()));
+    assert.throws(() => cli('--out', other), e => e.status === 1 && /cannot write .*\(EISDIR/.test(e.stderr.toString()));
+    assert.deepEqual(readdirSync(other).sort(), ['runs', 'scratch.json']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(other, { recursive: true, force: true });
@@ -992,13 +999,32 @@ test('erratum-03 #2: an identity of runs/ that cannot be read is a refusal -- an
   }
 });
 
-test('erratum-03 #2: an identity of the committed results.json that cannot be read (an I/O error, a permission error, a symlink loop or "not found"), or that moved, is a refusal -- at the check of --out, at the check just before truncating it, when the file is stored under another case, and when the committed file is moved onto --out before the open', () => {
-  const dir = experimentCopy('exp030-stat-fault-results-', COMMITTED_COPY);
-  const other = realpathSync(mkdtempSync(join(tmpdir(), 'exp030-stat-fault-results-other-')));
+/** An --import preload that, just before main() opens SWAP_OUT, moves its directory away and puts a symlink to
+ * SWAP_TO in its place: a directory replaced after main() identified it. */
+const SWAP_DIR_AT_OPEN = `import fs from 'node:fs';
+import { dirname } from 'node:path';
+import { syncBuiltinESMExports } from 'node:module';
+const original = fs.openSync;
+fs.openSync = function (path, ...rest) {
+  if (path === process.env.SWAP_OUT) {
+    const dir = dirname(path);
+    fs.renameSync(dir, dir + '.away');
+    fs.symlinkSync(process.env.SWAP_TO, dir, 'dir');
+  }
+  return original.call(this, path, ...rest);
+};
+syncBuiltinESMExports();
+`;
+
+/** Every entry of `dir` itself, by name, with its type and, for a regular file, its bytes' hash. */
+const snapshot = dir => Object.fromEntries(readdirSync(dir, { withFileTypes: true }).map(e => [e.name, e.isFile() ? sha256Hex(readFileSync(join(dir, e.name))) : e.isDirectory() ? 'directory' : 'other']));
+
+/** A copy of this experiment (`dir`) and a second directory (`other`) holding a replication's records in runs/ whose
+ * analysis differs from the counted result (a candidate recipe that now fails), so a write from them shows. */
+function withReplication(prefix, body) {
+  const dir = experimentCopy(prefix, COMMITTED_COPY);
+  const other = realpathSync(mkdtempSync(join(tmpdir(), `${prefix}other-`)));
   try {
-    const committedPath = join(dir, 'results.json');
-    const committed = readFileSync(committedPath, 'utf8');
-    // A replication whose analysis differs from the counted result, so any write over a file shows in its bytes.
     cpSync(join(dir, 'runs'), join(other, 'runs'), { recursive: true });
     for (const rep of [1, 2, 3]) {
       const path = join(other, 'runs', `0.6.4-rep${rep}.json`);
@@ -1010,69 +1036,235 @@ test('erratum-03 #2: an identity of the committed results.json that cannot be re
     }
     writeFileSync(join(other, 'stat-fault.mjs'), STAT_FAULT);
     writeFileSync(join(other, 'move-at-open.mjs'), MOVE_COMMITTED_AT_OPEN);
-    const run = (preload, env, out) => spawnSync(process.execPath, [
-      '--import', pathToFileURL(join(other, preload)).href, join(dir, 'analyse.mjs'), '--runs-dir', join(other, 'runs'), '--out', out,
-    ], { encoding: 'utf8', env: { ...process.env, ...env } });
-    linkSync(committedPath, join(other, 'hard.json'));
-    // ENOENT included: the committed file is there, so a 'not found' from its stat is a fault or a race, never absence.
-    for (const code of ['EIO', 'EACCES', 'ELOOP', 'ENOENT']) {
-      // The check of --out: a hard link to the committed results.json, whose identity cannot be read.
-      let res = run('stat-fault.mjs', { FAULT_PATHS: committedPath, FAULT_CODE: code, FAULT_SKIP: '0' }, join(other, 'hard.json'));
-      assert.equal(res.status, 1, `${code} at the check: refused\n${res.stderr}`);
-      assert.match(res.stderr, new RegExp(`cannot identify .*results\\.json \\(${code}\\)`), code);
-      assert.match(res.stderr, /FAULT fired [1-9]/, `${code}: the fault reached analyse.mjs`);
-      assert.equal(readFileSync(committedPath, 'utf8'), committed, `${code}: the committed results.json is untouched`);
-      // The check just before truncating: an ordinary --out file passes the first check, then the committed file's
-      // identity cannot be read; the --out file is not truncated.
-      const keep = join(other, `keep-${code}.json`);
-      writeFileSync(keep, 'keep-me\n');
-      res = run('stat-fault.mjs', { FAULT_PATHS: committedPath, FAULT_CODE: code, FAULT_SKIP: '1' }, keep);
-      assert.equal(res.status, 1, `${code} before truncating: refused\n${res.stderr}`);
-      assert.match(res.stderr, new RegExp(`cannot write .*cannot identify .*results\\.json \\(${code}\\)`), code);
-      assert.match(res.stderr, /FAULT fired [1-9]/, `${code}: the fault reached the check before truncating`);
-      assert.equal(readFileSync(keep, 'utf8'), 'keep-me\n', `${code}: --out is not truncated`);
-      // One-shot: each of those lookups fails once and every later lookup succeeds, as a transient fault would. The
-      // run is still refused, the fault fired exactly once, and neither the committed file nor --out changes a byte.
-      res = run('stat-fault.mjs', { FAULT_PATHS: committedPath, FAULT_CODE: code, FAULT_SKIP: '0', FAULT_ONCE: '1' }, join(other, 'hard.json'));
-      assert.equal(res.status, 1, `${code} one-shot at the check: refused\n${res.stderr}`);
-      assert.match(res.stderr, /FAULT fired 1\n/, `${code} one-shot at the check: fired exactly once`);
-      assert.match(res.stderr, new RegExp(`cannot identify .*results\\.json \\(${code}\\)`), code);
-      assert.equal(readFileSync(committedPath, 'utf8'), committed, `${code} one-shot: the committed results.json is untouched`);
-      for (const skip of ['0', '1']) {
-        const keepOnce = join(other, `keep-once-${code}-${skip}.json`);
-        writeFileSync(keepOnce, 'keep-me\n');
-        res = run('stat-fault.mjs', { FAULT_PATHS: committedPath, FAULT_CODE: code, FAULT_SKIP: skip, FAULT_ONCE: '1' }, keepOnce);
-        const at = `${code} one-shot at lookup ${Number(skip) + 1} of the committed results.json`;
-        assert.equal(res.status, 1, `${at}: refused\n${res.stderr}`);
-        assert.match(res.stderr, /FAULT fired 1\n/, `${at}: fired exactly once`);
-        assert.match(res.stderr, new RegExp(`cannot identify .*results\\.json \\(${code}\\)`), at);
-        assert.equal(readFileSync(keepOnce, 'utf8'), 'keep-me\n', `${at}: --out is byte-unchanged`);
-        assert.equal(readFileSync(committedPath, 'utf8'), committed, `${at}: the committed results.json is untouched`);
-      }
-    }
-    // Regression guard for the listing that decides whether the committed file exists: stored under another case, it
-    // is still the committed results.json (a hard link to it, or the name itself, is refused, as the identity check
-    // did before the listing existed).
-    renameSync(committedPath, join(dir, 'Results.json'));
-    for (const out of [join(dir, 'Results.json'), join(other, 'hard.json')]) {
-      const res = spawnSync(process.execPath, [join(dir, 'analyse.mjs'), '--runs-dir', join(other, 'runs'), '--out', out], { encoding: 'utf8' });
-      assert.equal(res.status, 1, `stored as Results.json, --out ${out}: refused\n${res.stderr}`);
-      assert.match(res.stderr, /refusing to write the committed results\.json/);
-    }
-    assert.equal(readFileSync(join(dir, 'Results.json'), 'utf8'), committed, 'the committed bytes are untouched under the other case');
-    renameSync(join(dir, 'Results.json'), committedPath);
-    // The committed results.json moved onto --out after the check and before the open: its own path is then truly
-    // absent, so only the identity main() read at the check recognises the opened file.
-    const moved = join(other, 'moved.json');
-    const res = run('move-at-open.mjs', { MOVE_FROM: committedPath, MOVE_TO: moved }, moved);
-    assert.equal(res.status, 1, `moved at open: refused\n${res.stderr}`);
-    assert.match(res.stderr, /cannot write .*the opened file is the committed results\.json/);
-    assert.equal(existsSync(committedPath), false, 'the committed file was moved, as staged');
-    assert.equal(readFileSync(moved, 'utf8'), committed, 'the committed bytes are untouched at --out');
+    writeFileSync(join(other, 'swap-dir-at-open.mjs'), SWAP_DIR_AT_OPEN);
+    // The timeout ends an open that waits for the other end of a FIFO; res.signal then says so.
+    const run = (args, { preload, env = {}, cwd } = {}) => spawnSync(process.execPath, [
+      ...(preload ? ['--import', pathToFileURL(join(other, preload)).href] : []), join(dir, 'analyse.mjs'), ...args,
+    ], { encoding: 'utf8', timeout: 10_000, cwd, env: { ...process.env, ...env } });
+    body({ dir, other, run, unverified: ['--runs-dir', join(other, 'runs')] });
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(other, { recursive: true, force: true });
   }
+}
+
+const OWN_DIRECTORY = /refusing to write in this record's own directory/;
+
+test('erratum-05 #1: records read without provenance.json leave this record\'s directory as it was -- with --out absent, naming results.json in any case, or a new name, and with the committed file stored as Results.json, as results.json or absent', () => {
+  withReplication('exp030-own-dir-', ({ dir, other, run, unverified }) => {
+    symlinkSync(dir, join(other, 'dir-alias'), 'dir');
+    const outs = [null, join(dir, 'results.json'), join(dir, 'Results.json'), join(dir, 'RESULTS.JSON'), join(other, 'dir-alias', 'results.json'), join(dir, 'new-name.json'), join(other, 'dir-alias', 'new-name.json')];
+    const committed = join(dir, 'results.json');
+    const states = [
+      // On a case-sensitive volume results.json is then absent beside Results.json, the case the finding describes.
+      ['stored as Results.json', () => renameSync(committed, join(dir, 'Results.json'))],
+      ['stored as results.json', () => renameSync(join(dir, 'Results.json'), committed)],
+      ['absent', () => rmSync(committed)],
+    ];
+    const changed = [], results = [];
+    for (const [state, arrange] of states) {
+      arrange();
+      for (const out of outs) {
+        const before = snapshot(dir);
+        const res = run(out === null ? unverified : [...unverified, '--out', out]);
+        const at = `${state}, --out ${out ?? '(absent)'}`;
+        const after = snapshot(dir);
+        for (const name of new Set([...Object.keys(before), ...Object.keys(after)])) if (before[name] !== after[name]) changed.push(`${at}: ${name} ${name in before ? 'changed' : 'created'}, exit ${res.status}`);
+        results.push([at, res]);
+      }
+    }
+    assert.deepEqual(changed, [], 'no file is created or changed');
+    for (const [at, res] of results) {
+      assert.equal(res.status, 1, `${at}: refused\n${res.stderr}`);
+      assert.match(res.stderr, OWN_DIRECTORY, at);
+    }
+  });
+});
+
+test('erratum-05 #1: records read without provenance.json are written only to a new file -- an existing file, a link to one, a dangling link and the committed file moved onto --out before the open are all refused and keep their bytes', () => {
+  withReplication('exp030-only-new-', ({ dir, other, run, unverified }) => {
+    const committedPath = join(dir, 'results.json');
+    const committed = readFileSync(committedPath, 'utf8');
+    const refusedExisting = (res, at) => {
+      assert.equal(res.status, 1, `${at}: refused\n${res.stderr}`);
+      assert.match(res.stderr, /cannot write .*\(EEXIST/, at);
+      assert.doesNotMatch(res.stdout, /wrote/, at);
+    };
+    writeFileSync(join(other, 'keep.json'), 'keep-me\n');
+    symlinkSync(join(other, 'keep.json'), join(other, 'link.json'));
+    symlinkSync(join(other, 'nowhere.json'), join(other, 'dangling.json'));
+    for (const name of ['keep.json', 'link.json', 'dangling.json']) {
+      const res = run([...unverified, '--out', join(other, name)]);
+      assert.equal(readFileSync(join(other, 'keep.json'), 'utf8'), 'keep-me\n', `${name}: the existing file keeps its bytes`);
+      refusedExisting(res, name);
+    }
+    assert.equal(existsSync(join(other, 'nowhere.json')), false, 'the dangling link was not written through');
+    // A hard link to the committed results.json. Its identity is not looked up, so a failing stat of it changes
+    // nothing: the fault does not fire.
+    linkSync(committedPath, join(other, 'hard.json'));
+    for (const code of ['EIO', 'ENOENT']) {
+      const res = run([...unverified, '--out', join(other, 'hard.json')], { preload: 'stat-fault.mjs', env: { FAULT_PATHS: `${committedPath}\n${join(other, 'hard.json')}`, FAULT_CODE: code } });
+      assert.equal(readFileSync(committedPath, 'utf8'), committed, code);
+      refusedExisting(res, `hard link, ${code}`);
+      assert.match(res.stderr, /FAULT fired 0\n/, `${code}: neither file is stat'd`);
+    }
+    // --out's directory replaced by a link to this record's directory between main()'s check and the open.
+    mkdirSync(join(other, 'sub'));
+    const swapped = join(other, 'sub', 'results.json');
+    refusedExisting(run([...unverified, '--out', swapped], { preload: 'swap-dir-at-open.mjs', env: { SWAP_OUT: swapped, SWAP_TO: dir } }), 'directory swapped at open');
+    assert.equal(realpathSync(join(other, 'sub')), dir, 'the directory was swapped, as staged');
+    assert.equal(readFileSync(committedPath, 'utf8'), committed, 'the committed bytes are untouched');
+    // The committed results.json moved onto --out between main()'s check and the open.
+    const moved = join(other, 'moved.json');
+    refusedExisting(run([...unverified, '--out', moved], { preload: 'move-at-open.mjs', env: { MOVE_FROM: committedPath, MOVE_TO: moved } }), 'moved at open');
+    assert.equal(existsSync(committedPath), false, 'the committed file was moved, as staged');
+    assert.equal(readFileSync(moved, 'utf8'), committed, 'the committed bytes are untouched at --out');
+    // A name where nothing is: written.
+    const res = run([...unverified, '--out', join(other, 'new.json')]);
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(JSON.parse(readFileSync(join(other, 'new.json'), 'utf8')).verdict, 'VERDICT-CHANGED');
+  });
+});
+
+test('erratum-05 #1: an identity of this record\'s directory or of --out\'s that cannot be read is a refusal -- failing once or from then on, at each lookup made, with nothing written', () => {
+  withReplication('exp030-dir-fault-', ({ dir, other, run, unverified }) => {
+    symlinkSync(dir, join(other, 'dir-alias'), 'dir');
+    mkdirSync(join(other, 'out'));
+    // [--out, the path whose stat fails, how many times main() looks that path up]
+    const cases = [
+      [join(other, 'out', 'new.json'), join(other, 'out'), 1],
+      [join(other, 'out', 'new.json'), dir, 1],
+      [join(other, 'dir-alias', 'new.json'), dir, 2],
+    ];
+    for (const [out, failing, lookups] of cases) {
+      for (const code of ['EIO', 'EACCES', 'ELOOP', 'ENOENT']) {
+        for (let skip = 0; skip < lookups; skip++) {
+          for (const once of ['0', '1']) {
+            const res = run([...unverified, '--out', out], { preload: 'stat-fault.mjs', env: { FAULT_PATHS: failing, FAULT_CODE: code, FAULT_SKIP: String(skip), FAULT_ONCE: once } });
+            const at = `--out ${out}, ${code} at lookup ${skip + 1} of ${failing}${once === '1' ? ', once' : ''}`;
+            assert.equal(existsSync(out), false, `${at}: nothing is written`);
+            assert.equal(res.status, 1, `${at}: refused\n${res.stderr}`);
+            assert.match(res.stderr, /FAULT fired 1\n/, `${at}: the first failure is the refusal`);
+            assert.match(res.stderr, new RegExp(`cannot identify .*\\(${code}\\)`), at);
+          }
+        }
+      }
+    }
+  });
+});
+
+test('erratum-05 #1: the analyse job\'s own command, read from the workflow file and run from a checkout-shaped directory with one subdirectory per artifact, writes results.json at the root of that directory', () => {
+  const command = /run: node (experiments\/engine-version-delta\/analyse\.mjs .*?) >> "\$GITHUB_STEP_SUMMARY"/.exec(readFileSync(join(HERE, '../../.github/workflows/bench-version-delta.yml'), 'utf8'))?.[1];
+  assert.ok(command, 'the workflow runs analyse.mjs');
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'exp030-ci-shape-')));
+  try {
+    const experiment = join(root, 'experiments', 'engine-version-delta');
+    for (const rel of COMMITTED_COPY) cpSync(join(HERE, rel), join(experiment, rel), { recursive: true });
+    const [script, ...args] = command.split(' ').map(a => a.replaceAll('"', '').replace('$RUNNER_TEMP', join(root, 'temp')));
+    const download = join(root, args[args.indexOf('--runs-dir') + 1].replace(root, ''));
+    for (const file of readdirSync(join(HERE, 'runs'))) {
+      const artifact = join(download, `engine-run-${file.replace(/\.json$/, '')}`);
+      mkdirSync(artifact, { recursive: true });
+      cpSync(join(HERE, 'runs', file), join(artifact, 'result.json'));
+    }
+    writeFileSync(join(download, 'README.md'), 'a file that is no record is ignored here, as in the repository\'s own runs/\n');
+    const before = snapshot(experiment);
+    const res = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', cwd: root });
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(readFileSync(join(root, 'results.json'), 'utf8'), readFileSync(join(HERE, 'results.json'), 'utf8'), 'the counted records, read in this shape, give the committed result');
+    assert.deepEqual(snapshot(experiment), before);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('erratum-05 #2: a FIFO at --out, or in place of the committed results.json, ends the run with a refusal instead of blocking it -- also when the first stat of it fails once with "not found"', { skip: process.platform === 'win32' && 'no mkfifo' }, () => {
+  withReplication('exp030-fifo-', ({ dir, other, run, unverified }) => {
+    const fifo = join(other, 'pipe.json');
+    execFileSync('mkfifo', [fifo]);
+    const transient = { preload: 'stat-fault.mjs', env: { FAULT_PATHS: fifo, FAULT_CODE: 'ENOENT', FAULT_ONCE: '1' } };
+    const refused = (res, re, at) => {
+      assert.equal(res.signal, null, `${at}: it ended by itself, it was not stopped by the timeout`);
+      assert.equal(res.status, 1, `${at}: refused\n${res.stderr}`);
+      assert.match(res.stderr, re, at);
+      assert.ok(lstatSync(fifo).isFIFO(), `${at}: the FIFO is still there`);
+    };
+    for (const [label, options] of [['transient "not found"', transient], ['no fault', {}]]) {
+      refused(run([...unverified, '--out', fifo], options), /cannot write .*\(EEXIST/, `records not verified, ${label}`);
+      refused(run(['--out', fifo], options), /cannot write .*\(ENXIO\)/, `records verified, no reader, ${label}`);
+    }
+    // With a reader attached the open succeeds, so the type of what was opened decides.
+    const reader = openSync(fifo, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK);
+    try { refused(run(['--out', fifo], transient), /cannot write .*\(it is not a regular file\)/, 'records verified, reader attached'); } finally { closeSync(reader); }
+    rmSync(join(dir, 'results.json'));
+    execFileSync('mkfifo', [join(dir, 'results.json')]);
+    refused(run([]), /cannot write .*\(ENXIO\)/, 'the default output is a FIFO');
+    refused(run(['--check']), /cannot read results\.json \(it is not a regular file\)/, '--check, results.json is a FIFO');
+  });
+});
+
+test('erratum-05: records verified against provenance.json still write the committed results.json, in place of what was there or where nothing was, and do not write through a symlink', () => {
+  withReplication('exp030-verified-write-', ({ dir, other, run }) => {
+    const path = join(dir, 'results.json');
+    const committed = readFileSync(path, 'utf8');
+    for (const args of [[], ['--out', path], ['--runs-dir', join(dir, 'runs')]]) {
+      writeFileSync(path, committed + 'a longer file, so a write that did not truncate shows\n');
+      assert.equal(run(args).status, 0);
+      assert.equal(readFileSync(path, 'utf8'), committed, `${args.join(' ')}: rewritten in full`);
+    }
+    // A symlink as --out's final name is not written through, in this mode either.
+    writeFileSync(join(other, 'keep.json'), 'keep-me\n');
+    symlinkSync(join(other, 'keep.json'), join(other, 'link.json'));
+    const linked = run(['--out', join(other, 'link.json')]);
+    assert.equal(readFileSync(join(other, 'keep.json'), 'utf8'), 'keep-me\n');
+    assert.equal(linked.status, 1);
+    assert.match(linked.stderr, /cannot write .*link\.json \(ELOOP\)/);
+    rmSync(path);
+    assert.match(run(['--check']).stderr, /cannot read results\.json \(ENOENT\)/);
+    assert.equal(run([]).status, 0);
+    assert.equal(readFileSync(path, 'utf8'), committed);
+  });
+});
+
+test('erratum-05 #3: the committed runs/ may hold nothing but the six listed files -- another file of any name, a directory (empty or not), a link, a FIFO, or a listed name that is not a regular file is refused by --check, by the default mode and through an alias', () => {
+  withReplication('exp030-inventory-', ({ dir, other, run }) => {
+    const runs = join(dir, 'runs');
+    const listed = join(runs, '0.6.4-rep1.json');
+    const bytes = readFileSync(listed);
+    symlinkSync(runs, join(other, 'alias'), 'dir');
+    writeFileSync(join(other, 'same-bytes.json'), bytes);
+    const extra = name => [name, new RegExp(`runs/${name.replaceAll('.', '\\.')} is not one of the counted run's records`), () => rmSync(join(runs, name), { recursive: true })];
+    const notRegular = /runs\/0\.6\.4-rep1\.json is listed in provenance\.json but is not a regular file/;
+    const restore = () => { rmSync(listed, { recursive: true }); writeFileSync(listed, bytes); };
+    const cases = [
+      [...extra('unexpected.txt'), () => writeFileSync(join(runs, 'unexpected.txt'), 'x')],
+      [...extra('.hidden'), () => writeFileSync(join(runs, '.hidden'), '')],
+      [...extra('record.JSON'), () => writeFileSync(join(runs, 'record.JSON'), bytes)],
+      [...extra('empty'), () => mkdirSync(join(runs, 'empty'))],
+      [...extra('nested'), () => { mkdirSync(join(runs, 'nested')); writeFileSync(join(runs, 'nested', 'notes.txt'), 'x'); }],
+      [...extra('link'), () => symlinkSync(join(other, 'same-bytes.json'), join(runs, 'link'))],
+      [...extra('dangling'), () => symlinkSync(join(other, 'nowhere'), join(runs, 'dangling'))],
+      ...(process.platform === 'win32' ? [] : [[...extra('pipe'), () => execFileSync('mkfifo', [join(runs, 'pipe')])]]),
+      ['a listed name that is a link to the same bytes', notRegular, restore, () => { rmSync(listed); symlinkSync(join(other, 'same-bytes.json'), listed); }],
+      ['a listed name that is a directory', notRegular, restore, () => { rmSync(listed); mkdirSync(listed); }],
+    ];
+    const accepted = [];
+    for (const [label, re, undo, arrange] of cases) {
+      arrange();
+      for (const args of [['--check'], ['--out', join(other, 'out.json')], ['--runs-dir', join(other, 'alias'), '--out', join(other, 'out.json')]]) {
+        const res = run(args);
+        if (res.status !== 1 || !re.test(res.stderr) || existsSync(join(other, 'out.json'))) accepted.push(`${label}: ${args[0]}: exit ${res.status} ${res.stderr}`);
+        rmSync(join(other, 'out.json'), { force: true });
+      }
+      undo();
+    }
+    assert.deepEqual(accepted, [], 'every case is refused, by its own name, in every mode');
+    // Missing is still refused, and the restored directory passes.
+    rmSync(listed);
+    assert.match(run(['--check']).stderr, /provenance\.json lists runs\/0\.6\.4-rep1\.json, which is missing/);
+    writeFileSync(listed, bytes);
+    assert.equal(run(['--check']).status, 0);
+  });
 });
 
 test('erratum-02 #4: a record naming another experiment is refused, never analysed as one of this record\'s arms', () => {
@@ -1103,7 +1295,7 @@ test('erratum-02 #6: provenance.json names the counted run and lists exactly the
   assert.match(analyseModule.provenanceProblems(entries, {}).join('\n'), /provenance\.json lists no records/);
 });
 
-test('erratum-02 and erratum-03: each pinned by its own .sha256; erratum-02\'s new pins are erratum-03\'s old ones, and erratum-03\'s new pins are the pins actually committed beside it', () => {
+test('erratum-02, erratum-03 and erratum-05: each pinned by its own .sha256; each one\'s new pins are the next one\'s old ones, and erratum-05\'s new pins are the pins actually committed beside it', () => {
   const pinned = name => {
     const bytes = readFileSync(join(HERE, `${name}.json`));
     assert.equal(readFileSync(join(HERE, `${name}.sha256`), 'utf8').trim().split(/\s+/)[0], sha256Hex(bytes), `${name}.json matches ${name}.sha256`);
@@ -1111,34 +1303,49 @@ test('erratum-02 and erratum-03: each pinned by its own .sha256; erratum-02\'s n
   };
   const e2 = pinned('erratum-02');
   const e3 = pinned('erratum-03');
+  const e5 = pinned('erratum-05');
   const toOf = (e, what) => new RegExp(`${what} \\(?([0-9a-f]{64})[^]*? to ([0-9a-f]{64})`).exec(e.parent.published);
   const [, , e2Analysis] = toOf(e2, 'analysis\\.sha256');
   const [, e3AnalysisFrom, e3Analysis] = toOf(e3, 'analysis\\.sha256');
+  const [, e5AnalysisFrom, e5Analysis] = toOf(e5, 'analysis\\.sha256');
   assert.equal(e3AnalysisFrom, e2Analysis, 'erratum-03 re-pins from the analyse.mjs erratum-02 committed');
   assert.equal(e3.parent.sha256, toOf(e2, 'preregistration\\.sha256 moves from')[2], 'erratum-03\'s parent is the preregistration erratum-02 pinned');
+  assert.equal(e5AnalysisFrom, e3Analysis, 'erratum-05 re-pins from the analyse.mjs erratum-03 committed');
+  assert.equal(e5.parent.sha256, toOf(e3, 'preregistration\\.sha256 moves from')[2], 'erratum-05\'s parent is the preregistration erratum-03 pinned');
   const prereg = JSON.parse(readFileSync(join(HERE, 'preregistration.json'), 'utf8'));
   const preregPin = readFileSync(join(HERE, 'preregistration.sha256'), 'utf8').trim().split(/\s+/)[0];
-  assert.equal(e3Analysis, prereg.analysis.sha256, 'erratum-03 names the committed analysis.sha256');
+  assert.equal(e5Analysis, prereg.analysis.sha256, 'erratum-05 names the committed analysis.sha256');
   assert.equal(prereg.analysis.sha256, sha256Hex(readFileSync(join(HERE, 'analyse.mjs'))));
-  assert.equal(toOf(e3, 'preregistration\\.sha256 moves from')[2], preregPin, 'erratum-03 names the committed preregistration.sha256');
-  assert.ok(e3.effectOnPublishedResults.statement.includes(JSON.parse(readFileSync(join(HERE, 'results.json'), 'utf8')).preregistrationSha256));
+  assert.equal(toOf(e5, 'preregistration\\.sha256 moves from')[2], preregPin, 'erratum-05 names the committed preregistration.sha256');
+  assert.ok(e5.effectOnPublishedResults.statement.includes(JSON.parse(readFileSync(join(HERE, 'results.json'), 'utf8')).preregistrationSha256));
   assert.deepEqual(e2.corrections.map(c => c.finding), [1, 2, 3, 4, 5, 6, 7]);
   assert.deepEqual(e3.corrections.map(c => c.finding), [1, 2]);
+  assert.deepEqual(e5.corrections.map(c => c.finding), [1, 2, 3]);
   assert.ok(e2.corrections.find(c => c.finding === 6).evidence.includes(sha256Hex(readFileSync(join(HERE, 'provenance.json')))), 'erratum-02 names the committed provenance.json');
 });
 
-test('erratum-03 (frozen material): writing back the analysis.sha256 it replaced reproduces the preregistration erratum-02 pinned, byte for byte', () => {
-  const erratum = JSON.parse(readFileSync(join(HERE, 'erratum-03.json'), 'utf8'));
-  const preregText = readFileSync(join(HERE, 'preregistration.json'), 'utf8');
-  const current = JSON.parse(preregText).analysis.sha256;
-  const old = /analysis\.sha256 \(([0-9a-f]{64}),/.exec(erratum.parent.published)?.[1];
-  assert.ok(old && old !== current, 'the erratum names the analysis.sha256 it replaced');
-  assert.equal(preregText.split(current).length, 2, 'the new pin occurs exactly once in preregistration.json');
-  assert.equal(sha256Hex(preregText.replace(current, old)), erratum.parent.sha256);
-  assert.ok(erratum.parent.published.includes(`reproduces preregistration.json byte for byte, sha256 ${erratum.parent.sha256}`));
+test('erratum-05 (counted data): writing back the preregistrationSha256 it replaced reproduces the results.json before it, byte for byte, so no counted field moved with the pin', () => {
+  const erratum = JSON.parse(readFileSync(join(HERE, 'erratum-05.json'), 'utf8'));
+  const results = readFileSync(join(HERE, 'results.json'), 'utf8');
+  const current = JSON.parse(results).preregistrationSha256;
+  assert.equal(results.split(current).length, 2);
+  assert.equal(sha256Hex(results.replace(current, erratum.parent.sha256)), erratum.effectOnPublishedResults.previousResultsSha256);
 });
 
-test('erratum-04: pinned by its own .sha256, its parent is the committed preregistration (unchanged), and it names the published baseline file and the transcript hashes that file and every counted record carry', () => {
+test('erratum-03 and erratum-05 (frozen material): writing back the analysis.sha256 each replaced reproduces the preregistration it names as its parent, byte for byte', () => {
+  const preregText = readFileSync(join(HERE, 'preregistration.json'), 'utf8');
+  const current = JSON.parse(preregText).analysis.sha256;
+  assert.equal(preregText.split(current).length, 2, 'the new pin occurs exactly once in preregistration.json');
+  for (const name of ['erratum-03', 'erratum-05']) {
+    const erratum = JSON.parse(readFileSync(join(HERE, `${name}.json`), 'utf8'));
+    const old = /analysis\.sha256 \(([0-9a-f]{64}),/.exec(erratum.parent.published)?.[1];
+    assert.ok(old && old !== current, `${name} names the analysis.sha256 it replaced`);
+    assert.equal(sha256Hex(preregText.replace(current, old)), erratum.parent.sha256, name);
+    assert.ok(erratum.parent.published.includes(`reproduces preregistration.json byte for byte, sha256 ${erratum.parent.sha256}`), name);
+  }
+});
+
+test('erratum-04: pinned by its own .sha256, its parent is the preregistration erratum-03 pinned and erratum-05 later re-pinned (it changed no byte of it), and it names the published baseline file and the transcript hashes that file and every counted record carry', () => {
   const bytes = readFileSync(join(HERE, 'erratum-04.json'));
   assert.equal(readFileSync(join(HERE, 'erratum-04.sha256'), 'utf8').trim().split(/\s+/)[0], sha256Hex(bytes), 'erratum-04.json matches erratum-04.sha256');
   const erratum = JSON.parse(bytes);
@@ -1147,9 +1354,10 @@ test('erratum-04: pinned by its own .sha256, its parent is the committed preregi
   const preregText = readFileSync(join(HERE, 'preregistration.json'), 'utf8');
   const preregPin = readFileSync(join(HERE, 'preregistration.sha256'), 'utf8').trim().split(/\s+/)[0];
   assert.equal(sha256Hex(preregText), preregPin);
-  assert.equal(erratum.parent.sha256, preregPin, 'erratum-04 changes no byte of the preregistration it names');
   const e3 = JSON.parse(readFileSync(join(HERE, 'erratum-03.json'), 'utf8'));
-  assert.ok(e3.parent.published.includes(`preregistration.sha256 moves from ${e3.parent.sha256} to ${preregPin}`), 'erratum-04\'s parent is the preregistration erratum-03 pinned');
+  assert.ok(e3.parent.published.includes(`preregistration.sha256 moves from ${e3.parent.sha256} to ${erratum.parent.sha256}`), 'erratum-04\'s parent is the preregistration erratum-03 pinned');
+  const e5 = JSON.parse(readFileSync(join(HERE, 'erratum-05.json'), 'utf8'));
+  assert.ok(e5.parent.published.includes(`preregistration.sha256 moves from ${erratum.parent.sha256} to ${preregPin}`), 'erratum-04 changed no byte of it: erratum-05 re-pins from the same preregistration');
   const { baseline } = JSON.parse(preregText);
   const text = erratum.corrections[0].now;
   assert.ok(text.includes(baseline.atRevision) && text.includes(baseline.sha256) && text.includes(baseline.source), 'names the published file, its revision and its sha256');
