@@ -163,10 +163,10 @@ test('an uncounted later run does not close a repair, and an entry that starts f
   assert.throws(() => renderRepairSteps([{ ...LAB13, lastRun: '2026-12-20T06:00:46Z' }], [lab13()], before), /is not among its published runs/);
   assert.throws(() => tell(lab13(), { ...LAB13, lab: 'measured-blnd' }), /measured-blnd is not a daily lab of this site/);
   assert.throws(() => tell({ ...lab13(), cadence: 'one-shot' }), /is not a daily lab/);
-  // A cause told before the lab was stale is no repair of a stale lab: 48 hours after the last run is the first moment.
+  // A cause told before the lab was stale is no repair of a stale lab: it is stale after 48 hours, not at 48 hours.
   const cause = at => ({ ...LAB13, steps: [{ ...LAB13.steps[0], at }] });
-  assert.throws(() => tell(lab13(), cause('2026-12-22T06:00:44Z')), /from before the lab went stale/);
-  assert.doesNotThrow(() => tell(lab13(), cause('2026-12-22T06:00:45Z')));
+  assert.throws(() => tell(lab13(), cause('2026-12-22T06:00:45Z')), /from before the lab went stale/);
+  assert.doesNotThrow(() => tell(lab13(), cause('2026-12-22T06:00:46Z')));
 });
 
 test('a record that later cites another version does not stop the build on an old repair', () => {
@@ -232,7 +232,7 @@ test('on a site with a newer counted run in the record, the page says current ag
     assert.deepEqual(readRepairs(root), [], 'a test\'s own root may be without the file');
     assert.throws(() => readRepairs(root, { required: true }), /lab-repairs\.json/, 'the published site may not');
     for (const dir of ['data/labs', 'data/failover', 'labs', 'journal']) cpSync(join('site', dir), join(root, dir), { recursive: true });
-    cpSync(join('site', REPAIRS_FILE), join(root, REPAIRS_FILE));
+    writeFileSync(join(root, REPAIRS_FILE), JSON.stringify({ repairs: [LAB13] })); // this repair only, however many the site tells
     const file = join(root, 'data/labs/measured-blind/record.json'), pin = join(root, 'data/labs/measured-blind/record.sha256');
     const record = JSON.parse(readFileSync(file, 'utf8'));
     // Both runs are copies of a run the record cites today, so a record that moves to another version cannot turn this red.
@@ -261,20 +261,50 @@ test('on a site with a newer counted run in the record, the page says current ag
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('a later run of files the record does not cite is no counted run of the lab', () => {
+test('a known later run never turns back into not yet, and an earlier repair is never told as the cause of a later delay', () => {
+  // The next repair starts from the run of 26 December, which the record then no longer cites.
+  const next = { ...LAB13, lastRun: '2026-12-26T14:12:00Z', steps: [{ ...LAB13.steps[0], at: '2026-12-29T09:00:00Z' }] };
+  const now = new Date('2026-12-30T00:00:00Z'), limit = { now, staleAfterHours: STALE_AFTER_HOURS }, both = [next, LAB13];
+  const entry = { ...lab13('2026-12-26T14:12:00Z'), counted: lab13().counted, latest: LAB13.lastRun, ageHours: (now - new Date(LAB13.lastRun)) / HOUR };
+  const html = renderRepairSteps(both, [entry], limit), earlier = html.slice(html.indexOf('id="repair-measured-blind-2026-12-20"'));
+  assert.deepEqual(state(earlier), ['published', 'Newer runs published']);
+  assert.match(text(earlier), /a run of 26 Dec, 14:12 UTC A newer run was published after this delay/);
+  assert.doesNotMatch(text(earlier), /Not yet/);
+  const list = renderStaleNow([entry], { ...limit, repairs: both });
+  assert.match(list, /#repair-measured-blind-2026-12-26">The last repair of this lab/);
+  assert.doesNotMatch(list, /The cause and the repair, step by step/);
+});
+
+test('on a whole page, a run the record does not cite sets no age, and may still be where an old repair starts', () => {
   const root = mkdtempSync(join(tmpdir(), 'lab-uncounted-'));
   try {
     for (const dir of ['data/labs', 'data/failover', 'labs', 'journal']) cpSync(join('site', dir), join(root, dir), { recursive: true });
     const file = join(root, 'data/labs/rogue/record.json'), pin = join(root, 'data/labs/rogue/record.sha256');
     const record = JSON.parse(readFileSync(file, 'utf8')), cited = record.runs.filter(r => boundToRecord(record, r)).at(-1);
-    const later = { ...structuredClone(cited), ranAt: '2098-12-31T00:00:00Z', replicatedOn: [], differedOn: [] };
-    later.inputs = later.inputs.map(i => i.role === 'runner' ? { ...i, sha256: 'a'.repeat(64) } : i);
-    later.recordHash = recordHash(later);
-    const bytes = JSON.stringify({ ...record, runs: [...record.runs, later] });
-    writeFileSync(file, bytes);
-    writeFileSync(pin, readFileSync(pin, 'utf8').replace(/[0-9a-f]{64}/, createHash('sha256').update(bytes).digest('hex')));
-    const entry = labHealth(root, { now: new Date('2099-01-01T00:00:00Z') }).find(e => e.experiment === 'rogue');
-    assert.ok(entry.ranAt.includes(later.ranAt), 'it is a published run');
-    assert.ok(!entry.counted.includes(later.ranAt) && entry.counted.includes(cited.ranAt));
+    const runAt = (ranAt, uncited) => {
+      const r = { ...structuredClone(cited), ranAt, replicatedOn: [], differedOn: [] };
+      if (uncited) r.inputs = r.inputs.map(i => i.role === 'runner' ? { ...i, sha256: 'a'.repeat(64) } : i);
+      r.recordHash = recordHash(r);
+      return r;
+    };
+    const now = new Date('2099-01-01T00:00:00Z'), old = '2098-12-20T00:00:00Z', late = '2098-12-31T00:00:00Z';
+    const build = runs => {
+      const bytes = JSON.stringify({ ...record, runs: [...record.runs, ...runs] });
+      writeFileSync(file, bytes);
+      writeFileSync(pin, readFileSync(pin, 'utf8').replace(/[0-9a-f]{64}/, createHash('sha256').update(bytes).digest('hex')));
+      const html = withLabHealth(renderLabs('site'), root, { now })[HEALTH_PAGE];
+      return { html, stale: html.slice(html.indexOf('id="stale"'), html.indexOf('id="repair')), entry: labHealth(root, { now }).find(e => e.experiment === 'rogue') };
+    };
+    // The newest run is one the record does not cite: the lab's age stays that of the cited run, so it is stale.
+    const a = build([runAt(old), runAt(late, true)]);
+    assert.ok(a.entry.ranAt.includes(late) && !a.entry.counted.includes(late), 'published, not counted');
+    assert.deepEqual([a.entry.latest, a.entry.ageHours], [old, (now - new Date(old)) / HOUR]);
+    assert.match(a.stale, /Lab 05: /);
+    // A repair that starts from a run the record no longer cites, and a newer run that it does cite.
+    const steps = LAB13.steps.map((s, i) => ({ ...s, at: `2098-12-2${i + 5}T00:00:00Z` }));
+    writeFileSync(join(root, REPAIRS_FILE), JSON.stringify({ repairs: [{ ...LAB13, lab: 'rogue', lastRun: old, steps }] }));
+    const b = build([runAt(old, true), runAt(late)]);
+    assert.ok(!b.entry.counted.includes(old));
+    assert.deepEqual(state(b.html.slice(b.html.indexOf('id="repair-rogue-2098-12-20"'))), ['current', 'Current again']);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

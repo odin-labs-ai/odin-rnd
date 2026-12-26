@@ -45,8 +45,8 @@ export function renderStaleNow(entries, { now, staleAfterHours, repairs = [] }) 
   const daily = entries.filter(e => e.cadence === 'daily');
   for (const e of daily) if (!Number.isFinite(e.ageHours)) throw new Error(`${e.experiment}: a daily lab without a readable age`);
   const stale = daily.filter(e => e.ageHours > staleAfterHours).sort((a, b) => b.ageHours - a.ageHours);
-  // Only the delay an entry is about: the lab's newest counted run is still the one the entry starts from.
-  const told = e => shownRepairs(repairs, now).find(r => r.lab === e.experiment && r.lastRun === e.latest);
+  // Only the delay an entry is about: it is the lab's last repair, and the newest counted run is still the one it starts from.
+  const told = e => { const r = last(e); return r?.lastRun === e.latest ? r : undefined; };
   const last = e => shownRepairs(repairs, now).find(r => r.lab === e.experiment); // readRepairs: newest first
   const list = stale.map(e => `<li><p class="lab-badge" data-state="stale"><strong>Stale</strong> ${labLink(e)}</p><p>Newest counted run: ${at(new Date(e.latest))}, ${(e.ageHours / 24).toFixed(1)} days before this page was built.${e.uncounted ? ' Later runs checked files its record does not cite, so they do not count.' : ''} ${told(e) ? `<a href="#${repairId(told(e))}">The cause and the repair, step by step</a>.` : last(e) ? `<a href="#${repairId(last(e))}">The last repair of this lab that this page tells</a>. It may not be about this delay.` : 'This page does not tell the cause or a repair of this delay.'}</p></li>`).join('');
   const head = stale.length ? `${stale.length} of ${daily.length} daily labs ${stale.length === 1 ? 'is' : 'are'} stale` : 'No daily lab is stale';
@@ -128,27 +128,29 @@ export function renderRepairSteps(repairs, entries, { now, staleAfterHours }) {
     if (!daily(r)) throw new Error(`${REPAIRS_FILE}: ${r.lab} is not a daily lab of this site`);
     // Among the published runs, not the counted ones: a record that later cites a new version must not stop the build here.
     if (!daily(r).ranAt.includes(r.lastRun)) throw new Error(`${r.lab}: the run of ${r.lastRun}, from which ${REPAIRS_FILE} counts, is not among its published runs`);
-    if (realInstant(r.steps[0].at) < stale(r)) throw new Error(`${r.lab}: the first step of ${REPAIRS_FILE} is from before the lab went stale`);
+    if (realInstant(r.steps[0].at) <= stale(r)) throw new Error(`${r.lab}: the first step of ${REPAIRS_FILE} is from before the lab went stale`);
   }
   return shownRepairs(repairs, now).map(r => {
     const entry = daily(r);
     const name = escape(entry.label), record = `<a href="../../data/labs/${escape(r.lab)}/record.json">${name}'s record</a>`;
     const staleFrom = stale(r);
     const newer = entry.counted.filter(run => run > r.lastRun).sort();
+    // A later repair of this lab starts from a run that was published after this delay, whatever the record cites today.
+    const next = repairs.filter(o => o.lab === r.lab && o.lastRun > r.lastRun).at(-1), came = newer.length > 0 || Boolean(next);
     const current = newer.length > 0 && entry.ageHours <= staleAfterHours;
     // Newer runs, but past the limit at this build: said as the lab's state today, not as this repair being unfinished.
-    const [state, word] = !newer.length ? ['in-progress', 'In progress'] : current ? ['current', 'Current again'] : ['published', 'Newer runs published'];
+    const [state, word] = !came ? ['in-progress', 'In progress'] : current ? ['current', 'Current again'] : ['published', 'Newer runs published'];
     const typed = Object.entries(TYPED_STEPS).map(([key, title]) => {
       const s = r.steps.find(x => x.step === key);
-      if (!s) return [title, null, `<p>${newer.length ? 'Not written down here.' : 'Not yet.'}</p>`];
+      if (!s) return [title, null, `<p>${came ? 'Not written down here.' : 'Not yet.'}</p>`];
       return [title, at(realInstant(s.at)), `${s.what.map(p => `<p>${escape(p)}</p>`).join('')}<p>On GitHub: ${s.links.map(l => `<a href="${escape(l.href)}">${escape(l.text)}</a>`).join(', ')}.</p>`];
     });
     const newest = newer.length ? at(realInstant(newer.at(-1))) : '';
     const steps = [
       ['Went stale', at(staleFrom), `<p>The newest counted run was from ${at(realInstant(r.lastRun))}. After ${staleAfterHours} hours without a newer one on this site, a daily lab is stale.</p>`],
       ...typed,
-      ['New runs published', newer.length ? `newest run ${newest}` : null, newer.length ? `<p>${record} now holds newer counted runs. The newest is from ${newest}.</p>` : `<p>Not yet. When this page was built, ${record} held no newer counted run.</p>`],
-      ['Current again', newer.length ? `${current ? '' : 'not '}at this build, ${at(now)}` : null, current ? `<p>When this page was built, the newest counted run was ${entry.ageHours.toFixed(1)} hours old. That is within the ${staleAfterHours} hours.</p>` : `<p>${newer.length ? `Newer runs are published. But when this page was built, the newest counted one was ${(entry.ageHours / 24).toFixed(1)} days old, past the ${staleAfterHours} hours, so the lab was stale then. The top of this page says so too.` : 'Not yet. This step follows from the record, not from a text we change by hand.'}</p>`],
+      ['New runs published', newer.length ? `newest run ${newest}` : next ? `a run of ${at(realInstant(next.lastRun))}` : null, newer.length ? `<p>${record} now holds newer counted runs. The newest is from ${newest}.</p>` : next ? `<p>A newer run was published after this delay: the next repair of this lab on this page starts from it.</p>` : `<p>Not yet. When this page was built, ${record} held no newer counted run.</p>`],
+      ['Current again', came ? `${current ? '' : 'not '}at this build, ${at(now)}` : null, current ? `<p>When this page was built, the newest counted run was ${entry.ageHours.toFixed(1)} hours old. That is within the ${staleAfterHours} hours.</p>` : `<p>${came ? `Newer runs are published. But when this page was built, the newest counted one was ${(entry.ageHours / 24).toFixed(1)} days old, past the ${staleAfterHours} hours, so the lab was stale then. The top of this page says so too.` : 'Not yet. This step follows from the record, not from a text we change by hand.'}</p>`],
     ].map(([title, when, body], i) => `<li${when ? '' : ' data-step="open"'}><span class="phase-number">${i + 1}</span><div><h3>${title}</h3><p class="lab-repair-when">${when ?? 'open'}</p></div><div class="lab-repair-body">${body}</div></li>`).join('\n');
     const id = repairId(r);
     return `<section class="company-section company-width lab-repair-steps" id="${id}" aria-labelledby="${id}-title">
