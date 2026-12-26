@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { escape, pageLeaks, realInstant } from './lab-kit.mjs';
 import { readTiles } from './lab-tiles.mjs';
 import { boundToRecord, readLabRuns, RUNS_PAGE } from './lab-runs.mjs';
-import { renderRepair, renderStaleNow, repairInRecord } from './lab-repairs.mjs';
+import { renderRepair, renderStaleNow } from './lab-repairs.mjs';
 
 export const HEALTH_PAGE = 'labs/health/index.html';
 export const HEALTH_TEMPLATE = 'labs/health/index.html';
@@ -242,7 +242,7 @@ export function withLabHealth(pages, root = 'site', { now = new Date() } = {}) {
   // What is stale at this build, and the one published repair, above the table (scripts/lab-repairs.mjs).
   const limit = { now, staleAfterHours: STALE_AFTER_HOURS };
   html = html.replace('<!--LAB_STALE_NOW-->', () => renderStaleNow(entries, limit))
-    .replace('<!--LAB_REPAIR-->', () => (repairInRecord(root) ? renderRepair(entries, limit) : ''));
+    .replace('<!--LAB_REPAIR-->', () => renderRepair(entries, limit));
   if (/<!--[A-Z_]+-->/.test(html)) throw new Error(`${HEALTH_TEMPLATE}: unresolved content marker`);
   const leaks = pageLeaks(html);
   if (leaks.length) throw new Error(`${HEALTH_PAGE}: the rendered page fails the screen:\n  ${leaks.join('\n  ')}`);

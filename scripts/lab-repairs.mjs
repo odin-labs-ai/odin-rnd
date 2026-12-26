@@ -3,11 +3,9 @@
 // "Stale now" comes from the same labHealth entries as the table below it, never from a typed list.
 //
 // The repair is one closed case, told once: Lab 06 on 25 December 2026. Its times are constants here, next to the words
-// about them, because the words fit no other case. Each time is public (the pull request, the alarm's
-// reports, the publish run). The three run times must be in the lab's published record or the build stops; a root without
-// that record, such as a test's, does not tell the story. Ages and durations are computed.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+// about them, because the words fit no other case. Each time is public (the pull request, the alarm's reports, the
+// publish run, the lab's record); a test holds the three run times against the published record. The build reads no file
+// for it: the lab's entry is the one the table shows. Ages and durations are computed.
 import { escape, realInstant } from './lab-kit.mjs';
 
 const HOUR = 3600000;
@@ -34,18 +32,6 @@ export const REPAIR = Object.freeze({
   newestRunAfter: time('2026-12-24T07:01:54Z'),
 });
 
-/** True when this root publishes the repaired lab. Throws when its record no longer holds the three runs the page names. */
-export function repairInRecord(root) {
-  const file = join(root, `data/labs/${REPAIR.lab}/record.json`);
-  let json;
-  // Only a record that is not there means "no story". Any other read error stops the build.
-  try { json = readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
-  // A run counts by its exact UTC text; an array, or a time without its zone, is not a run time.
-  const ran = new Set(JSON.parse(json).runs.map(r => typeof r.ranAt === 'string' ? realInstant(r.ranAt)?.getTime() : undefined));
-  for (const k of ['lastRunBefore', 'cancelledRunAt', 'newestRunAfter']) if (!ran.has(REPAIR[k].getTime())) throw new Error(`${file}: the run of ${REPAIR[k].toISOString()}, which the health page names, is not in it`);
-  return true;
-}
-
 /** The daily labs past the limit at this build, or the plain sentence that there are none. */
 export function renderStaleNow(entries, { now, staleAfterHours }) {
   const daily = entries.filter(e => e.cadence === 'daily');
@@ -56,12 +42,13 @@ export function renderStaleNow(entries, { now, staleAfterHours }) {
   return `<h2 id="stale-title">${head}</h2><p class="lab-source">When this page was built, ${at(now, { year: true })}. A daily lab is stale when its last published run is more than ${staleAfterHours} hours old.</p>${stale.length ? `<ul class="lab-stale-now">${list}</ul>` : ''}`;
 }
 
-/** The repair as four steps. Empty when the page is built for a moment before the repaired site was published. */
+/** The repair as four steps. Empty for a moment before the repaired site was published, and for a root without the lab. */
 export function renderRepair(entries, { now, staleAfterHours }) {
   const t = REPAIR;
   if (now < t.publishedAt) return '';
   const entry = entries.find(e => e.experiment === t.lab);
-  if (!entry) throw new Error(`the health page tells the repair of ${t.lab}, but no entry for it was read`);
+  if (!entry) return '';
+  if (!(new Date(entry.latest) >= t.newestRunAfter)) throw new Error(`${t.lab}: its newest published run is older than the repair the health page tells`);
   const name = escape(entry.label);
   const past = Math.round((t.publishedAt - t.staleFrom) / HOUR), alarmed = Math.round((t.publishedAt - t.firstAlarmAt) / HOUR);
   const steps = [

@@ -1,12 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { pageLeaks } from './lab-kit.mjs';
 import { HEALTH_PAGE, STALE_AFTER_HOURS, withLabHealth } from './lab-health.mjs';
-import { REPAIR, renderRepair, renderStaleNow, repairInRecord } from './lab-repairs.mjs';
+import { REPAIR, renderRepair, renderStaleNow } from './lab-repairs.mjs';
 import { LAB_RECORD_AGE_HOURS } from './factory-staleness.mjs';
 import { renderLabs } from './labs.mjs';
 
@@ -53,46 +50,13 @@ test('when Lab 06 goes stale again the page says so, and a build from before the
   assert.match(text(renderRepair([{ ...review, ageHours: 48.1 }], limit)), /Lab 06 is stale again/);
   assert.equal(renderRepair([review], { ...limit, now: new Date(REPAIR.publishedAt - 1000) }), '');
   assert.notEqual(renderRepair([review], { ...limit, now: REPAIR.publishedAt }), '');
-  assert.throws(() => renderRepair([blind], limit), /no entry for it was read/);
+  assert.equal(renderRepair([blind], limit), '', 'a root without the lab');
+  for (const latest of ['2026-12-23T06:16:48Z', null, undefined, 'x']) assert.throws(() => renderRepair([{ ...review, latest }], limit), /older than the repair/);
 });
 
-test('the build stops when the published record no longer holds a run the page names, and skips a root without the lab', () => {
-  assert.equal(repairInRecord('site'), true);
-  const root = mkdtempSync(join(tmpdir(), 'lab-repairs-'));
-  try {
-    assert.equal(repairInRecord(root), false);
-    mkdirSync(join(root, 'data/labs/review'), { recursive: true });
-    const { runs } = JSON.parse(readFileSync('site/data/labs/review/record.json', 'utf8'));
-    for (const gone of ['2026-12-22T06:00:22Z', '2026-12-23T06:16:48Z', '2026-12-24T07:01:54Z']) {
-      writeFileSync(join(root, 'data/labs/review/record.json'), JSON.stringify({ runs: runs.filter(r => r.ranAt !== gone) }));
-      assert.throws(() => repairInRecord(root), /is not in it/);
-      // The right moment in a wrong shape is not a run time: inside an array, or without its zone.
-      for (const ranAt of [[gone], gone.replace('Z', '')]) {
-        writeFileSync(join(root, 'data/labs/review/record.json'), JSON.stringify({ runs: runs.map(r => r.ranAt === gone ? { ...r, ranAt } : r) }));
-        assert.throws(() => repairInRecord(root), /is not in it/);
-      }
-    }
-    // A record that cannot be reached is not an absent one.
-    rmSync(join(root, 'data/labs/review'), { recursive: true });
-    writeFileSync(join(root, 'data/labs/review'), '');
-    assert.throws(() => repairInRecord(root), { code: 'ENOTDIR' });
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('the page build itself stops on a record without a run the page names', () => {
-  const root = mkdtempSync(join(tmpdir(), 'lab-repairs-site-'));
-  try {
-    for (const dir of ['data/labs', 'data/failover', 'labs', 'journal']) cpSync(join('site', dir), join(root, dir), { recursive: true });
-    const pages = renderLabs('site'), at = { now: new Date(Math.max(Date.now(), REPAIR.publishedAt)) };
-    assert.match(withLabHealth(pages, root, at)[HEALTH_PAGE], /id="repair"/);
-    const file = join(root, 'data/labs/review/record.json'), record = JSON.parse(readFileSync(file, 'utf8'));
-    const less = JSON.stringify({ ...record, runs: record.runs.filter(r => r.ranAt !== '2026-12-22T06:00:22Z') });
-    writeFileSync(file, less);
-    // The record's own pin must hold, or an earlier check stops the build and this guard is never reached.
-    const pin = join(root, 'data/labs/review/record.sha256');
-    writeFileSync(pin, readFileSync(pin, 'utf8').replace(/[0-9a-f]{64}/, createHash('sha256').update(less).digest('hex')));
-    assert.throws(() => withLabHealth(pages, root, at), /which the health page names, is not in it/);
-  } finally { rmSync(root, { recursive: true, force: true }); }
+test('the three runs the page names are in the published record', () => {
+  const ran = JSON.parse(readFileSync('site/data/labs/review/record.json', 'utf8')).runs.map(r => r.ranAt);
+  for (const k of ['lastRunBefore', 'cancelledRunAt', 'newestRunAfter']) assert.ok(ran.includes(REPAIR[k].toISOString().replace('.000Z', 'Z')), k);
 });
 
 test('a daily lab without a readable age stops the build, and stale now is about this delay only', () => {
