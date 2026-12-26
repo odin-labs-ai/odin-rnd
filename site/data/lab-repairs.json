@@ -1,5 +1,5 @@
 {
-  "about": "One entry per repair of a stale daily lab, shown on the lab health page. Typed here: the last counted run before the delay, and the steps a record cannot hold, each with its public time and links. Computed when the page is built, from the lab's own record: when the lab went stale, whether newer runs are published, and whether the lab is current again.",
+  "about": "One entry per repair of a stale daily lab, shown on the lab health page. Typed here: which run was the last one on this site before the delay, and the steps a record cannot hold, each with its public time and links. Computed when the page is built, from the lab's own record: when the lab went stale, whether newer runs are published, and whether the lab is current.",
   "repairs": [
     {
       "lab": "measured-blind",
@@ -25,9 +25,9 @@
         },
         {
           "step": "landed",
-          "at": "2026-12-26T12:45:33Z",
-          "what": ["A separate AI reviewer, not the session that wrote it, sent the repair back twice and approved the third version. The automatic checks passed and the repair was merged.",
-            "That was not enough. The lab's next update was stopped before it was offered, by our own screen for public text: the words of the update printed the first part of a hash, and it held twelve digits in a row. We made those words print fewer characters and did not change the screen. Then the update, with twelve days of runs, was offered and merged at 14:42 UTC the same day."],
+          "at": "2026-12-26T14:42:40Z",
+          "what": ["A separate AI reviewer, not the session that wrote it, sent the repair back twice and approved the third version. The automatic checks passed and the repair was merged at 12:45 UTC.",
+            "That was not enough. The lab's next update was stopped before it was offered, by our own screen for public text: the words of the update printed the first part of a hash, and it held twelve digits in a row. We made those words print fewer characters and did not change the screen. Then the update was offered, with the runs of 21 to 26 December, and merged at 14:42 UTC."],
           "links": [{ "text": "the merged commit", "href": "https://github.com/odin-labs-ai/odin-rnd/commit/21aa684d3b2f4e92305b804a849d154ec14caa2d" }, { "text": "the lab's update", "href": "https://github.com/odin-labs-ai/odin-rnd/pull/441" }]
         }
       ],
