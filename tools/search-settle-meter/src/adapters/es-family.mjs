@@ -3,8 +3,17 @@
 //
 // What is measured: each write is an index request with NO refresh parameter (never refresh=true or wait_for), so a
 // document becomes searchable only when the index refreshes on its own schedule. The create body sets no
-// refresh_interval, but a matching index template can, so setup reads the effective refresh_interval and
+// refresh_interval, but a matching index template can, so setup reads the index's refresh_interval and
 // search.idle.after back (include_defaults) into the report, each labelled as the default or as set on the index.
+// On OpenSearch an index that sets no refresh_interval follows the cluster setting
+// cluster.default.index.refresh_interval, which the index's own settings (include_defaults) do not show:
+//   https://docs.opensearch.org/latest/tuning-your-cluster/availability-and-recovery/remote-store/index/
+// So for such an index setup also reads _cluster/settings and reports the first of transient, persistent and defaults
+// (the last holds the answering node's opensearch.yml and startup-flag values as well as the built-in default):
+//   https://docs.opensearch.org/latest/install-and-configure/configuring-opensearch/index/#setting-precedence
+// A value from defaults is not called effective: a data node configured differently could apply another. When the
+// cluster setting cannot be read the run goes on, and the report says the cluster default was not checked. The
+// cluster setting changes the interval only: search idle (below) still applies.
 // Both engines document that while refresh_interval is NOT set explicitly, a shard that has seen no search for
 // search.idle.after (default 30s) stops refreshing in the background until the next search arrives, which then waits
 // for a refresh:
@@ -28,7 +37,8 @@
 // auto_expand_replicas set (the search-idle check covers one shard copy). The report gives no replica count. The
 // create is exclusive (the server answers resource_already_exists_exception when the name is taken), so the report
 // names an index only once THIS run's create succeeded.
-// A create that ended without a confirmed result (a lost reply, a timeout, a 5xx) names the
+// A create that ended without a confirmed result (a lost reply, a timeout, a 5xx, a 200 that does not say
+// acknowledged true for this index name) names the
 // index as not confirmed, for inspection only. Unlike the atlas and pgvector adapters, teardown REMOVES the scratch
 // index, and only that one: a single DELETE of the exact name this run confirmed creating (the name is validated to
 // hold no wildcard or comma). An unconfirmed name is never deleted. A delete that fails or is not acknowledged makes
@@ -45,9 +55,9 @@
 // bundled roots, or a CA file named by NODE_EXTRA_CA_CERTS); there is no option to switch verification off.
 // Every request carries an AbortSignal.timeout. An error is reported by HTTP status and the server's error.type
 // token, or by the transport error's class and code, never by a message: either can quote the host or the user.
-// The three server-supplied values that reach the receipt (version.number, refresh_interval, search.idle.after) are
-// screened the same way (PLAIN_VALUE): anything else is replaced by a fixed label, so a wrong endpoint or a hostile
-// proxy cannot put an escape sequence or a forged line into a printed or published receipt.
+// The server-supplied values that reach the receipt (version.number, refresh_interval from the index or the cluster
+// settings, search.idle.after) are screened the same way (PLAIN_VALUE): anything else is replaced by a fixed label, so a
+// wrong endpoint or a hostile proxy cannot put an escape sequence or a forged line into a printed or published receipt.
 import { Buffer } from 'node:buffer';
 import { MeterError, driverFailure } from '../errors.mjs';
 import { httpUriProblem } from '../connection.mjs';
@@ -128,6 +138,7 @@ export const FLAVORS = {
   },
   opensearch: {
     label: 'OpenSearch',
+    clusterRefreshDefault: true, // cluster.default.index.refresh_interval exists here (see the header)
     maxDims: 16000,
     limitText: 'the most OpenSearch documents for knn_vector dimension',
     // Engine: lucene (HNSW, cosinesimil). It is the engine Elasticsearch's dense_vector also builds on, it supports a
@@ -234,6 +245,32 @@ export function esFamilyAdapter(target, {
     return dflt !== undefined ? `${plain(dflt) ?? NOT_PLAIN} (default)` : 'not reported by the server';
   }
 
+  // OpenSearch, an index that sets no refresh_interval: the interval that applies comes from the cluster setting (see
+  // the header). Never throws: a cluster setting that cannot be read is reported as not checked.
+  async function clusterRefresh(entry) {
+    const key = 'cluster.default.index.refresh_interval';
+    const notChecked = (why) => ({
+      refreshInterval: `${setting(entry, 'index.refresh_interval')}; the cluster default (${key}) was not checked: ${why}, so another interval may apply`,
+      refreshReadBack: 'read back from the index only',
+    });
+    let r;
+    try {
+      r = await call('setup', 'GET', '/_cluster/settings?include_defaults=true&flat_settings=true', undefined, setupStepTimeoutMs);
+    } catch { return notChecked('the request failed'); }
+    if (r.status !== 200) return notChecked(`HTTP ${r.status}`);
+    for (const [level, from] of [
+      ['transient', 'transient cluster setting'], ['persistent', 'persistent cluster setting'],
+      ['defaults', 'the built-in default or the configuration of the node that answered'],
+    ]) {
+      const values = r.json?.[level];
+      if (typeof values !== 'object' || values === null) return notChecked(`the answer has no ${level} settings`);
+      if (values[key] === undefined) continue;
+      if (plain(values[key]) === null) return notChecked(NOT_PLAIN);
+      return { refreshInterval: `${values[key]} (${key}, ${from}; the index sets none)`, refreshReadBack: `${level === 'defaults' ? '' : 'effective settings, '}read back from the index and the cluster` };
+    }
+    return notChecked('the server does not report it');
+  }
+
   return {
     name: target,
     teardownAlways: true, // a setup that failed after the create still removes the index this run created
@@ -255,6 +292,10 @@ export function esFamilyAdapter(target, {
       lastSearchAt = now();
       const c = await call('setup', 'PUT', `/${index}`, f.createBody(dims), setupStepTimeoutMs);
       if (c.status === 200) {
+        // Only an acknowledged create that names this index is this run's; any other 200 leaves the outcome unknown.
+        if (c.json?.acknowledged !== true || c.json?.index !== index) {
+          throw new MeterError(`${target} setup: the create was answered HTTP 200 without acknowledged true and the name ${index}, so its outcome is unknown and the index is not deleted`);
+        }
         created = { index };
       } else {
         // A definite refusal (4xx other than 408) created nothing; anything else (5xx, 408) leaves the outcome unknown.
@@ -290,6 +331,9 @@ export function esFamilyAdapter(target, {
           throw new MeterError(`refused: --poll-ms ${pollMs} is at or above half of the index's search.idle.after (${idleMs} ms): the shard could go search idle and a search would time a forced refresh; use a lower --poll-ms. No probe was written.`);
         }
       }
+      const refresh = f.clusterRefreshDefault && entry?.settings?.['index.refresh_interval'] === undefined
+        ? await clusterRefresh(entry)
+        : { refreshInterval: setting(entry, 'index.refresh_interval'), refreshReadBack: 'effective settings, read back from the index' };
       return {
         indexReadyMs,
         details: {
@@ -298,7 +342,7 @@ export function esFamilyAdapter(target, {
           scratchIndex: index,
           shards: 1,
           vectorIndex: f.vectorIndex,
-          refreshInterval: setting(entry, 'index.refresh_interval'),
+          ...refresh,
           searchIdleAfter: setting(entry, 'index.search.idle.after'),
           writeRefresh: 'none: writes carry no refresh parameter, so the index refreshes on its own schedule',
         },

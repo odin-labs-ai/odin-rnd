@@ -176,8 +176,9 @@ export function renderText(r) {
     `  probes ${r.n}, poll ${r.pollMs} ms, give-up ${r.giveUpMs} ms, dims ${r.dims}`,
   ];
   if (r.indexReadyMs !== undefined) lines.push(`  index create -> queryable: ${r.indexReadyMs} ms (paid once per index build)`);
-  // The refresh schedule the lag was measured under (elasticsearch / opensearch), so the receipt names it.
-  if (r.details?.refreshInterval !== undefined) lines.push(`  index refresh (effective settings, read back from the index): refresh_interval ${r.details.refreshInterval}, search.idle.after ${r.details.searchIdleAfter}; writes carry no refresh parameter`);
+  // The refresh schedule the lag was measured under (elasticsearch / opensearch), so the receipt names it. The adapter
+  // says what it read back (refreshReadBack), and calls the settings effective only when it read all that decide them.
+  if (r.details?.refreshInterval !== undefined) lines.push(`  index refresh (${r.details.refreshReadBack}): refresh_interval ${r.details.refreshInterval}, search.idle.after ${r.details.searchIdleAfter}; writes carry no refresh parameter`);
   const ms = (x) => Math.round(x * 10) / 10; // display only: one decimal
   if (s) lines.push(`  write -> searchable lag: p50 ${ms(s.p50)} ms, p95 ${ms(s.p95)} ms, p99 ${ms(s.p99)} ms, max ${ms(s.max)} ms (min ${ms(s.min)}; includes the round-trip of the search that found it)`);
   // Printed whenever a probe was searched, also when every search timed out (no latency summary then). The count is

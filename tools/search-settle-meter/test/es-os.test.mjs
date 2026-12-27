@@ -23,6 +23,12 @@ const FLAVORS = [
   { target: 'elasticsearch', make: elasticsearchAdapter, distribution: 'elasticsearch' },
   { target: 'opensearch', make: opensearchAdapter, distribution: 'opensearch' },
 ];
+// what the receipt says when nobody set an interval: Elasticsearch from the index, OpenSearch from the cluster setting
+const DEFAULT_REFRESH = {
+  elasticsearch: ['effective settings, read back from the index', '1s (default)'],
+  opensearch: ['read back from the index and the cluster', '1s (cluster.default.index.refresh_interval, the built-in default or the configuration of the node that answered; the index sets none)'],
+};
+const refreshLine = (target) => `index refresh (${DEFAULT_REFRESH[target][0]}): refresh_interval ${DEFAULT_REFRESH[target][1]}, search.idle.after 30s (default); writes carry no refresh parameter`;
 const run = (adapter, opts = {}) => measureSettle(adapter, { n: 3, dims: 4, pollMs: 1, giveUpMs: 2000, ...opts });
 
 for (const { target, make, distribution } of FLAVORS) {
@@ -59,10 +65,10 @@ for (const { target, make, distribution } of FLAVORS) {
     // no call of the whole run asks for a refresh (no _refresh endpoint, no refresh= parameter anywhere)
     assert.deepEqual(s.calls.filter((c) => /refresh/i.test(c.url)), []);
     assert.equal(r.visibleOnFirstProbe, 0, 'the fake held each document back for two searches');
-    assert.equal(r.details.refreshInterval, '1s (default)');
+    assert.equal(r.details.refreshInterval, DEFAULT_REFRESH[target][1]);
     assert.equal(r.details.searchIdleAfter, '30s (default)');
     assert.match(r.details.writeRefresh, /no refresh parameter/);
-    assert.match(renderText(r), /index refresh \(effective settings, read back from the index\): refresh_interval 1s \(default\), search\.idle\.after 30s \(default\); writes carry no refresh parameter/);
+    assert.ok(renderText(r).includes(refreshLine(target)), renderText(r));
     // an interval set on the index is reported as such, not as the default
     const own = fakeSearchServer({ distribution, ownSettings: { 'index.refresh_interval': '5s' } });
     const o = await run(make({ uri: URI, dims: 4, index: 'settle_meter_own', fetchImpl: own.fetch }), { n: 1 });
@@ -264,7 +270,7 @@ for (const { target, make, distribution } of FLAVORS) {
       assert.equal(await main(['--target', target, '--n', '3', '--poll-ms', '1', '--connection-file', file], { env: {}, ...io, fetchImpl: ok.fetch }), 0, err.join('\n'));
       const text = out.join('\n');
       assert.match(text, new RegExp(`search-settle-meter: ${target} \\(${target}\\)`));
-      assert.match(text, /index refresh \(effective settings, read back from the index\): refresh_interval 1s \(default\)/);
+      assert.ok(text.includes(refreshLine(target)), text);
       assert.match(text, /scratch removed by this run's teardown: index settle_meter_/);
       assert.deepEqual(leaks(text + err.join('\n')), []);
       const bad = fakeSearchServer({ distribution, routes: (c) => (c.method === 'DELETE' ? { status: 500, text: async () => '{}' } : undefined) });

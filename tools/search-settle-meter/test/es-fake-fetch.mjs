@@ -9,6 +9,7 @@
 export function fakeSearchServer({
   distribution = 'elasticsearch', version = '9.0.0', indices = [], visibleAfterSearches = 0, routes = () => undefined,
   defaults = { 'index.refresh_interval': '1s', 'index.search.idle.after': '30s' }, ownSettings = {},
+  clusterSettings = { persistent: {}, transient: {}, defaults: { 'cluster.default.index.refresh_interval': '1s' } },
 } = {}) {
   const calls = [];
   const state = { indices: new Set(indices), docs: new Map(), searchesFor: new Map() };
@@ -37,6 +38,7 @@ export function fakeSearchServer({
       return reply(200, { acknowledged: true, shards_acknowledged: true, index: parts[0] });
     }
     if (call.method === 'GET' && parts[0] === '_cluster' && parts[1] === 'health') return reply(200, { status: 'green', timed_out: false });
+    if (call.method === 'GET' && u.pathname === '/_cluster/settings') return reply(200, clusterSettings);
     if (call.method === 'GET' && parts[1] === '_settings') return reply(200, { [parts[0]]: { settings: { 'index.number_of_shards': '1', 'index.number_of_replicas': '0', ...ownSettings }, defaults } });
     if (call.method === 'PUT' && parts[1] === '_doc') {
       const id = Number(parts[2]);
