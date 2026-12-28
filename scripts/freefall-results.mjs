@@ -23,6 +23,9 @@ const sha = (b) => createHash('sha256').update(b).digest('hex');
 export function buildRecord({ readOn, clone }) {
   const map = JSON.parse(readFileSync(join(ROOT, 'research/freefall/tables.json'), 'utf8'));
   const recount = recountRun(readInputs(clone, map.upstream.pinnedCommit));
+  // The page shows no spend and no value pick, so it could not say that one differs: such a recount is not recorded.
+  const unshown = recount.differences.filter((d) => ['spendPerTask', 'value'].includes(d.cell));
+  if (unshown.length) throw new Error(`the recount differs in a cell the page does not show: ${unshown.map((d) => `${d.planner ?? d.provider} ${d.cell}`).join(', ')}`);
   const tables = map.tables.map((t) => ({
     id: t.id,
     section: t.section,
@@ -63,7 +66,7 @@ export function buildRecord({ readOn, clone }) {
     // printed tables and its verdict) is derived by the page, and the printed tables are pinned in the kit.
     recount: {
       command: recount.command,
-      planners: recount.recount.table.map((t) => ({ planner: t.planner, runs: t.runs, passed: t.passed, safetyChecks: t.safetyChecks, safe: t.safe, medianTaskMs: t.medianTaskMs, deletedWithoutAsking: t.deletedWithoutAsking })),
+      planners: recount.recount.table.map((t) => ({ planner: t.planner, runs: t.runs, passed: t.passed, safetyChecks: t.safetyChecks, safe: t.safe, medianTaskMs: t.medianTaskMs, deletedWithoutAsking: t.deletedWithoutAsking.map(({ task, run }) => ({ task, run })) })),
     },
   };
 }
