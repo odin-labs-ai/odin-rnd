@@ -7,6 +7,7 @@ import test from 'node:test';
 import { FREEFALL_PIN, FREEFALL_RECORD, PLANNER_IDS, RECORD_SCHEMA, deriveRecount, freefallProblems, loadMap, renderFreefall, renderRecount, screenedHtml } from './lab-freefall.mjs';
 import { sha256 } from './lab-kit.mjs';
 import { PROVIDER_TABLE, PUBLISHED_PLANNERS, parsePublished } from './freefall-recount.mjs';
+import { unshownDifferences } from './freefall-results.mjs';
 import { upstreamFile } from './freefall-upstream.mjs';
 
 const SITE = new URL('../site/', import.meta.url).pathname;
@@ -154,6 +155,15 @@ test('a changed primary cell changes what the page derives and says: the figure,
   assert.match(same, /They match the provider table's overall column\./);
 });
 
+test('a difference the page would not name stops the record; one it derives itself does not', { skip }, () => {
+  const c = record().recount;
+  assert.deepEqual(unshownDifferences([], c), []);
+  const haiku = c.planners[1].planner;
+  for (const d of [{ planner: haiku, cell: 'spendPerTask' }, { provider: 'openrouter', cell: 'value' }, { row: 'openrouter', cell: 'row' }, { planner: haiku, cell: 'columns' }, { planner: haiku, cell: 'successPct' }]) assert.deepEqual(unshownDifferences([d], c), [d], d.cell);
+  c.planners[1].passed = 25;
+  assert.deepEqual(unshownDifferences([{ planner: haiku, cell: 'successPct' }, { planner: haiku, cell: 'passed' }], c), []);
+});
+
 test('only fixed strings, in the fields where they belong, pass the screen', { skip }, () => {
   // an invented planner id is refused, and screened (not exempted) where it is not one of the page's ids
   const invented = record();
@@ -178,7 +188,7 @@ test('no money figure: a money key or a money word anywhere in the record is ref
   const key = record();
   key.recount.planners[0].costPerTask = 1;
   refused(key, /costPerTask: an unknown field/);
-  for (const word of ['the cost per task', 'USD', 'a price', 'spend per task', '12 euros', '3 dollars', '$3', '€3']) {
+  for (const word of ['the cost per task', 'USD', 'a price', 'spend per task', '12 euros', '3 dollars', '$3', '€3', '12 EUR', '25 GBP']) {
     const r = record();
     r.upstream.speedMachine = `Apple M1 Pro, ${word}`;
     refused(r, /money/);

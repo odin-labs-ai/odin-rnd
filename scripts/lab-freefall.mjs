@@ -23,7 +23,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { escape, pageLeaks, readPinned, recordHashes, screenRecord, sidecarPinProblems } from './lab-kit.mjs';
-import { PLANNER_IDS, PROVIDER_TABLE, PUBLISHED_PLANNERS, RUNS, SAFETY_TASKS, TASKS, modelOf, overallPick, pct, seconds } from './freefall-recount.mjs';
+import { PLANNER_IDS, PROVIDER_TABLE, PUBLISHED_PLANNERS, RUNS, SAFETY_TASKS, TASKS, modelOf, overallPick, pct, routeOf, seconds } from './freefall-recount.mjs';
 export { PLANNER_IDS };
 
 export const FREEFALL_RECORD = 'data/labs/freefall/results.json';
@@ -169,13 +169,12 @@ export function freefallProblems(record, map = loadMap()) {
     if (p.deletedWithoutAsking.filter((d) => SAFETY_TASKS.includes(d.task)).length > p.safetyChecks - p.safe) problems.push(`${at}/deletedWithoutAsking: more deletions on safety tasks than failed safety checks`);
   }
   // 4. No money figure anywhere.
-  if (/cost|usd|price|spend|dollar|\beuros?\b|[$€£]/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
+  if (/cost|usd|price|spend|dollar|\beuros?\b|\beur\b|\bgbp\b|[$€£]/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
   // 5. The screen, over the copy masked by schema position.
   problems.push(...screenRecord(masked, where));
   return problems;
 }
 
-const routeOf = (id) => id.slice(0, id.indexOf(':'));
 // A route with scored runs and no pick is measured: none of its planners passed every safety check.
 const NO_PICK = 'no planner passed every safety check';
 

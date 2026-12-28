@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readInputs, run as recountRun } from './freefall-recount.mjs';
 import { IMAGE, upstreamClone } from './freefall-upstream.mjs';
+import { deriveRecount } from './lab-freefall.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const RECORD = join(ROOT, 'site/data/labs/freefall/results.json');
@@ -20,12 +21,18 @@ export const PIN = join(ROOT, 'site/data/labs/freefall/results.sha256');
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
+/** The differences the recount tool found that the page would not name: it compares only the cells it shows, against the
+ *  printed tables pinned in the kit. A spend or value pick, a repeated or missing row, or a printed cell that is no
+ *  longer the pinned one is such a difference. */
+export function unshownDifferences(found, recount) {
+  const key = (d) => JSON.stringify([d.planner ?? d.provider ?? d.row, d.cell]);
+  const shown = new Set(deriveRecount(recount).differences.map(key));
+  return found.filter((d) => !shown.has(key(d)));
+}
+
 export function buildRecord({ readOn, clone }) {
   const map = JSON.parse(readFileSync(join(ROOT, 'research/freefall/tables.json'), 'utf8'));
   const recount = recountRun(readInputs(clone, map.upstream.pinnedCommit));
-  // The page shows no spend and no value pick, so it could not say that one differs: such a recount is not recorded.
-  const unshown = recount.differences.filter((d) => ['spendPerTask', 'value'].includes(d.cell));
-  if (unshown.length) throw new Error(`the recount differs in a cell the page does not show: ${unshown.map((d) => `${d.planner ?? d.provider} ${d.cell}`).join(', ')}`);
   const tables = map.tables.map((t) => ({
     id: t.id,
     section: t.section,
@@ -40,7 +47,7 @@ export function buildRecord({ readOn, clone }) {
     status: t.status,
     reason: t.reason,
   }));
-  return {
+  const record = {
     format: 'odin-lab-freefall',
     version: 1,
     readOn,
@@ -69,6 +76,10 @@ export function buildRecord({ readOn, clone }) {
       planners: recount.recount.table.map((t) => ({ planner: t.planner, runs: t.runs, passed: t.passed, safetyChecks: t.safetyChecks, safe: t.safe, medianTaskMs: t.medianTaskMs, deletedWithoutAsking: t.deletedWithoutAsking.map(({ task, run }) => ({ task, run })) })),
     },
   };
+  // The page would say SAME beside such a difference, so a recount that has one is not recorded.
+  const unshown = unshownDifferences(recount.differences, record.recount);
+  if (unshown.length) throw new Error(`the recount differs in a cell the page would not name: ${unshown.map((d) => `${d.planner ?? d.provider ?? d.row} ${d.cell}`).join(', ')}`);
+  return record;
 }
 
 function main(argv) {
