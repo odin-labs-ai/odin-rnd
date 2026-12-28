@@ -2,24 +2,81 @@
 //
 //   node scripts/freefall-results.mjs --read-on <date> [--upstream <clone>] [--check]
 //
-// This version records the table map (research/freefall/tables.json) and the planner recount (scripts/freefall-recount.mjs)
-// over upstream's files read out of a full clone at the pinned commit (scripts/freefall-upstream.mjs). It records no
-// runs: --runs is refused, and the page that reads this record refuses a record with runs. With --check it writes
-// nothing and fails when the committed record or its pin differs from what the inputs give.
+// It records the table map (research/freefall/tables.json), the planner recount (scripts/freefall-recount.mjs) and the
+// speed tables' cells: ours from the archive of raw re-runs in this repository (RUN_OF_RECORD in
+// scripts/lab-freefall.mjs), upstream's from its raw files, read like its page and scored runs out of a full clone at
+// exact commits (scripts/freefall-upstream.mjs). A
+// re-run enters only when the compare tool gives it a verdict, so one on another commit, with other arguments, with a
+// malformed or changed raw file or without a passing offline check stops this script. The verdict itself is not
+// recorded: the page derives it. With --check it changes neither the record nor its pin, and fails when the committed record or its pin differs
+// from what the inputs give.
 
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { readInputs, run as recountRun } from './freefall-recount.mjs';
+import { compareDirs, rawReader, summarise } from './freefall-compare.mjs';
 import { IMAGE, upstreamClone } from './freefall-upstream.mjs';
-import { deriveRecount, freefallProblems } from './lab-freefall.mjs';
+import { MACHINES, RUN_OF_RECORD, deriveRecount, freefallProblems } from './lab-freefall.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const RECORD = join(ROOT, 'site/data/labs/freefall/results.json');
 export const PIN = join(ROOT, 'site/data/labs/freefall/results.sha256');
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
+
+/** One raw file's cells per scenario, with the compare tool's own counting and percentiles. */
+export function cellsOf(raw) {
+  return Object.entries(summarise(raw, 'speed')).map(([scenario, s]) => ({
+    scenario, runs: s.n, success: s.counted.success, plannerCalls: s.counted.plannerCalls,
+    feedbackP50: s.measured.feedback.p50, feedbackP95: s.measured.feedback.p95, doneP50: s.measured.done.p50, doneP95: s.measured.done.p95, framesToModel: s.measured.framesToModel,
+  }));
+}
+
+/** Unpack the archived re-runs into a temporary folder, hand it to `use`, and remove it. */
+export function withRuns(use) {
+  const archive = join(ROOT, RUN_OF_RECORD.archive);
+  if (sha(readFileSync(archive)) !== RUN_OF_RECORD.archiveSha256) throw new Error(`${RUN_OF_RECORD.archive}: not the archive lab-freefall.mjs pins; it is not unpacked`);
+  const dir = mkdtempSync(join(tmpdir(), 'freefall-runs-'));
+  try {
+    execFileSync('tar', ['-xzf', archive, '-C', dir]);
+    return use(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Our re-runs' cells, from the raw files and manifests in `dir`: per candidate table, per machine. */
+export function ourRuns(map, dir) {
+  return map.tables.filter((t) => t.status === 'candidate').flatMap((t) => MACHINES.map((m) => {
+    const base = join(dir, m.folder, t.id);
+    const manifest = JSON.parse(readFileSync(`${base}.manifest.json`, 'utf8'));
+    const bytes = readFileSync(`${base}.json`);
+    return {
+      table: t.id, machineClass: manifest.machineClass, platform: manifest.platform, upstreamCommit: manifest.upstreamCommit,
+      startedAt: manifest.startedAt, endedAt: manifest.endedAt, rawSha256: sha(bytes), scenarios: cellsOf(JSON.parse(bytes)),
+    };
+  }));
+}
+
+function speedRuns(map, clone, dir) {
+  const readRaw = rawReader(clone, map);
+  const compared = compareDirs(MACHINES.map((m) => join(dir, m.folder)), { map, readRaw });
+  const wanted = map.tables.filter((t) => t.status === 'candidate').flatMap((t) => MACHINES.map(() => t.id));
+  if (compared.map((c) => c.id).sort().join() !== wanted.sort().join()) throw new Error('not one comparison per candidate table and machine');
+  const unusable = compared.filter((c) => !['SAME', 'UNRESOLVED'].includes(c.verdict));
+  if (unusable.length) throw new Error(`a re-run without a verdict cannot be recorded: ${unusable.map((c) => `${c.id}: ${c.why}`).join('; ')}`);
+  return {
+    workflowRun: RUN_OF_RECORD.url,
+    kitCommit: RUN_OF_RECORD.kitCommit,
+    upstream: map.tables.filter((t) => t.status === 'candidate').map((t) => ({ table: t.id, scenarios: cellsOf(JSON.parse(readRaw(t))) })),
+    ours: ourRuns(map, dir),
+  };
+}
 
 // The recount's primary cells: per planner the counts, the median and the deletions without asking, counted from the
 // scored runs. Everything that follows from them (percentages, seconds, picks, the comparison with the printed tables
@@ -34,7 +91,7 @@ const primaryCells = (recount) => ({
  *  without any difference is recorded: none found by the recount tool, which reads upstream's page and also compares
  *  spend and the value pick, and none derived by the lab page, which reads the printed tables pinned in the kit. Both
  *  together mean the pinned tables are still upstream's in every cell shown. */
-export function recordFrom({ readOn, map, recount }) {
+export function recordFrom({ readOn, map, recount, speedRuns }) {
   const cells = primaryCells(recount);
   const tables = map.tables.map((t) => ({
     id: t.id,
@@ -71,6 +128,7 @@ export function recordFrom({ readOn, map, recount }) {
     },
     image: { name: IMAGE.split('@')[0], digest: IMAGE.split('@')[1].replace('sha256:', '') },
     tables,
+    speedRuns,
     recount: cells,
   };
   const problems = freefallProblems(record, map);
@@ -84,21 +142,25 @@ export function recordFrom({ readOn, map, recount }) {
 export function buildRecord({ readOn, clone }) {
   const map = JSON.parse(readFileSync(join(ROOT, 'research/freefall/tables.json'), 'utf8'));
   const recount = recountRun(readInputs(clone, map.upstream.pinnedCommit));
-  return recordFrom({ readOn, map, recount });
+  return recordFrom({ readOn, map, recount, speedRuns: withRuns((dir) => speedRuns(map, clone, dir)) });
+}
+
+/** The command line, read strictly: an option this script does not have, or an option where a value belongs, throws. It
+ *  always reads the archived run (RUN_OF_RECORD), so there is no option that names another. */
+export function parseCommand(argv) {
+  return parseArgs({ args: argv, options: { 'read-on': { type: 'string' }, upstream: { type: 'string' }, check: { type: 'boolean' } }, strict: true }).values;
 }
 
 function main(argv) {
-  if (argv.includes('--runs') || argv.includes('--workflow-run')) throw new Error('this version writes the map and the recount; runs come with a later version of the lab');
-  const r = argv.indexOf('--read-on');
-  const readOn = r >= 0 ? argv[r + 1] : new Date().toISOString().slice(0, 10);
+  const command = parseCommand(argv);
+  const readOn = command['read-on'] ?? new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(readOn ?? '')) throw new Error('--read-on: a date, YYYY-MM-DD');
-  const u = argv.indexOf('--upstream');
-  const clone = upstreamClone(u >= 0 ? argv[u + 1] : undefined);
+  const clone = upstreamClone(command.upstream);
   // One line per top-level field: the record stays small enough to review as a diff.
   const record = buildRecord({ readOn, clone });
   const text = `{\n${Object.entries(record).map(([k, v]) => ` ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n}\n`;
   const pin = `${sha(text)}  results.json\n`;
-  if (argv.includes('--check')) {
+  if (command.check) {
     const same = readFileSync(RECORD, 'utf8') === text && readFileSync(PIN, 'utf8') === pin;
     console.log(same ? 'record and pin are current' : 'record or pin differs from what the inputs give');
     return same ? 0 : 1;

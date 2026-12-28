@@ -259,6 +259,8 @@
 .freefall-table caption{caption-side:bottom;text-align:left;padding-top:8px;font-size:13px;color:var(--steel)}
 .freefall-table code{font-size:12px;word-break:break-word}
 .freefall-block{margin-top:28px}
+.freefall-verdicts{margin-bottom:20px}
+.freefall-verdicts table{min-width:0}
 .freefall-block h3{margin:0 0 8px}
 .freefall-list{padding-left:1.2em;line-height:1.65}
 .freefall-list li+li{margin-top:8px}

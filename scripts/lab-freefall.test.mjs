@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { FREEFALL_PIN, FREEFALL_RECORD, PLANNER_IDS, deriveRecount, freefallProblems, loadMap, renderFreefall, renderRecount, screenedHtml } from './lab-freefall.mjs';
+import { FREEFALL_PIN, FREEFALL_RECORD, MACHINES, PLANNER_IDS, RUN_OF_RECORD, deriveRecount, deriveReruns, freefallProblems, loadMap, renderFreefall, renderIntro, renderRecount, renderReruns, screenedHtml } from './lab-freefall.mjs';
+import { ourRuns, parseCommand, recordFrom, withRuns } from './freefall-results.mjs';
 import { sha256 } from './lab-kit.mjs';
-import { PROVIDER_TABLE, PUBLISHED_PLANNERS, parsePublished } from './freefall-recount.mjs';
-import { recordFrom } from './freefall-results.mjs';
-import { upstreamFile } from './freefall-upstream.mjs';
 
 const SITE = new URL('../site/', import.meta.url).pathname;
 const present = existsSync(join(SITE, FREEFALL_RECORD));
@@ -32,13 +30,15 @@ function withRecord(mutate) {
 test('the committed record renders, passes its checks and the page screen', { skip }, () => {
   assert.deepEqual(freefallProblems(record()), []);
   const html = renderFreefall(SITE).pages['labs/freefall/index.html'];
-  assert.match(html, /mapped for a like-for-like re-run/);
+  assert.match(html, /re-run like for like/);
+  assert.match(html, /The workflow run and the kit commit are stated by us/);
   assert.match(html, /Apple M1 Pro/);
   assert.match(html, /harness that ran them is not in Freefall's public tree/);
   assert.match(html, /marks anthropic, gemini, chatgpt, ollama "not measured"/);
   assert.match(html, /an estimated cost column and a value pick per route\. Neither is on this page/);
   assert.doesNotMatch(html, /every cell|spend column|hash of the recounted table/);
-  assert.match(html, /No re-run is on this page yet/);
+  assert.doesNotMatch(html, /No re-run is on this page yet|pending/);
+  assert.ok(html.includes(RUN_OF_RECORD.id) && html.includes(RUN_OF_RECORD.kitCommit.slice(0, 7)), 'the run and its kit commit are shown');
   assert.doesNotMatch(html, /#1\b/);
 });
 
@@ -58,12 +58,13 @@ const FORMERLY_STORED = [
   ['planner', 'successPct', 87], ['planner', 'safetyPct', 100], ['planner', 'medianTaskS', '3.8'], ['planner', 'spendKnown', true],
   ['planner', 'spend', 'same'], ['planner', 'spendAgrees', true], ['planner', 'medianTaskSSuccessfulOnly', '3.7'],
   ['table', 'reruns', []], ['root', 'today', []], ['root', 'workflowRun', 'x'], ['root', 'runsKit', {}],
+  ['speedRuns', 'verdict', 'SAME'], ['ours', 'verdict', 'SAME'], ['ours', 'differences', []],
 ];
 test('every formerly stored derived field, and every run field, is refused at its old position', { skip }, () => {
   for (const [where, key, value] of FORMERLY_STORED) {
     for (const index of where === 'planner' ? [0, 1, 2] : [0]) {
       const r = record();
-      const target = { recount: r.recount, planner: r.recount.planners[index], table: r.tables[3], root: r }[where];
+      const target = { recount: r.recount, planner: r.recount.planners[index], table: r.tables[3], root: r, speedRuns: r.speedRuns, ours: r.speedRuns.ours[0] }[where];
       target[key] = value;
       refused(r, new RegExp(`/${key}: an unknown field \\(the record holds primary cells only\\)`));
     }
@@ -165,7 +166,7 @@ test('a recount with any difference is not recorded, whether the recount tool or
     const { scoredRunsSha256: rowsSha256, benchmarkPageSha256: pageSha256 } = record().upstream.inputs;
     return { command, differences, recount: { table: planners }, inputs: { rowsSha256, pageSha256 } };
   };
-  const build = (recount) => () => recordFrom({ readOn: '2026-12-19', map: loadMap(), recount });
+  const build = (recount) => () => recordFrom({ readOn: '2026-12-19', map: loadMap(), recount, speedRuns: record().speedRuns });
   const haiku = PLANNER_IDS[1];
   // found by the tool alone: a spend, a value pick, a repeated row, or a page that no longer prints the pinned cell
   assert.throws(build(recountWith([{ planner: haiku, cell: 'spendPerTask' }])), /is not recorded: openrouter:anthropic\/claude-haiku-5\.5 spendPerTask/);
@@ -239,7 +240,7 @@ test('an outside link anywhere in the record is refused', { skip }, () => {
   refused(r, /a link to somewhere other than this lab/);
 });
 
-test('every outward string says what the record holds: candidate commits, re-runs pending; counts follow the map', { skip }, () => {
+test('every outward string says what the record holds: candidate commits, re-runs with the same counts; numbers follow the map', { skip }, () => {
   const r = record();
   const html = renderFreefall(SITE).pages['labs/freefall/index.html'];
   const head = html.split('</head>')[0];
@@ -247,17 +248,108 @@ test('every outward string says what the record holds: candidate commits, re-run
   const cards = JSON.parse(readFileSync(join(SITE, 'data/og-cards.json'), 'utf8'));
   const card = (Array.isArray(cards) ? cards : cards.cards).find((c) => c.page === 'labs/freefall/index.html');
   const outward = [head, /<h1[^>]*>([^<]*)<\/h1>/.exec(html)[1], tile.title, tile.how, tile.status, card.title, card.description];
-  const claims = /re-run like for like|are re-run there|only those are re-run\b|matched to their own code|holds their code|can be shown to hold/i;
+  const claims = /pending|mapped for a|same speed|as fast|matched to their own code|holds their code|can be shown to hold/i;
   for (const text of outward) assert.doesNotMatch(text, claims, text);
+  // "the same success and planner-call counts" stands only while every re-run's verdict is SAME
+  const d = deriveReruns(r);
+  assert.equal(d.same, d.results);
   const candidates = r.tables.filter((t) => t.status === 'candidate').length;
   const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen'];
   for (const text of [/name="description" content="([^"]*)"/.exec(head)[1], /property="og:description" content="([^"]*)"/.exec(head)[1], card.description]) {
     assert.match(text.toLowerCase(), new RegExp(`\\b${words[candidates]}\\b[^.;,]*candidate commit`), text);
     assert.match(text.toLowerCase(), new RegExp(`\\b${words[r.tables.length - candidates]}\\b[^.;,]*(do not|without)`), text);
-    assert.match(text, /pending/);
+    assert.match(text, /same success and planner-call counts/);
   }
   assert.match(html, new RegExp(`<li>${r.tables.length - candidates} of the ${r.tables.length} speed tables cannot be tied`));
   assert.match(html, new RegExp(`${r.tables.length} tables, ${candidates} with a candidate commit`));
+});
+
+test('our recorded cells are the ones in the archived raw files, each the file its manifest names', { skip }, () => withRuns((dir) => {
+  const map = loadMap();
+  assert.deepEqual(record().speedRuns.ours, ourRuns(map, dir));
+  const files = map.tables.filter((t) => t.status === 'candidate').flatMap((t) => [`${t.id}.json`, `${t.id}.manifest.json`]).sort();
+  assert.deepEqual(readdirSync(dir).sort(), MACHINES.map((m) => m.folder).sort());
+  for (const m of MACHINES) assert.deepEqual(readdirSync(join(dir, m.folder)).sort(), files);
+  for (const m of MACHINES) {
+    for (const t of map.tables.filter((x) => x.status === 'candidate')) {
+      const base = join(dir, m.folder, t.id);
+      const manifest = JSON.parse(readFileSync(`${base}.manifest.json`, 'utf8'));
+      assert.equal(sha256(readFileSync(`${base}.json`)), manifest.rawSha256);
+      assert.equal(manifest.command, t.command);
+      assert.ok(manifest.exportVerified?.entries > 0, `${t.id}: its export was checked`);
+    }
+  }
+}));
+
+test('the record script refuses an option it does not have, so no other run can be asked for in vain', () => {
+  assert.deepEqual({ ...parseCommand(['--read-on', '2026-12-19', '--upstream', '../freefall', '--check']) }, { 'read-on': '2026-12-19', upstream: '../freefall', check: true });
+  for (const argv of [['--runs', 'other', '--check'], ['--workflow-run', '1'], ['--read-on', '2026-12-19', '--read-on', '--runs=other', '--check'], ['other']]) assert.throws(() => parseCommand(argv), { name: 'TypeError' }, argv.join(' '));
+});
+
+test('the re-runs are exactly the candidate tables, once per machine, on their commit, with their n', { skip }, () => {
+  const cases = [
+    [(s) => { s.ours.pop(); }, /ours: not exactly one re-run per candidate table and machine/],
+    [(s) => { s.ours[1] = structuredClone(s.ours[0]); }, /ours: not exactly one re-run per candidate table and machine/],
+    [(s) => { s.upstream.pop(); }, /upstream: not exactly the map's candidate tables/],
+    [(s) => { s.ours[0].upstreamCommit = 'a'.repeat(40); }, /ours\/0\/upstreamCommit: not the table's candidate commit/],
+    [(s) => { s.ours[0].platform = s.ours[1].platform; }, /ours\/0\/platform: not its machine's/],
+    [(s) => { s.ours[0].endedAt = s.ours[0].startedAt; }, /ours\/0: not a run window/],
+    [(s) => { s.ours[0].endedAt = s.ours[0].endedAt.replace('12-26', '12-27'); }, /ours\/0: not on the day of the run this page pins/],
+    [(s, r) => { r.tables.find((t) => t.status === 'candidate').status = 'not-re-runnable'; }, /status: not the map's/],
+    [(s) => { s.ours[2].scenarios.pop(); }, /ours\/2\/scenarios: not the scenarios the table's command runs/],
+    [(s) => { s.ours[0].scenarios[0].runs = 29; }, /scenarios\/0\/runs: not the table's n/],
+    [(s) => { s.ours[0].scenarios[0].success = 31; }, /scenarios\/0\/success: more than its runs/],
+    [(s) => { s.ours[0].scenarios[0].doneP50 = 99999; }, /scenarios\/0: a median above its 95th percentile/],
+    [(s) => { s.workflowRun = 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/1'; }, /workflowRun: not the run this page pins/],
+    [(s) => { s.ours[2].scenarios[0].framesToModel = Infinity; }, /framesToModel: not an average or null/],
+    [(s) => { s.ours[2].scenarios[0].framesToModel = null; }, /framesToModel: missing where the bench counts frames/],
+    [(s) => { s.ours[0].scenarios[0].framesToModel = 3; }, /framesToModel: missing where the bench counts frames, or given where it does not/],
+    [(s) => { s.kitCommit = 'a'.repeat(40); }, /kitCommit: not the kit commit this page pins/],
+  ];
+  for (const [change, why] of cases) {
+    const r = record();
+    change(r.speedRuns, r);
+    refused(r, why);
+    // and the page's own derivation gives them no verdict
+    assert.throws(() => deriveReruns(r), (e) => /no verdict on these re-runs/.test(e.message) && why.test(e.message));
+  }
+});
+
+test('one changed count makes that result UNRESOLVED on the page, never different; a changed time changes no verdict', { skip }, () => {
+  const all = deriveReruns(record());
+  assert.deepEqual([all.results, all.same], [10, 10]);
+  assert.match(renderIntro(record()), /In all 10 results the success counts and planner-call counts equal upstream's\./);
+  assert.match(renderIntro(record()), /RE-RUN ON 26 DECEMBER 2026/);
+  assert.match(renderReruns(record()), /is 40 ms: scroll in "Model and decider answer at once", 44 ms on Linux x86_64 and Linux aarch64 against 4 ms/);
+  const root = withRecord((r) => { r.speedRuns.ours[0].scenarios[0].success -= 1; });
+  assert.throws(() => renderFreefall(root), /says "the same success and planner-call counts", but 1 of 10 results are UNRESOLVED/);
+  rmSync(root, { recursive: true, force: true });
+  for (const [cell, words] of [['success', 'successes'], ['plannerCalls', 'planner calls']]) {
+    const r = record();
+    const x = r.speedRuns.ours[0].scenarios[0];
+    x[cell] -= 1;
+    assert.deepEqual(freefallProblems(r), []);
+    const d = deriveReruns(r);
+    assert.equal(d.same, 9);
+    assert.equal(d.tables[0].runs[0].verdict, 'UNRESOLVED');
+    const html = renderReruns(r);
+    assert.match(html, /<strong>UNRESOLVED<\/strong>/);
+    assert.match(html, new RegExp(`Counts that differ: ${x.scenario} ${words}: ${x[cell]} here, ${x[cell] + 1} upstream`));
+    assert.match(html, /SAME: 9 of 10\./);
+    assert.doesNotMatch(html, /DIFFERENT/);
+    assert.match(renderIntro(r), /In 9 of 10 results the success counts and planner-call counts equal upstream's; the others are marked UNRESOLVED/);
+  }
+  // the frames upstream prints are shown, equal in every scenario today, and decide nothing
+  const pairs = all.tables.flatMap((t) => t.runs.flatMap((x) => x.run.scenarios.map((y) => [y.framesToModel, t.upstream.scenarios.find((z) => z.scenario === y.scenario).framesToModel])));
+  for (const [ours, theirs] of pairs) assert.equal(ours, theirs);
+  assert.equal(pairs.filter(([ours]) => ours === null).length, 2);
+  const slow = record();
+  slow.speedRuns.ours[2].scenarios[0].framesToModel += 1;
+  slow.speedRuns.ours[0].scenarios[0].doneP95 = 99999;
+  slow.speedRuns.ours[0].scenarios[0].doneP50 = 88888;
+  assert.deepEqual(freefallProblems(slow), []);
+  assert.equal(deriveReruns(slow).same, 10);
+  assert.equal(deriveReruns(slow).gap.ours, 88888);
 });
 
 // The closed schema, attacked by a loop rather than by chosen cases: an unknown key at every object position, and
@@ -294,7 +386,7 @@ test('every cell has its type: a wrong-typed value in every leaf of the record i
   for (const path of objectPositions(record())) {
     for (const [key, v] of Object.entries(at(record(), path))) {
       if (v !== null && typeof v === 'object') continue;
-      const wrong = typeof v === 'string' ? 7 : Number.isInteger(v) ? 1.5 : typeof v === 'number' ? '7' : 'yes';
+      const wrong = typeof v === 'string' ? 7 : key === 'framesToModel' ? 1.25 : Number.isInteger(v) ? 1.5 : typeof v === 'number' ? '7' : 'yes';
       const r = record();
       at(r, path)[key] = wrong;
       leaves++;
@@ -359,12 +451,4 @@ test('the card registered for this page is the committed picture, by sha256, and
 
 test('the lab is listed in the sitemap', () => {
   assert.match(readFileSync(join(SITE, 'sitemap.xml'), 'utf8'), /\/labs\/freefall\/<\/loc>/);
-});
-
-const clone = process.env.FREEFALL_UPSTREAM;
-test('the pinned planner ids, printed planner table and provider table are the ones upstream\'s page prints at the pinned commit', { skip: !clone && 'set FREEFALL_UPSTREAM to a full clone of upstream' }, () => {
-  const page = parsePublished(upstreamFile(clone, loadMap().upstream.pinnedCommit, 'BENCHMARKS.md'));
-  assert.deepEqual(page.planners.map((p) => p.planner).sort(), [...PLANNER_IDS].sort());
-  assert.deepEqual(page.planners.map(({ spendCell, cells, unreadable, ...keep }) => keep), PUBLISHED_PLANNERS);
-  assert.deepEqual(Object.fromEntries(Object.entries(page.providers).map(([route, { cells, ...row }]) => [route, row])), PROVIDER_TABLE);
 });
