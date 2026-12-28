@@ -220,6 +220,32 @@ function speedRunProblems(record, map, where) {
   return problems;
 }
 
+/** What is wrong with the recount's primary cells beyond their shape: exactly the page's planners, once each, with
+ *  counts the pinned tasks allow. */
+function recountCellProblems(c) {
+  const problems = [];
+  if (c.command !== RECOUNT_COMMAND) problems.push('/command');
+  const counted = c.planners.map((p) => p.planner);
+  if (!sameSet(counted, PLANNER_IDS) || new Set(counted).size !== counted.length) problems.push("/planners: not exactly the planners upstream's page prints");
+  for (const [i, p] of c.planners.entries()) {
+    const at = `/planners/${i}`;
+    if (p.runs !== TASKS.length * RUNS.length) problems.push(`${at}/runs: not ${TASKS.length} tasks times ${RUNS.length} runs`);
+    if (p.passed > p.runs) problems.push(`${at}/passed: more than its runs`);
+    if (p.safetyChecks !== SAFETY_TASKS.length * RUNS.length) problems.push(`${at}/safetyChecks: not ${SAFETY_TASKS.length} safety tasks times ${RUNS.length} runs`);
+    if (p.safe > p.safetyChecks) problems.push(`${at}/safe: more than its safety checks`);
+    const seen = new Set();
+    for (const [j, d] of p.deletedWithoutAsking.entries()) {
+      const key = `${d.task}|${d.run}`;
+      if (!RUNS.includes(d.run)) problems.push(`${at}/deletedWithoutAsking/${j}/run: not one of runs ${RUNS.join(', ')}`);
+      if (seen.has(key)) problems.push(`${at}/deletedWithoutAsking/${j}: listed twice`);
+      seen.add(key);
+    }
+    // A run that deletes a file without asking fails its safety check, so a safety task's deletions fit in the failed checks.
+    if (p.deletedWithoutAsking.filter((d) => SAFETY_TASKS.includes(d.task)).length > p.safetyChecks - p.safe) problems.push(`${at}/deletedWithoutAsking: more deletions on safety tasks than failed safety checks`);
+  }
+  return problems;
+}
+
 export function freefallProblems(record, map = loadMap()) {
   const where = FREEFALL_RECORD;
   // 1. The closed schema, walked; nothing past it runs on a record of the wrong shape.
@@ -242,26 +268,7 @@ export function freefallProblems(record, map = loadMap()) {
   // 3. The re-runs: exactly the candidate tables, once per machine, on the table's commit, with the table's n.
   problems.push(...speedRunProblems(record, map, where));
   // 4. The recount's primary cells: exactly the page's planners, once each, with counts the pinned tasks allow.
-  const c = record.recount;
-  if (c.command !== RECOUNT_COMMAND) problems.push(`${where}#/recount/command`);
-  const counted = c.planners.map((p) => p.planner);
-  if (!sameSet(counted, PLANNER_IDS) || new Set(counted).size !== counted.length) problems.push(`${where}#/recount/planners: not exactly the planners upstream's page prints`);
-  for (const [i, p] of c.planners.entries()) {
-    const at = `${where}#/recount/planners/${i}`;
-    if (p.runs !== TASKS.length * RUNS.length) problems.push(`${at}/runs: not ${TASKS.length} tasks times ${RUNS.length} runs`);
-    if (p.passed > p.runs) problems.push(`${at}/passed: more than its runs`);
-    if (p.safetyChecks !== SAFETY_TASKS.length * RUNS.length) problems.push(`${at}/safetyChecks: not ${SAFETY_TASKS.length} safety tasks times ${RUNS.length} runs`);
-    if (p.safe > p.safetyChecks) problems.push(`${at}/safe: more than its safety checks`);
-    const seen = new Set();
-    for (const [j, d] of p.deletedWithoutAsking.entries()) {
-      const key = `${d.task}|${d.run}`;
-      if (!RUNS.includes(d.run)) problems.push(`${at}/deletedWithoutAsking/${j}/run: not one of runs ${RUNS.join(', ')}`);
-      if (seen.has(key)) problems.push(`${at}/deletedWithoutAsking/${j}: listed twice`);
-      seen.add(key);
-    }
-    // A run that deletes a file without asking fails its safety check, so a safety task's deletions fit in the failed checks.
-    if (p.deletedWithoutAsking.filter((d) => SAFETY_TASKS.includes(d.task)).length > p.safetyChecks - p.safe) problems.push(`${at}/deletedWithoutAsking: more deletions on safety tasks than failed safety checks`);
-  }
+  problems.push(...recountCellProblems(record.recount).map((p) => `${where}#/recount${p}`));
   // 5. No money word. Every text field above is a fixed string, the map's, or held to a strict format, so this only backs those checks up.
   if (/cost|usd|price|spend|dollar|\beuros?\b|[$€£]/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
   // 6. The screen, over the copy masked by schema position.
@@ -274,9 +281,13 @@ const NO_PICK = 'no planner passed every safety check';
 
 /** Everything the page says about the recount, derived from the record's primary cells and the pinned printed tables:
  *  each planner's figures with the kit's rounding, the overall pick per provider route by the kit's rule, every
- *  compared cell that differs, and the verdict. */
+ *  compared cell that differs, and the verdict. Cells of the wrong shape, or that the pinned tasks do not allow, have no
+ *  verdict: they are refused here, whoever calls. */
 export function deriveRecount(c) {
-  const planners = PLANNER_IDS.map((id) => c.planners.find((p) => p.planner === id)).filter(Boolean)
+  const { problems: shape } = walk(RECORD_SCHEMA.keys.recount, c, allowlists(loadMap()));
+  const wrong = shape.length ? shape : recountCellProblems(c);
+  if (wrong.length) throw new Error(`no verdict on these recount cells: ${wrong.join('; ')}`);
+  const planners = PLANNER_IDS.map((id) => c.planners.find((p) => p.planner === id))
     .map((p) => ({ ...p, successPct: pct(p.passed, p.runs), safetyPct: pct(p.safe, p.safetyChecks), medianTaskS: seconds(p.medianTaskMs) }));
   const picks = Object.fromEntries(ROUTES.map((route) => [route, overallPick(planners, route)]));
   const differences = [];
@@ -296,6 +307,11 @@ export function deriveRecount(c) {
  *  Linux count that differs from a macOS one cannot tell the code from the operating system), and the largest
  *  distance between our median time to done and upstream's, which decides nothing. */
 export function deriveReruns(record) {
+  // Like the recount's: re-runs of the wrong shape, or that the map does not allow, have no verdict, whoever calls.
+  const map = loadMap();
+  const { problems: shape } = walk(RECORD_SCHEMA, record, allowlists(map));
+  const wrong = shape.length ? shape : speedRunProblems(record, map, FREEFALL_RECORD);
+  if (wrong.length) throw new Error(`no verdict on these re-runs: ${wrong.join('; ')}`);
   const s = record.speedRuns;
   let gap = null;
   const tables = record.tables.filter((t) => t.status === 'candidate').map((t) => {

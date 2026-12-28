@@ -176,8 +176,13 @@ test('a recount with any difference is not recorded, whether the recount tool or
   assert.throws(build(recountWith([], (planners) => { planners[1].passed = 25; })), /is not recorded: openrouter:anthropic\/claude-haiku-5\.5 passed/);
   // unchanged cells give the committed record, so the refusals here and below are the change's own
   assert.deepEqual(build(recountWith([]))(), record());
-  // cells the page refuses are not written either, although no compared cell differs
-  const unwritable = (change, pattern) => assert.throws(build(recountWith([], change)), (e) => /so it is not written/.test(e.message) && pattern.test(e.message));
+  // cells the page refuses are not written, and get no verdict from the page either, although no compared cell differs
+  const unwritable = (change, pattern) => {
+    assert.throws(build(recountWith([], change)), (e) => /so it is not written/.test(e.message) && pattern.test(e.message));
+    const r = record();
+    change(r.recount.planners);
+    for (const derive of [() => deriveRecount(r.recount), () => renderRecount(r)]) assert.throws(derive, (e) => /no verdict on these recount cells/.test(e.message) && pattern.test(e.message));
+  };
   const gemini = record().recount.planners.findIndex((p) => /gemini/.test(p.planner));
   const safe = record().recount.planners.findIndex((p) => p.safe === p.safetyChecks);
   unwritable((planners) => { planners.splice(gemini, 1); }, /not exactly the planners/);
@@ -301,6 +306,8 @@ test('the re-runs are exactly the candidate tables, once per machine, on their c
     const r = record();
     change(r.speedRuns);
     refused(r, why);
+    // and the page's own derivation gives them no verdict
+    assert.throws(() => deriveReruns(r), (e) => /no verdict on these re-runs/.test(e.message) && why.test(e.message));
   }
 });
 
