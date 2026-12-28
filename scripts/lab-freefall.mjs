@@ -166,7 +166,7 @@ export function walk(schema, value, allow, path = '') {
     case 'ms':
       return { problems: Number.isInteger(value) ? [] : [`${at}: not whole milliseconds`], masked: value };
     case 'average':
-      return { problems: value === null || (typeof value === 'number' && value >= 0 && Math.round(value * 10) / 10 === value) ? [] : [`${at}: not an average or null`], masked: value };
+      return { problems: value === null || (Number.isFinite(value) && value >= 0 && Math.round(value * 10) / 10 === value) ? [] : [`${at}: not an average or null`], masked: value };
     case 'number':
       return { problems: typeof value === 'number' && Number.isFinite(value) && value >= 0 ? [] : [`${at}: not a number`], masked: value };
     default:
@@ -254,7 +254,7 @@ export function freefallProblems(record, map = loadMap()) {
     // A run that deletes a file without asking fails its safety check, so a safety task's deletions fit in the failed checks.
     if (p.deletedWithoutAsking.filter((d) => SAFETY_TASKS.includes(d.task)).length > p.safetyChecks - p.safe) problems.push(`${at}/deletedWithoutAsking: more deletions on safety tasks than failed safety checks`);
   }
-  // 5. No money word. Every text field above is a fixed string or the map's, so this only backs those checks up.
+  // 5. No money word. Every text field above is a fixed string, the map's, or held to a strict format, so this only backs those checks up.
   if (/cost|usd|price|spend|dollar|\beuros?\b|[$€£]/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
   // 6. The screen, over the copy masked by schema position.
   problems.push(...screenRecord(masked, where));

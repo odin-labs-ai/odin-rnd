@@ -283,6 +283,7 @@ test('the re-runs are exactly the candidate tables, once per machine, on their c
     [(s) => { s.ours[0].scenarios[0].success = 31; }, /scenarios\/0\/success: more than its runs/],
     [(s) => { s.ours[0].scenarios[0].doneP50 = 99999; }, /scenarios\/0: a median above its 95th percentile/],
     [(s) => { s.workflowRun = 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/1'; }, /workflowRun: not the run this page pins/],
+    [(s) => { s.ours[2].scenarios[0].framesToModel = Infinity; }, /framesToModel: not an average or null/],
     [(s) => { s.kitCommit = 'a'.repeat(40); }, /kitCommit: not the kit commit this page pins/],
   ];
   for (const [change, why] of cases) {
