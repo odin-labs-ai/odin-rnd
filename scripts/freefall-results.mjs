@@ -3,7 +3,7 @@
 //   node scripts/freefall-results.mjs --read-on <date> [--upstream <clone>] [--check]
 //
 // It records the table map (research/freefall/tables.json), the planner recount (scripts/freefall-recount.mjs) and the
-// speed tables' cells: ours from the raw re-runs in this repository (RUN_OF_RECORD in scripts/lab-freefall.mjs) and
+// speed tables' cells: ours from the archive of raw re-runs in this repository (RUN_OF_RECORD in scripts/lab-freefall.mjs) and
 // upstream's from its raw files, both read out of a full clone at exact commits (scripts/freefall-upstream.mjs). A
 // re-run enters only when the compare tool gives it a verdict, so one on another commit, with other arguments, with a
 // malformed or changed raw file or without a passing offline check stops this script. The verdict itself is not
@@ -11,7 +11,9 @@
 // from what the inputs give.
 
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readInputs, run as recountRun } from './freefall-recount.mjs';
@@ -33,10 +35,21 @@ export function cellsOf(raw) {
   }));
 }
 
-/** Our re-runs' cells, from the raw files and manifests in this repository: per candidate table, per machine. */
-export function ourRuns(map) {
+/** Unpack the archived re-runs into a temporary folder, hand it to `use`, and remove it. */
+export function withRuns(use) {
+  const dir = mkdtempSync(join(tmpdir(), 'freefall-runs-'));
+  try {
+    execFileSync('tar', ['-xzf', join(ROOT, RUN_OF_RECORD.archive), '-C', dir]);
+    return use(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Our re-runs' cells, from the raw files and manifests in `dir`: per candidate table, per machine. */
+export function ourRuns(map, dir) {
   return map.tables.filter((t) => t.status === 'candidate').flatMap((t) => MACHINES.map((m) => {
-    const base = join(ROOT, RUN_OF_RECORD.folder, m.folder, t.id);
+    const base = join(dir, m.folder, t.id);
     const manifest = JSON.parse(readFileSync(`${base}.manifest.json`, 'utf8'));
     const bytes = readFileSync(`${base}.json`);
     return {
@@ -46,16 +59,16 @@ export function ourRuns(map) {
   }));
 }
 
-function speedRuns(map, clone) {
+function speedRuns(map, clone, dir) {
   const readRaw = rawReader(clone, map);
-  const compared = compareDirs(MACHINES.map((m) => join(ROOT, RUN_OF_RECORD.folder, m.folder)), { map, readRaw });
+  const compared = compareDirs(MACHINES.map((m) => join(dir, m.folder)), { map, readRaw });
   const unusable = compared.filter((c) => c.verdict === null);
   if (unusable.length) throw new Error(`a re-run without a verdict cannot be recorded: ${unusable.map((c) => `${c.id}: ${c.why}`).join('; ')}`);
   return {
     workflowRun: RUN_OF_RECORD.url,
     kitCommit: RUN_OF_RECORD.kitCommit,
     upstream: map.tables.filter((t) => t.status === 'candidate').map((t) => ({ table: t.id, scenarios: cellsOf(JSON.parse(readRaw(t))) })),
-    ours: ourRuns(map),
+    ours: ourRuns(map, dir),
   };
 }
 
@@ -97,7 +110,7 @@ export function buildRecord({ readOn, clone }) {
     },
     image: { name: IMAGE.split('@')[0], digest: IMAGE.split('@')[1].replace('sha256:', '') },
     tables,
-    speedRuns: speedRuns(map, clone),
+    speedRuns: withRuns((dir) => speedRuns(map, clone, dir)),
     // The recount's primary cells only: per planner the counts, the median and the deletions without asking, counted
     // from the scored runs. Everything that follows from them (percentages, seconds, picks, the comparison with the
     // printed tables and its verdict) is derived by the page, and the printed tables are pinned in the kit.

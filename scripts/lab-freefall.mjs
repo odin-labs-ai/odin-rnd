@@ -2,7 +2,7 @@
 // writes, into dist/ only (nothing rendered is committed):
 //   labs/freefall/index.html   the lab page, from site/labs/freefall/index.html (<!--FREEFALL_*--> markers)
 // The record is site/data/labs/freefall/results.json (odin-lab-freefall v1), which scripts/freefall-results.mjs writes
-// from the table map (research/freefall/tables.json), our own raw re-runs (research/freefall/runs) and, read out of a
+// from the table map (research/freefall/tables.json), our own raw re-runs (the archive in research/freefall/runs) and, read out of a
 // full clone at exact commits and never copied here, upstream's raw speed runs and scored planner runs. Its sha256 is
 // pinned in results.sha256, which the Labs tile also checks.
 //
@@ -17,8 +17,8 @@
 //
 // For the re-runs the primary cells are, per scenario, the counts (runs, successes, planner calls) and the median and
 // 95th percentile of two clocks, for upstream's raw file and for each of ours. The verdict per table and machine is
-// derived here from the counts alone and is not a field either. A test recomputes our cells from the raw files in this
-// repository; upstream's are recomputed by `--check` and a test against a clone.
+// derived here from the counts alone and is not a field either. A test recomputes our cells from the raw files in that
+// archive; upstream's are recomputed by `--check` and a test against a clone.
 //
 // The table list must be the map's (same ids, once each, same status, reason, command, n and commit). The page is
 // screened as a whole (pageLeaks) with the record's own hashes masked; the only other strings masked are fixed ones that
@@ -37,25 +37,27 @@ export const FREEFALL_PIN = 'data/labs/freefall/results.sha256';
 export const FREEFALL_TEMPLATE = 'labs/freefall/index.html';
 export const MAP_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'research/freefall/tables.json');
 
-// The one workflow run the re-runs on this page come from, pinned: its page, the commit whose kit it ran, the folder
-// that holds its raw results here, and the two machines it ran on.
+// The one workflow run the re-runs on this page come from, pinned: its page, the commit whose kit it ran, the archive
+// that holds its raw results here (one folder per machine), and the two machines it ran on.
 export const RUN_OF_RECORD = {
   id: '52001465411',
   url: 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/52001465411',
   kitCommit: 'aa5bea40f97fa78493eba0cef20275bbaf9c21fb',
-  folder: 'research/freefall/runs/2026-12-26',
+  archive: 'research/freefall/runs/2026-12-26.tar.gz',
 };
 export const MACHINES = [
   { folder: 'linux-x86_64', machineClass: 'GitHub-hosted ubuntu-latest', arch: 'x86_64', label: 'Linux x86_64' },
   { folder: 'linux-aarch64', machineClass: 'GitHub-hosted ubuntu-24.04-arm', arch: 'aarch64', label: 'Linux aarch64' },
 ];
 
+// Everything the page prints as a command. The two that name our stored results need an empty folder beside the clone.
 export const OWN_COMMANDS = [
   'node scripts/freefall-rerun.mjs --list',
   'node scripts/freefall-rerun.mjs --candidates --machine-class "your machine class"',
   'node scripts/freefall-rerun.mjs --today --machine-class "your machine class"',
   'node scripts/freefall-compare.mjs --runs research/freefall/runs/local',
-  ...MACHINES.map((m) => `node scripts/freefall-compare.mjs --runs ${RUN_OF_RECORD.folder}/${m.folder}`),
+  `tar -xzf ${RUN_OF_RECORD.archive} -C ../freefall-runs`,
+  `node scripts/freefall-compare.mjs ${MACHINES.map((m) => `--runs ../freefall-runs/${m.folder}`).join(' ')}`,
   'node scripts/freefall-recount.mjs',
 ];
 export const RECOUNT_COMMAND = 'node scripts/freefall-recount.mjs';
@@ -361,7 +363,7 @@ ${rows}
 <div class="lab-table-wrap"><table class="freefall-table"><caption>The verdict per table and machine.</caption><thead><tr><th scope="col">Upstream table</th>${MACHINES.map((m) => `<th scope="col">${escape(m.label)}</th>`).join('')}</tr></thead><tbody>
 ${summary}
 </tbody></table></div>
-<p>The times on both sides are computed here from the raw runs with one method (nearest rank). Upstream's printed page interpolates between runs, so its figures can be some milliseconds away from the ones shown here. The largest distance between our median time to done and upstream's is ${num(g.distance)} ms: ${escape(g.scenario)} in "${escape(g.table.heading)}", ${num(g.ours)} ms on ${escape(g.machine.label)} against ${num(g.upstream)} ms on upstream's machine. We have not looked for the cause. A time below zero is before the end of speech: in the push-to-talk tables the key is released as the speech ends, and upstream's page says that clock can read up to about forty milliseconds early.</p>
+<p>The times on both sides are computed here from the raw runs with one method (nearest rank). Upstream's printed page interpolates between runs, so its figures can be some tens of milliseconds away from the ones shown here. The largest distance between our median time to done and upstream's is ${num(g.distance)} ms: ${escape(g.scenario)} in "${escape(g.table.heading)}", ${num(g.ours)} ms on ${escape(g.machine.label)} against ${num(g.upstream)} ms on upstream's machine. We have not looked for the cause. A time below zero is before the end of speech: in the push-to-talk tables the key is released as the speech ends, and upstream's page says that clock can read up to about forty milliseconds early.</p>
 ${blocks}
 <p>The same workflow run also ran seven of the bench commands on upstream's pinned commit. Those runs have no table to be compared with and are not on this page.</p>`;
 }
@@ -405,7 +407,7 @@ export function renderLimits(record) {
 }
 
 export function renderCheck() {
-  return `<p>The kit, the table map and our raw results with their manifests are in this site's repository, under research/freefall; upstream's files are read from a full clone at exact commits, never copied. Anyone with docker can run the re-runs and the recount with the commands below; the two commands that name our stored results compare them with upstream's again, without docker.</p>
+  return `<p>The kit, the table map and our raw results with their manifests are in this site's repository, under research/freefall; upstream's files are read from a full clone at exact commits, never copied. Anyone with docker can run the re-runs and the recount with the commands below; the two that name freefall-runs, an empty folder you make first, compare our stored results with upstream's again, without docker.</p>
 <pre>${OWN_COMMANDS.map(code).join('\n')}</pre>
 <p>Needs git, docker and Node. Each run exports its upstream commit from a full clone and checks that the exported files are that commit's tree, blob by blob; installs it in the pinned image with network (the installed versions are recorded); then, in one container with networking disabled, checks that it is offline and runs the published command, adding only an output label and an output folder.</p>
 <p><a href="https://github.com/odin-labs-ai/odin-rnd/tree/main/research/freefall">The kit, the map and our raw results</a> · <a href="../../data/labs/freefall/results.json">The full record</a>, with a published checksum.</p>`;

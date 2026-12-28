@@ -4,7 +4,7 @@
 
 `tables.json` is the table map: every offline speed table on upstream's page at the pinned commit, its exact command, n, raw file, the commit that added the raw file, and whether it is re-run, with the reason.
 
-`runs/` holds the raw results and manifests the lab page shows: the five re-runnable tables on two GitHub-hosted Linux machines, from one run of `.github/workflows/freefall-reproduce.yml` on 2026-12-26. `node scripts/freefall-results.mjs --read-on 2026-12-19 --check` rebuilds the page's record from them and from upstream's files.
+`runs/2026-12-26.tar.gz` holds the raw results and manifests the lab page shows, one folder per machine: the five re-runnable tables on two GitHub-hosted Linux machines, from one run of `.github/workflows/freefall-reproduce.yml` on 2026-12-26. `node scripts/freefall-results.mjs --read-on 2026-12-19 --check` rebuilds the page's record from them and from upstream's files.
 
 No upstream file is copied here (the map quotes upstream's commands, headings and machine strings, and a test quotes the lines of its bench script it checks). The scripts read upstream's `BENCHMARKS.md`, its raw runs (`benchmarks/`) and its scored planner runs out of a full clone, at exact commits: the pinned commit `67d375713405aab12cea4bc5eadab121d822af71` (2026-12-18) for the page and the scored runs, and, for each table, the commit that added its raw file, both for upstream's raw file and for the re-run. A commit id names its content, so that is the pin.
 

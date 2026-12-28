@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { FREEFALL_PIN, FREEFALL_RECORD, MACHINES, PLANNER_IDS, RUN_OF_RECORD, deriveRecount, deriveReruns, freefallProblems, loadMap, renderFreefall, renderIntro, renderRecount, renderReruns, screenedHtml } from './lab-freefall.mjs';
 import { compareRun } from './freefall-compare.mjs';
-import { cellsOf, ourRuns } from './freefall-results.mjs';
+import { cellsOf, ourRuns, withRuns } from './freefall-results.mjs';
 import { sha256 } from './lab-kit.mjs';
 import { PROVIDER_TABLE, PUBLISHED_PLANNERS, parsePublished } from './freefall-recount.mjs';
 import { upstreamFile } from './freefall-upstream.mjs';
@@ -212,19 +212,19 @@ test('every outward string says what the record holds: candidate commits, re-run
   assert.match(html, new RegExp(`${r.tables.length} tables, ${candidates} with a candidate commit`));
 });
 
-test('our recorded cells are the ones in the raw files of this repository, each the file its manifest names', { skip }, () => {
+test('our recorded cells are the ones in the archived raw files, each the file its manifest names', { skip }, () => withRuns((dir) => {
   const map = loadMap();
-  assert.deepEqual(record().speedRuns.ours, ourRuns(map));
+  assert.deepEqual(record().speedRuns.ours, ourRuns(map, dir));
   for (const m of MACHINES) {
     for (const t of map.tables.filter((x) => x.status === 'candidate')) {
-      const base = new URL(`../${RUN_OF_RECORD.folder}/${m.folder}/${t.id}`, import.meta.url).pathname;
+      const base = join(dir, m.folder, t.id);
       const manifest = JSON.parse(readFileSync(`${base}.manifest.json`, 'utf8'));
       assert.equal(sha256(readFileSync(`${base}.json`)), manifest.rawSha256);
       assert.equal(manifest.command, t.command);
       assert.ok(manifest.exportVerified?.entries > 0, `${t.id}: its export was checked`);
     }
   }
-});
+}));
 
 test('the re-runs are exactly the candidate tables, once per machine, on their commit, with their n', { skip }, () => {
   const cases = [
@@ -383,7 +383,7 @@ test('the pinned planner ids, printed planner table and provider table are the o
   assert.deepEqual(page.planners.map(({ spendCell, cells, unreadable, ...keep }) => keep), PUBLISHED_PLANNERS);
   assert.deepEqual(Object.fromEntries(Object.entries(page.providers).map(([route, { cells, ...row }]) => [route, row])), PROVIDER_TABLE);
 });
-test("upstream's recorded cells are the ones in its raw files at their commits, and the page derives the compare tool's verdicts", { skip: !clone && 'set FREEFALL_UPSTREAM to a full clone of upstream' }, () => {
+test("upstream's recorded cells are the ones in its raw files at their commits, and the page derives the compare tool's verdicts", { skip: !clone && 'set FREEFALL_UPSTREAM to a full clone of upstream' }, () => withRuns((dir) => {
   const map = loadMap();
   const r = record();
   for (const { table, runs, upstream } of deriveReruns(r).tables) {
@@ -391,9 +391,9 @@ test("upstream's recorded cells are the ones in its raw files at their commits, 
     const theirs = JSON.parse(upstreamFile(clone, table.publishedIn, entry.raw));
     assert.deepEqual(upstream.scenarios, cellsOf(theirs));
     for (const { machine, verdict } of runs) {
-      const base = new URL(`../${RUN_OF_RECORD.folder}/${machine.folder}/${table.id}`, import.meta.url).pathname;
+      const base = join(dir, machine.folder, table.id);
       const [manifest, ours] = ['.manifest.json', '.json'].map((x) => JSON.parse(readFileSync(`${base}${x}`, 'utf8')));
       assert.equal(verdict, compareRun({ map, entry, manifest, ours, theirs }).verdict);
     }
   }
-});
+}));
