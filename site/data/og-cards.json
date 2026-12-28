@@ -35,9 +35,9 @@
   {
    "page": "labs/freefall/index.html",
    "image": "assets/og/labs/freefall.png",
-   "sha256": "f65bfc00d04f0cbd89875b9eb5cf5c3969c38a5a44c948564a44df05b01197d5",
+   "sha256": "d122ff349bdeaf27856aaf618e8846243bff8f99029d0aaa280bd0b2b52cd47e",
    "title": "Lab 15: Freefall's speed tables, re-run like for like — Odin Labs R&D",
-   "description": "Five speed tables with a candidate commit, re-run on Linux with the same counts; nine without one; the planner table recounted."
+   "description": "Five speed tables with a candidate commit, re-run on Linux with the same success and planner-call counts; nine without one; the planner table recounted."
   },
   {
    "page": "labs/guard-attacks/index.html",
