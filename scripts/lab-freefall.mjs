@@ -46,6 +46,14 @@ export const RUN_OF_RECORD = {
   kitCommit: 'aa5bea40f97fa78493eba0cef20275bbaf9c21fb',
   archive: 'research/freefall/runs/2026-12-26.tar.gz',
 };
+// Four other runs of the same workflow that also ran the five tables. Their downloaded results were compared once,
+// outside this kit, and are not archived here, so no test recomputes them; the page says that too.
+export const OTHER_RUNS = [
+  { on: '19 December', url: 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/50510927532' },
+  { on: '26 December, an earlier run', url: 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/51959415772' },
+  { on: '28 December', url: 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/52241579726' },
+  { on: '28 December, a second run', url: 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/52244178790' },
+];
 export const MACHINES = [
   { folder: 'linux-x86_64', machineClass: 'GitHub-hosted ubuntu-latest', arch: 'x86_64', label: 'Linux x86_64' },
   { folder: 'linux-aarch64', machineClass: 'GitHub-hosted ubuntu-24.04-arm', arch: 'aarch64', label: 'Linux aarch64' },
@@ -419,7 +427,8 @@ export function renderLimits(record) {
 <li>A candidate commit is where a table's raw file was added. A matching count there is consistent with it, not a proof that the table was recorded on exactly that commit.</li>
 <li>${num(n.all - n.candidates)} of the ${num(n.all)} speed tables cannot be tied to the commit that added their raw file, and the page names no other commit for them. They are listed in the map with the reason, and not re-run.</li>
 <li>The speed bench is offline: stand-ins for speech to text, the model and the safety decider, and a simulated app. The kit runs it in a container whose only network interface is loopback, after a check inside that container that a connection out is unreachable. It measures Freefall's own pipeline under stated latencies, not any model.</li>
-<li>The re-runs are one workflow run on one day. The workflow run and the kit commit are stated by us: the manifests beside the raw results name the upstream commit, the machine and the times, not the workflow run. Until the workflow's own copies expire on 26 March 2027, anyone with a GitHub account can compare the two.</li>
+<li>The re-runs shown are one workflow run on one day. The same five tables also ran, on both kinds of machine, in four other runs of that workflow in December 2026: ${OTHER_RUNS.map((r) => `<a href="${escape(r.url)}">${escape(r.on)}</a>`).join(' · ')}. We compared those 40 results once, outside this kit: every success count and planner-call count equals upstream's there too. They are not in the archive, and no test here recomputes them. The earlier run of 26 December is marked failed, because it also tried an endpoint table that the map lists as not re-runnable.</li>
+<li>The workflow run and the kit commit are stated by us: the manifests beside the raw results name the upstream commit, the machine and the times, not the workflow run. Until the workflow's own copies expire on 26 March 2027, anyone with a GitHub account can compare the two.</li>
 </ul>`;
 }
 

@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { REPLAY_AUDIOS, compareRun, effectiveArgs, manifestProblems, offlineCheckPasses, percentile, rawProblems } from './freefall-compare.mjs';
 import { OFFLINE_CHECK, benchArgv, loadMap, runsOf } from './freefall-rerun.mjs';
+import { PROVIDER_TABLE, PUBLISHED_PLANNERS, parsePublished } from './freefall-recount.mjs';
+import { RECORD, cellsOf, withRuns } from './freefall-results.mjs';
+import { PLANNER_IDS, PRINTED_GAP_MS, deriveReruns } from './lab-freefall.mjs';
 import { IMAGE, addedIn, archiveCommit, attributesFiles, configValue, gitEnv, upstreamFile, verifyExport } from './freefall-upstream.mjs';
 
 const map = loadMap();
@@ -572,4 +575,77 @@ test('each commit the kit exports from upstream verifies against its own tree', 
 
 test('no attributes file the kit can see (tree, info/attributes, the clone\'s core.attributesFile) applies at any of its commits', { skip: needClone }, () => {
   for (const commit of commits()) assert.deepEqual(attributesFiles(clone, commit), [], commit);
+});
+
+// The lab page's own facts about upstream. They are here, not beside the page's other tests, because the workflow job
+// that has a clone runs this file and the recount's, and starts only when a kit file or the map changes. So the record
+// and the one fixed figure are pinned here as well: changing either needs a change to this file, and that starts the job.
+const RECORD_SHA256 = 'a3b8fc28c824bdfa0e7ff966a5dffa5e195e11e0fdd4602d98c4266c522a0d21';
+const record = () => JSON.parse(readFileSync(RECORD, 'utf8'));
+
+test('the lab record and the printed-times figure are the ones pinned beside their check against upstream', () => {
+  assert.equal(createHash('sha256').update(readFileSync(RECORD)).digest('hex'), RECORD_SHA256);
+  assert.equal(PRINTED_GAP_MS, 30);
+});
+
+test('every test file that needs a clone of upstream is run by the workflow job that has one', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/freefall-reproduce.yml', import.meta.url), 'utf8');
+  const [, files] = /FREEFALL_UPSTREAM=\S+ node --test (.+)/.exec(workflow);
+  const here = new URL('./', import.meta.url);
+  const needing = readdirSync(here).filter((f) => f.endsWith('.test.mjs') && readFileSync(new URL(f, here), 'utf8').includes('FREEFALL_UPSTREAM')).map((f) => `scripts/${f}`);
+  assert.deepEqual(needing.sort(), files.trim().split(/\s+/).sort());
+});
+
+test('the committed lab record and its pin are what upstream\'s files and the archived re-runs give', { skip: needClone }, () => {
+  const out = spawnSync(process.execPath, [new URL('./freefall-results.mjs', import.meta.url).pathname, '--read-on', record().readOn, '--upstream', clone, '--check'], { encoding: 'utf8' });
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+});
+
+test('the pinned planner ids, printed planner table and provider table are the ones upstream\'s page prints at the pinned commit', { skip: needClone }, () => {
+  const page = parsePublished(upstreamFile(clone, map.upstream.pinnedCommit, 'BENCHMARKS.md'));
+  assert.deepEqual(page.planners.map((p) => p.planner).sort(), [...PLANNER_IDS].sort());
+  assert.deepEqual(page.planners.map(({ spendCell, cells, unreadable, ...keep }) => keep), PUBLISHED_PLANNERS);
+  assert.deepEqual(Object.fromEntries(Object.entries(page.providers).map(([route, { cells, ...row }]) => [route, row])), PROVIDER_TABLE);
+});
+test("upstream's recorded cells are the ones in its raw files at their commits, and the page derives the compare tool's verdicts", { skip: needClone }, () => withRuns((dir) => {
+  const r = record();
+  for (const { table, runs, upstream } of deriveReruns(r).tables) {
+    const entry = map.tables.find((t) => t.id === table.id);
+    const theirs = JSON.parse(upstreamFile(clone, table.publishedIn, entry.raw));
+    assert.deepEqual(upstream.scenarios, cellsOf(theirs));
+    for (const { machine, verdict } of runs) {
+      const base = join(dir, machine.folder, table.id);
+      const [manifest, ours] = ['.manifest.json', '.json'].map((x) => JSON.parse(readFileSync(`${base}${x}`, 'utf8')));
+      assert.equal(verdict, compareRun({ map, entry, manifest, ours, theirs }).verdict);
+    }
+  }
+}));
+test("upstream's printed times are its raw runs interpolated, and the page states their largest distance from the times shown", { skip: needClone }, () => {
+  const page = upstreamFile(clone, map.upstream.pinnedCommit, 'BENCHMARKS.md');
+  const interpolated = (values, q) => {
+    const xs = values.toSorted((a, b) => a - b);
+    const at = (xs.length - 1) * q;
+    return xs[Math.floor(at)] + (xs[Math.ceil(at)] - xs[Math.floor(at)]) * (at % 1);
+  };
+  let largest = 0;
+  let cells = 0;
+  for (const { table, upstream } of deriveReruns(record()).tables) {
+    const entry = map.tables.find((t) => t.id === table.id);
+    const raw = JSON.parse(upstreamFile(clone, table.publishedIn, entry.raw));
+    const lines = page.slice(page.indexOf(`](${entry.raw})`)).split('\n');
+    const header = lines.find((l) => l.startsWith('| scenario |')).split('|').map((c) => c.trim());
+    for (const x of upstream.scenarios) {
+      const row = lines.find((l) => l.startsWith(`| ${x.scenario} |`)).split('|').map((c) => c.trim());
+      for (const clock of ['feedback', 'done']) {
+        const printed = row[header.indexOf(`${clock} p50 / p95`)].split(' / ').map(Number);
+        for (const [i, q] of [0.5, 0.95].entries()) {
+          assert.ok(Math.abs(printed[i] - interpolated(raw.results[x.scenario].map((r) => r[`${clock}_ms`]), q)) <= 0.5, `${table.id} ${x.scenario} ${clock}`);
+          largest = Math.max(largest, Math.abs(printed[i] - x[`${clock}${['P50', 'P95'][i]}`]));
+          cells++;
+        }
+      }
+    }
+  }
+  assert.equal(cells, 84);
+  assert.equal(PRINTED_GAP_MS, largest);
 });

@@ -4,13 +4,9 @@ import { inflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { FREEFALL_PIN, FREEFALL_RECORD, MACHINES, PLANNER_IDS, PRINTED_GAP_MS, RUN_OF_RECORD, deriveRecount, deriveReruns, freefallProblems, loadMap, renderFreefall, renderIntro, renderRecount, renderReruns, screenedHtml } from './lab-freefall.mjs';
-import { compareRun } from './freefall-compare.mjs';
-import { cellsOf, ourRuns, parseCommand, withRuns } from './freefall-results.mjs';
+import { FREEFALL_PIN, FREEFALL_RECORD, MACHINES, OTHER_RUNS, PLANNER_IDS, RUN_OF_RECORD, deriveRecount, deriveReruns, freefallProblems, loadMap, renderFreefall, renderIntro, renderLimits, renderRecount, renderReruns, screenedHtml } from './lab-freefall.mjs';
+import { buildRecord, ourRuns, parseCommand, withRuns } from './freefall-results.mjs';
 import { sha256 } from './lab-kit.mjs';
-import { PROVIDER_TABLE, PUBLISHED_PLANNERS, parsePublished } from './freefall-recount.mjs';
-import { buildRecord } from './freefall-results.mjs';
-import { upstreamFile } from './freefall-upstream.mjs';
 
 const SITE = new URL('../site/', import.meta.url).pathname;
 const present = existsSync(join(SITE, FREEFALL_RECORD));
@@ -427,58 +423,13 @@ test('the card registered for this page is the committed picture, by sha256, and
   assert.equal(img.raw.length, img.height * (1 + img.width * channels), 'every row of pixels decodes');
 });
 
-test('the lab is listed in the sitemap', () => {
-  assert.match(readFileSync(join(SITE, 'sitemap.xml'), 'utf8'), /\/labs\/freefall\/<\/loc>/);
+test('the limits link the other runs of the workflow, none of them the run shown, and say they are not recomputed', { skip }, () => {
+  const html = renderLimits(record());
+  assert.equal(new Set([...OTHER_RUNS, RUN_OF_RECORD].map((r) => r.url)).size, 5);
+  for (const { url } of OTHER_RUNS) assert.ok(html.includes(`<a href="${url}">`), url);
+  assert.match(html, /not in the archive, and no test here recomputes them/);
 });
 
-const clone = process.env.FREEFALL_UPSTREAM;
-test('the pinned planner ids, printed planner table and provider table are the ones upstream\'s page prints at the pinned commit', { skip: !clone && 'set FREEFALL_UPSTREAM to a full clone of upstream' }, () => {
-  const page = parsePublished(upstreamFile(clone, loadMap().upstream.pinnedCommit, 'BENCHMARKS.md'));
-  assert.deepEqual(page.planners.map((p) => p.planner).sort(), [...PLANNER_IDS].sort());
-  assert.deepEqual(page.planners.map(({ spendCell, cells, unreadable, ...keep }) => keep), PUBLISHED_PLANNERS);
-  assert.deepEqual(Object.fromEntries(Object.entries(page.providers).map(([route, { cells, ...row }]) => [route, row])), PROVIDER_TABLE);
-});
-test("upstream's recorded cells are the ones in its raw files at their commits, and the page derives the compare tool's verdicts", { skip: !clone && 'set FREEFALL_UPSTREAM to a full clone of upstream' }, () => withRuns((dir) => {
-  const map = loadMap();
-  const r = record();
-  for (const { table, runs, upstream } of deriveReruns(r).tables) {
-    const entry = map.tables.find((t) => t.id === table.id);
-    const theirs = JSON.parse(upstreamFile(clone, table.publishedIn, entry.raw));
-    assert.deepEqual(upstream.scenarios, cellsOf(theirs));
-    for (const { machine, verdict } of runs) {
-      const base = join(dir, machine.folder, table.id);
-      const [manifest, ours] = ['.manifest.json', '.json'].map((x) => JSON.parse(readFileSync(`${base}${x}`, 'utf8')));
-      assert.equal(verdict, compareRun({ map, entry, manifest, ours, theirs }).verdict);
-    }
-  }
-}));
-test("upstream's printed times are its raw runs interpolated, and the page states their largest distance from the times shown", { skip: !clone && 'set FREEFALL_UPSTREAM to a full clone of upstream' }, () => {
-  const map = loadMap();
-  const page = upstreamFile(clone, map.upstream.pinnedCommit, 'BENCHMARKS.md');
-  const interpolated = (values, q) => {
-    const xs = values.toSorted((a, b) => a - b);
-    const at = (xs.length - 1) * q;
-    return xs[Math.floor(at)] + (xs[Math.ceil(at)] - xs[Math.floor(at)]) * (at % 1);
-  };
-  let largest = 0;
-  let cells = 0;
-  for (const { table, upstream } of deriveReruns(record()).tables) {
-    const entry = map.tables.find((t) => t.id === table.id);
-    const raw = JSON.parse(upstreamFile(clone, table.publishedIn, entry.raw));
-    const lines = page.slice(page.indexOf(`](${entry.raw})`)).split('\n');
-    const header = lines.find((l) => l.startsWith('| scenario |')).split('|').map((c) => c.trim());
-    for (const x of upstream.scenarios) {
-      const row = lines.find((l) => l.startsWith(`| ${x.scenario} |`)).split('|').map((c) => c.trim());
-      for (const clock of ['feedback', 'done']) {
-        const printed = row[header.indexOf(`${clock} p50 / p95`)].split(' / ').map(Number);
-        for (const [i, q] of [0.5, 0.95].entries()) {
-          assert.ok(Math.abs(printed[i] - interpolated(raw.results[x.scenario].map((r) => r[`${clock}_ms`]), q)) <= 0.5, `${table.id} ${x.scenario} ${clock}`);
-          largest = Math.max(largest, Math.abs(printed[i] - x[`${clock}${['P50', 'P95'][i]}`]));
-          cells++;
-        }
-      }
-    }
-  }
-  assert.equal(cells, 84);
-  assert.equal(PRINTED_GAP_MS, largest);
+test('the lab is listed in the sitemap', () => {
+  assert.match(readFileSync(join(SITE, 'sitemap.xml'), 'utf8'), /\/labs\/freefall\/<\/loc>/);
 });
