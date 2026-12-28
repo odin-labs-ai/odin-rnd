@@ -39,9 +39,11 @@ export function cellsOf(raw) {
 
 /** Unpack the archived re-runs into a temporary folder, hand it to `use`, and remove it. */
 export function withRuns(use) {
+  const archive = join(ROOT, RUN_OF_RECORD.archive);
+  if (sha(readFileSync(archive)) !== RUN_OF_RECORD.archiveSha256) throw new Error(`${RUN_OF_RECORD.archive}: not the archive lab-freefall.mjs pins; it is not unpacked`);
   const dir = mkdtempSync(join(tmpdir(), 'freefall-runs-'));
   try {
-    execFileSync('tar', ['-xzf', join(ROOT, RUN_OF_RECORD.archive), '-C', dir]);
+    execFileSync('tar', ['-xzf', archive, '-C', dir]);
     return use(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -64,7 +66,9 @@ export function ourRuns(map, dir) {
 function speedRuns(map, clone, dir) {
   const readRaw = rawReader(clone, map);
   const compared = compareDirs(MACHINES.map((m) => join(dir, m.folder)), { map, readRaw });
-  const unusable = compared.filter((c) => c.verdict === null);
+  const wanted = map.tables.filter((t) => t.status === 'candidate').flatMap((t) => MACHINES.map(() => t.id));
+  if (compared.map((c) => c.id).sort().join() !== wanted.sort().join()) throw new Error('not one comparison per candidate table and machine');
+  const unusable = compared.filter((c) => !['SAME', 'UNRESOLVED'].includes(c.verdict));
   if (unusable.length) throw new Error(`a re-run without a verdict cannot be recorded: ${unusable.map((c) => `${c.id}: ${c.why}`).join('; ')}`);
   return {
     workflowRun: RUN_OF_RECORD.url,

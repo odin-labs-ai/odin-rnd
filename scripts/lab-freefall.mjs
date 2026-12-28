@@ -44,16 +44,10 @@ export const RUN_OF_RECORD = {
   id: '52001465411',
   url: 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/52001465411',
   kitCommit: 'aa5bea40f97fa78493eba0cef20275bbaf9c21fb',
+  on: '2026-12-26',
   archive: 'research/freefall/runs/2026-12-26.tar.gz',
+  archiveSha256: 'a1aa7b62339b7d9e2b4039ffa36e1c47dccace317bd909dae3f1e06a4b7bbf3e',
 };
-// Four other runs of the same workflow that also ran the five tables. Their downloaded results were compared once,
-// outside this kit, and are not archived here, so no test recomputes them; the page says that too.
-export const OTHER_RUNS = [
-  { on: '19 December', url: 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/50510927532' },
-  { on: '26 December, an earlier run', url: 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/51959415772' },
-  { on: '28 December', url: 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/52241579726' },
-  { on: '28 December, a second run', url: 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/52244178790' },
-];
 export const MACHINES = [
   { folder: 'linux-x86_64', machineClass: 'GitHub-hosted ubuntu-latest', arch: 'x86_64', label: 'Linux x86_64' },
   { folder: 'linux-aarch64', machineClass: 'GitHub-hosted ubuntu-24.04-arm', arch: 'aarch64', label: 'Linux aarch64' },
@@ -190,6 +184,9 @@ const scenariosOf = (table) => {
   return named ? [named[1]] : SCENARIOS;
 };
 
+// The one candidate table recorded before upstream's bench counted the frames sent to the model.
+const NO_FRAME_COUNT = 'speed-browser-only-shortcuts';
+
 function speedRunProblems(record, map, where) {
   const s = record.speedRuns;
   const at = `${where}#/speedRuns`;
@@ -208,6 +205,7 @@ function speedRunProblems(record, map, where) {
     for (const [j, x] of run.scenarios.entries()) {
       if (x.runs !== t.n) problems.push(`${path}/scenarios/${j}/runs: not the table's n`);
       if (x.success > x.runs) problems.push(`${path}/scenarios/${j}/success: more than its runs`);
+      if ((x.framesToModel === null) !== (t.id === NO_FRAME_COUNT)) problems.push(`${path}/scenarios/${j}/framesToModel: missing where the bench counts frames, or given where it does not`);
       if (x.feedbackP50 > x.feedbackP95 || x.doneP50 > x.doneP95) problems.push(`${path}/scenarios/${j}: a median above its 95th percentile`);
     }
   }
@@ -216,6 +214,7 @@ function speedRunProblems(record, map, where) {
     if (t && o.upstreamCommit !== map.publishingCommits[t.publishedIn].commit) problems.push(`${at}/ours/${i}/upstreamCommit: not the table's candidate commit`);
     if (!o.platform.startsWith(`${MACHINES.find((m) => m.machineClass === o.machineClass).arch}, Linux `)) problems.push(`${at}/ours/${i}/platform: not its machine's`);
     if (!(Date.parse(o.startedAt) < Date.parse(o.endedAt))) problems.push(`${at}/ours/${i}: not a run window`);
+    if (![o.startedAt, o.endedAt].every((x) => x.startsWith(`${RUN_OF_RECORD.on}T`))) problems.push(`${at}/ours/${i}: not on the day of the run this page pins`);
   }
   return problems;
 }
@@ -307,10 +306,8 @@ export function deriveRecount(c) {
  *  Linux count that differs from a macOS one cannot tell the code from the operating system), and the largest
  *  distance between our median time to done and upstream's, which decides nothing. */
 export function deriveReruns(record) {
-  // Like the recount's: re-runs of the wrong shape, or that the map does not allow, have no verdict, whoever calls.
-  const map = loadMap();
-  const { problems: shape } = walk(RECORD_SCHEMA, record, allowlists(map));
-  const wrong = shape.length ? shape : speedRunProblems(record, map, FREEFALL_RECORD);
+  // Like the recount's: a record the page refuses has no verdict on its re-runs, whoever calls.
+  const wrong = freefallProblems(record);
   if (wrong.length) throw new Error(`no verdict on these re-runs: ${wrong.join('; ')}`);
   const s = record.speedRuns;
   let gap = null;
@@ -443,8 +440,7 @@ export function renderLimits(record) {
 <li>A candidate commit is where a table's raw file was added. A matching count there is consistent with it, not a proof that the table was recorded on exactly that commit.</li>
 <li>${num(n.all - n.candidates)} of the ${num(n.all)} speed tables cannot be tied to the commit that added their raw file, and the page names no other commit for them. They are listed in the map with the reason, and not re-run.</li>
 <li>The speed bench is offline: stand-ins for speech to text, the model and the safety decider, and a simulated app. The kit runs it in a container whose only network interface is loopback, after a check inside that container that a connection out is unreachable. It measures Freefall's own pipeline under stated latencies, not any model.</li>
-<li>The re-runs shown are one workflow run on one day. The same five tables also ran, on both kinds of machine, in four other runs of that workflow in December 2026: ${OTHER_RUNS.map((r) => `<a href="${escape(r.url)}">${escape(r.on)}</a>`).join(' · ')}. We compared those 40 results once, outside this kit: every success count and planner-call count equals upstream's there too. They are not in the archive, and no test here recomputes them. The earlier run of 26 December is marked failed, because it also tried an endpoint table that the map lists as not re-runnable.</li>
-<li>The workflow run and the kit commit are stated by us: the manifests beside the raw results name the upstream commit, the machine and the times, not the workflow run. Until the workflow's own copies expire on 26 March 2027, anyone with a GitHub account can compare the two.</li>
+<li>The re-runs are one workflow run on one day. The workflow run and the kit commit are stated by us: the manifests beside the raw results name the upstream commit, the machine and the times, not the workflow run. Until the workflow's own copies expire on 26 March 2027, anyone with a GitHub account can compare the two.</li>
 </ul>`;
 }
 
@@ -469,7 +465,7 @@ export function renderFreefall(root = 'site') {
   let html = readFileSync(join(root, FREEFALL_TEMPLATE), 'utf8');
   // The page's description and its link card are fixed text; they hold only while every verdict is SAME.
   const { same, results } = deriveReruns(record);
-  if (same !== results && /same success and planner-call counts/i.test(html)) throw new Error(`${FREEFALL_TEMPLATE}: says "the same success and planner-call counts", but ${results - same} of ${results} results are UNRESOLVED`);
+  if (same !== results && /same success and planner-call counts/i.test(html.replace(/\s+/g, ' '))) throw new Error(`${FREEFALL_TEMPLATE}: says "the same success and planner-call counts", but ${results - same} of ${results} results are UNRESOLVED`);
   const parts = { '<!--FREEFALL_INTRO-->': renderIntro(record), '<!--FREEFALL_ABOUT-->': renderAbout(record), '<!--FREEFALL_MAP-->': renderMap(record), '<!--FREEFALL_RERUNS-->': renderReruns(record), '<!--FREEFALL_RECOUNT-->': renderRecount(record), '<!--FREEFALL_LIMITS-->': renderLimits(record), '<!--FREEFALL_CHECK-->': renderCheck(record) };
   for (const [marker, value] of Object.entries(parts)) {
     if (!html.includes(marker)) throw new Error(`${FREEFALL_TEMPLATE}: ${marker} is missing`);

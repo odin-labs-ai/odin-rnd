@@ -4,7 +4,7 @@ import { inflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { FREEFALL_PIN, FREEFALL_RECORD, MACHINES, OTHER_RUNS, PLANNER_IDS, RUN_OF_RECORD, deriveRecount, deriveReruns, freefallProblems, loadMap, renderFreefall, renderIntro, renderLimits, renderRecount, renderReruns, screenedHtml } from './lab-freefall.mjs';
+import { FREEFALL_PIN, FREEFALL_RECORD, MACHINES, PLANNER_IDS, RUN_OF_RECORD, deriveRecount, deriveReruns, freefallProblems, loadMap, renderFreefall, renderIntro, renderRecount, renderReruns, screenedHtml } from './lab-freefall.mjs';
 import { ourRuns, parseCommand, recordFrom, withRuns } from './freefall-results.mjs';
 import { sha256 } from './lab-kit.mjs';
 
@@ -294,17 +294,21 @@ test('the re-runs are exactly the candidate tables, once per machine, on their c
     [(s) => { s.ours[0].upstreamCommit = 'a'.repeat(40); }, /ours\/0\/upstreamCommit: not the table's candidate commit/],
     [(s) => { s.ours[0].platform = s.ours[1].platform; }, /ours\/0\/platform: not its machine's/],
     [(s) => { s.ours[0].endedAt = s.ours[0].startedAt; }, /ours\/0: not a run window/],
+    [(s) => { s.ours[0].endedAt = s.ours[0].endedAt.replace('12-26', '12-27'); }, /ours\/0: not on the day of the run this page pins/],
+    [(s, r) => { r.tables.find((t) => t.status === 'candidate').status = 'not-re-runnable'; }, /status: not the map's/],
     [(s) => { s.ours[2].scenarios.pop(); }, /ours\/2\/scenarios: not the scenarios the table's command runs/],
     [(s) => { s.ours[0].scenarios[0].runs = 29; }, /scenarios\/0\/runs: not the table's n/],
     [(s) => { s.ours[0].scenarios[0].success = 31; }, /scenarios\/0\/success: more than its runs/],
     [(s) => { s.ours[0].scenarios[0].doneP50 = 99999; }, /scenarios\/0: a median above its 95th percentile/],
     [(s) => { s.workflowRun = 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/1'; }, /workflowRun: not the run this page pins/],
     [(s) => { s.ours[2].scenarios[0].framesToModel = Infinity; }, /framesToModel: not an average or null/],
+    [(s) => { s.ours[2].scenarios[0].framesToModel = null; }, /framesToModel: missing where the bench counts frames/],
+    [(s) => { s.ours[0].scenarios[0].framesToModel = 3; }, /framesToModel: missing where the bench counts frames, or given where it does not/],
     [(s) => { s.kitCommit = 'a'.repeat(40); }, /kitCommit: not the kit commit this page pins/],
   ];
   for (const [change, why] of cases) {
     const r = record();
-    change(r.speedRuns);
+    change(r.speedRuns, r);
     refused(r, why);
     // and the page's own derivation gives them no verdict
     assert.throws(() => deriveReruns(r), (e) => /no verdict on these re-runs/.test(e.message) && why.test(e.message));
@@ -443,13 +447,6 @@ test('the card registered for this page is the committed picture, by sha256, and
   const channels = { 2: 3, 6: 4 }[img.color];
   assert.ok(channels, `colour type ${img.color}`);
   assert.equal(img.raw.length, img.height * (1 + img.width * channels), 'every row of pixels decodes');
-});
-
-test('the limits link the other runs of the workflow, none of them the run shown, and say they are not recomputed', { skip }, () => {
-  const html = renderLimits(record());
-  assert.equal(new Set([...OTHER_RUNS, RUN_OF_RECORD].map((r) => r.url)).size, 5);
-  for (const { url } of OTHER_RUNS) assert.ok(html.includes(`<a href="${url}">`), url);
-  assert.match(html, /not in the archive, and no test here recomputes them/);
 });
 
 test('the lab is listed in the sitemap', () => {

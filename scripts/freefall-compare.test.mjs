@@ -590,7 +590,7 @@ test('the lab record and the printed-times figure are the ones pinned beside the
 
 test('every test file that needs a clone of upstream is run by the workflow job that has one', () => {
   const workflow = readFileSync(new URL('../.github/workflows/freefall-reproduce.yml', import.meta.url), 'utf8');
-  const [, files] = /FREEFALL_UPSTREAM=\S+ node --test (.+)/.exec(workflow);
+  const [, files] = /^ +FREEFALL_UPSTREAM=\S+ node --test (.+)$/m.exec(workflow);
   const here = new URL('./', import.meta.url);
   const needing = readdirSync(here).filter((f) => f.endsWith('.test.mjs') && readFileSync(new URL(f, here), 'utf8').includes('FREEFALL_UPSTREAM')).map((f) => `scripts/${f}`);
   assert.deepEqual(needing.sort(), files.trim().split(/\s+/).sort());
@@ -632,10 +632,16 @@ test("upstream's printed times are its raw runs interpolated, and the page state
   for (const { table, upstream } of deriveReruns(record()).tables) {
     const entry = map.tables.find((t) => t.id === table.id);
     const raw = JSON.parse(upstreamFile(clone, table.publishedIn, entry.raw));
-    const lines = page.slice(page.indexOf(`](${entry.raw})`)).split('\n');
-    const header = lines.find((l) => l.startsWith('| scenario |')).split('|').map((c) => c.trim());
+    const parts = page.split(/^#+ /m).filter((x) => x.includes(`](${entry.raw})`));
+    assert.equal(parts.length, 1, `${table.id}: one section of upstream's page`);
+    const cellsAt = (start) => {
+      const found = parts[0].split('\n').filter((l) => l.startsWith(start));
+      assert.equal(found.length, 1, `${table.id}: one line "${start}"`);
+      return found[0].split('|').map((c) => c.trim());
+    };
+    const header = cellsAt('| scenario |');
     for (const x of upstream.scenarios) {
-      const row = lines.find((l) => l.startsWith(`| ${x.scenario} |`)).split('|').map((c) => c.trim());
+      const row = cellsAt(`| ${x.scenario} |`);
       for (const clock of ['feedback', 'done']) {
         const printed = row[header.indexOf(`${clock} p50 / p95`)].split(' / ').map(Number);
         for (const [i, q] of [0.5, 0.95].entries()) {
