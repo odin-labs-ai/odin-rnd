@@ -33,7 +33,7 @@ const sha = (b) => createHash('sha256').update(b).digest('hex');
 export function cellsOf(raw) {
   return Object.entries(summarise(raw, 'speed')).map(([scenario, s]) => ({
     scenario, runs: s.n, success: s.counted.success, plannerCalls: s.counted.plannerCalls,
-    feedbackP50: s.measured.feedback.p50, feedbackP95: s.measured.feedback.p95, doneP50: s.measured.done.p50, doneP95: s.measured.done.p95,
+    feedbackP50: s.measured.feedback.p50, feedbackP95: s.measured.feedback.p95, doneP50: s.measured.done.p50, doneP95: s.measured.done.p95, framesToModel: s.measured.framesToModel,
   }));
 }
 

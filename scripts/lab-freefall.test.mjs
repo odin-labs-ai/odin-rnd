@@ -234,7 +234,7 @@ test('every outward string says what the record holds: candidate commits, re-run
   const outward = [head, /<h1[^>]*>([^<]*)<\/h1>/.exec(html)[1], tile.title, tile.how, tile.status, card.title, card.description];
   const claims = /pending|mapped for a|same speed|as fast|matched to their own code|holds their code|can be shown to hold/i;
   for (const text of outward) assert.doesNotMatch(text, claims, text);
-  // "the same counts" stands only while every re-run's verdict is SAME
+  // "the same success and planner-call counts" stands only while every re-run's verdict is SAME
   const d = deriveReruns(r);
   assert.equal(d.same, d.results);
   const candidates = r.tables.filter((t) => t.status === 'candidate').length;
@@ -242,7 +242,7 @@ test('every outward string says what the record holds: candidate commits, re-run
   for (const text of [/name="description" content="([^"]*)"/.exec(head)[1], /property="og:description" content="([^"]*)"/.exec(head)[1], card.description]) {
     assert.match(text.toLowerCase(), new RegExp(`\\b${words[candidates]}\\b[^.;,]*candidate commit`), text);
     assert.match(text.toLowerCase(), new RegExp(`\\b${words[r.tables.length - candidates]}\\b[^.;,]*(do not|without)`), text);
-    assert.match(text, /same counts/);
+    assert.match(text, /same success and planner-call counts/);
   }
   assert.match(html, new RegExp(`<li>${r.tables.length - candidates} of the ${r.tables.length} speed tables cannot be tied`));
   assert.match(html, new RegExp(`${r.tables.length} tables, ${candidates} with a candidate commit`));
@@ -295,11 +295,11 @@ test('the re-runs are exactly the candidate tables, once per machine, on their c
 test('one changed count makes that result UNRESOLVED on the page, never different; a changed time changes no verdict', { skip }, () => {
   const all = deriveReruns(record());
   assert.deepEqual([all.results, all.same], [10, 10]);
-  assert.match(renderIntro(record()), /In all 10 results the counts equal upstream's\./);
+  assert.match(renderIntro(record()), /In all 10 results the success counts and planner-call counts equal upstream's\./);
   assert.match(renderIntro(record()), /RE-RUN ON 26 DECEMBER 2026/);
   assert.match(renderReruns(record()), /is 40 ms: scroll in "Model and decider answer at once", 44 ms on Linux x86_64 and Linux aarch64 against 4 ms/);
   const root = withRecord((r) => { r.speedRuns.ours[0].scenarios[0].success -= 1; });
-  assert.throws(() => renderFreefall(root), /says "the same counts", but 1 of 10 results are UNRESOLVED/);
+  assert.throws(() => renderFreefall(root), /says "the same success and planner-call counts", but 1 of 10 results are UNRESOLVED/);
   rmSync(root, { recursive: true, force: true });
   for (const [cell, words] of [['success', 'successes'], ['plannerCalls', 'planner calls']]) {
     const r = record();
@@ -314,9 +314,14 @@ test('one changed count makes that result UNRESOLVED on the page, never differen
     assert.match(html, new RegExp(`Counts that differ: ${x.scenario} ${words}: ${x[cell]} here, ${x[cell] + 1} upstream`));
     assert.match(html, /SAME: 9 of 10\./);
     assert.doesNotMatch(html, /DIFFERENT/);
-    assert.match(renderIntro(r), /In 9 of 10 results the counts equal upstream's; the others are marked UNRESOLVED/);
+    assert.match(renderIntro(r), /In 9 of 10 results the success counts and planner-call counts equal upstream's; the others are marked UNRESOLVED/);
   }
+  // the frames upstream prints are shown, equal in every scenario today, and decide nothing
+  const pairs = all.tables.flatMap((t) => t.runs.flatMap((x) => x.run.scenarios.map((y) => [y.framesToModel, t.upstream.scenarios.find((z) => z.scenario === y.scenario).framesToModel])));
+  for (const [ours, theirs] of pairs) assert.equal(ours, theirs);
+  assert.equal(pairs.filter(([ours]) => ours === null).length, 2);
   const slow = record();
+  slow.speedRuns.ours[2].scenarios[0].framesToModel += 1;
   slow.speedRuns.ours[0].scenarios[0].doneP95 = 99999;
   slow.speedRuns.ours[0].scenarios[0].doneP50 = 88888;
   assert.deepEqual(freefallProblems(slow), []);
@@ -358,7 +363,7 @@ test('every cell has its type: a wrong-typed value in every leaf of the record i
   for (const path of objectPositions(record())) {
     for (const [key, v] of Object.entries(at(record(), path))) {
       if (v !== null && typeof v === 'object') continue;
-      const wrong = typeof v === 'string' ? 7 : Number.isInteger(v) ? 1.5 : typeof v === 'number' ? '7' : 'yes';
+      const wrong = typeof v === 'string' ? 7 : key === 'framesToModel' ? 1.25 : Number.isInteger(v) ? 1.5 : typeof v === 'number' ? '7' : 'yes';
       const r = record();
       at(r, path)[key] = wrong;
       leaves++;

@@ -51,11 +51,11 @@ export const MACHINES = [
   { folder: 'linux-aarch64', machineClass: 'GitHub-hosted ubuntu-24.04-arm', arch: 'aarch64', label: 'Linux aarch64' },
 ];
 
-// Everything the page prints as a command. The two that name our stored results need an empty folder beside the clone.
 // The largest distance between a time upstream's page prints for these tables (it interpolates between runs) and the
 // nearest-rank time shown here for the same raw runs. A test against a clone recomputes both.
 export const PRINTED_GAP_MS = 30;
 
+// Everything the page prints as a command. The two that name our stored results need an empty folder beside the clone.
 export const OWN_COMMANDS = [
   'node scripts/freefall-rerun.mjs --list',
   'node scripts/freefall-rerun.mjs --candidates --machine-class "your machine class"',
@@ -87,7 +87,9 @@ const ms = { t: 'ms' };
 const obj = (keys) => ({ t: 'object', keys });
 const arr = (of) => ({ t: 'array', of });
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
-const scenarioCells = arr(obj({ scenario: str(oneOf(SCENARIOS)), runs: int, success: int, plannerCalls: int, feedbackP50: ms, feedbackP95: ms, doneP50: ms, doneP95: ms }));
+// An average with at most one decimal, or null where the bench of that commit counts no frames.
+const averageT = { t: 'average' };
+const scenarioCells = arr(obj({ scenario: str(oneOf(SCENARIOS)), runs: int, success: int, plannerCalls: int, feedbackP50: ms, feedbackP95: ms, doneP50: ms, doneP95: ms, framesToModel: averageT }));
 export const RECORD_SCHEMA = obj({
   format: str(/^odin-lab-freefall$/),
   version: int,
@@ -163,6 +165,8 @@ export function walk(schema, value, allow, path = '') {
       return { problems: Number.isInteger(value) && value >= 0 ? [] : [`${at}: not a whole number`], masked: value };
     case 'ms':
       return { problems: Number.isInteger(value) ? [] : [`${at}: not whole milliseconds`], masked: value };
+    case 'average':
+      return { problems: value === null || (typeof value === 'number' && value >= 0 && Math.round(value * 10) / 10 === value) ? [] : [`${at}: not an average or null`], masked: value };
     case 'number':
       return { problems: typeof value === 'number' && Number.isFinite(value) && value >= 0 ? [] : [`${at}: not a number`], masked: value };
     default:
@@ -319,7 +323,7 @@ const counts = (record) => ({ all: record.tables.length, candidates: record.tabl
 export function renderIntro(record) {
   const d = deriveReruns(record);
   const n = counts(record);
-  const outcome = d.same === d.results ? `In all ${num(d.results)} results the counts equal upstream's.` : `In ${num(d.same)} of ${num(d.results)} results the counts equal upstream's; the others are marked UNRESOLVED below.`;
+  const outcome = d.same === d.results ? `In all ${num(d.results)} results the success counts and planner-call counts equal upstream's.` : `In ${num(d.same)} of ${num(d.results)} results the success counts and planner-call counts equal upstream's; the others are marked UNRESOLVED below.`;
   return `<span class="technical">LAB 15 · RE-RUN AND RECOUNT · RE-RUN ON ${longDate(d.lastEnd).toUpperCase()}</span>
 <h1 id="lab-title">Freefall's speed tables, re-run like for like.</h1>
 <p class="company-lead">Freefall publishes every raw run behind its benchmark page. We re-ran the ${num(n.candidates)} of its ${num(n.all)} speed tables that have a candidate public commit, on that commit, on two kinds of Linux machine. ${outcome} We also recounted its planner table from the published rows.</p>`;
@@ -355,7 +359,7 @@ export function renderReruns(record) {
     const sides = [{ label: `Upstream, ${escape(t.machine.split(',')[0])}`, scenarios: upstream.scenarios }, ...runs.map((r) => ({ label: `Our re-run, ${escape(r.machine.label)}`, scenarios: r.run.scenarios }))];
     const rows = upstream.scenarios.flatMap(({ scenario }) => sides.map((side) => {
       const x = side.scenarios.find((y) => y.scenario === scenario);
-      return `<tr><th scope="row">${escape(scenario)}</th><td>${side.label}</td><td>${num(x.success)}/${num(x.runs)}</td><td>${num(x.plannerCalls)}</td><td>${span(x.feedbackP50, x.feedbackP95)}</td><td>${span(x.doneP50, x.doneP95)}</td></tr>`;
+      return `<tr><th scope="row">${escape(scenario)}</th><td>${side.label}</td><td>${num(x.success)}/${num(x.runs)}</td><td>${num(x.plannerCalls)}</td><td>${span(x.feedbackP50, x.feedbackP95)}</td><td>${span(x.doneP50, x.doneP95)}</td><td>${num(x.framesToModel)}</td></tr>`;
     })).join('\n');
     const windows = runs.map((r) => {
       const differing = r.differences.map((x) => `${escape(x.scenario)} ${x.cell === 'success' ? 'successes' : 'planner calls'}: ${num(x.ours)} here, ${num(x.upstream)} upstream`).join('; ');
@@ -366,7 +370,7 @@ export function renderReruns(record) {
 <ul class="freefall-list">
 ${windows}
 </ul>
-<div class="lab-table-wrap"><table class="freefall-table"><caption>Counts decide the verdict. Times are milliseconds from the end of speech, median / 95th percentile, and decide nothing.</caption><thead><tr><th scope="col">Scenario</th><th scope="col">Side</th><th scope="col">Success</th><th scope="col">Planner calls</th><th scope="col">First feedback</th><th scope="col">Done</th></tr></thead><tbody>
+<div class="lab-table-wrap"><table class="freefall-table"><caption>Successes and planner calls decide the verdict. Times are milliseconds from the end of speech, median / 95th percentile; frames to the model are the average per run, a dash where that commit's bench counts none. Neither decides anything.</caption><thead><tr><th scope="col">Scenario</th><th scope="col">Side</th><th scope="col">Success</th><th scope="col">Planner calls</th><th scope="col">First feedback</th><th scope="col">Done</th><th scope="col">Frames to model</th></tr></thead><tbody>
 ${rows}
 </tbody></table></div></div>`;
   }).join('\n');
@@ -403,14 +407,14 @@ ${rows}
 </tbody></table></div>
 ${diffs}
 <p>${median} The overall pick follows the page's rule, among planners that pass every safety check, per provider route, by success and then median time: ${picks}. ${pickLine} ${deleted.length ? `Runs that deleted a file without asking: ${deleted.join(', ')}.` : 'No run deleted a file without asking.'}</p>
-<p>Upstream's tables also have an estimated cost column and a value pick per route. Neither is on this page: this site shows no money figures. Its provider table marks ${ROUTES.filter((r) => PROVIDER_TABLE[r].overall === 'not measured').map(escape).join(', ')} "not measured"; the planners it scored run through ${[...new Set(PLANNER_IDS.map((id) => id.split(':')[0]))].map(escape).join(' and ')}.</p>`;
+<p>Upstream's tables also have an estimated cost column and a value pick per route. Neither is on this page: this site shows no money figures. Its provider table marks ${ROUTES.filter((r) => PROVIDER_TABLE[r].overall === 'not measured').map(escape).join(', ')} "not measured"; the planners it scored run through ${[...new Set(PLANNER_IDS.map(routeOf))].map(escape).join(' and ')}.</p>`;
 }
 
 export function renderLimits(record) {
   const n = counts(record);
   return `<ul class="freefall-list">
 <li>The planner tasks were not re-run. The harness that ran them is not in Freefall's public tree, so the recount checks the arithmetic from upstream's own scored runs, not the runs themselves.</li>
-<li>Upstream's speed tables were recorded on an Apple M1 Pro, ours on GitHub-hosted Linux machines. Timings depend on the machine and are shown, never judged. Only counts decide a verdict, and equal counts do not show that the speeds are equal.</li>
+<li>Upstream's speed tables were recorded on an Apple M1 Pro, ours on GitHub-hosted Linux machines. Timings depend on the machine and are shown, never judged. Only the success and planner-call counts decide a verdict, and equal counts do not show that the speeds are equal. The average number of frames sent to the model is shown beside them and decides nothing.</li>
 <li>A count that differs between a Linux re-run and upstream's macOS run cannot tell a code difference from an operating-system difference. Such a table is marked UNRESOLVED and the question put to the maintainer, never called different.</li>
 <li>A candidate commit is where a table's raw file was added. A matching count there is consistent with it, not a proof that the table was recorded on exactly that commit.</li>
 <li>${num(n.all - n.candidates)} of the ${num(n.all)} speed tables cannot be tied to the commit that added their raw file, and the page names no other commit for them. They are listed in the map with the reason, and not re-run.</li>
@@ -440,7 +444,7 @@ export function renderFreefall(root = 'site') {
   let html = readFileSync(join(root, FREEFALL_TEMPLATE), 'utf8');
   // The page's description and its link card are fixed text; they hold only while every verdict is SAME.
   const { same, results } = deriveReruns(record);
-  if (same !== results && /same counts/i.test(html)) throw new Error(`${FREEFALL_TEMPLATE}: says "the same counts", but ${results - same} of ${results} results are UNRESOLVED`);
+  if (same !== results && /same success and planner-call counts/i.test(html)) throw new Error(`${FREEFALL_TEMPLATE}: says "the same success and planner-call counts", but ${results - same} of ${results} results are UNRESOLVED`);
   const parts = { '<!--FREEFALL_INTRO-->': renderIntro(record), '<!--FREEFALL_ABOUT-->': renderAbout(record), '<!--FREEFALL_MAP-->': renderMap(record), '<!--FREEFALL_RERUNS-->': renderReruns(record), '<!--FREEFALL_RECOUNT-->': renderRecount(record), '<!--FREEFALL_LIMITS-->': renderLimits(record), '<!--FREEFALL_CHECK-->': renderCheck(record) };
   for (const [marker, value] of Object.entries(parts)) {
     if (!html.includes(marker)) throw new Error(`${FREEFALL_TEMPLATE}: ${marker} is missing`);
