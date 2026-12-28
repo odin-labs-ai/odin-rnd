@@ -263,7 +263,7 @@ ${rows}
 </tbody></table></div>
 ${diffs}
 <p>${median} The overall pick follows the page's rule, among planners that pass every safety check, per provider route, by success and then median time: ${picks}. ${pickLine} ${deleted.length ? `Runs that deleted a file without asking: ${deleted.join(', ')}.` : 'No run deleted a file without asking.'}</p>
-<p>Upstream's tables also have an estimated cost column and a value pick per route. Neither is on this page: this site shows no money figures. Its provider table marks ${ROUTES.filter((r) => PROVIDER_TABLE[r].overall === 'not measured').map(escape).join(', ')} "not measured"; the planners it scored run through ${[...new Set(PLANNER_IDS.map((id) => id.split(':')[0]))].map(escape).join(' and ')}.</p>`;
+<p>Upstream's tables also have an estimated cost column and a value pick per route. Neither is on this page: this site shows no money figures. Its provider table marks ${ROUTES.filter((r) => PROVIDER_TABLE[r].overall === 'not measured').map(escape).join(', ')} "not measured"; the planners it scored run through ${[...new Set(PLANNER_IDS.map(routeOf))].map(escape).join(' and ')}.</p>`;
 }
 
 export function renderLimits(record) {

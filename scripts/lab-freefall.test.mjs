@@ -4,7 +4,7 @@ import { inflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { FREEFALL_PIN, FREEFALL_RECORD, PLANNER_IDS, RECORD_SCHEMA, deriveRecount, freefallProblems, loadMap, renderFreefall, renderRecount, screenedHtml } from './lab-freefall.mjs';
+import { FREEFALL_PIN, FREEFALL_RECORD, PLANNER_IDS, deriveRecount, freefallProblems, loadMap, renderFreefall, renderRecount, screenedHtml } from './lab-freefall.mjs';
 import { sha256 } from './lab-kit.mjs';
 import { PROVIDER_TABLE, PUBLISHED_PLANNERS, parsePublished } from './freefall-recount.mjs';
 import { buildRecord } from './freefall-results.mjs';
