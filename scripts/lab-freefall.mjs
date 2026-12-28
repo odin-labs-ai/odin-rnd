@@ -250,7 +250,9 @@ export function renderRecount(record) {
     .join('\n');
   const picks = Object.entries(d.picks).filter(([, m]) => m).map(([route, m]) => `${escape(route)}: ${code(m)}`).join('; ') || NO_PICK;
   const deleted = d.planners.flatMap((p) => p.deletedWithoutAsking.map((x) => `${code(p.planner)} on task ${escape(x.task)}, run ${num(x.run)}`));
-  const diffs = d.differences.length ? `<ul>${d.differences.map((x) => `<li>${x.planner ? code(x.planner) : escape(x.provider)} ${escape(x.cell)}: published ${escape(String(x.published))}, recounted ${escape(String(x.recounted))}</li>`).join('')}</ul>` : '<p>No compared cell differs.</p>';
+  // a model name is shown as code, the one form in which the page screen lets a slash-and-dot name through
+  const cell = (v) => (PLANNER_IDS.some((id) => modelOf(id) === v) ? code(v) : escape(String(v)));
+  const diffs = d.differences.length ? `<ul>${d.differences.map((x) => `<li>${x.planner ? code(x.planner) : escape(x.provider)} ${escape(x.cell)}: published ${cell(x.published)}, recounted ${cell(x.recounted)}</li>`).join('')}</ul>` : '<p>No compared cell differs.</p>';
   const median = d.differences.some((x) => x.cell === 'medianTaskS')
     ? 'The printed median does not match the median over all runs of a planner; see the differences above.'
     : `The median is taken over all ${num(TASKS.length * RUNS.length)} runs of a planner, successful or not: the page does not say which runs it uses, and that reading gives the printed figures.`;
