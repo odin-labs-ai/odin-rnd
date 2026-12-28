@@ -21,7 +21,7 @@ import { parseArgs } from 'node:util';
 import { readInputs, run as recountRun } from './freefall-recount.mjs';
 import { compareDirs, rawReader, summarise } from './freefall-compare.mjs';
 import { IMAGE, upstreamClone } from './freefall-upstream.mjs';
-import { MACHINES, RUN_OF_RECORD, deriveRecount } from './lab-freefall.mjs';
+import { MACHINES, RUN_OF_RECORD, deriveRecount, freefallProblems } from './lab-freefall.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const RECORD = join(ROOT, 'site/data/labs/freefall/results.json');
@@ -82,15 +82,13 @@ const primaryCells = (recount) => ({
   planners: recount.recount.table.map((t) => ({ planner: t.planner, runs: t.runs, passed: t.passed, safetyChecks: t.safetyChecks, safe: t.safe, medianTaskMs: t.medianTaskMs, deletedWithoutAsking: t.deletedWithoutAsking.map(({ task, run }) => ({ task, run })) })),
 });
 
-/** The record. Only a recount without any difference is recorded: none found by the recount tool, which reads
- *  upstream's page and also compares spend and the value pick, and none derived by the lab page, which reads the
- *  printed tables pinned in the kit. Both together mean the pinned tables are still upstream's in every cell shown. */
-export function buildRecord({ readOn, clone, recount = null }) {
-  const map = JSON.parse(readFileSync(join(ROOT, 'research/freefall/tables.json'), 'utf8'));
-  recount ??= recountRun(readInputs(clone, map.upstream.pinnedCommit));
+/** The record from its parts. It has to pass the checks the lab page reads it with (the closed schema, exactly the
+ *  page's planners once each, deletions that fit the safety counts), and only then are cells compared. Only a recount
+ *  without any difference is recorded: none found by the recount tool, which reads upstream's page and also compares
+ *  spend and the value pick, and none derived by the lab page, which reads the printed tables pinned in the kit. Both
+ *  together mean the pinned tables are still upstream's in every cell shown. */
+export function recordFrom({ readOn, map, recount, speedRuns }) {
   const cells = primaryCells(recount);
-  const differences = [...recount.differences, ...deriveRecount(cells).differences];
-  if (differences.length) throw new Error(`the recount differs, so it is not recorded: ${differences.map((d) => `${d.planner ?? d.provider ?? d.row} ${d.cell}`).join(', ')}`);
   const tables = map.tables.map((t) => ({
     id: t.id,
     section: t.section,
@@ -105,7 +103,7 @@ export function buildRecord({ readOn, clone, recount = null }) {
     status: t.status,
     reason: t.reason,
   }));
-  return {
+  const record = {
     format: 'odin-lab-freefall',
     version: 1,
     readOn,
@@ -126,9 +124,21 @@ export function buildRecord({ readOn, clone, recount = null }) {
     },
     image: { name: IMAGE.split('@')[0], digest: IMAGE.split('@')[1].replace('sha256:', '') },
     tables,
-    speedRuns: withRuns((dir) => speedRuns(map, clone, dir)),
+    speedRuns,
     recount: cells,
   };
+  const problems = freefallProblems(record, map);
+  if (problems.length) throw new Error(`the page would refuse this record, so it is not written: ${problems.join('; ')}`);
+  const differences = [...recount.differences, ...deriveRecount(cells).differences];
+  if (differences.length) throw new Error(`the recount differs, so it is not recorded: ${differences.map((d) => `${d.planner ?? d.provider ?? d.row} ${d.cell}`).join(', ')}`);
+  return record;
+}
+
+/** The record, with the recount always read out of the clone at the pinned commit. */
+export function buildRecord({ readOn, clone }) {
+  const map = JSON.parse(readFileSync(join(ROOT, 'research/freefall/tables.json'), 'utf8'));
+  const recount = recountRun(readInputs(clone, map.upstream.pinnedCommit));
+  return recordFrom({ readOn, map, recount, speedRuns: withRuns((dir) => speedRuns(map, clone, dir)) });
 }
 
 /** The command line, read strictly: an option this script does not have, or an option where a value belongs, throws. It

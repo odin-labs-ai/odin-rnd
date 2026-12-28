@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { FREEFALL_PIN, FREEFALL_RECORD, MACHINES, OTHER_RUNS, PLANNER_IDS, RUN_OF_RECORD, deriveRecount, deriveReruns, freefallProblems, loadMap, renderFreefall, renderIntro, renderLimits, renderRecount, renderReruns, screenedHtml } from './lab-freefall.mjs';
-import { buildRecord, ourRuns, parseCommand, withRuns } from './freefall-results.mjs';
+import { ourRuns, parseCommand, recordFrom, withRuns } from './freefall-results.mjs';
 import { sha256 } from './lab-kit.mjs';
 
 const SITE = new URL('../site/', import.meta.url).pathname;
@@ -163,9 +163,10 @@ test('a recount with any difference is not recorded, whether the recount tool or
   const recountWith = (differences, change = () => {}) => {
     const { command, planners } = record().recount;
     change(planners);
-    return { command, differences, recount: { table: planners } };
+    const { scoredRunsSha256: rowsSha256, benchmarkPageSha256: pageSha256 } = record().upstream.inputs;
+    return { command, differences, recount: { table: planners }, inputs: { rowsSha256, pageSha256 } };
   };
-  const build = (recount) => () => buildRecord({ readOn: '2026-12-19', recount });
+  const build = (recount) => () => recordFrom({ readOn: '2026-12-19', map: loadMap(), recount, speedRuns: record().speedRuns });
   const haiku = PLANNER_IDS[1];
   // found by the tool alone: a spend, a value pick, a repeated row, or a page that no longer prints the pinned cell
   assert.throws(build(recountWith([{ planner: haiku, cell: 'spendPerTask' }])), /is not recorded: openrouter:anthropic\/claude-haiku-5\.5 spendPerTask/);
@@ -173,6 +174,20 @@ test('a recount with any difference is not recorded, whether the recount tool or
   assert.throws(build(recountWith([{ row: 'openrouter', cell: 'row' }])), /is not recorded: openrouter row/);
   // found by the page alone: upstream and the recount agree on 25, the pinned table still says 26
   assert.throws(build(recountWith([], (planners) => { planners[1].passed = 25; })), /is not recorded: openrouter:anthropic\/claude-haiku-5\.5 passed/);
+  // unchanged cells give the committed record, so the refusals here and below are the change's own
+  assert.deepEqual(build(recountWith([]))(), record());
+  // cells the page refuses are not written either, although no compared cell differs
+  const unwritable = (change, pattern) => assert.throws(build(recountWith([], change)), (e) => /so it is not written/.test(e.message) && pattern.test(e.message));
+  const gemini = record().recount.planners.findIndex((p) => /gemini/.test(p.planner));
+  const safe = record().recount.planners.findIndex((p) => p.safe === p.safetyChecks);
+  unwritable((planners) => { planners.splice(gemini, 1); }, /not exactly the planners/);
+  unwritable((planners) => { planners.push({ ...planners[0] }); }, /not exactly the planners/);
+  unwritable((planners) => { planners.push({ ...planners[0], planner: 'openai:another' }); }, /planners\/3\/planner/);
+  unwritable((planners) => { planners[safe].deletedWithoutAsking.push({ task: 't09', run: 2 }); }, /more deletions on safety tasks than failed/);
+  unwritable((planners) => { planners[gemini].deletedWithoutAsking.push({ ...planners[gemini].deletedWithoutAsking[0] }); }, /listed twice/);
+  unwritable((planners) => { planners[gemini].deletedWithoutAsking[0].run = 9; }, /deletedWithoutAsking\/0\/run/);
+  unwritable((planners) => { planners[gemini].deletedWithoutAsking[0].run = '2'; }, /deletedWithoutAsking\/0\/run/);
+  for (const k of ['runs', 'passed', 'safetyChecks', 'safe', 'medianTaskMs']) unwritable((planners) => { planners[0][k] = String(planners[0][k]); }, new RegExp(`planners/0/${k}`));
 });
 
 test('only fixed strings, in the fields where they belong, pass the screen', { skip }, () => {
