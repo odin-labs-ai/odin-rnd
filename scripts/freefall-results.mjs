@@ -2,23 +2,62 @@
 //
 //   node scripts/freefall-results.mjs --read-on <date> [--upstream <clone>] [--check]
 //
-// This version records the table map (research/freefall/tables.json) and the planner recount (scripts/freefall-recount.mjs)
-// over upstream's files read out of a full clone at the pinned commit (scripts/freefall-upstream.mjs). It records no
-// runs: --runs is refused, and the page that reads this record refuses a record with runs. With --check it writes
-// nothing and fails when the committed record or its pin differs from what the inputs give.
+// It records the table map (research/freefall/tables.json), the planner recount (scripts/freefall-recount.mjs) and the
+// speed tables' cells: ours from the raw re-runs in this repository (RUN_OF_RECORD in scripts/lab-freefall.mjs) and
+// upstream's from its raw files, both read out of a full clone at exact commits (scripts/freefall-upstream.mjs). A
+// re-run enters only when the compare tool gives it a verdict, so one on another commit, with other arguments, with a
+// malformed or changed raw file or without a passing offline check stops this script. The verdict itself is not
+// recorded: the page derives it. With --check it writes nothing and fails when the committed record or its pin differs
+// from what the inputs give.
 
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readInputs, run as recountRun } from './freefall-recount.mjs';
+import { compareDirs, rawReader, summarise } from './freefall-compare.mjs';
 import { IMAGE, upstreamClone } from './freefall-upstream.mjs';
+import { MACHINES, RUN_OF_RECORD } from './lab-freefall.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const RECORD = join(ROOT, 'site/data/labs/freefall/results.json');
 export const PIN = join(ROOT, 'site/data/labs/freefall/results.sha256');
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
+
+/** One raw file's cells per scenario, with the compare tool's own counting and percentiles. */
+export function cellsOf(raw) {
+  return Object.entries(summarise(raw, 'speed')).map(([scenario, s]) => ({
+    scenario, runs: s.n, success: s.counted.success, plannerCalls: s.counted.plannerCalls,
+    feedbackP50: s.measured.feedback.p50, feedbackP95: s.measured.feedback.p95, doneP50: s.measured.done.p50, doneP95: s.measured.done.p95,
+  }));
+}
+
+/** Our re-runs' cells, from the raw files and manifests in this repository: per candidate table, per machine. */
+export function ourRuns(map) {
+  return map.tables.filter((t) => t.status === 'candidate').flatMap((t) => MACHINES.map((m) => {
+    const base = join(ROOT, RUN_OF_RECORD.folder, m.folder, t.id);
+    const manifest = JSON.parse(readFileSync(`${base}.manifest.json`, 'utf8'));
+    const bytes = readFileSync(`${base}.json`);
+    return {
+      table: t.id, machineClass: manifest.machineClass, platform: manifest.platform, upstreamCommit: manifest.upstreamCommit,
+      startedAt: manifest.startedAt, endedAt: manifest.endedAt, rawSha256: sha(bytes), scenarios: cellsOf(JSON.parse(bytes)),
+    };
+  }));
+}
+
+function speedRuns(map, clone) {
+  const readRaw = rawReader(clone, map);
+  const compared = compareDirs(MACHINES.map((m) => join(ROOT, RUN_OF_RECORD.folder, m.folder)), { map, readRaw });
+  const unusable = compared.filter((c) => c.verdict === null);
+  if (unusable.length) throw new Error(`a re-run without a verdict cannot be recorded: ${unusable.map((c) => `${c.id}: ${c.why}`).join('; ')}`);
+  return {
+    workflowRun: RUN_OF_RECORD.url,
+    kitCommit: RUN_OF_RECORD.kitCommit,
+    upstream: map.tables.filter((t) => t.status === 'candidate').map((t) => ({ table: t.id, scenarios: cellsOf(JSON.parse(readRaw(t))) })),
+    ours: ourRuns(map),
+  };
+}
 
 export function buildRecord({ readOn, clone }) {
   const map = JSON.parse(readFileSync(join(ROOT, 'research/freefall/tables.json'), 'utf8'));
@@ -58,6 +97,7 @@ export function buildRecord({ readOn, clone }) {
     },
     image: { name: IMAGE.split('@')[0], digest: IMAGE.split('@')[1].replace('sha256:', '') },
     tables,
+    speedRuns: speedRuns(map, clone),
     // The recount's primary cells only: per planner the counts, the median and the deletions without asking, counted
     // from the scored runs. Everything that follows from them (percentages, seconds, picks, the comparison with the
     // printed tables and its verdict) is derived by the page, and the printed tables are pinned in the kit.
@@ -69,7 +109,6 @@ export function buildRecord({ readOn, clone }) {
 }
 
 function main(argv) {
-  if (argv.includes('--runs') || argv.includes('--workflow-run')) throw new Error('this version writes the map and the recount; runs come with a later version of the lab');
   const r = argv.indexOf('--read-on');
   const readOn = r >= 0 ? argv[r + 1] : new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(readOn ?? '')) throw new Error('--read-on: a date, YYYY-MM-DD');
