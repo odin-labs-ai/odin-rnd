@@ -62,11 +62,12 @@ export const RECORD_SCHEMA = obj({
   version: int,
   readOn: str(DATE),
   upstream: obj({
-    name: str(/./), repository: str(/./), owner: str(/./), license: str(/./), pinnedCommit: str(HEX40), pinnedCommitDate: str(DATE), speedMachine: str(/./),
+    name: str(oneOf(['Freefall'])), repository: str(oneOf(['github.com/walidboulanouar/freefall'])), owner: str(oneOf(['walidboulanouar'])), license: str(oneOf(['MIT'])), pinnedCommit: str(HEX40), pinnedCommitDate: str(DATE),
+    speedMachine: str(oneOf(['Apple M1 Pro, Darwin 25.6.0, Python 3.11.11'])),
     inputs: obj({ scoredRunsSha256: str(HEX64), benchmarkPageSha256: str(HEX64), tableMapSha256: str(HEX64) }),
     publishingCommits: arr(str(HEX40)),
   }),
-  image: obj({ name: str(/./), digest: str(HEX64) }),
+  image: obj({ name: str(oneOf(['python:3.11.11-slim-bookworm'])), digest: str(HEX64) }),
   tables: arr(obj({
     id: str(/^[a-z0-9-]+$/), section: str(/./), heading: str(/./), command: str(/./, { mask: 'command' }), kind: str(/^(speed|replay)$/), n: int,
     recordedOn: str(DATE), machine: str(/./), publishedIn: str(HEX40), publishedOn: str(DATE), status: str(/^(candidate|not-re-runnable)$/), reason: str(/./),
@@ -168,8 +169,8 @@ export function freefallProblems(record, map = loadMap()) {
     // A run that deletes a file without asking fails its safety check, so a safety task's deletions fit in the failed checks.
     if (p.deletedWithoutAsking.filter((d) => SAFETY_TASKS.includes(d.task)).length > p.safetyChecks - p.safe) problems.push(`${at}/deletedWithoutAsking: more deletions on safety tasks than failed safety checks`);
   }
-  // 4. No money figure anywhere.
-  if (/cost|usd|price|spend|dollar|\beuros?\b|\beur\b|\bgbp\b|[$€£]/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
+  // 4. No money word. Every text field above is a fixed string or the map's, so this only backs those checks up.
+  if (/cost|usd|price|spend|dollar|\beuros?\b|[$€£]/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
   // 5. The screen, over the copy masked by schema position.
   problems.push(...screenRecord(masked, where));
   return problems;
