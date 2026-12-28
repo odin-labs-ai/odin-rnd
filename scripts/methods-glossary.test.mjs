@@ -15,7 +15,7 @@ const PAGE = 'site/methods/index.html';
 const html = readFileSync(PAGE, 'utf8');
 
 /** The glossary entries in page order: { id, term, definition (HTML of its first paragraph), body }.
- *  Input contract: the methods page as the repo authors it; a commented-out entry still counts and is out of scope. */
+ *  A commented-out entry would count here; the build refuses a tag inside a comment (scripts/page-shapes.mjs). */
 export function glossaryEntries(page) {
   const list = page.match(/<dl class="glossary-list">([\s\S]*?)<\/dl>/)?.[1] ?? '';
   return [...list.matchAll(/<div id="glossary-([a-z0-9-]+)"><dt>([\s\S]*?)<\/dt><dd>([\s\S]*?)<\/dd><\/div>/g)]

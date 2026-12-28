@@ -481,8 +481,11 @@ test('refute r6 B1: every runner call in a test is a fixture run, a rehearsal, o
   // Dynamic relative imports accepted by name (refute r8): each is followed, and none of them calls the runner.
   // EXP 009's counted driver loads its arms lazily, so the CLI's gates refuse before any arm module is read; the driver
   // is published byte-identical to the code that produced the counted records, so its imports are named here instead.
+  // The staleness probe loads lab-health.mjs inside one signal's own try, so a module that fails to load turns that signal
+  // RED and the other three still report; a static import would stop the whole probe, and its alert, before it reads anything.
   const ACCEPTED_DYNAMIC = {
     'scripts/laya-home.test.mjs': ['../site/assets/app.js'], 'scripts/roi-lib.test.mjs': ['../demos/test-witness/run.mjs'], 'scripts/transcript.test.mjs': ['./transcript.mjs'],
+    'scripts/factory-staleness.mjs': ['./lab-health.mjs'],
     'scripts/composable-counted.mjs': ['../experiments/composable-harness/arms/p2.mjs', '../experiments/composable-harness/arms/schedule.mjs', '../experiments/composable-harness/arms/run.mjs', '../experiments/composable-harness/arms/h2.mjs', '../experiments/composable-harness/probes/leaks.mjs', '../experiments/composable-harness/probes/observe.mjs', '../experiments/latent-handoff/pins.mjs', '../harness/kernel.mjs', '../harness/services/corpus.mjs'],
   };
   const issues0 = testSources(files).flatMap(f => importIssues(readFileSync(f, 'utf8'), f.slice(f.indexOf('scripts/'))));

@@ -28,8 +28,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 // record is data/labs/strangers/record.json, its page scripts/lab-strangers.mjs), then Lab 13 (a results lab; its
 // record is data/labs/measured-blind/record.json, its page scripts/lab-measured-blind.mjs), then Lab 14
 // (a results lab; its record is data/labs/ai-jury/record.json, its page scripts/lab-ai-jury.mjs), then Lab 15 (a
-// results lab on public inputs; its record is data/labs/freefall/results.json, its page scripts/lab-freefall.mjs).
-export const TILE_FILES = ['data/labs/brain-bench-tile.json', 'data/labs/failover.json', 'data/labs/rogue-tile.json', 'data/labs/review-tile.json', 'data/labs/link-safety-tile.json', 'data/labs/red-build-tile.json', 'data/labs/talk-leak-tile.json', 'data/labs/same-model-harness-tile.json', 'data/labs/strangers-tile.json', 'data/labs/measured-blind-tile.json', 'data/labs/ai-jury-tile.json', 'data/labs/freefall-tile.json'];
+// results lab on public inputs; its record is data/labs/freefall/results.json, its page scripts/lab-freefall.mjs), then Lab 16 (a
+// results lab; its record is data/labs/guard-attacks/record.json, its page scripts/lab-guard-attacks.mjs).
+export const TILE_FILES = ['data/labs/brain-bench-tile.json', 'data/labs/failover.json', 'data/labs/rogue-tile.json', 'data/labs/review-tile.json', 'data/labs/link-safety-tile.json', 'data/labs/red-build-tile.json', 'data/labs/talk-leak-tile.json', 'data/labs/same-model-harness-tile.json', 'data/labs/strangers-tile.json', 'data/labs/measured-blind-tile.json', 'data/labs/ai-jury-tile.json', 'data/labs/freefall-tile.json', 'data/labs/guard-attacks-tile.json'];
 const schema = JSON.parse(readFileSync(join(here, 'schemas/odin-lab-tile.schema.json'), 'utf8'));
 const escape = v => String(v).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const isFile = path => existsSync(path) && statSync(path).isFile();

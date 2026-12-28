@@ -63,7 +63,7 @@ export function experimentIds(label) {
 }
 
 const LEDGER_STAGE = [[/^Recorded/, 'recorded'], [/^Measured/, 'measured'], [/^Results published/, 'results'], [/^Pre-registered/, 'pre-registered']];
-const UPDATE_STAGE = { Results: 'results', Erratum: 'erratum', Amendment: 'amendment', 'Pre-registered': 'pre-registered', Measured: 'measured', Recorded: 'recorded', Tool: 'tool', 'Field note': 'note' };
+const UPDATE_STAGE = { Results: 'results', Erratum: 'erratum', Amendment: 'amendment', 'Pre-registered': 'pre-registered', 'Registered privately': 'registered-privately', Measured: 'measured', Recorded: 'recorded', Tool: 'tool', 'Field note': 'note' };
 const PUBLISHED = new Set(['results', 'recorded', 'measured']);
 const REFERENCE = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/i;
 
@@ -151,6 +151,7 @@ export function buildIndex({ ledger, updates, notes, labs, tools, guides = [], t
     }
   }
 
+  const privatePlans = new Set(updates.filter(u => u.kind === 'Registered privately').flatMap(u => experimentIds(u.experiment)));
   const items = [];
   for (const e of ledger) {
     const n = expNumber(e.id);
@@ -164,6 +165,10 @@ export function buildIndex({ ledger, updates, notes, labs, tools, guides = [], t
     const date = dates.length ? [...dates].sort().at(-1) : note?.date ?? fallbackDay(e);
     items.push({
       type: 'experiment', id: `exp-${String(n).padStart(3, '0')}`, title: e.title, date, stage: ledgerStage(e.stage),
+      // The ledger's stage says so in words; without this the experiments page and Find showed the result alone.
+      ...(/ · not pre-registered$/.test(e.stage) ? { preregistered: false } : {}),
+      // The updates feed files its plan as locked privately and published only after its data was collected.
+      ...(privatePlans.has(e.id) ? { registeredPrivately: true } : {}),
       ...(outcomeOf.has(e.id) ? { outcome: outcomeOf.get(e.id) } : {}),
       topics: topicsOf(topics.experiments, e.id, e.id), summary: e.status, href,
     });

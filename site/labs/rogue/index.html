@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="../../assets/style.css">
   <link rel="stylesheet" href="../../assets/company.css">
   <link rel="stylesheet" href="../../assets/labs.css">
+  <script type="module" src="../../assets/rogue-play.mjs"></script>
 </head>
 <body class="company-page">
   <a class="skip" href="#main">Skip to content</a>
@@ -26,7 +27,11 @@
   </header>
   <main id="main">
     <section class="company-hero company-width labs-hero lab-hero" aria-labelledby="lab-title">
-      <div><!--ROGUE_INTRO--></div>
+      <div><!--ROGUE_INTRO--><p class="company-actions"><a class="button button-primary" href="#play">Play the recorded attack</a></p></div>
+    </section>
+    <section class="company-section company-width" id="play" aria-labelledby="play-title">
+      <div class="company-section-heading"><h2 id="play-title">Play it back.</h2><p>Guards off, guards on, then try to hide what happened.</p></div>
+      <div class="company-prose rogue-play"><!--ROGUE_PLAY--></div>
     </section>
     <section class="company-section company-width" id="about" aria-labelledby="about-title">
       <div class="company-section-heading"><h2 id="about-title">What it is.</h2><p>The lab in plain words, and how it runs.</p></div>

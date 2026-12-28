@@ -78,6 +78,8 @@ test('a note\'s kind names the experiments whose ledger entry links it, from the
   assert.match(renderJournalIndex(ITEMS), /<span class="update-kind technical">FIELD NOTE · EXP 005, EXP 006<\/span>/);
   assert.equal(experimentKind(experiments[0]), 'EXP 005 · Results · Refuted');
   assert.equal(experimentKind(experiments[1]), 'EXP 006 · Pre-registered');
+  assert.equal(experimentKind({ ...experiments[0], preregistered: false }), 'EXP 005 · Results · Not pre-registered · Refuted');
+  assert.equal(experimentKind({ ...experiments[0], registeredPrivately: true }), 'EXP 005 · Results · Registered privately · Refuted');
   assert.throws(() => experimentKind({ ...experiments[0], stage: 'guessed' }), /no label/);
 });
 

@@ -193,15 +193,29 @@ test('a video error after the film played drops the pause button', () => {
 // h1 the title measured 3:1 or more where it was measured (see DESIGN.md). This test does not measure contrast: it only
 // pins the scrim declarations that were measured.
 test('the title scrim declarations are present', () => {
-  const css = readFileSync('site/assets/home.css', 'utf8');
+  const css = readFileSync('site/assets/home.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.equal(css.split('#floor .film-intro h1::before').length - 1, 2, 'home.css has exactly two scrim rules: the base and the phone one');
   const rule = /#floor \.film-intro h1::before \{([^}]*)\}/.exec(css);
   assert.ok(rule, 'the title has a ::before scrim');
   const body = rule[1].replace(/\s+/g, ' ');
-  for (const part of ['content: ""', 'position: absolute', 'z-index: -1', 'inset: -.5em -.55em -.4em', 'filter: blur(.28em)', 'pointer-events: none', 'background: rgb(5 9 7 / 50%)'])
+  for (const part of ['content: ""', 'position: absolute', 'z-index: -1', 'inset: -.5em -.55em -.4em', 'filter: blur(.28em)', 'pointer-events: none', 'background: rgb(5 9 7 / 60%)'])
     assert.ok(body.includes(part), `the scrim keeps ${part}`);
   assert.match(css, /#floor \.film-intro h1 \{ position: relative; width: fit-content; \}/, 'the h1 shrinks to its text, so the scrim follows the title');
   const phone = css.slice(css.indexOf('@media (max-width: 800px) {'));
   assert.match(phone.slice(0, phone.indexOf('\n}')), /#floor \.film-intro h1::before \{ background: rgb\(5 9 7 \/ 70%\); \}/, 'phones get the darker scrim');
   assert.match(css, /\.film-entrance::after \{\s*content: "";\s*z-index: -1;\s*background: linear-gradient\(90deg, rgb\(5 9 7 \/ 72%\), rgb\(5 9 7 \/ 22%\) 46%, transparent 70%\);/, 'the film\'s own gradient is unchanged');
+});
+
+// Found in a browser on 2026-12-23 with the longer title: at 320 px the pause button covered the title's first line, and
+// the title scrim made phone pages scroll sideways by 1 to 3 px. This test lays nothing out: it only checks that the
+// style rules that fixed both, and the title sizes, are still the ones that were looked at.
+test('the title size, phone spacing and side clipping declarations are present', () => {
+  const css = readFileSync('site/assets/home.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const phoneAt = css.indexOf('@media (max-width: 800px) {');
+  const wide = css.slice(0, phoneAt), phone = css.slice(phoneAt, css.indexOf('\n}', phoneAt));
+  assert.match(wide, /#floor \.film-entrance \{[^}]*overflow-x: clip;/, 'overflow-x: clip on the hero');
+  assert.match(wide, /#floor \.film-intro h1 \{[^}]*font: 600 clamp\(48px, 5\.2vw, 96px\)\/\.95 /, 'the wide title size');
+  assert.match(phone, /#floor \.film-intro h1 \{ font-size: clamp\(40px, 11\.5vw, 64px\); \}/, 'the phone title size');
+  assert.match(phone, /#floor \.film-entrance \{(?:[^}]*[;\s])?padding-block: 76px 32px;/, 'the phone padding');
+  assert.match(css, /\.film-motion \{(?:[^}]*[;\s])?top: 16px;(?:[^}]*[;\s])?min-height: 44px;/, 'the pause button place and height the padding was chosen for');
 });

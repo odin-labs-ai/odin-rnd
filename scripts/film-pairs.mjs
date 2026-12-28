@@ -223,8 +223,8 @@ export function addFilmFallbacks({ distDir = 'dist', root = 'site', written = ne
   // MP4 source of the pinned film, or the one insertion happened outside this pass (review 2bb1b73a item 4). The
   // committed page is required, and must carry the pinned player exactly once, unpaired: without it an already-paired
   // dist page has no evidence that this pass made the one insertion (review be20adea item 4).
-  // Input contract: these checks read the committed home page as the repo authors it, by plain string count; a player
-  // copy hidden inside an HTML comment, or other hand-written adversarial markup, is out of their scope.
+  // These checks count plain strings on the committed home page. A player copy inside an HTML comment would count too;
+  // the build refuses a tag inside a comment (scripts/page-shapes.mjs).
   const homeMp4 = byWebm.get(home.webm)?.mp4, committedHome = join(root, home.page);
   if (homeMp4) {
     if (!existsSync(committedHome)) problems.push(`${home.page}: the committed page is missing from the site root; the dist pass cannot show it made the one insertion`);
@@ -234,18 +234,17 @@ export function addFilmFallbacks({ distDir = 'dist', root = 'site', written = ne
       if (committed.split(home.player).length !== 2) problems.push(`${home.page}: the committed page does not carry the pinned home player exactly once, unpaired`);
     }
   }
-  // Written only when neither the dist home page nor the committed page is refused, so a pass refused on either leaves
-  // dist/index.html as it found it. `problems` holds only those two sets here; the dist scan below adds the rest, after
-  // the write.
+  // The scan below reads the home page as this pass would leave it (unpaired when it is refused already), and the page
+  // is written last, once nothing is refused: a refused pass leaves dist/index.html as it found it.
+  const homeText = problems.length ? before : paired.html;
   if (!problems.length) {
-    if (paired.html !== before) writeFileSync(homeFile, paired.html);
     if (!expected.has(home.page)) expected.set(home.page, new Map());
     expected.get(home.page).set(home.webm, (expected.get(home.page).get(home.webm) ?? 0) + 1);
   }
   const found = new Map();
   for (const path of allFiles(distDir)) {
     if (BINARY.test(path)) continue;
-    const file = relative(distDir, path).split(sep).join('/'), text = readFileSync(path, 'utf8');
+    const file = relative(distDir, path).split(sep).join('/'), text = file === home.page ? homeText : readFileSync(path, 'utf8');
     if (JSON_FILE.test(file)) { problems.push(...jsonMentions(text, file)); continue; }
     const result = textMentions(text, file, byWebm);
     if (result.found.size) found.set(file, result.found);
@@ -261,6 +260,7 @@ export function addFilmFallbacks({ distDir = 'dist', root = 'site', written = ne
   }
   for (const webm of byWebm.keys()) if (!played.has(webm)) problems.push(`${webm} has an MP4 copy but no page plays it`);
   if (problems.length) throw new Error(`Film fallbacks refused (${FALLBACKS_FILE}):\n  ${problems.join('\n  ')}`);
+  if (homeText !== before) writeFileSync(homeFile, homeText);
   const pairs = [...expected.values()].flatMap(films => [...films.values()]);
   return { films: played.size, pairs: pairs.reduce((a, b) => a + b, 0) };
 }

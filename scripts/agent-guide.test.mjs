@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentGuide } from './agent-guide.mjs';
+import { readFileSync } from 'node:fs';
+import { agentGuide, recordedDemo, demoCommands } from './agent-guide.mjs';
 import { projects } from './witness-records.mjs';
 
 const experiments = {
@@ -59,4 +60,17 @@ test('every other value the guide prints is required too: scores, run list and r
   for (const [exp, records, what] of cases) {
     assert.throws(() => agentGuide(exp, records, 'x'), { message: `agent guide: ${what} is missing from the recorded data` }, what);
   }
+});
+
+test('the recorded demo is what its committed receipt says, and a changed receipt stops the guide', () => {
+  const path = 'tools/agent-checks-mcp/receipts/2026-12-09/demo-t07-probe.txt', receipt = readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
+  const checks = last => [{ id: 'daily-counts', status: 'PASS' }, { id: 'running-sum', status: 'PASS' }, { id: 'top-groups', status: last }];
+  assert.deepEqual(recordedDemo(), {
+    command: 'node demo.mjs --task t07', node: '22.22.2', recordedAt: '2026-12-10T23:08:56Z',
+    correctApp: { checks: checks('PASS'), verdict: '3/3 checks pass -> GREEN' },
+    plantedBug: { checks: checks('FAIL'), verdict: '2/3 checks pass -> RED' },
+    exitCode: 0, receiptUrl: 'https://github.com/odin-labs-ai/odin-rnd/blob/main/' + path,
+  });
+  assert.equal(demoCommands.at(-1), recordedDemo().command, 'the prompt runs the recorded command');
+  for (const bad of ['', receipt + ' ', receipt.replace('-> RED', '-> GREEN')]) assert.throws(() => recordedDemo(bad), /the demo receipt changed/);
 });

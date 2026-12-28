@@ -581,12 +581,12 @@ const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const decodeRefs = t => t.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, r) => (r[0] === '#' ? String.fromCodePoint(/^#x/i.test(r) ? parseInt(r.slice(2), 16) : Number(r.slice(1))) : NAMED[r.toLowerCase()] ?? m));
 
 /** The text a reader sees in an HTML fragment: block tags break words, inline tags do not; scripts, styles and drawings out.
- *  Input contract: the markup this repository's generators write, with no comment inside a word or number (a comment
- *  becomes a space here, so '1<!--x-->2' reads '1 2' where a browser shows '12'); adversarial markup is out of scope.
+ *  Input contract: the markup this repository's generators write. A comment becomes a space here, where a
+ *  browser shows nothing; the build refuses one with no white space beside it (scripts/page-shapes.mjs).
  *  The output is text for analysis, never written as HTML. The strip repeats until nothing changes, so a tag rebuilt
  *  from fragments is stripped too; a '<' left after that (an unclosed tag) becomes a space, so no "<" from raw markup
  *  survives; an escaped &lt; is decoded after that and stays, as text. */
-const BLOCK_TAG_RE = new RegExp(`</?(?:${BLOCK_TAGS})\\b[^>]*>`, 'gi');
+export const BLOCK_TAG_RE = new RegExp(`</?(?:${BLOCK_TAGS})\\b[^>]*>`, 'gi');
 export function blockText(html) {
   let text = String(html), before;
   do {
@@ -611,18 +611,23 @@ export function elementEnd(html, at) {
   throw new Error(`unclosed <${name}> at ${at}`);
 }
 
-/** Whether `text` holds `quote` at a place whose edges are not glued to more digits: '2 tests' is not found in
- *  '12 tests' or '1.2 tests'. Only the quote's two ends are checked: one that starts (ends) with a digit may not follow
- *  (precede) a digit, nor a '.' or ',' that itself touches a digit; a sentence-ending '.' after a quote is fine.
- *  A sign before a number (−, +, ±) is not checked: '2 percent' is found in '−2 percent', so an authored quote of a
- *  signed number must carry its sign itself. Input contract: `text` is blockText() of the repo's own page (no comment
- *  inside a number) and `quote` comes from the repo's own openings; adversarial markup or quotes are out of scope. */
+// What may stand right before a number: nothing, or a letter or one of . , : ) · and a space; then, if any, one opening
+// bracket or quote mark. Not after a word with "&" in it, which may be a character reference decodeRefs left alone.
+const BEFORE_NUMBER = /(?:^|(?<!&\S*)[\p{L}.,:)·] )[(\["“‘]?$/u;
+/** Whether `text` holds `quote` at a place where it states the same number. A quote that does not start with a letter
+ *  counts only after BEFORE_NUMBER: '2 percent' is not found in '12 percent', '1.2 percent', '−2 percent', '$2 percent',
+ *  '1-2 percent' or '&minus;2 percent'. A quote that ends with a digit may not precede a digit, nor a '.' or ',' that itself
+ *  touches a digit. A quote that ends with a digit and a '.' or ',' may not precede a digit. Any other mark after it ('1' in '1-2') is not checked. A sign or currency written as a word
+ *  ('minus 2') is not checked either, and neither is a word before a quote that starts with a letter ('one of six' is
+ *  found in 'none of six'). Input contract: `text` is blockText() of the repo's own page and `quote` comes from
+ *  the repo's own openings. */
 export function quotedIn(text, quote) {
-  const digit = c => c !== undefined && c >= '0' && c <= '9';
   for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1)) {
     const end = at + quote.length;
-    if (digit(quote[0]) && (digit(text[at - 1]) || (/[.,]/.test(text[at - 1] ?? '') && digit(text[at - 2])))) continue;
-    if (digit(quote.at(-1)) && (digit(text[end]) || (/[.,]/.test(text[end] ?? '') && digit(text[end + 1])))) continue;
+    if (!/^\p{L}/u.test(quote) && !BEFORE_NUMBER.test(text.slice(0, at))) continue;
+    const after = text.slice(end, end + 3);
+    if (/\p{N}[.,]$/u.test(quote) && /^\p{N}/u.test(after)) continue;
+    if (/\p{N}$/u.test(quote) && /^[.,]?\p{N}/u.test(after)) continue;
     return true;
   }
   return false;
@@ -645,22 +650,33 @@ function renderSegments(read, part, ctx, where) {
     }
     return text;
   };
+  // The checks run per segment, so no join may run two words or numbers together. Words that only mean something else
+  // side by side ('2' and 'thousand') are not caught. Two segments touch only at a space, after an
+  // opening bracket or quote mark that follows a space, or before closing punctuation that ends its segment or has a
+  // space after it. A segment that starts with a number, also in brackets or quote marks, needs BEFORE_NUMBER in front ('− ' and '2' are refused).
+  let said = '';
+  const joined = (html, text, at) => {
+    const apart = !said || / $|(?:^| )[(\["“‘]$/.test(said) || /^(?: |[.,;:!?)\]”’"]+(?: |$))/.test(text);
+    if (!apart || (/^(?:[(\["“‘][\s(\["“‘]*)?[.,]?\p{N}/u.test(text) && !BEFORE_NUMBER.test(said))) throw new Error(`${at}: joins the segment before it inside a word or number; keep each word and number in one segment`);
+    said += text;
+    return html;
+  };
   return segments.map((seg, i) => {
     const at = `${where}[${i}]`;
     if (typeof seg === 'string') {
       if (!seg) throw new Error(`${at}: empty words`);
-      // The number check runs per authored segment and assumes each segment holds whole words: a word split across
-      // segments (['t', 'wo tests passed.'] joins to 'two') is out of scope, like any other adversarial input.
       if (statesNumber(seg)) throw new Error(`${at}: plain words state a number (a digit or a number word); quote the page or read the record`);
-      return link(escape(seg));
+      return joined(link(escape(seg)), seg, at);
     }
     if (seg && typeof seg.quote === 'string') {
-      if (!seg.quote.trim()) throw new Error(`${at}: empty quote`);
+      if (!seg.quote || seg.quote !== seg.quote.trim()) throw new Error(`${at}: a quote is empty or has white space at an end`);
       if (!quotedIn(ctx.pageText, seg.quote)) throw new Error(`${at}: the page no longer says "${seg.quote}" (a quote must be the page's own words, verbatim)`);
-      return link(escape(seg.quote));
+      return joined(link(escape(seg.quote)), seg.quote, at);
     }
-    if (seg?.value) return num(read, seg.value.source, seg.value.format, ctx.up);
-    if (seg?.window) return claimWindow(read, seg.window).replace(/^Measured /, '').replace(/\.$/, '');
+    if (seg?.value || seg?.window) {
+      const html = seg.value ? num(read, seg.value.source, seg.value.format, ctx.up) : claimWindow(read, seg.window).replace(/^Measured /, '').replace(/\.$/, '');
+      return joined(html, blockText(html), at);
+    }
     throw new Error(`${at}: not words, a quote, a value or a window`);
   }).join('').replace(/\u0000(\d+)\u0000/g, (_, n) => ctx.links[n]);
 }
@@ -720,16 +736,16 @@ export function unfoldChecks(html) {
 }
 
 /** The glossary entry ids that How we test (methods/index.html under `root`) holds. A build-time guard: it reads the
- *  methods page as the repo authors it, so a <div id="glossary-…"> wrapped in an HTML comment still counts; commented-
- *  out entries and other adversarial markup are out of scope. */
+ *  methods page as the repo authors it. A <div id="glossary-…"> inside an HTML comment would count here; the build
+ *  refuses a tag inside a comment (scripts/page-shapes.mjs). */
 export function glossaryIds(root = 'site') {
   const page = readFileSync(join(root, 'methods/index.html'), 'utf8');
   return new Set([...page.matchAll(/<div id="glossary-([a-z0-9-]+)">/g)].map(m => m[1]));
 }
 
 /** `href` from the page at dist-relative `rel`, as a dist-relative file path (a folder link to its index.html).
- *  It resolves the page-relative hrefs the repo's generators write ('plan.html', '../journal/x.html'); a root-relative
- *  ('/plan.html') or absolute-path href is out of scope and is read as page-relative. */
+ *  It resolves the page-relative hrefs the repo's generators write ('plan.html', '../journal/x.html'). A href from the
+ *  site root ('/plan.html') would be read as page-relative; the build refuses one (scripts/page-shapes.mjs). */
 export function resolveHref(rel, href) {
   const parts = rel.split('/').slice(0, -1);
   for (const seg of href.split('/')) { if (seg === '..') parts.pop(); else if (seg && seg !== '.') parts.push(seg); }
@@ -740,10 +756,10 @@ const GITHUB_BLOB = 'https://github.com/odin-labs-ai/odin-rnd/blob/main/';
 
 /** Whether the page `html` at dist-relative `rel` links `target`: locally, or (a record) as its experiment file on GitHub. */
 export function pageLinks(html, rel, target) {
-  // Only an <a> anchor outside an HTML comment counts: a commented-out link is no link. Input contract: anchors as the
-  // repo's generators write them, a double-quoted href and no href text inside another attribute's value (a
-  // title='see href="plan.html"' would be read as a link); adversarial markup is out of scope.
-  const hrefs = [...String(html).replace(/<!--[\s\S]*?-->/g, ' ').matchAll(/<a\b[^>]*?\shref="([^"]*)"/gi)].map(m => m[1]);
+  // Only an <a> anchor outside a comment, <script>, <style>, <title> and <textarea> counts. This reads a double-quoted href
+  // and would take title='see href="plan.html"' for a link; the build refuses any other quoting, and href= inside
+  // another attribute (scripts/page-shapes.mjs).
+  const hrefs = [...String(html).replace(/<!--[\s\S]*?-->|<(script|style|title|textarea)\b[\s\S]*?<\/\1>/gi, ' ').matchAll(/<a\b[^>]*?\shref="([^"]*)"/gi)].map(m => m[1]);
   const local = hrefs.map(h => decodeRefs(h.replace(/[?#][\s\S]*$/, ''))).filter(h => h && !/^[a-z][a-z0-9+.-]*:/i.test(h)).map(h => resolveHref(rel, h));
   if (local.includes(target)) return true;
   const exp = /^data\/([a-z0-9-]+)\/(preregistration|results)\.json$/.exec(target);

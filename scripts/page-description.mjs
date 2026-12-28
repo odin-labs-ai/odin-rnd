@@ -29,7 +29,8 @@ const SENTENCE_END = /[.?!][”’")\]]*(?=\s+[A-Z0-9“‘"(\[])/g;
 const CLAUSE_BREAKS = [', ', '; ', ': ', ' — ', ' – '];
 const DESCRIPTION = /<meta name="description" content="([^"]*)">/g;
 // A meta tag named description that DESCRIPTION does not read (content before name, or closed with "/>") fails the
-// build rather than escape the shortening. Not caught: a raw ">" inside an earlier attribute value of that tag.
+// build rather than escape the shortening. A raw ">" inside an earlier attribute value of that tag would hide it here;
+// the build refuses one (scripts/page-shapes.mjs).
 const ANY_DESCRIPTION = /<meta\b[^>]*\bname\s*=\s*["']?description(?=["'\s/>])/gi;
 
 /** The plain-text description, shortened to at most `limit` characters by the rules above; unchanged if it fits. */
@@ -56,8 +57,8 @@ export function trimDescription(text, limit = DESCRIPTION_LIMIT, min = DESCRIPTI
 /** The page with its meta description shortened (escaped again), or the page unchanged when it has none or it fits. */
 export function trimPageDescription(html, label = 'page', limit = DESCRIPTION_LIMIT) {
   // Input contract: the head as this repo's build writes it, where the first '</head>' is the real one. A '</head>'
-  // inside a comment or script before the meta tag would hide the tag from this pass; that is adversarial markup,
-  // not a shape the repo's authored or generated pages carry, and it is out of scope.
+  // before the meta tag would hide the tag from this pass: the build refuses one in a comment, an attribute value, a
+  // script or a style (scripts/page-shapes.mjs).
   const head = html.slice(0, html.indexOf('</head>'));
   const found = [...head.matchAll(DESCRIPTION)];
   if (found.length > 1) throw new Error(`Description: ${label} has ${found.length} meta descriptions`);

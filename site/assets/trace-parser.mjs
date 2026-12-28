@@ -1,9 +1,10 @@
 // Bounded, read-only adapters for JSONL session records. Never execute tool content.
-export const MAX_BYTES = 2 * 1024 * 1024;
-export const MAX_LINES = 10000;
-export const MAX_EVENTS = 20000;
+export const MAX_BYTES = 64 * 1024 * 1024;
+export const MAX_LINES = 250000;
+export const MAX_LINE_CHARS = 8 * 1024 * 1024;
+export const MAX_EVENTS = 250000;
 export const MAX_EVENT_CHARS = 128 * 1024;
-export const MAX_TOTAL_CHARS = 2 * 1024 * 1024;
+export const MAX_TOTAL_CHARS = 64 * 1024 * 1024;
 export const MAX_DEPTH = 64;
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const string = value => typeof value === 'string' ? value : '';
@@ -32,29 +33,36 @@ const failure = p => p.is_error === true;
  */
 export function parseTrace(source) {
   if (typeof source !== 'string') throw new Error('Choose a UTF-8 JSONL text file.');
-  if (new TextEncoder().encode(source).length > MAX_BYTES) throw new Error('File exceeds the 2 MiB limit.');
-  const lines = source.replace(/^\uFEFF/, '').split(/\r?\n/);
-  if (lines.length > MAX_LINES + 1 || (lines.length === MAX_LINES + 1 && lines.at(-1) !== '')) throw new Error('File exceeds the 10,000-line limit.');
+  if (new TextEncoder().encode(source).length > MAX_BYTES) throw new Error('File exceeds the 64 MiB limit.');
+  const reader = createTraceReader();
+  reader.push(source.replace(/^\uFEFF/, ''));
+  return reader.finish();
+}
+
+/** The same parser, fed decoded text in pieces, which may end in the middle of a line. */
+export function createTraceReader() {
   const events = [], diagnostics = [], formats = new Set();
   let records = 0, unsupported = 0, malformed = 0, normalizedChars = 0;
+  let lineCount = 0, partial = [], partialChars = 0;
   const add = (line, format, row, kind, body, extra = {}) => {
-    if (events.length >= MAX_EVENTS) throw new Error('Trace exceeds the 20,000-event limit.');
+    if (events.length >= MAX_EVENTS) throw new Error('Trace exceeds the 250,000-event limit.');
     const rawTimestamp = string(row.timestamp);
     const chars = body.length + string(extra.tool).length + string(extra.callId).length + rawTimestamp.length;
     if (chars > MAX_EVENT_CHARS) throw new Error('Normalized event exceeds the 128 Ki-character limit.');
     normalizedChars += chars;
-    if (normalizedChars > MAX_TOTAL_CHARS) throw new Error('Normalized trace exceeds the 2 Mi-character limit.');
+    if (normalizedChars > MAX_TOTAL_CHARS) throw new Error('Normalized trace exceeds the 64 Mi-character limit.');
     formats.add(format);
     events.push({ id: events.length, line, format, kind, timestamp: rawTimestamp,
       validTimestamp: rawTimestamp !== '' && Number.isFinite(Date.parse(rawTimestamp)), text: body, ...extra });
   };
-  for (let index = 0; index < lines.length; index++) {
-    if (!lines[index].trim()) continue;
+  const readLine = source => {
+    const line = ++lineCount;
+    if (line > MAX_LINES) throw new Error('File exceeds the 250,000-line limit.');
+    if (!source.trim()) return;
     records++;
-    const line = index + 1;
     let row;
-    try { row = JSON.parse(lines[index]); } catch { malformed++; diagnostics.push({ line, reason: 'Invalid JSON' }); continue; }
-    if (!object(row)) { malformed++; diagnostics.push({ line, reason: 'Expected a JSON object' }); continue; }
+    try { row = JSON.parse(source); } catch { malformed++; diagnostics.push({ line, reason: 'Invalid JSON' }); return; }
+    if (!object(row)) { malformed++; diagnostics.push({ line, reason: 'Expected a JSON object' }); return; }
     const before = events.length;
     if (['user', 'assistant'].includes(row.type) && object(row.message)) {
       const content = row.message.content;
@@ -93,7 +101,35 @@ export function parseTrace(source) {
       }
     }
     if (before === events.length) { unsupported++; diagnostics.push({ line, reason: 'Unsupported record or content' }); }
-  }
+  };
+  const keep = piece => {
+    partialChars += piece.length;
+    if (piece) partial.push(piece);
+    // A carriage return at the end belongs to the line ending, which may be cut in two.
+    if (partialChars - (partial.at(-1)?.endsWith('\r') ? 1 : 0) > MAX_LINE_CHARS) throw new Error('One line exceeds the 8 Mi-character limit.');
+  };
+  const push = source => {
+    let start = 0;
+    for (let end = source.indexOf('\n'); end !== -1; end = source.indexOf('\n', start)) {
+      keep(source.slice(start, end));
+      // A carriage return before the newline is JSON whitespace, so it needs no removal.
+      readLine(partial.join(''));
+      partial = []; partialChars = 0;
+      start = end + 1;
+    }
+    keep(source.slice(start));
+  };
+  const finish = () => {
+    // A last carriage return with no newline after it is part of the line.
+    if (partialChars > MAX_LINE_CHARS) throw new Error('One line exceeds the 8 Mi-character limit.');
+    if (partialChars) readLine(partial.join(''));
+    linkResults(events, normalizedChars);
+    return { events, diagnostics, records, malformed, unsupported, formats: [...formats] };
+  };
+  return { push, finish };
+}
+
+function linkResults(events, normalizedChars) {
   // Correlate only within the same format, and only unambiguous ids. Reused ids
   // never guess a tool; result-before-call still works because linking is a second pass.
   const calls = new Map();
@@ -107,16 +143,16 @@ export function parseTrace(source) {
       const chars = e.text.length + e.timestamp.length + e.callId.length + call.tool.length;
       if (chars > MAX_EVENT_CHARS) throw new Error('Normalized event exceeds the 128 Ki-character limit.');
       normalizedChars += call.tool.length;
-      if (normalizedChars > MAX_TOTAL_CHARS) throw new Error('Normalized trace exceeds the 2 Mi-character limit.');
+      if (normalizedChars > MAX_TOTAL_CHARS) throw new Error('Normalized trace exceeds the 64 Mi-character limit.');
       e.tool = call.tool; e.callEventId = call.id;
     }
   }
-  return { events, diagnostics, records, malformed, unsupported, formats: [...formats] };
 }
 
-export function matchingEvents(events, query = '', kind = '') {
+/** A test for one event, so a long trace can be searched a slice at a time. */
+export function eventMatcher(query = '', kind = '') {
   const needle = query.toLocaleLowerCase();
-  return events.filter(e => (!kind || e.kind === kind) && (!needle || [e.text, e.tool, e.callId, e.timestamp, e.format].filter(Boolean).join('\n').toLocaleLowerCase().includes(needle)));
+  return e => (!kind || e.kind === kind) && (!needle || [e.text, e.tool, e.callId, e.timestamp, e.format].filter(Boolean).join('\n').toLocaleLowerCase().includes(needle));
 }
 
 // Authored synthetic fixtures, not a recording of an Odin or customer session.
