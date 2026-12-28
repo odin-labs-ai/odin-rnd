@@ -52,6 +52,10 @@ export const MACHINES = [
 ];
 
 // Everything the page prints as a command. The two that name our stored results need an empty folder beside the clone.
+// The largest distance between a time upstream's page prints for these tables (it interpolates between runs) and the
+// nearest-rank time shown here for the same raw runs. A test against a clone recomputes both.
+export const PRINTED_GAP_MS = 30;
+
 export const OWN_COMMANDS = [
   'node scripts/freefall-rerun.mjs --list',
   'node scripts/freefall-rerun.mjs --candidates --machine-class "your machine class"',
@@ -371,7 +375,7 @@ ${rows}
 <div class="lab-table-wrap freefall-verdicts"><table class="freefall-table"><caption>The verdict per table and kind of machine.</caption><thead><tr><th scope="col">Upstream table</th>${MACHINES.map((m) => `<th scope="col">${escape(m.label)}</th>`).join('')}</tr></thead><tbody>
 ${summary}
 </tbody></table></div>
-<p>The times on both sides are computed here from the raw runs with one method (nearest rank). Upstream's printed page interpolates between runs, so its figures can be some tens of milliseconds away from the ones shown here. The largest distance between our median time to done and upstream's is ${num(g.distance)} ms: ${escape(g.scenario)} in "${escape(g.table.heading)}", ${num(g.ours)} ms on ${g.machines.map((m) => escape(m.label)).join(' and ')} against ${num(g.upstream)} ms on upstream's machine. We have not looked for the cause. A time below zero is before the end of speech: in the push-to-talk tables the key is released as the speech ends, and upstream's page says that clock can read up to about forty milliseconds early.</p>
+<p>The times on both sides are computed here from the raw runs with one method (nearest rank). Upstream's printed page interpolates between runs, so its figures differ from the ones shown here for the same raw runs, by ${PRINTED_GAP_MS} ms at most. The largest distance between our median time to done and upstream's is ${num(g.distance)} ms: ${escape(g.scenario)} in "${escape(g.table.heading)}", ${num(g.ours)} ms on ${g.machines.map((m) => escape(m.label)).join(' and ')} against ${num(g.upstream)} ms on upstream's machine. We have not looked for the cause. A time below zero is before the end of speech: in the push-to-talk tables the key is released as the speech ends, and upstream's page says that clock can read up to about forty milliseconds early.</p>
 ${blocks}`;
 }
 
