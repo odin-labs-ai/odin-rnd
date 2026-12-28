@@ -20,6 +20,8 @@ export function readConnectionFile(p) {
 export const TARGET_KEYS = {
   atlas: { key: 'ATLAS_URI', fileVar: 'ATLAS_CONNECTION_FILE' },
   pgvector: { key: 'PG_URI', fileVar: 'PG_CONNECTION_FILE' },
+  elasticsearch: { key: 'ES_URI', fileVar: 'ES_CONNECTION_FILE' },
+  opensearch: { key: 'OS_URI', fileVar: 'OS_CONNECTION_FILE' },
 };
 
 export function parseEnvFile(text) {
@@ -38,10 +40,12 @@ export function parseEnvFile(text) {
 
 // True when any argument looks like a connection string. The CLI refuses to run in that case.
 // The scheme is matched ANYWHERE in an argument (`--connection-filepostgresql://…` included), the same rule as
-// tools/pgvector-filter-recall.
-export const argvCarriesSecret = (argv) => argv.some((a) => /(postgres(ql)?|mongodb(\+srv)?):\/\//i.test(a));
+// tools/pgvector-filter-recall. http:// and https:// are refused too (the elasticsearch and opensearch targets carry
+// basic-auth credentials inside such a URI); no option of this tool takes a URL, so nothing legitimate is lost.
+export const argvCarriesSecret = (argv) => argv.some((a) => /(postgres(ql)?|mongodb(\+srv)?|https?):\/\//i.test(a));
 
 const SCHEMES = { atlas: 'mongodb:// or mongodb+srv://', pgvector: 'postgresql:// or postgres://' };
+const HTTP_TARGETS = ['elasticsearch', 'opensearch'];
 const blank = (v) => typeof v === 'string' && v.trim() === '';
 
 // Every refusal below is exit 2 in the CLI and uses a constant message that names the setting, never its value or
@@ -106,6 +110,15 @@ export function resolveUri(target, { env = process.env, readFile = readConnectio
     if (problem === 'target') throw new Error(`the PG_URI from ${source} must name a host, a port and a database (postgresql://user:password@host:port/db), each once`);
     return { uri, source, fileId };
   }
+  if (HTTP_TARGETS.includes(target)) {
+    if (!schemeFits(target, uri)) throw new Error(`the ${spec.key} from ${source} is not an http:// or https:// URI`);
+    const problem = httpUriProblem(uri);
+    if (problem === 'control') throw new Error(`the ${spec.key} from ${source} contains a space or a control character; remove it`);
+    if (problem === 'shape') throw new Error(`the ${spec.key} from ${source} must be http(s)://[user:password@]host[:port] with no path, query or fragment; percent-encode a '/', '?', '#' or '@' in the password`);
+    if (problem === 'port') throw new Error(`the ${spec.key} from ${source} names port 0 or a port that Node's fetch refuses to connect to (the fetch standard's bad-port list, for example 6000); serve the store on another port`);
+    if (problem === 'userinfo') throw new Error(`the ${spec.key} from ${source} has a user or password that does not decode (a malformed %-escape, or a ':' in the user name)`);
+    return { uri, source, fileId };
+  }
   if (!schemeFits(target, uri)) throw new Error(`refused: the ${target} connection string from ${source} does not start with ${SCHEMES[target]}`);
   if (!MONGO_HOSTS.exec(String(uri))?.[1]?.trim()) throw new Error(`refused: the ${target} connection string from ${source} names no host; write the host into the connection string`);
   return { uri, source, fileId };
@@ -150,6 +163,37 @@ function pgTargetProblem(uri) {
   return null;
 }
 
+// Elasticsearch / OpenSearch: the URI names the server's root and nothing else, http(s)://[user:password@]host[:port]
+// with at most a trailing `/`. The raw string is checked, because URL parsing drops an empty query or fragment
+// (`http://h/?` has search ''), and a path or query would be silently ignored or re-targeted by the adapter (which
+// always builds its own paths from the origin). A user name and password, if present, are percent-decoded and sent as
+// an HTTP basic Authorization header; they never appear in a request URL (Node's fetch refuses a URL with
+// credentials). A port Node's fetch never connects to is refused here too, so it is exit 2 before any report file
+// is claimed rather than a setup failure: port 0, and the fetch standard's "bad port" list, which Node's fetch
+// (undici) enforces by failing the request with a TypeError whose only reason is "bad port"
+// (https://fetch.spec.whatwg.org/#bad-port). null when usable, else 'control', 'shape', 'port' or 'userinfo'.
+export const FETCH_BLOCKED_PORTS = new Set([
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111,
+  113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540,
+  548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000,
+  6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+]);
+export function httpUriProblem(uri) {
+  const s = String(uri);
+  if (/[\x00-\x20\x7f]/.test(s)) return 'control';
+  if (!/^https?:\/\/[^/?#]+\/?$/i.test(s)) return 'shape';
+  let u;
+  try { u = new URL(s); } catch { return 'shape'; }
+  if (u.hostname === '' || u.pathname !== '/' || u.search !== '' || u.hash !== '') return 'shape';
+  // u.port is the parsed port ('' for the scheme's default), so `:06000` is 6000 here as it is for fetch.
+  if (u.port !== '' && (Number(u.port) === 0 || FETCH_BLOCKED_PORTS.has(Number(u.port)))) return 'port';
+  try {
+    if (decodeURIComponent(u.username).includes(':')) return 'userinfo';
+    decodeURIComponent(u.password);
+  } catch { return 'userinfo'; }
+  return null;
+}
+
 // The connection files this run could read, for the output guard (a report must never overwrite one of them).
 export function connectionFiles({ env = process.env, connectionFile = null } = {}) {
   return [connectionFile, ...Object.values(TARGET_KEYS).map((s) => env[s.fileVar])].filter((f) => typeof f === 'string' && f.trim() !== '');
@@ -168,24 +212,29 @@ export function isConfigured(target, env = process.env) {
 // `host=` query parameter over the host in the authority), so a host parsed here could name the wrong server.
 // The scheme field is only ever a supported `scheme://` prefix; a setting without one (a password pasted by
 // mistake, a typo) gets constant labels, so it never reaches a log or a receipt.
-const SUPPORTED = /^(mongodb\+srv|mongodb|postgresql|postgres):\/\//i;
-export function describe(uri) {
+const SUPPORTED = /^(mongodb\+srv|mongodb|postgresql|postgres|https|http):\/\//i;
+// For http(s) the URI cannot tell Elasticsearch from OpenSearch, so the kind is the target the caller names; without
+// an http target an http(s) URI gets the constant labels too.
+export function describe(uri, target = null) {
   const m = SUPPORTED.exec(String(uri));
   if (!m) return { scheme: 'unsupported', kind: 'unsupported' };
   const scheme = m[1].toLowerCase();
+  if (scheme.startsWith('http') && !HTTP_TARGETS.includes(target)) return { scheme: 'unsupported', kind: 'unsupported' };
   let host = '';
   try {
     host = new URL('http://' + String(uri).slice(m[0].length)).host;
   } catch { /* no label from the host */ }
   const kind = scheme === 'mongodb+srv' || (scheme === 'mongodb' && /\.mongodb\.net(:\d+)?$/i.test(host)) ? 'atlas-cloud'
     : scheme === 'mongodb' ? 'mongodb (Atlas Local or self-managed)'
-      : 'postgres';
+      : scheme.startsWith('postgres') ? 'postgres'
+        : target;
   return { scheme, kind };
 }
 
 // True when `uri` starts with a scheme the given target's driver accepts.
+const SCHEME_PREFIX = { atlas: 'mongodb', pgvector: 'postgres', elasticsearch: 'http', opensearch: 'http' };
 export function schemeFits(target, uri) {
   const m = SUPPORTED.exec(String(uri));
-  if (!m) return false;
-  return target === 'atlas' ? m[1].toLowerCase().startsWith('mongodb') : m[1].toLowerCase().startsWith('postgres');
+  if (!m || !SCHEME_PREFIX[target]) return false;
+  return m[1].toLowerCase().startsWith(SCHEME_PREFIX[target]);
 }

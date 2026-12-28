@@ -417,8 +417,10 @@ SETTLE_LIVE=1 ATLAS_CONNECTION_FILE=... PG_CONNECTION_FILE=... node --test test/
 
 ## Cleanup
 
-The meter only creates, and only inside its scratch object: it never installs an extension. Each run writes into
-a new, uniquely named scratch database (Atlas) or scratch schema (pgvector), and the report names what this run
+The meter writes only inside its own scratch object and never installs an extension. On Atlas and pgvector it only
+creates; on Elasticsearch and OpenSearch it also deletes, at the end of the run, the scratch index it created. Each
+run writes into a new, uniquely named scratch database (Atlas), scratch schema (pgvector) or scratch index
+(Elasticsearch, OpenSearch), and on Atlas and pgvector the report names what this run
 acquired exclusively, and only that (`scratch left in place: ...`). On pgvector that is the schema: `CREATE SCHEMA`
 fails when it already exists. If the statement ended without a confirmed result (a lost reply, a timeout, or a
 session-ending error), the report names the schema on a separate line, `scratch NOT confirmed (inspect it, do not remove it on the strength
@@ -433,7 +435,10 @@ server's "already exists" clears it, and a create that ended without a confirmed
 listed as `NOT confirmed`, for inspection only. The create's options carry a validator (switched off, so it checks
 nothing) named after a random id drawn for each run, so two runs never send identical options: even a server that
 answers a repeated create with identical options OK refuses the second run's. A name the store refused (an Atlas database that already holds
-collections, a `probes` collection that already exists, a pgvector schema that already exists) is never listed. The meter never removes anything. The
+collections, a `probes` collection that already exists, a pgvector schema that already exists) is never listed. On Atlas and
+pgvector the meter never removes anything. On Elasticsearch and OpenSearch its teardown deletes one index, by exact
+name, and only when the server confirmed that this run created it; the report says whether that index was removed,
+was already gone, was left in place or has an unknown delete outcome. The
 simplest cleanup is to run against a throwaway container and stop it when you are done. On a shared store, have
-the store's owner remove a scratch collection or schema the report lists as `scratch left in place` with their
+the store's owner remove a scratch collection, schema or index the report lists as `scratch left in place` with their
 usual admin tooling; a name listed as `NOT confirmed` is for inspection only, as above.
