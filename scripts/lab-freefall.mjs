@@ -409,7 +409,7 @@ export function renderLimits(record) {
 <li>A candidate commit is where a table's raw file was added. A matching count there is consistent with it, not a proof that the table was recorded on exactly that commit.</li>
 <li>${num(n.all - n.candidates)} of the ${num(n.all)} speed tables cannot be tied to the commit that added their raw file, and the page names no other commit for them. They are listed in the map with the reason, and not re-run.</li>
 <li>The speed bench is offline: stand-ins for speech to text, the model and the safety decider, and a simulated app. The kit runs it in a container whose only network interface is loopback, after a check inside that container that a connection out is unreachable. It measures Freefall's own pipeline under stated latencies, not any model.</li>
-<li>The re-runs are one workflow run on one day. The workflow run and the kit commit are stated by us: the raw results themselves name only the upstream commit, the machine and the times. Until the workflow's own copies expire on 26 March 2027, anyone with a GitHub account can compare the two.</li>
+<li>The re-runs are one workflow run on one day. The workflow run and the kit commit are stated by us: the manifests beside the raw results name the upstream commit, the machine and the times, not the workflow run. Until the workflow's own copies expire on 26 March 2027, anyone with a GitHub account can compare the two.</li>
 </ul>`;
 }
 

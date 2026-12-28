@@ -8,7 +8,7 @@
 // exact commits (scripts/freefall-upstream.mjs). A
 // re-run enters only when the compare tool gives it a verdict, so one on another commit, with other arguments, with a
 // malformed or changed raw file or without a passing offline check stops this script. The verdict itself is not
-// recorded: the page derives it. With --check it writes nothing and fails when the committed record or its pin differs
+// recorded: the page derives it. With --check it changes neither the record nor its pin, and fails when the committed record or its pin differs
 // from what the inputs give.
 
 import { createHash } from 'node:crypto';
@@ -17,6 +17,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { readInputs, run as recountRun } from './freefall-recount.mjs';
 import { compareDirs, rawReader, summarise } from './freefall-compare.mjs';
 import { IMAGE, upstreamClone } from './freefall-upstream.mjs';
@@ -130,24 +131,22 @@ export function buildRecord({ readOn, clone, recount = null }) {
   };
 }
 
-/** An option this script does not have is refused: it always reads the archived run (RUN_OF_RECORD), never another. */
-export function unknownArgs(argv) {
-  return argv.filter((a, i) => !['--read-on', '--upstream', '--check'].includes(a) && !['--read-on', '--upstream'].includes(argv[i - 1]));
+/** The command line, read strictly: an option this script does not have, or an option where a value belongs, throws. It
+ *  always reads the archived run (RUN_OF_RECORD), so there is no option that names another. */
+export function parseCommand(argv) {
+  return parseArgs({ args: argv, options: { 'read-on': { type: 'string' }, upstream: { type: 'string' }, check: { type: 'boolean' } }, strict: true }).values;
 }
 
 function main(argv) {
-  const unknown = unknownArgs(argv);
-  if (unknown.length) throw new Error(`unknown argument ${unknown.join(' ')}; the re-runs are read from ${RUN_OF_RECORD.archive} only`);
-  const r = argv.indexOf('--read-on');
-  const readOn = r >= 0 ? argv[r + 1] : new Date().toISOString().slice(0, 10);
+  const command = parseCommand(argv);
+  const readOn = command['read-on'] ?? new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(readOn ?? '')) throw new Error('--read-on: a date, YYYY-MM-DD');
-  const u = argv.indexOf('--upstream');
-  const clone = upstreamClone(u >= 0 ? argv[u + 1] : undefined);
+  const clone = upstreamClone(command.upstream);
   // One line per top-level field: the record stays small enough to review as a diff.
   const record = buildRecord({ readOn, clone });
   const text = `{\n${Object.entries(record).map(([k, v]) => ` ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n}\n`;
   const pin = `${sha(text)}  results.json\n`;
-  if (argv.includes('--check')) {
+  if (command.check) {
     const same = readFileSync(RECORD, 'utf8') === text && readFileSync(PIN, 'utf8') === pin;
     console.log(same ? 'record and pin are current' : 'record or pin differs from what the inputs give');
     return same ? 0 : 1;

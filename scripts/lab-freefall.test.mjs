@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { FREEFALL_PIN, FREEFALL_RECORD, MACHINES, PLANNER_IDS, RUN_OF_RECORD, deriveRecount, deriveReruns, freefallProblems, loadMap, renderFreefall, renderIntro, renderRecount, renderReruns, screenedHtml } from './lab-freefall.mjs';
 import { compareRun } from './freefall-compare.mjs';
-import { cellsOf, ourRuns, unknownArgs, withRuns } from './freefall-results.mjs';
+import { cellsOf, ourRuns, parseCommand, withRuns } from './freefall-results.mjs';
 import { sha256 } from './lab-kit.mjs';
 import { PROVIDER_TABLE, PUBLISHED_PLANNERS, parsePublished } from './freefall-recount.mjs';
 import { buildRecord } from './freefall-results.mjs';
@@ -263,9 +263,8 @@ test('our recorded cells are the ones in the archived raw files, each the file i
 }));
 
 test('the record script refuses an option it does not have, so no other run can be asked for in vain', () => {
-  assert.deepEqual(unknownArgs(['--read-on', '2026-12-19', '--upstream', '../freefall', '--check']), []);
-  assert.deepEqual(unknownArgs(['--runs', 'other', '--check']), ['--runs', 'other']);
-  assert.deepEqual(unknownArgs(['--workflow-run', '1']), ['--workflow-run', '1']);
+  assert.deepEqual({ ...parseCommand(['--read-on', '2026-12-19', '--upstream', '../freefall', '--check']) }, { 'read-on': '2026-12-19', upstream: '../freefall', check: true });
+  for (const argv of [['--runs', 'other', '--check'], ['--workflow-run', '1'], ['--read-on', '2026-12-19', '--read-on', '--runs=other', '--check'], ['other']]) assert.throws(() => parseCommand(argv), { name: 'TypeError' }, argv.join(' '));
 });
 
 test('the re-runs are exactly the candidate tables, once per machine, on their commit, with their n', { skip }, () => {
