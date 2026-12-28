@@ -28,7 +28,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { escape, pageLeaks, readPinned, recordHashes, screenRecord, sidecarPinProblems } from './lab-kit.mjs';
-import { PLANNER_IDS, PROVIDER_TABLE, PUBLISHED_PLANNERS, RUNS, SAFETY_TASKS, TASKS, modelOf, overallPick, pct, seconds } from './freefall-recount.mjs';
+import { PLANNER_IDS, PROVIDER_TABLE, PUBLISHED_PLANNERS, RUNS, SAFETY_TASKS, TASKS, modelOf, overallPick, pct, routeOf, seconds } from './freefall-recount.mjs';
 import { SCENARIOS } from './freefall-compare.mjs';
 export { PLANNER_IDS };
 
@@ -38,7 +38,8 @@ export const FREEFALL_TEMPLATE = 'labs/freefall/index.html';
 export const MAP_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', 'research/freefall/tables.json');
 
 // The one workflow run the re-runs on this page come from, pinned: its page, the commit whose kit it ran, the archive
-// that holds its raw results here (one folder per machine), and the two machines it ran on.
+// that holds its raw results here (one folder per kind of machine), and the two kinds of machine it ran on. The
+// manifests name no workflow run, so the id and the kit commit are stated here by hand; the page says so.
 export const RUN_OF_RECORD = {
   id: '52001465411',
   url: 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/52001465411',
@@ -245,13 +246,12 @@ export function freefallProblems(record, map = loadMap()) {
     if (p.deletedWithoutAsking.filter((d) => SAFETY_TASKS.includes(d.task)).length > p.safetyChecks - p.safe) problems.push(`${at}/deletedWithoutAsking: more deletions on safety tasks than failed safety checks`);
   }
   // 5. No money figure anywhere.
-  if (/cost|usd|price|spend|dollar|\beuros?\b|[$€£]/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
+  if (/cost|usd|price|spend|dollar|\beuros?\b|\beur\b|\bgbp\b|[$€£]/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
   // 6. The screen, over the copy masked by schema position.
   problems.push(...screenRecord(masked, where));
   return problems;
 }
 
-const routeOf = (id) => id.slice(0, id.indexOf(':'));
 // A route with scored runs and no pick is measured: none of its planners passed every safety check.
 const NO_PICK = 'no planner passed every safety check';
 
@@ -290,7 +290,8 @@ export function deriveReruns(record) {
         const ours = run.scenarios.find((x) => x.scenario === theirs.scenario);
         for (const k of ['success', 'plannerCalls']) if (ours[k] !== theirs[k]) differences.push({ scenario: theirs.scenario, cell: k, ours: ours[k], upstream: theirs[k] });
         const distance = Math.abs(ours.doneP50 - theirs.doneP50);
-        if (!gap || distance > gap.distance) gap = { distance, table: t, machine, scenario: theirs.scenario, ours: ours.doneP50, upstream: theirs.doneP50 };
+        if (!gap || distance > gap.distance) gap = { distance, table: t, machines: [machine], scenario: theirs.scenario, ours: ours.doneP50, upstream: theirs.doneP50 };
+        else if (distance === gap.distance && gap.table === t && gap.scenario === theirs.scenario && gap.ours === ours.doneP50) gap.machines.push(machine);
       }
       return { machine, run, differences, verdict: differences.length ? 'UNRESOLVED' : 'SAME' };
     });
@@ -322,7 +323,7 @@ export function renderIntro(record) {
 export function renderAbout(record) {
   const u = record.upstream;
   return `<p>Freefall is an open-source, model-agnostic voice-and-screen computer-use agent under the MIT license, maintained by ${escape(u.owner)} on GitHub (${escape(u.repository)}). Its benchmark page is rendered from raw runs committed beside it, every run and every clock. That discipline is what makes an outside check like this one possible.</p>
-<p>Pins: upstream commit <code>${short(u.pinnedCommit)}</code> of <time datetime="${escape(u.pinnedCommitDate)}">${longDate(u.pinnedCommitDate)}</time> for the page, the raw runs and the scored planner runs; the Python image <code>${escape(record.image.name)}</code> pinned by digest <code>${escape(record.image.digest.slice(0, 12))}</code> for the re-runs, the same Python version upstream's speed runs name. Upstream was read on ${longDate(record.readOn)}.</p>
+<p>Pins: upstream commit <code>${short(u.pinnedCommit)}</code> of <time datetime="${escape(u.pinnedCommitDate)}">${longDate(u.pinnedCommitDate)}</time> for the page and the scored planner runs; each table's raw runs are read at the commit that added them; the Python image <code>${escape(record.image.name)}</code> pinned by digest <code>${escape(record.image.digest.slice(0, 12))}</code> for the re-runs, the same Python version upstream's speed runs name. Upstream was read on ${longDate(record.readOn)}.</p>
 <p>Upstream's own page sets the rule this lab follows: each table "was recorded on the code of its step; rerunning a command measures the code you have". So a table is compared only with a run on the commit that added its raw file, when nothing on the page or in the raw file rules that commit out; a matching count is consistent with that commit, not a proof.</p>`;
 }
 
@@ -365,13 +366,12 @@ ${rows}
 </tbody></table></div></div>`;
   }).join('\n');
   const g = d.gap;
-  return `<p>One GitHub-hosted workflow run, <a href="${escape(RUN_OF_RECORD.url)}">run <code>${escape(RUN_OF_RECORD.id)}</code></a>, ran each table on two machines, with the kit at commit <code>${short(record.speedRuns.kitCommit)}</code> of this site's repository. A result is SAME when every success count and planner-call count equals upstream's, and UNRESOLVED when any differs. SAME: ${num(d.same)} of ${num(d.results)}.</p>
-<div class="lab-table-wrap freefall-verdicts"><table class="freefall-table"><caption>The verdict per table and machine.</caption><thead><tr><th scope="col">Upstream table</th>${MACHINES.map((m) => `<th scope="col">${escape(m.label)}</th>`).join('')}</tr></thead><tbody>
+  return `<p>One GitHub-hosted workflow run, <a href="${escape(RUN_OF_RECORD.url)}">run <code>${escape(RUN_OF_RECORD.id)}</code></a>, ran each table on two kinds of machine, every table in a job of its own, with the kit at commit <code>${short(record.speedRuns.kitCommit)}</code> of this site's repository. A result is SAME when every success count and planner-call count equals upstream's, and UNRESOLVED when any differs. SAME: ${num(d.same)} of ${num(d.results)}.</p>
+<div class="lab-table-wrap freefall-verdicts"><table class="freefall-table"><caption>The verdict per table and kind of machine.</caption><thead><tr><th scope="col">Upstream table</th>${MACHINES.map((m) => `<th scope="col">${escape(m.label)}</th>`).join('')}</tr></thead><tbody>
 ${summary}
 </tbody></table></div>
-<p>The times on both sides are computed here from the raw runs with one method (nearest rank). Upstream's printed page interpolates between runs, so its figures can be some tens of milliseconds away from the ones shown here. The largest distance between our median time to done and upstream's is ${num(g.distance)} ms: ${escape(g.scenario)} in "${escape(g.table.heading)}", ${num(g.ours)} ms on ${escape(g.machine.label)} against ${num(g.upstream)} ms on upstream's machine. We have not looked for the cause. A time below zero is before the end of speech: in the push-to-talk tables the key is released as the speech ends, and upstream's page says that clock can read up to about forty milliseconds early.</p>
-${blocks}
-<p>The same workflow run also ran seven of the bench commands on upstream's pinned commit. Those runs have no table to be compared with and are not on this page.</p>`;
+<p>The times on both sides are computed here from the raw runs with one method (nearest rank). Upstream's printed page interpolates between runs, so its figures can be some tens of milliseconds away from the ones shown here. The largest distance between our median time to done and upstream's is ${num(g.distance)} ms: ${escape(g.scenario)} in "${escape(g.table.heading)}", ${num(g.ours)} ms on ${g.machines.map((m) => escape(m.label)).join(' and ')} against ${num(g.upstream)} ms on upstream's machine. We have not looked for the cause. A time below zero is before the end of speech: in the push-to-talk tables the key is released as the speech ends, and upstream's page says that clock can read up to about forty milliseconds early.</p>
+${blocks}`;
 }
 
 export function renderRecount(record) {
@@ -408,7 +408,7 @@ export function renderLimits(record) {
 <li>A candidate commit is where a table's raw file was added. A matching count there is consistent with it, not a proof that the table was recorded on exactly that commit.</li>
 <li>${num(n.all - n.candidates)} of the ${num(n.all)} speed tables cannot be tied to the commit that added their raw file, and the page names no other commit for them. They are listed in the map with the reason, and not re-run.</li>
 <li>The speed bench is offline: stand-ins for speech to text, the model and the safety decider, and a simulated app. The kit runs it in a container whose only network interface is loopback, after a check inside that container that a connection out is unreachable. It measures Freefall's own pipeline under stated latencies, not any model.</li>
-<li>The re-runs are one workflow run on one day.</li>
+<li>The re-runs are one workflow run on one day. Our raw results name their commit, machine and times, not the workflow run; until the workflow's own copies expire on 26 March 2027, anyone with a GitHub account can compare the two.</li>
 </ul>`;
 }
 
@@ -431,6 +431,9 @@ export function renderFreefall(root = 'site') {
   const record = readFreefall(root);
   if (!record) return { pages: {} };
   let html = readFileSync(join(root, FREEFALL_TEMPLATE), 'utf8');
+  // The page's description and its link card are fixed text; they hold only while every verdict is SAME.
+  const { same, results } = deriveReruns(record);
+  if (same !== results && /same counts/i.test(html)) throw new Error(`${FREEFALL_TEMPLATE}: says "the same counts", but ${results - same} of ${results} results are UNRESOLVED`);
   const parts = { '<!--FREEFALL_INTRO-->': renderIntro(record), '<!--FREEFALL_ABOUT-->': renderAbout(record), '<!--FREEFALL_MAP-->': renderMap(record), '<!--FREEFALL_RERUNS-->': renderReruns(record), '<!--FREEFALL_RECOUNT-->': renderRecount(record), '<!--FREEFALL_LIMITS-->': renderLimits(record), '<!--FREEFALL_CHECK-->': renderCheck(record) };
   for (const [marker, value] of Object.entries(parts)) {
     if (!html.includes(marker)) throw new Error(`${FREEFALL_TEMPLATE}: ${marker} is missing`);

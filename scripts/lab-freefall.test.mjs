@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { compareRun } from './freefall-compare.mjs';
 import { cellsOf, ourRuns, withRuns } from './freefall-results.mjs';
 import { sha256 } from './lab-kit.mjs';
 import { PROVIDER_TABLE, PUBLISHED_PLANNERS, parsePublished } from './freefall-recount.mjs';
+import { unshownDifferences } from './freefall-results.mjs';
 import { upstreamFile } from './freefall-upstream.mjs';
 
 const SITE = new URL('../site/', import.meta.url).pathname;
@@ -158,6 +159,15 @@ test('a changed primary cell changes what the page derives and says: the figure,
   assert.match(same, /They match the provider table's overall column\./);
 });
 
+test('a difference the page would not name stops the record; one it derives itself does not', { skip }, () => {
+  const c = record().recount;
+  assert.deepEqual(unshownDifferences([], c), []);
+  const haiku = c.planners[1].planner;
+  for (const d of [{ planner: haiku, cell: 'spendPerTask' }, { provider: 'openrouter', cell: 'value' }, { row: 'openrouter', cell: 'row' }, { planner: haiku, cell: 'columns' }, { planner: haiku, cell: 'successPct' }]) assert.deepEqual(unshownDifferences([d], c), [d], d.cell);
+  c.planners[1].passed = 25;
+  assert.deepEqual(unshownDifferences([{ planner: haiku, cell: 'successPct' }, { planner: haiku, cell: 'passed' }], c), []);
+});
+
 test('only fixed strings, in the fields where they belong, pass the screen', { skip }, () => {
   // an invented planner id is refused, and screened (not exempted) where it is not one of the page's ids
   const invented = record();
@@ -182,7 +192,7 @@ test('no money figure: a money key or a money word anywhere in the record is ref
   const key = record();
   key.recount.planners[0].costPerTask = 1;
   refused(key, /costPerTask: an unknown field/);
-  for (const word of ['the cost per task', 'USD', 'a price', 'spend per task', '12 euros', '3 dollars', '$3', '€3']) {
+  for (const word of ['the cost per task', 'USD', 'a price', 'spend per task', '12 euros', '3 dollars', '$3', '€3', '12 EUR', '25 GBP']) {
     const r = record();
     r.upstream.speedMachine = `Apple M1 Pro, ${word}`;
     refused(r, /money/);
@@ -222,6 +232,9 @@ test('every outward string says what the record holds: candidate commits, re-run
 test('our recorded cells are the ones in the archived raw files, each the file its manifest names', { skip }, () => withRuns((dir) => {
   const map = loadMap();
   assert.deepEqual(record().speedRuns.ours, ourRuns(map, dir));
+  const files = map.tables.filter((t) => t.status === 'candidate').flatMap((t) => [`${t.id}.json`, `${t.id}.manifest.json`]).sort();
+  assert.deepEqual(readdirSync(dir).sort(), MACHINES.map((m) => m.folder).sort());
+  for (const m of MACHINES) assert.deepEqual(readdirSync(join(dir, m.folder)).sort(), files);
   for (const m of MACHINES) {
     for (const t of map.tables.filter((x) => x.status === 'candidate')) {
       const base = join(dir, m.folder, t.id);
@@ -259,6 +272,11 @@ test('one changed count makes that result UNRESOLVED on the page, never differen
   const all = deriveReruns(record());
   assert.deepEqual([all.results, all.same], [10, 10]);
   assert.match(renderIntro(record()), /In all 10 results the counts equal upstream's\./);
+  assert.match(renderIntro(record()), /RE-RUN ON 26 DECEMBER 2026/);
+  assert.match(renderReruns(record()), /is 40 ms: scroll in "Model and decider answer at once", 44 ms on Linux x86_64 and Linux aarch64 against 4 ms/);
+  const root = withRecord((r) => { r.speedRuns.ours[0].scenarios[0].success -= 1; });
+  assert.throws(() => renderFreefall(root), /says "the same counts", but 1 of 10 results are UNRESOLVED/);
+  rmSync(root, { recursive: true, force: true });
   for (const [cell, words] of [['success', 'successes'], ['plannerCalls', 'planner calls']]) {
     const r = record();
     const x = r.speedRuns.ours[0].scenarios[0];
