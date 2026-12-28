@@ -9,7 +9,7 @@ import { compareRun } from './freefall-compare.mjs';
 import { cellsOf, ourRuns, unknownArgs, withRuns } from './freefall-results.mjs';
 import { sha256 } from './lab-kit.mjs';
 import { PROVIDER_TABLE, PUBLISHED_PLANNERS, parsePublished } from './freefall-recount.mjs';
-import { unshownDifferences } from './freefall-results.mjs';
+import { buildRecord } from './freefall-results.mjs';
 import { upstreamFile } from './freefall-upstream.mjs';
 
 const SITE = new URL('../site/', import.meta.url).pathname;
@@ -160,13 +160,20 @@ test('a changed primary cell changes what the page derives and says: the figure,
   assert.match(same, /They match the provider table's overall column\./);
 });
 
-test('a difference the page would not name stops the record; one it derives itself does not', { skip }, () => {
-  const c = record().recount;
-  assert.deepEqual(unshownDifferences([], c), []);
-  const haiku = c.planners[1].planner;
-  for (const d of [{ planner: haiku, cell: 'spendPerTask' }, { provider: 'openrouter', cell: 'value' }, { row: 'openrouter', cell: 'row' }, { planner: haiku, cell: 'columns' }, { planner: haiku, cell: 'successPct' }]) assert.deepEqual(unshownDifferences([d], c), [d], d.cell);
-  c.planners[1].passed = 25;
-  assert.deepEqual(unshownDifferences([{ planner: haiku, cell: 'successPct' }, { planner: haiku, cell: 'passed' }], c), []);
+test('a recount with any difference is not recorded, whether the recount tool or the page finds it', { skip }, () => {
+  const recountWith = (differences, change = () => {}) => {
+    const { command, planners } = record().recount;
+    change(planners);
+    return { command, differences, recount: { table: planners } };
+  };
+  const build = (recount) => () => buildRecord({ readOn: '2026-12-19', recount });
+  const haiku = PLANNER_IDS[1];
+  // found by the tool alone: a spend, a value pick, a repeated row, or a page that no longer prints the pinned cell
+  assert.throws(build(recountWith([{ planner: haiku, cell: 'spendPerTask' }])), /is not recorded: openrouter:anthropic\/claude-haiku-5\.5 spendPerTask/);
+  assert.throws(build(recountWith([{ provider: 'openrouter', cell: 'value' }])), /is not recorded: openrouter value/);
+  assert.throws(build(recountWith([{ row: 'openrouter', cell: 'row' }])), /is not recorded: openrouter row/);
+  // found by the page alone: upstream and the recount agree on 25, the pinned table still says 26
+  assert.throws(build(recountWith([], (planners) => { planners[1].passed = 25; })), /is not recorded: openrouter:anthropic\/claude-haiku-5\.5 passed/);
 });
 
 test('only fixed strings, in the fields where they belong, pass the screen', { skip }, () => {
@@ -181,8 +188,8 @@ test('only fixed strings, in the fields where they belong, pass the screen', { s
   refused(flag, /tables\/0\/command: a file path or file name/);
   // a page id in a field where it does not belong is screened too
   const misplaced = record();
-  misplaced.upstream.name = PLANNER_IDS[1];
-  refused(misplaced, /upstream\/name: a file path or file name/);
+  misplaced.tables[0].heading = PLANNER_IDS[1];
+  refused(misplaced, /tables\/0\/heading: a file path or file name/);
   // on the page, a <code> element is masked only when its whole text is a fixed string
   assert.equal(screenedHtml(`<code>${PLANNER_IDS[1]}</code>`), '<code>KNOWN</code>');
   assert.equal(screenedHtml('<code>route:archive/report.json</code>'), '<code>route:archive/report.json</code>');
@@ -193,16 +200,24 @@ test('no money figure: a money key or a money word anywhere in the record is ref
   const key = record();
   key.recount.planners[0].costPerTask = 1;
   refused(key, /costPerTask: an unknown field/);
-  for (const word of ['the cost per task', 'USD', 'a price', 'spend per task', '12 euros', '3 dollars', '$3', '€3', '12 EUR', '25 GBP']) {
+  for (const word of ['the cost per task', 'USD', 'a price', 'spend per task', '12 euros', '3 dollars', '$3', '€3']) {
     const r = record();
-    r.upstream.speedMachine = `Apple M1 Pro, ${word}`;
+    r.tables[0].reason += ` ${word}`;
     refused(r, /money/);
+  }
+});
+
+test('the fixed facts about upstream and the image are the only ones accepted', { skip }, () => {
+  for (const [of, key] of [['upstream', 'name'], ['upstream', 'repository'], ['upstream', 'owner'], ['upstream', 'license'], ['upstream', 'speedMachine'], ['image', 'name']]) {
+    const r = record();
+    r[of][key] += ' 12EUR';
+    refused(r, new RegExp(`${of}/${key}: not a string of its format`));
   }
 });
 
 test('an outside link anywhere in the record is refused', { skip }, () => {
   const r = record();
-  r.upstream.repository = 'https://example.com/elsewhere';
+  r.tables[0].reason = 'https://example.com/elsewhere';
   refused(r, /a link to somewhere other than this lab/);
 });
 

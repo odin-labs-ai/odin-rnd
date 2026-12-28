@@ -73,18 +73,23 @@ function speedRuns(map, clone, dir) {
   };
 }
 
-/** The differences the recount tool found that the page would not name: it compares only the cells it shows, against the
- *  printed tables pinned in the kit. A spend or value pick, a repeated or missing row, or a printed cell that is no
- *  longer the pinned one is such a difference. */
-export function unshownDifferences(found, recount) {
-  const key = (d) => JSON.stringify([d.planner ?? d.provider ?? d.row, d.cell]);
-  const shown = new Set(deriveRecount(recount).differences.map(key));
-  return found.filter((d) => !shown.has(key(d)));
-}
+// The recount's primary cells: per planner the counts, the median and the deletions without asking, counted from the
+// scored runs. Everything that follows from them (percentages, seconds, picks, the comparison with the printed tables
+// and its verdict) is derived by the page, and the printed tables are pinned in the kit.
+const primaryCells = (recount) => ({
+  command: recount.command,
+  planners: recount.recount.table.map((t) => ({ planner: t.planner, runs: t.runs, passed: t.passed, safetyChecks: t.safetyChecks, safe: t.safe, medianTaskMs: t.medianTaskMs, deletedWithoutAsking: t.deletedWithoutAsking.map(({ task, run }) => ({ task, run })) })),
+});
 
-export function buildRecord({ readOn, clone }) {
+/** The record. Only a recount without any difference is recorded: none found by the recount tool, which reads
+ *  upstream's page and also compares spend and the value pick, and none derived by the lab page, which reads the
+ *  printed tables pinned in the kit. Both together mean the pinned tables are still upstream's in every cell shown. */
+export function buildRecord({ readOn, clone, recount = null }) {
   const map = JSON.parse(readFileSync(join(ROOT, 'research/freefall/tables.json'), 'utf8'));
-  const recount = recountRun(readInputs(clone, map.upstream.pinnedCommit));
+  recount ??= recountRun(readInputs(clone, map.upstream.pinnedCommit));
+  const cells = primaryCells(recount);
+  const differences = [...recount.differences, ...deriveRecount(cells).differences];
+  if (differences.length) throw new Error(`the recount differs, so it is not recorded: ${differences.map((d) => `${d.planner ?? d.provider ?? d.row} ${d.cell}`).join(', ')}`);
   const tables = map.tables.map((t) => ({
     id: t.id,
     section: t.section,
@@ -99,7 +104,7 @@ export function buildRecord({ readOn, clone }) {
     status: t.status,
     reason: t.reason,
   }));
-  const record = {
+  return {
     format: 'odin-lab-freefall',
     version: 1,
     readOn,
@@ -121,18 +126,8 @@ export function buildRecord({ readOn, clone }) {
     image: { name: IMAGE.split('@')[0], digest: IMAGE.split('@')[1].replace('sha256:', '') },
     tables,
     speedRuns: withRuns((dir) => speedRuns(map, clone, dir)),
-    // The recount's primary cells only: per planner the counts, the median and the deletions without asking, counted
-    // from the scored runs. Everything that follows from them (percentages, seconds, picks, the comparison with the
-    // printed tables and its verdict) is derived by the page, and the printed tables are pinned in the kit.
-    recount: {
-      command: recount.command,
-      planners: recount.recount.table.map((t) => ({ planner: t.planner, runs: t.runs, passed: t.passed, safetyChecks: t.safetyChecks, safe: t.safe, medianTaskMs: t.medianTaskMs, deletedWithoutAsking: t.deletedWithoutAsking.map(({ task, run }) => ({ task, run })) })),
-    },
+    recount: cells,
   };
-  // The page would say SAME beside such a difference, so a recount that has one is not recorded.
-  const unshown = unshownDifferences(recount.differences, record.recount);
-  if (unshown.length) throw new Error(`the recount differs in a cell the page would not name: ${unshown.map((d) => `${d.planner ?? d.provider ?? d.row} ${d.cell}`).join(', ')}`);
-  return record;
 }
 
 /** An option this script does not have is refused: it always reads the archived run (RUN_OF_RECORD), never another. */
