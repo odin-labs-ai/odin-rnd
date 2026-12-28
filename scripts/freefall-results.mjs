@@ -135,7 +135,14 @@ export function buildRecord({ readOn, clone }) {
   return record;
 }
 
+/** An option this script does not have is refused: it always reads the archived run (RUN_OF_RECORD), never another. */
+export function unknownArgs(argv) {
+  return argv.filter((a, i) => !['--read-on', '--upstream', '--check'].includes(a) && !['--read-on', '--upstream'].includes(argv[i - 1]));
+}
+
 function main(argv) {
+  const unknown = unknownArgs(argv);
+  if (unknown.length) throw new Error(`unknown argument ${unknown.join(' ')}; the re-runs are read from ${RUN_OF_RECORD.archive} only`);
   const r = argv.indexOf('--read-on');
   const readOn = r >= 0 ? argv[r + 1] : new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(readOn ?? '')) throw new Error('--read-on: a date, YYYY-MM-DD');

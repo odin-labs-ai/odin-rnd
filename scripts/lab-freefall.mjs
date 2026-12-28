@@ -408,15 +408,15 @@ export function renderLimits(record) {
 <li>A candidate commit is where a table's raw file was added. A matching count there is consistent with it, not a proof that the table was recorded on exactly that commit.</li>
 <li>${num(n.all - n.candidates)} of the ${num(n.all)} speed tables cannot be tied to the commit that added their raw file, and the page names no other commit for them. They are listed in the map with the reason, and not re-run.</li>
 <li>The speed bench is offline: stand-ins for speech to text, the model and the safety decider, and a simulated app. The kit runs it in a container whose only network interface is loopback, after a check inside that container that a connection out is unreachable. It measures Freefall's own pipeline under stated latencies, not any model.</li>
-<li>The re-runs are one workflow run on one day. Our raw results name their commit, machine and times, not the workflow run; until the workflow's own copies expire on 26 March 2027, anyone with a GitHub account can compare the two.</li>
+<li>The re-runs are one workflow run on one day. The workflow run and the kit commit are stated by us: the raw results themselves name only the upstream commit, the machine and the times. Until the workflow's own copies expire on 26 March 2027, anyone with a GitHub account can compare the two.</li>
 </ul>`;
 }
 
 export function renderCheck() {
-  return `<p>The kit, the table map and our raw results with their manifests are in this site's repository, under research/freefall; upstream's files are read from a full clone at exact commits, never copied. Anyone with docker can run the re-runs and the recount with the commands below; the two that name freefall-runs, an empty folder you make first, compare our stored results with upstream's again, without docker.</p>
+  return `<p>The kit is in this site's repository under scripts, in the files whose names start with freefall; the table map and our raw results with their manifests are under research/freefall; upstream's files are read from a full clone at exact commits, never copied. Anyone with docker can run the re-runs and the recount with the commands below; the two that name freefall-runs, an empty folder you make first, compare our stored results with upstream's again, without docker.</p>
 <pre>${OWN_COMMANDS.map(code).join('\n')}</pre>
 <p>Needs git, docker and Node. Each run exports its upstream commit from a full clone and checks that the exported files are that commit's tree, blob by blob; installs it in the pinned image with network (the installed versions are recorded); then, in one container with networking disabled, checks that it is offline and runs the published command, adding only an output label and an output folder.</p>
-<p><a href="https://github.com/odin-labs-ai/odin-rnd/tree/main/research/freefall">The kit, the map and our raw results</a> · <a href="../../data/labs/freefall/results.json">The full record</a>, with a published checksum.</p>`;
+<p><a href="https://github.com/odin-labs-ai/odin-rnd/tree/main/research/freefall">The map, our raw results and how to run the kit</a> · <a href="../../data/labs/freefall/results.json">The full record</a>, with a published checksum.</p>`;
 }
 
 /** The page's text for the screen: a <code> element whose whole text is one of the fixed strings is masked; nothing

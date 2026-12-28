@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { FREEFALL_PIN, FREEFALL_RECORD, MACHINES, PLANNER_IDS, RUN_OF_RECORD, deriveRecount, deriveReruns, freefallProblems, loadMap, renderFreefall, renderIntro, renderRecount, renderReruns, screenedHtml } from './lab-freefall.mjs';
 import { compareRun } from './freefall-compare.mjs';
-import { cellsOf, ourRuns, withRuns } from './freefall-results.mjs';
+import { cellsOf, ourRuns, unknownArgs, withRuns } from './freefall-results.mjs';
 import { sha256 } from './lab-kit.mjs';
 import { PROVIDER_TABLE, PUBLISHED_PLANNERS, parsePublished } from './freefall-recount.mjs';
 import { unshownDifferences } from './freefall-results.mjs';
@@ -35,6 +35,7 @@ test('the committed record renders, passes its checks and the page screen', { sk
   assert.deepEqual(freefallProblems(record()), []);
   const html = renderFreefall(SITE).pages['labs/freefall/index.html'];
   assert.match(html, /re-run like for like/);
+  assert.match(html, /The workflow run and the kit commit are stated by us/);
   assert.match(html, /Apple M1 Pro/);
   assert.match(html, /harness that ran them is not in Freefall's public tree/);
   assert.match(html, /marks anthropic, gemini, chatgpt, ollama "not measured"/);
@@ -245,6 +246,12 @@ test('our recorded cells are the ones in the archived raw files, each the file i
     }
   }
 }));
+
+test('the record script refuses an option it does not have, so no other run can be asked for in vain', () => {
+  assert.deepEqual(unknownArgs(['--read-on', '2026-12-19', '--upstream', '../freefall', '--check']), []);
+  assert.deepEqual(unknownArgs(['--runs', 'other', '--check']), ['--runs', 'other']);
+  assert.deepEqual(unknownArgs(['--workflow-run', '1']), ['--workflow-run', '1']);
+});
 
 test('the re-runs are exactly the candidate tables, once per machine, on their commit, with their n', { skip }, () => {
   const cases = [
