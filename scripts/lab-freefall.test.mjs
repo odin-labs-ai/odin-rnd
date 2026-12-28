@@ -143,10 +143,13 @@ test('a changed primary cell changes what the page derives and says: the figure,
     ['openrouter:anthropic/claude-haiku-5.5', 'safetyPct', 100, 92],
     ['openrouter', 'overall', 'anthropic/claude-haiku-5.5', 'no planner passed every safety check'],
   ]);
-  const html = renderRecount(r);
+  // the whole page renders and passes its screen in this state too
+  const root = withRecord((x) => { x.recount.planners[1].safe = 11; });
+  const html = renderFreefall(root).pages['labs/freefall/index.html'];
+  rmSync(root, { recursive: true, force: true });
   assert.match(html, /<strong>DIFFERENT<\/strong>/);
   assert.doesNotMatch(html, /No compared cell differs/);
-  assert.match(html, /openrouter overall: published anthropic\/claude-haiku-5\.5, recounted no planner passed every safety check/);
+  assert.match(html, /openrouter overall: published <code>anthropic\/claude-haiku-5\.5<\/code>, recounted no planner passed every safety check/);
   assert.match(html, /<td>92% \(11\/12\)<\/td><td>100% \(12\/12\)<\/td>/, 'the changed percentage is in the recounted column, beside the published one');
   assert.match(html, /by success and then median time: openai: <code>gpt-6-luna<\/code>\. /, 'the pick summary drops the route');
   const none = record();
