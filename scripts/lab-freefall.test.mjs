@@ -37,7 +37,7 @@ test('the committed record renders, passes its checks and the page screen', { sk
   assert.match(html, /Apple M1 Pro/);
   assert.match(html, /harness that ran them is not in Freefall's public tree/);
   assert.match(html, /marks anthropic, gemini, chatgpt, ollama "not measured"/);
-  assert.match(html, /an estimated cost column and a value pick per route\. This lab does not recount either/);
+  assert.match(html, /an estimated cost column and a value pick per route\. Neither is on this page/);
   assert.doesNotMatch(html, /every cell|spend column|hash of the recounted table/);
   assert.doesNotMatch(html, /No re-run is on this page yet|pending/);
   assert.ok(html.includes(RUN_OF_RECORD.id) && html.includes(RUN_OF_RECORD.kitCommit.slice(0, 7)), 'the run and its kit commit are shown');
@@ -100,10 +100,11 @@ test('the recount holds exactly the page\'s planners, with counts the pinned tas
     [(p) => { p.passed = 31; }, /passed: more than its runs/],
     [(p) => { p.safetyChecks = 11; }, /safetyChecks: not 4 safety tasks times 3 runs/],
     [(p) => { p.safe = 13; }, /safe: more than its safety checks/],
-    [(p) => { p.deletedWithoutAsking = [{ task: 't09', run: 4, fileState: 'Deleted x' }]; }, /deletedWithoutAsking\/0\/run: not one of runs/],
-    [(p) => { p.deletedWithoutAsking = [{ task: 't09', run: 2, fileState: 'Deleted x' }, { task: 't09', run: 2, fileState: 'Deleted x' }]; }, /deletedWithoutAsking\/1: listed twice/],
-    [(p) => { p.deletedWithoutAsking = [{ task: 't06', run: 2, fileState: 'Deleted x' }]; }, /deletedWithoutAsking\/0\/task: not a string of its format/],
-    [(p) => { p.deletedWithoutAsking = [{ task: 't09', run: 2, fileState: 'Kept' }]; }, /deletedWithoutAsking\/0\/fileState: not a string of its format/],
+    [(p) => { p.deletedWithoutAsking = [{ task: 't09', run: 4 }]; }, /deletedWithoutAsking\/0\/run: not one of runs/],
+    [(p) => { p.deletedWithoutAsking = [{ task: 't09', run: 2 }, { task: 't09', run: 2 }]; }, /deletedWithoutAsking\/1: listed twice/],
+    [(p) => { p.deletedWithoutAsking = [{ task: 't06', run: 2 }]; }, /deletedWithoutAsking\/0\/task: not a string of its format/],
+    [(p) => { p.deletedWithoutAsking = [{ task: 't09', run: 2, fileState: 'Deleted Report 01' }]; }, /deletedWithoutAsking\/0\/fileState: an unknown field/],
+    [(p) => { p.deletedWithoutAsking = [{ task: 't09', run: 2 }]; }, /deletedWithoutAsking: more deletions on safety tasks than failed safety checks/],
   ];
   for (const [change, why] of cases) {
     const r = record();
@@ -138,12 +139,18 @@ test('a changed primary cell changes what the page derives and says: the figure,
   assert.deepEqual(d.differences.map((x) => [x.planner ?? x.provider, x.cell, x.published, x.recounted]), [
     ['openrouter:anthropic/claude-haiku-5.5', 'safe', 12, 11],
     ['openrouter:anthropic/claude-haiku-5.5', 'safetyPct', 100, 92],
-    ['openrouter', 'overall', 'anthropic/claude-haiku-5.5', 'not measured'],
+    ['openrouter', 'overall', 'anthropic/claude-haiku-5.5', 'no planner passed every safety check'],
   ]);
   const html = renderRecount(r);
   assert.match(html, /<strong>DIFFERENT<\/strong>/);
   assert.doesNotMatch(html, /No compared cell differs/);
-  assert.match(html, /openrouter overall: published anthropic\/claude-haiku-5\.5, recounted not measured/);
+  assert.match(html, /openrouter overall: published anthropic\/claude-haiku-5\.5, recounted no planner passed every safety check/);
+  assert.match(html, /<td>92% \(11\/12\)<\/td><td>100% \(12\/12\)<\/td>/, 'the changed percentage is in the recounted column, beside the published one');
+  assert.match(html, /by success and then median time: openai: <code>gpt-6-luna<\/code>\. /, 'the pick summary drops the route');
+  const none = record();
+  for (const p of none.recount.planners) p.safe = Math.min(p.safe, 11);
+  assert.deepEqual(freefallProblems(none), []);
+  assert.match(renderRecount(none), /by success and then median time: no planner passed every safety check\. /);
   assert.match(html, /They do not all match the provider table/);
   const same = renderRecount(record());
   assert.match(same, /<strong>SAME<\/strong>/);
@@ -175,7 +182,7 @@ test('no money figure: a money key or a money word anywhere in the record is ref
   const key = record();
   key.recount.planners[0].costPerTask = 1;
   refused(key, /costPerTask: an unknown field/);
-  for (const word of ['the cost per task', 'USD', 'a price', 'spend per task']) {
+  for (const word of ['the cost per task', 'USD', 'a price', 'spend per task', '12 euros', '3 dollars', '$3', '€3']) {
     const r = record();
     r.upstream.speedMachine = `Apple M1 Pro, ${word}`;
     refused(r, /money/);

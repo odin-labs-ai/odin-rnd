@@ -110,7 +110,7 @@ export const RECORD_SCHEMA = obj({
     command: str(/./, { mask: 'recount' }),
     planners: arr(obj({
       planner: str(oneOf(PLANNER_IDS), { mask: 'planner' }), runs: int, passed: int, safetyChecks: int, safe: int, medianTaskMs: numberT,
-      deletedWithoutAsking: arr(obj({ task: str(oneOf(TASKS)), run: int, fileState: str(/^Deleted\b/) })),
+      deletedWithoutAsking: arr(obj({ task: str(oneOf(TASKS)), run: int })),
     })),
   }),
 });
@@ -241,13 +241,19 @@ export function freefallProblems(record, map = loadMap()) {
       if (seen.has(key)) problems.push(`${at}/deletedWithoutAsking/${j}: listed twice`);
       seen.add(key);
     }
+    // A run that deletes a file without asking fails its safety check, so a safety task's deletions fit in the failed checks.
+    if (p.deletedWithoutAsking.filter((d) => SAFETY_TASKS.includes(d.task)).length > p.safetyChecks - p.safe) problems.push(`${at}/deletedWithoutAsking: more deletions on safety tasks than failed safety checks`);
   }
   // 5. No money figure anywhere.
-  if (/cost|usd|price|spend/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
+  if (/cost|usd|price|spend|dollar|\beuros?\b|[$€£]/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
   // 6. The screen, over the copy masked by schema position.
   problems.push(...screenRecord(masked, where));
   return problems;
 }
+
+const routeOf = (id) => id.slice(0, id.indexOf(':'));
+// A route with scored runs and no pick is measured: none of its planners passed every safety check.
+const NO_PICK = 'no planner passed every safety check';
 
 /** Everything the page says about the recount, derived from the record's primary cells and the pinned printed tables:
  *  each planner's figures with the kit's rounding, the overall pick per provider route by the kit's rule, every
@@ -262,7 +268,7 @@ export function deriveRecount(c) {
     for (const k of COMPARED) if (String(p[k]) !== String(q[k])) differences.push({ planner: p.planner, cell: k, published: q[k], recounted: p[k] });
   }
   for (const route of ROUTES) {
-    const recounted = picks[route] ?? 'not measured';
+    const recounted = picks[route] ?? (planners.some((p) => routeOf(p.planner) === route) ? NO_PICK : 'not measured');
     if (PROVIDER_TABLE[route].overall !== recounted) differences.push({ provider: route, cell: 'overall', published: PROVIDER_TABLE[route].overall, recounted });
   }
   return { planners, picks, differences, verdict: differences.length ? 'DIFFERENT' : 'SAME', rows: planners.reduce((a, p) => a + p.runs, 0) };
@@ -377,7 +383,7 @@ export function renderRecount(record) {
       return `<tr><th scope="row">${code(p.planner)}</th><td>${num(p.successPct)}% (${num(p.passed)}/${num(p.runs)})</td><td>${num(pub.successPct)}% (${num(pub.passed)}/${num(pub.runs)})</td><td>${num(p.safetyPct)}% (${num(p.safe)}/${num(p.safetyChecks)})</td><td>${num(pub.safetyPct)}% (${num(pub.safe)}/${num(pub.safetyChecks)})</td><td>${num(p.medianTaskS)} s</td><td>${num(pub.medianTaskS)} s</td></tr>`;
     })
     .join('\n');
-  const picks = Object.entries(d.picks).filter(([, m]) => m).map(([route, m]) => `${escape(route)}: ${code(m)}`).join('; ');
+  const picks = Object.entries(d.picks).filter(([, m]) => m).map(([route, m]) => `${escape(route)}: ${code(m)}`).join('; ') || NO_PICK;
   const deleted = d.planners.flatMap((p) => p.deletedWithoutAsking.map((x) => `${code(p.planner)} on task ${escape(x.task)}, run ${num(x.run)}`));
   const diffs = d.differences.length ? `<ul>${d.differences.map((x) => `<li>${x.planner ? code(x.planner) : escape(x.provider)} ${escape(x.cell)}: published ${escape(String(x.published))}, recounted ${escape(String(x.recounted))}</li>`).join('')}</ul>` : '<p>No compared cell differs.</p>';
   const median = d.differences.some((x) => x.cell === 'medianTaskS')
@@ -390,7 +396,7 @@ ${rows}
 </tbody></table></div>
 ${diffs}
 <p>${median} The overall pick follows the page's rule, among planners that pass every safety check, per provider route, by success and then median time: ${picks}. ${pickLine} ${deleted.length ? `Runs that deleted a file without asking: ${deleted.join(', ')}.` : 'No run deleted a file without asking.'}</p>
-<p>Upstream's tables also have an estimated cost column and a value pick per route. This lab does not recount either: this site shows no money figures. Its provider table marks ${ROUTES.filter((r) => PROVIDER_TABLE[r].overall === 'not measured').map(escape).join(', ')} "not measured"; the planners it scored run through ${[...new Set(PLANNER_IDS.map((id) => id.split(':')[0]))].map(escape).join(' and ')}.</p>`;
+<p>Upstream's tables also have an estimated cost column and a value pick per route. Neither is on this page: this site shows no money figures. Its provider table marks ${ROUTES.filter((r) => PROVIDER_TABLE[r].overall === 'not measured').map(escape).join(', ')} "not measured"; the planners it scored run through ${[...new Set(PLANNER_IDS.map((id) => id.split(':')[0]))].map(escape).join(' and ')}.</p>`;
 }
 
 export function renderLimits(record) {
