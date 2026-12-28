@@ -49,7 +49,7 @@ const ONE_SHOT_DATE = {
   // check must not move the experiment's date.
   'ai-jury': record => [...(record.rounds ?? [])].map(r => r.on).filter(Boolean).sort().at(-1),
   // The end of the last re-run in the record, never the earlier day upstream was read.
-  freefall: record => (record.speedRuns?.ours ?? []).map(r => r.endedAt).filter(Boolean).sort().at(-1),
+  freefall: record => (record.speedRuns?.ours ?? []).map(r => r.endedAt?.replace(/\.\d+Z$/, 'Z')).filter(Boolean).sort().at(-1),
   // The day the rig was checked (this version of the lab records no attack).
   'guard-attacks': record => record.checkedOn,
 };
