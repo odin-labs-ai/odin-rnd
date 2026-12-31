@@ -24,9 +24,12 @@ jobs:
   # 46260388895 (pull request, attempt 1, at 737 s and 734 s on 2026-11-28 and at 724 s on 2026-11-29) and on
   # 46208047097 (main, at 721 s, 00:47-00:59Z 2026-11-29; its sibling shards finished the same run at 243 s and 320 s
   # job time). A cancelled shard on main skips gate and publish.
-  # A 4th shard now carries exactly those four named files (268 s job time on run 46209752905,
+  # A 4th shard then took exactly those four named files (268 s job time on run 46209752905,
   # well inside the ceiling on their own); shards 1-3 split everything else the same way as before. The ceiling
   # itself stays as it is.
+  # A fifth file joined them after shard 3 was cancelled at the ceiling twice more with no test failed: runs
+  # 52593600423 (736 s, 2026-12-29) and 52689239198 (728 s, 2026-12-30), while shard 4 took 314 s and 250 s. The file is
+  # lab-repairs.test.mjs, about 375 s of shard 3's 1797 s and 1747 s of test time and the slowest file outside shard 4.
   test:
     name: test (shard ${{ matrix.shard }} of 4)
     runs-on: ubuntu-latest
@@ -67,20 +70,21 @@ jobs:
           want='node --test scripts/*.test.mjs'
           got=$(node -p "require('./package.json').scripts.test")
           [ "$got" = "$want" ] || { echo "::error::package.json's test script is now '$got'; shard that command instead"; exit 1; }
-          # Shard 4 is exactly the four named slow files (see the job-level comment above); shards 1-3 split
+          # Shard 4 is exactly the five named slow files (see the job-level comment above); shards 1-3 split
           # everything else, in sorted order (file i to shard i mod 3), same as before the split. The list each
           # shard runs is the list it reports, and verify checks the four lists are exactly the glob, each file once.
           heavy=(
             scripts/blueprint-floor-census-rehearsal.test.mjs
             scripts/factory-surface.test.mjs
             scripts/jev-gate-tempdirs.test.mjs
+            scripts/lab-repairs.test.mjs
             scripts/latent-handoff-private-terms.test.mjs
           )
           if [ "${{ matrix.shard }}" = 4 ]; then
             printf '%s\n' "${heavy[@]}" | LC_ALL=C sort > shard-files.txt
           else
             printf '%s\n' scripts/*.test.mjs | LC_ALL=C sort \
-              | grep -vxF -e "${heavy[0]}" -e "${heavy[1]}" -e "${heavy[2]}" -e "${heavy[3]}" \
+              | grep -vxF -f <(printf '%s\n' "${heavy[@]}") \
               | awk -v s=${{ matrix.shard }} '(NR - 1) % 3 == s - 1' > shard-files.txt
           fi
           echo "shard ${{ matrix.shard }}: $(wc -l < shard-files.txt) test files"
