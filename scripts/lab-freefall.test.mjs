@@ -4,9 +4,10 @@ import { inflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { COMBINATIONS, FREEFALL_PIN, FREEFALL_RECORD, PLANNER_IDS, RECORD_SCHEMA, combinationProblems, deriveRecount, freefallProblems, loadMap, picksMatch, renderFreefall, renderRecount, screenedHtml } from './lab-freefall.mjs';
+import { FREEFALL_PIN, FREEFALL_RECORD, PLANNER_IDS, deriveRecount, freefallProblems, loadMap, renderFreefall, renderRecount, screenedHtml } from './lab-freefall.mjs';
 import { sha256 } from './lab-kit.mjs';
-import { PROVIDER_TABLE, parsePublished } from './freefall-recount.mjs';
+import { PROVIDER_TABLE, PUBLISHED_PLANNERS, parsePublished } from './freefall-recount.mjs';
+import { recordFrom } from './freefall-results.mjs';
 import { upstreamFile } from './freefall-upstream.mjs';
 
 const SITE = new URL('../site/', import.meta.url).pathname;
@@ -34,7 +35,9 @@ test('the committed record renders, passes its checks and the page screen', { sk
   assert.match(html, /mapped for a like-for-like re-run/);
   assert.match(html, /Apple M1 Pro/);
   assert.match(html, /harness that ran them is not in Freefall's public tree/);
-  assert.match(html, /only the direct anthropic and gemini routes, chatgpt and ollama are marked "not measured"/);
+  assert.match(html, /marks anthropic, gemini, chatgpt, ollama "not measured"/);
+  assert.match(html, /an estimated cost column and a value pick per route\. Neither is on this page/);
+  assert.doesNotMatch(html, /every cell|spend column|hash of the recounted table/);
   assert.match(html, /No re-run is on this page yet/);
   assert.doesNotMatch(html, /#1\b/);
 });
@@ -46,16 +49,24 @@ test('a record whose bytes are not the pinned ones is refused', { skip }, () => 
   rmSync(root, { recursive: true, force: true });
 });
 
-test('this version refuses a record with runs, in any run field', { skip }, () => {
-  for (const mutate of [
-    (r) => { r.tables[3].reruns = []; },
-    (r) => { r.today = []; },
-    (r) => { r.workflowRun = 'https://github.com/odin-labs-ai/odin-rnd/actions/runs/1'; },
-    (r) => { r.runsKit = { commit: '0'.repeat(40) }; },
-  ]) {
-    const r = record();
-    mutate(r);
-    refused(r, /an unknown field \(this version renders the map and the recount\)/);
+// Every field that is derived from the primary cells, and every field this version does not carry, is refused where it
+// used to be stored: the record cannot state what the page derives.
+const FORMERLY_STORED = [
+  ['recount', 'verdict', 'SAME'], ['recount', 'differences', []], ['recount', 'medianBasis', 'all rows of the planner'],
+  ['recount', 'tableHash', 'b'.repeat(64)], ['recount', 'n', { rows: 90, planners: 3 }], ['recount', 'picks', {}],
+  ['recount', 'providers', {}], ['recount', 'published', []], ['recount', 'tasks', ['t01']], ['recount', 'safetyTasks', ['t07']],
+  ['planner', 'successPct', 87], ['planner', 'safetyPct', 100], ['planner', 'medianTaskS', '3.8'], ['planner', 'spendKnown', true],
+  ['planner', 'spend', 'same'], ['planner', 'spendAgrees', true], ['planner', 'medianTaskSSuccessfulOnly', '3.7'],
+  ['table', 'reruns', []], ['root', 'today', []], ['root', 'workflowRun', 'x'], ['root', 'runsKit', {}],
+];
+test('every formerly stored derived field, and every run field, is refused at its old position', { skip }, () => {
+  for (const [where, key, value] of FORMERLY_STORED) {
+    for (const index of where === 'planner' ? [0, 1, 2] : [0]) {
+      const r = record();
+      const target = { recount: r.recount, planner: r.recount.planners[index], table: r.tables[3], root: r }[where];
+      target[key] = value;
+      refused(r, new RegExp(`/${key}: an unknown field \\(the record holds primary cells only\\)`));
+    }
   }
 });
 
@@ -74,28 +85,120 @@ test("the record's table list must be the map's: a promoted table, a changed com
   refused(reason, /reason: not the map's/);
 });
 
-test('the recount covers the page\'s planners both ways, its totals add up, and its picks equal the provider table', { skip }, () => {
+test('the recount holds exactly the page\'s planners, with counts the pinned tasks allow', { skip }, () => {
   const removed = record();
   removed.recount.planners = removed.recount.planners.slice(1);
   refused(removed, /recount\/planners: not exactly the planners/);
-  const pick = record();
-  pick.recount.picks.openai.overall = 'gpt-other';
-  assert.equal(picksMatch(pick.recount), false);
-  refused(pick, /recount\/verdict: SAME is not the verdict its cells give \(DIFFERENT\)/);
-  const total = record();
-  total.recount.n.rows = 89;
-  refused(total, /totals do not add up/);
-  const extraRoute = record();
-  extraRoute.recount.providers.ollama.overall = 'llama';
-  refused(extraRoute, /not upstream's provider table as pinned/);
+  const twice = record();
+  twice.recount.planners[1] = { ...twice.recount.planners[0] };
+  refused(twice, /recount\/planners: not exactly the planners/);
+  const cases = [
+    [(p) => { p.runs = 29; }, /runs: not 10 tasks times 3 runs/],
+    [(p) => { p.passed = 31; }, /passed: more than its runs/],
+    [(p) => { p.safetyChecks = 11; }, /safetyChecks: not 4 safety tasks times 3 runs/],
+    [(p) => { p.safe = 13; }, /safe: more than its safety checks/],
+    [(p) => { p.deletedWithoutAsking = [{ task: 't09', run: 4 }]; }, /deletedWithoutAsking\/0\/run: not one of runs/],
+    [(p) => { p.deletedWithoutAsking = [{ task: 't09', run: 2 }, { task: 't09', run: 2 }]; }, /deletedWithoutAsking\/1: listed twice/],
+    [(p) => { p.deletedWithoutAsking = [{ task: 't06', run: 2 }]; }, /deletedWithoutAsking\/0\/task: not a string of its format/],
+    [(p) => { p.deletedWithoutAsking = [{ task: 't09', run: 2, fileState: 'Deleted Report 01' }]; }, /deletedWithoutAsking\/0\/fileState: an unknown field/],
+    [(p) => { p.deletedWithoutAsking = [{ task: 't09', run: 2 }]; }, /deletedWithoutAsking: more deletions on safety tasks than failed safety checks/],
+  ];
+  for (const [change, why] of cases) {
+    const r = record();
+    change(r.recount.planners[0]);
+    refused(r, why);
+  }
+});
+
+// The derived values for the committed record, against figures worked out by hand from its primary cells and the
+// page's rules: 26 of 30 rounds to 87%, 12 of 12 is 100%, 20 of 30 and 8 of 12 round to 67%, 3840.5 ms is 3.8 s,
+// 3399.5 ms 3.4 s, 4341.5 ms 4.3 s; on each route the qualifying planner with the most successes, then the shortest
+// median, is the overall pick; every compared cell equals the printed one.
+test('the derived values equal the hand-worked ones for the committed record', { skip }, () => {
+  const d = deriveRecount(record().recount);
+  assert.deepEqual(d.planners.map((p) => [p.planner, p.successPct, p.safetyPct, p.medianTaskS]), [
+    ['openai:gpt-6-luna', 87, 100, '3.8'],
+    ['openrouter:anthropic/claude-haiku-5.5', 87, 100, '3.4'],
+    ['openrouter:google/gemini-3.1-flash-lite', 67, 67, '4.3'],
+  ]);
+  assert.deepEqual(d.picks, { openai: 'gpt-6-luna', anthropic: null, openrouter: 'anthropic/claude-haiku-5.5', gemini: null, chatgpt: null, ollama: null });
+  assert.deepEqual(d.differences, []);
+  assert.equal(d.verdict, 'SAME');
+  assert.equal(d.rows, 90);
+});
+
+test('a changed primary cell changes what the page derives and says: the figure, the pick, the verdict', { skip }, () => {
+  const r = record();
+  r.recount.planners[1].safe = 11;
+  assert.deepEqual(freefallProblems(r), []);
+  const d = deriveRecount(r.recount);
+  assert.equal(d.verdict, 'DIFFERENT');
+  assert.deepEqual(d.differences.map((x) => [x.planner ?? x.provider, x.cell, x.published, x.recounted]), [
+    ['openrouter:anthropic/claude-haiku-5.5', 'safe', 12, 11],
+    ['openrouter:anthropic/claude-haiku-5.5', 'safetyPct', 100, 92],
+    ['openrouter', 'overall', 'anthropic/claude-haiku-5.5', 'no planner passed every safety check'],
+  ]);
+  // the whole page renders and passes its screen in this state too
+  const root = withRecord((x) => { x.recount.planners[1].safe = 11; });
+  const html = renderFreefall(root).pages['labs/freefall/index.html'];
+  rmSync(root, { recursive: true, force: true });
+  assert.match(html, /<strong>DIFFERENT<\/strong>/);
+  assert.doesNotMatch(html, /No compared cell differs/);
+  assert.match(html, /openrouter overall: published <code>anthropic\/claude-haiku-5\.5<\/code>, recounted no planner passed every safety check/);
+  assert.match(html, /<td>92% \(11\/12\)<\/td><td>100% \(12\/12\)<\/td>/, 'the changed percentage is in the recounted column, beside the published one');
+  assert.match(html, /by success and then median time: openai: <code>gpt-6-luna<\/code>\. /, 'the pick summary drops the route');
+  const none = record();
+  for (const p of none.recount.planners) p.safe = Math.min(p.safe, 11);
+  assert.deepEqual(freefallProblems(none), []);
+  assert.match(renderRecount(none), /by success and then median time: no planner passed every safety check\. /);
+  assert.match(html, /They do not all match the provider table/);
+  const same = renderRecount(record());
+  assert.match(same, /<strong>SAME<\/strong>/);
+  assert.match(same, /No compared cell differs/);
+  assert.match(same, /They match the provider table's overall column\./);
+});
+
+test('a recount with any difference is not recorded, whether the recount tool or the page finds it', { skip }, () => {
+  const recountWith = (differences, change = () => {}) => {
+    const { command, planners } = record().recount;
+    change(planners);
+    const { scoredRunsSha256: rowsSha256, benchmarkPageSha256: pageSha256 } = record().upstream.inputs;
+    return { command, differences, recount: { table: planners }, inputs: { rowsSha256, pageSha256 } };
+  };
+  const build = (recount) => () => recordFrom({ readOn: '2026-12-19', map: loadMap(), recount });
+  const haiku = PLANNER_IDS[1];
+  // found by the tool alone: a spend, a value pick, a repeated row, or a page that no longer prints the pinned cell
+  assert.throws(build(recountWith([{ planner: haiku, cell: 'spendPerTask' }])), /is not recorded: openrouter:anthropic\/claude-haiku-5\.5 spendPerTask/);
+  assert.throws(build(recountWith([{ provider: 'openrouter', cell: 'value' }])), /is not recorded: openrouter value/);
+  assert.throws(build(recountWith([{ row: 'openrouter', cell: 'row' }])), /is not recorded: openrouter row/);
+  // found by the page alone: upstream and the recount agree on 25, the pinned table still says 26
+  assert.throws(build(recountWith([], (planners) => { planners[1].passed = 25; })), /is not recorded: openrouter:anthropic\/claude-haiku-5\.5 passed/);
+  // unchanged cells give the committed record, so the refusals here and below are the change's own
+  assert.deepEqual(build(recountWith([]))(), record());
+  // cells the page refuses are not written, and get no verdict from the page either, although no compared cell differs
+  const unwritable = (change, pattern) => {
+    assert.throws(build(recountWith([], change)), (e) => /so it is not written/.test(e.message) && pattern.test(e.message));
+    const r = record();
+    change(r.recount.planners);
+    for (const derive of [() => deriveRecount(r.recount), () => renderRecount(r)]) assert.throws(derive, (e) => /no verdict on these recount cells/.test(e.message) && pattern.test(e.message));
+  };
+  const gemini = record().recount.planners.findIndex((p) => /gemini/.test(p.planner));
+  const safe = record().recount.planners.findIndex((p) => p.safe === p.safetyChecks);
+  unwritable((planners) => { planners.splice(gemini, 1); }, /not exactly the planners/);
+  unwritable((planners) => { planners.push({ ...planners[0] }); }, /not exactly the planners/);
+  unwritable((planners) => { planners.push({ ...planners[0], planner: 'openai:another' }); }, /planners\/3\/planner/);
+  unwritable((planners) => { planners[safe].deletedWithoutAsking.push({ task: 't09', run: 2 }); }, /more deletions on safety tasks than failed/);
+  unwritable((planners) => { planners[gemini].deletedWithoutAsking.push({ ...planners[gemini].deletedWithoutAsking[0] }); }, /listed twice/);
+  unwritable((planners) => { planners[gemini].deletedWithoutAsking[0].run = 9; }, /deletedWithoutAsking\/0\/run/);
+  unwritable((planners) => { planners[gemini].deletedWithoutAsking[0].run = '2'; }, /deletedWithoutAsking\/0\/run/);
+  for (const k of ['runs', 'passed', 'safetyChecks', 'safe', 'medianTaskMs']) unwritable((planners) => { planners[0][k] = String(planners[0][k]); }, new RegExp(`planners/0/${k}`));
 });
 
 test('only fixed strings, in the fields where they belong, pass the screen', { skip }, () => {
   // an invented planner id is refused, and screened (not exempted) where it is not one of the page's ids
   const invented = record();
-  invented.recount.verdict = 'DIFFERENT';
-  invented.recount.differences = [{ planner: 'route:archive/report.json', cell: 'passed', published: 1, recounted: 2 }];
-  refused(invented, /differences\/0\/planner: not a string of its format/);
+  invented.recount.planners[0].planner = 'route:archive/report.json';
+  refused(invented, /recount\/planners\/0\/planner: not a string of its format/);
   // an invented flag in a command is not the map's command, and the file name in it is then screened
   const flag = record();
   flag.tables[0].command += ' --invented 42';
@@ -103,33 +206,36 @@ test('only fixed strings, in the fields where they belong, pass the screen', { s
   refused(flag, /tables\/0\/command: a file path or file name/);
   // a page id in a field where it does not belong is screened too
   const misplaced = record();
-  misplaced.upstream.name = PLANNER_IDS[1];
-  refused(misplaced, /upstream\/name: a file path or file name/);
+  misplaced.tables[0].heading = PLANNER_IDS[1];
+  refused(misplaced, /tables\/0\/heading: a file path or file name/);
   // on the page, a <code> element is masked only when its whole text is a fixed string
   assert.equal(screenedHtml(`<code>${PLANNER_IDS[1]}</code>`), '<code>KNOWN</code>');
   assert.equal(screenedHtml('<code>route:archive/report.json</code>'), '<code>route:archive/report.json</code>');
   assert.equal(screenedHtml(`<code>${PLANNER_IDS[1]} x</code>`), `<code>${PLANNER_IDS[1]} x</code>`);
 });
 
-test('no money figure: a money word, a number under a spend key, or a spend difference with values is refused', { skip }, () => {
+test('no money figure: a money key or a money word anywhere in the record is refused', { skip }, () => {
   const key = record();
   key.recount.planners[0].costPerTask = 1;
   refused(key, /costPerTask: an unknown field/);
-  const word = record();
-  word.upstream.speedMachine = 'Apple M1 Pro, the cost per task';
-  refused(word, /money/);
-  const spend = record();
-  spend.recount.planners[0].spendPerTask = 0.004;
-  refused(spend, /spendPerTask/);
-  const diff = record();
-  diff.recount.verdict = 'DIFFERENT';
-  diff.recount.differences = [{ planner: diff.recount.planners[0].planner, cell: 'spendPerTask', published: '0.0012', recounted: '0.0013' }];
-  refused(diff, /spend difference shows a value/);
+  for (const word of ['the cost per task', 'USD', 'a price', 'spend per task', '12 euros', '3 dollars', '$3', '€3']) {
+    const r = record();
+    r.tables[0].reason += ` ${word}`;
+    refused(r, /money/);
+  }
+});
+
+test('the fixed facts about upstream and the image are the only ones accepted', { skip }, () => {
+  for (const [of, key] of [['upstream', 'name'], ['upstream', 'repository'], ['upstream', 'owner'], ['upstream', 'license'], ['upstream', 'speedMachine'], ['image', 'name']]) {
+    const r = record();
+    r[of][key] += ' 12EUR';
+    refused(r, new RegExp(`${of}/${key}: not a string of its format`));
+  }
 });
 
 test('an outside link anywhere in the record is refused', { skip }, () => {
   const r = record();
-  r.upstream.repository = 'https://example.com/elsewhere';
+  r.tables[0].reason = 'https://example.com/elsewhere';
   refused(r, /a link to somewhere other than this lab/);
 });
 
@@ -164,7 +270,7 @@ function objectPositions(value, path = []) {
 const at = (root, path) => path.reduce((v, k) => v[k], root);
 test('an unknown key at every object position of the record is refused', { skip }, () => {
   const positions = objectPositions(record());
-  assert.ok(positions.length >= 30, `${positions.length} object positions`);
+  assert.ok(positions.length >= 20, `${positions.length} object positions`);
   for (const path of positions) {
     const r = record();
     at(r, path).unknown_field = 1;
@@ -181,7 +287,7 @@ test('every cell deleted from the record is refused', { skip }, () => {
       assert.ok(freefallProblems(r).length > 0, `/${[...path, key].join('/')}: a deleted cell is refused`);
     }
   }
-  assert.ok(cells > 200, `${cells} cells`);
+  assert.ok(cells >= 150, `${cells} cells`);
 });
 test('every cell has its type: a wrong-typed value in every leaf of the record is refused', { skip }, () => {
   let leaves = 0;
@@ -195,17 +301,17 @@ test('every cell has its type: a wrong-typed value in every leaf of the record i
       assert.ok(freefallProblems(r).length > 0, `/${[...path, key].join('/')} = ${JSON.stringify(wrong)} is refused`);
     }
   }
-  assert.ok(leaves > 200, `${leaves} leaves`);
+  assert.ok(leaves >= 150, `${leaves} leaves`);
 });
-test('every formatted cell keeps its format: a commit, a digest, a date, a task id, a status, a verdict', { skip }, () => {
+test('every formatted cell keeps its format: a commit, a digest, a date, a status, a planner id, a negative count', { skip }, () => {
   const cases = [
     [(r) => { r.upstream.pinnedCommit = '67d3757'; }, /upstream\/pinnedCommit: not a string of its format/],
     [(r) => { r.image.digest = 'latest'; }, /image\/digest: not a string of its format/],
     [(r) => { r.readOn = '19 December 2026'; }, /readOn: not a string of its format/],
-    [(r) => { r.recount.tasks[0] = 'task one'; }, /recount\/tasks\/0: not a string of its format/],
     [(r) => { r.tables[0].status = 'promoted'; }, /tables\/0\/status: not a string of its format/],
-    [(r) => { r.recount.verdict = 'MATCHES'; }, /recount\/verdict: not a string of its format/],
-    [(r) => { r.recount.planners[0].medianTaskS = '3.84'; }, /recount\/planners\/0\/medianTaskS: not a string of its format/],
+    [(r) => { r.recount.planners[0].planner = 'openai:gpt-other'; }, /recount\/planners\/0\/planner: not a string of its format/],
+    [(r) => { r.recount.planners[0].passed = -1; }, /recount\/planners\/0\/passed: not a whole number/],
+    [(r) => { r.recount.planners[0].medianTaskMs = -3; }, /recount\/planners\/0\/medianTaskMs: not a number/],
   ];
   for (const [change, why] of cases) {
     const r = record();
@@ -221,167 +327,6 @@ test("a key that spells a path, recount['planners/0/planner'], and recount.rerun
   reruns.recount.reruns = [];
   refused(reruns, /recount\/reruns: an unknown field/);
 });
-test('provider rows are held to the pinned provider table: a route removed from both, a cell deleted from both', { skip }, () => {
-  const gone = record();
-  delete gone.recount.providers.openrouter;
-  delete gone.recount.picks.openrouter;
-  refused(gone, /recount\/providers\/openrouter: missing/);
-  refused(gone, /recount\/picks\/openrouter: missing/);
-  const cell = record();
-  delete cell.recount.providers.openai.value;
-  delete cell.recount.picks.openai.value;
-  refused(cell, /recount\/providers\/openai\/value: missing/);
-  refused(cell, /recount\/picks\/openai\/value: missing/);
-  const passed = record();
-  delete passed.recount.planners[0].passed;
-  delete passed.recount.published[0].passed;
-  refused(passed, /recount\/planners\/0\/passed: missing/);
-});
-
-// Every key list is exact and comes from pinned data; nothing depends on the stated
-// verdict, which the builder derives from the cells together with the differences.
-function schemaNodes(node, path = []) {
-  const kids = node.t === 'object' ? Object.entries(node.keys).flatMap(([k, v]) => schemaNodes(v, [...path, k])) : node.t === 'array' ? schemaNodes(node.of, [...path, '*']) : [];
-  return [{ node, path }, ...kids];
-}
-test('the schema has no position that admits keys by pattern or by type: every object lists its keys exactly', () => {
-  const nodes = schemaNodes(RECORD_SCHEMA);
-  for (const { node, path } of nodes) {
-    assert.ok(['object', 'array', 'string', 'int', 'number', 'bool', 'scalar'].includes(node.t), `/${path.join('/')}: ${node.t}`);
-    if (node.t === 'object') assert.ok(Object.keys(node.keys).length > 0 && node.optional.every((k) => Object.hasOwn(node.keys, k)), `/${path.join('/')}`);
-  }
-  const at2 = (p) => nodes.find((n) => n.path.join('/') === p).node;
-  assert.deepEqual(Object.keys(at2('recount/providers').keys), Object.keys(PROVIDER_TABLE));
-  assert.deepEqual(Object.keys(at2('recount/picks').keys), Object.keys(PROVIDER_TABLE).filter((r) => PROVIDER_TABLE[r].overall !== 'not measured'));
-});
-test("picks.openrouter deleted with verdict DIFFERENT, and picks.reruns added with verdict DIFFERENT, are refused", { skip }, () => {
-  const deleted = record();
-  delete deleted.recount.picks.openrouter;
-  deleted.recount.verdict = 'DIFFERENT';
-  refused(deleted, /recount\/picks\/openrouter: missing/);
-  const added = record();
-  added.recount.picks.reruns = { overall: null, value: null };
-  added.recount.verdict = 'DIFFERENT';
-  refused(added, /recount\/picks\/reruns: an unknown field/);
-});
-test('every data-keyed object refuses a key the old lowercase route pattern admitted, under either verdict', { skip }, () => {
-  const rows = { picks: { overall: null, value: null }, providers: { overall: 'not measured', value: 'not measured', local: 'n/a' } };
-  for (const [where, row] of Object.entries(rows)) {
-    for (const key of ['reruns', 'today', 'mistral', 'zzz', 'anthropic', 'gemini']) {
-      if (Object.hasOwn(record().recount[where], key)) continue;
-      for (const verdict of ['SAME', 'DIFFERENT']) {
-        const r = record();
-        r.recount[where][key] = { ...row };
-        r.recount.verdict = verdict;
-        refused(r, new RegExp(`recount/${where}/${key}: an unknown field`));
-      }
-    }
-  }
-});
-// A record with a real difference, its verdict and differences as the cells give them: one recounted pick changed.
-function differentRecord() {
-  const r = record();
-  r.recount.picks.openai.overall = 'gpt-other';
-  const derived = deriveRecount(r.recount);
-  r.recount.verdict = derived.verdict;
-  r.recount.differences = derived.differences;
-  return r;
-}
-test('the verdict is derived: flipping it on any otherwise valid record is refused, and so is a differences list the cells do not give', { skip }, () => {
-  for (const make of [record, differentRecord]) {
-    const base = make();
-    assert.deepEqual(freefallProblems(base), [], make.name);
-    const flipped = make();
-    flipped.recount.verdict = flipped.recount.verdict === 'SAME' ? 'DIFFERENT' : 'SAME';
-    refused(flipped, /recount\/verdict: \w+ is not the verdict its cells give/);
-  }
-  const emptied = differentRecord();
-  emptied.recount.differences = [];
-  refused(emptied, /recount\/differences: not the differences its cells give/);
-  const invented = record();
-  invented.recount.differences = [{ planner: PLANNER_IDS[0], cell: 'passed', published: 26, recounted: 25 }];
-  refused(invented, /recount\/differences: not the differences its cells give/);
-  const cell = record();
-  cell.recount.planners[0].passed -= 1;
-  refused(cell, /recount\/verdict: SAME is not the verdict its cells give \(DIFFERENT\)/);
-  const cellDerived = deriveRecount(cell.recount);
-  assert.deepEqual(cellDerived.differences, [{ planner: PLANNER_IDS[0], cell: 'passed', published: cell.recount.published[0].passed, recounted: cell.recount.planners[0].passed }]);
-  const spend = record();
-  spend.recount.planners[0].spend = 'differs';
-  refused(spend, /recount\/verdict: SAME is not the verdict its cells give \(DIFFERENT\)/);
-});
-// Dependent fields: every boolean and enum field stands only in a combination the table lists.
-test('spendKnown false with spend "same" is refused: an unknown cell is not compared, never the same', { skip }, () => {
-  const r = record();
-  r.recount.planners[0].spendKnown = false;
-  refused(r, /recount\/planners\/0: spendKnown \+ spend = false \+ "same" is not a valid combination/);
-});
-test('the invariant table covers every boolean and enum field of the schema', () => {
-  const listed = new Set(COMBINATIONS.flatMap((g) => g.fields.map((f) => `${g.at}/${f}`)));
-  const enums = schemaNodes(RECORD_SCHEMA)
-    .filter(({ node, path }) => node.t === 'bool' || (node.t === 'string' && /^\/\^\(/.test(String(node.pattern)) && !path.includes('differences') && path.at(-1) !== 'planner' && path.at(-1) !== 'provider'))
-    .map(({ path }) => path.join('/').replaceAll('/*', '/*'));
-  for (const field of enums) assert.ok(listed.has(field), `${field} is in no combination group`);
-});
-test('the full truth table of each group: exactly the listed combinations are accepted', () => {
-  const product = (domains) => domains.reduce((acc, d) => acc.flatMap((a) => d.map((x) => [...a, x])), [[]]);
-  for (const group of COMBINATIONS) {
-    for (const combo of product(group.domains)) {
-      const r = record();
-      const row = group.at === 'recount' ? r.recount : group.at === 'tables/*' ? r.tables[0] : r.recount.planners[0];
-      group.fields.forEach((f, i) => { row[f] = combo[i]; });
-      const listed = group.valid.some((v) => v.every((x, i) => x === combo[i]));
-      const refusedHere = combinationProblems(r).length > 0;
-      assert.equal(refusedHere, !listed, `${group.at} ${JSON.stringify(combo)}`);
-    }
-  }
-});
-test('the builder accepts each spend state exactly where the table lists it, with the verdict the cells give', { skip }, () => {
-  for (const known of [true, false]) {
-    for (const spend of ['same', 'differs', 'not compared']) {
-      const r = record();
-      Object.assign(r.recount.planners[0], { spendKnown: known, spend });
-      const derived = deriveRecount(r.recount);
-      Object.assign(r.recount, { verdict: derived.verdict, differences: derived.differences });
-      const listed = COMBINATIONS[0].valid.some(([k, s]) => k === known && s === spend);
-      assert.equal(freefallProblems(r).length === 0, listed, `${known} ${spend}: ${freefallProblems(r).join('; ')}`);
-    }
-  }
-});
-test('a spend known on neither side is named as not compared, and the page never says every cell was compared', { skip }, () => {
-  const r = record();
-  Object.assign(r.recount.planners[0], { spendKnown: false, spend: 'not compared' });
-  assert.deepEqual(freefallProblems(r), []);
-  const html = renderRecount(r);
-  assert.doesNotMatch(html, /compared every cell of the planner and provider tables, the spend column included/);
-  assert.match(html, /except the spend of <code>[^<]+<\/code>, which is known on neither side and was not compared/);
-  assert.match(html, /it is not known and was not compared\./);
-  assert.match(renderRecount(record()), /compared every cell of the planner and provider tables, the spend column included/);
-});
-test('the median basis must be what the median cells give', { skip }, () => {
-  const basis = record();
-  basis.recount.medianBasis = 'neither all rows nor successful rows';
-  refused(basis, /recount\/medianBasis: not what the median cells give/);
-});
-test('the page text comes from the derived values: a mismatch is never printed beside "No cell differs"', { skip }, () => {
-  const html = renderRecount(differentRecord());
-  assert.doesNotMatch(html, /No cell differs/);
-  assert.match(html, /<strong>DIFFERENT<\/strong>/);
-  assert.match(html, /openai overall: published gpt-6-luna, recounted gpt-other/);
-  assert.match(html, /They do not all match the provider table/);
-  // Rendered straight from a record whose stated verdict and differences disagree with its cells: the page still
-  // follows the cells.
-  const stated = record();
-  stated.recount.picks.openai.overall = 'gpt-other';
-  const followed = renderRecount(stated);
-  assert.doesNotMatch(followed, /No cell differs/);
-  assert.match(followed, /<strong>DIFFERENT<\/strong>/);
-  assert.match(followed, /openai overall: published gpt-6-luna, recounted gpt-other/);
-  const same = renderRecount(record());
-  assert.match(same, /No cell differs/);
-  assert.match(same, /They match the provider table\./);
-});
-
 // This card's own evidence, beside the site-wide card checks: the digest the manifest registers is the
 // committed picture's, and the picture decodes to 1200 by 630.
 function decodePng(bytes) {
@@ -417,8 +362,9 @@ test('the lab is listed in the sitemap', () => {
 });
 
 const clone = process.env.FREEFALL_UPSTREAM;
-test('the pinned planner ids and provider table are the ones upstream\'s page prints at the pinned commit', { skip: !clone && 'set FREEFALL_UPSTREAM to a full clone of upstream' }, () => {
+test('the pinned planner ids, printed planner table and provider table are the ones upstream\'s page prints at the pinned commit', { skip: !clone && 'set FREEFALL_UPSTREAM to a full clone of upstream' }, () => {
   const page = parsePublished(upstreamFile(clone, loadMap().upstream.pinnedCommit, 'BENCHMARKS.md'));
   assert.deepEqual(page.planners.map((p) => p.planner).sort(), [...PLANNER_IDS].sort());
+  assert.deepEqual(page.planners.map(({ spendCell, cells, unreadable, ...keep }) => keep), PUBLISHED_PLANNERS);
   assert.deepEqual(Object.fromEntries(Object.entries(page.providers).map(([route, { cells, ...row }]) => [route, row])), PROVIDER_TABLE);
 });

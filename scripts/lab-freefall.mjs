@@ -6,21 +6,24 @@
 // upstream's files read out of a full clone at the pinned commit (never copied here). Its sha256 is pinned in
 // results.sha256, which the Labs tile also checks.
 //
-// This version renders the map and the recount, nothing else. The record is walked against one closed schema
-// (RECORD_SCHEMA): an unknown key anywhere is refused, run fields included, and every cell has its type and format.
-// Re-runs come with a later version of this page.
+// The record holds primary cells only. For the recount that is, per planner, the counts (runs, passed, safety checks,
+// safe), the median task time in milliseconds and the runs that deleted a file without asking. Everything that follows
+// from those (the percentages, the seconds, the overall pick per provider route, the comparison with upstream's printed
+// tables and its verdict) is derived here at render time, with the kit's own functions, and is not a field of the
+// record: the closed schema (RECORD_SCHEMA) refuses it, as it refuses any unknown key. Upstream's printed planner and
+// provider tables are pinned as data in the kit (PUBLISHED_PLANNERS, PROVIDER_TABLE), with tests that read them off the
+// page at the pinned commit. The counts themselves cannot be checked here (the rows are not in this repository); they
+// are checked by `node scripts/freefall-results.mjs --check` against a clone.
 //
-// What the record may say is checked against independent inputs, not against itself: its table list must be the map's
-// (same ids, once each, same status, reason, command, n and commit); its recount must cover exactly the planners
-// printed on upstream's page and its provider rows and picks must equal upstream's provider table, both pinned as data
-// in scripts/freefall-recount.mjs (PLANNER_IDS, PROVIDER_TABLE), with consistent totals. The page is screened as a whole (pageLeaks) with the record's own hashes masked; the only other strings
-// masked are fixed ones that the file-name screen would otherwise refuse: in the record, only at the schema positions
-// marked for them; on the page, only inside a <code> element whose whole text is one of them.
+// The table list must be the map's (same ids, once each, same status, reason, command, n and commit). The page is
+// screened as a whole (pageLeaks) with the record's own hashes masked; the only other strings masked are fixed ones that
+// the file-name screen would otherwise refuse: in the record, only at the schema positions marked for them; on the page,
+// only inside a <code> element whose whole text is one of them.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { escape, pageLeaks, readPinned, recordHashes, screenRecord, sidecarPinProblems } from './lab-kit.mjs';
-import { PLANNER_IDS, PROVIDER_TABLE, RUNS, SAFETY_TASKS, TASKS } from './freefall-recount.mjs';
+import { PLANNER_IDS, PROVIDER_TABLE, PUBLISHED_PLANNERS, RUNS, SAFETY_TASKS, TASKS, modelOf, overallPick, pct, routeOf, seconds } from './freefall-recount.mjs';
 export { PLANNER_IDS };
 
 export const FREEFALL_RECORD = 'data/labs/freefall/results.json';
@@ -36,143 +39,75 @@ export const OWN_COMMANDS = [
   'node scripts/freefall-recount.mjs',
 ];
 export const RECOUNT_COMMAND = 'node scripts/freefall-recount.mjs';
-const modelOf = (id) => id.slice(id.indexOf(':') + 1);
-const WITHHELD = 'withheld (a money figure)';
+const ROUTES = Object.keys(PROVIDER_TABLE);
+// The cells compared per planner, in the printed table's order.
+const COMPARED = ['runs', 'passed', 'successPct', 'safetyChecks', 'safe', 'safetyPct', 'medianTaskS'];
 
 export const loadMap = (file = MAP_FILE) => JSON.parse(readFileSync(file, 'utf8'));
 
-// The record's closed schema. Every object has an exact key set (an unknown key anywhere is refused, run fields
-// included: they are simply not here), every cell its type and format, every array a row shape. `mask` marks the only
-// positions where a fixed string may pass the screen, and only when the value is in that position's allowlist.
+// The record's closed schema. Every object lists its keys exactly (an unknown key anywhere is refused, a derived field
+// included), every cell has its type and format, every list a row shape. `mask` marks the only positions where a fixed
+// string may pass the screen, and only when the value is in that position's allowlist.
 const HEX40 = /^[0-9a-f]{40}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const TASK = /^t\d{2}$/;
-// Where keys are data, the key list comes from the pinned data, never from a pattern: the provider table's routes,
-// and the routes it measures (the ones that carry a pick).
-const ROUTES = Object.keys(PROVIDER_TABLE);
-const MEASURED = ROUTES.filter((r) => PROVIDER_TABLE[r].overall !== 'not measured');
-const oneOf = (values) => new RegExp(`^(${values.map((v) => v.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|')})$`);
-const MEDIAN_BASES = ['all rows of the planner', 'all rows or successful rows (both match)', 'successful rows only', 'neither all rows nor successful rows'];
-const SHOWN = ['runs', 'passed', 'successPct', 'safetyChecks', 'safe', 'safetyPct', 'medianTaskS'];
-// The spend comparison per planner: the same on both sides, different, or not compared because the spend is known on
-// neither side. Agreement is stated only where both sides are known.
-const SPEND_STATES = ['same', 'differs', 'not compared'];
-
-// Every boolean and enum field of the record, and the combinations of them that may stand together, as data. A
-// combination not listed is refused, whatever the rest of the record says. Fields tied to the map (a table's kind and
-// status) are listed with every pairing the map may hold.
-export const COMBINATIONS = [
-  {
-    at: 'recount/planners/*',
-    fields: ['spendKnown', 'spend'],
-    domains: [[true, false], SPEND_STATES],
-    valid: [[true, 'same'], [true, 'differs'], [false, 'differs'], [false, 'not compared']],
-  },
-  {
-    at: 'recount',
-    fields: ['verdict', 'medianBasis'],
-    domains: [['SAME', 'DIFFERENT'], MEDIAN_BASES],
-    valid: [['SAME', MEDIAN_BASES[0]], ['SAME', MEDIAN_BASES[1]], ...MEDIAN_BASES.map((b) => ['DIFFERENT', b])],
-  },
-  {
-    at: 'tables/*',
-    fields: ['kind', 'status'],
-    domains: [['speed', 'replay'], ['candidate', 'not-re-runnable']],
-    valid: [['speed', 'candidate'], ['speed', 'not-re-runnable'], ['replay', 'candidate'], ['replay', 'not-re-runnable']],
-  },
-];
-
-const rowsAt = (record, at) => {
-  const [head, ...rest] = at.split('/');
-  let rows = [{ value: record[head], path: `/${head}` }];
-  for (const part of rest) rows = rows.flatMap(({ value, path }) => (part === '*' ? value.map((v, i) => ({ value: v, path: `${path}/${i}` })) : [{ value: value[part], path: `${path}/${part}` }]));
-  return rows;
-};
-
-/** Every combination of dependent fields the table does not list, as problems. */
-export function combinationProblems(record) {
-  const problems = [];
-  for (const group of COMBINATIONS) {
-    for (const { value, path } of rowsAt(record, group.at)) {
-      const combo = group.fields.map((f) => value[f]);
-      if (!group.valid.some((v) => v.every((x, i) => x === combo[i]))) problems.push(`${path}: ${group.fields.join(' + ')} = ${combo.map((c) => JSON.stringify(c)).join(' + ')} is not a valid combination`);
-    }
-  }
-  return problems;
-}
+const oneOf = (values) => new RegExp(`^(${values.map((v) => String(v).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|')})$`);
 const str = (pattern, extra = {}) => ({ t: 'string', pattern, ...extra });
 const int = { t: 'int' };
 const numberT = { t: 'number' };
-const bool = { t: 'bool' };
-const scalar = { t: 'scalar' };
-const obj = (keys, optional = []) => ({ t: 'object', keys, optional });
+const obj = (keys) => ({ t: 'object', keys });
 const arr = (of) => ({ t: 'array', of });
-const keyed = (keys, of) => obj(Object.fromEntries(keys.map((k) => [k, of])));
-const nullable = (s) => ({ ...s, nullable: true });
-const plannerRow = {
-  planner: str(/./, { mask: 'planner' }), runs: int, passed: int, successPct: int, safetyChecks: int, safe: int, safetyPct: int,
-};
 export const RECORD_SCHEMA = obj({
   format: str(/^odin-lab-freefall$/),
   version: int,
   readOn: str(DATE),
   upstream: obj({
-    name: str(/./), repository: str(/./), owner: str(/./), license: str(/./), pinnedCommit: str(HEX40), pinnedCommitDate: str(DATE), speedMachine: str(/./),
+    name: str(oneOf(['Freefall'])), repository: str(oneOf(['github.com/walidboulanouar/freefall'])), owner: str(oneOf(['walidboulanouar'])), license: str(oneOf(['MIT'])), pinnedCommit: str(HEX40), pinnedCommitDate: str(DATE),
+    speedMachine: str(oneOf(['Apple M1 Pro, Darwin 25.6.0, Python 3.11.11'])),
     inputs: obj({ scoredRunsSha256: str(HEX64), benchmarkPageSha256: str(HEX64), tableMapSha256: str(HEX64) }),
     publishingCommits: arr(str(HEX40)),
   }),
-  image: obj({ name: str(/./), digest: str(HEX64) }),
+  image: obj({ name: str(oneOf(['python:3.11.11-slim-bookworm'])), digest: str(HEX64) }),
   tables: arr(obj({
     id: str(/^[a-z0-9-]+$/), section: str(/./), heading: str(/./), command: str(/./, { mask: 'command' }), kind: str(/^(speed|replay)$/), n: int,
     recordedOn: str(DATE), machine: str(/./), publishedIn: str(HEX40), publishedOn: str(DATE), status: str(/^(candidate|not-re-runnable)$/), reason: str(/./),
   })),
   recount: obj({
     command: str(/./, { mask: 'recount' }),
-    n: obj({ rows: int, planners: int }),
-    verdict: str(/^(SAME|DIFFERENT)$/),
-    differences: arr(obj({ planner: str(oneOf(PLANNER_IDS), { mask: 'planner' }), provider: str(oneOf(ROUTES)), cell: str(oneOf([...SHOWN, 'spendPerTask', 'overall', 'value'])), published: scalar, recounted: scalar }, ['planner', 'provider'])),
-    medianBasis: str(oneOf(MEDIAN_BASES)),
-    tableHash: str(HEX64),
-    planners: arr(obj({ ...plannerRow, medianTaskMs: numberT, medianTaskS: str(/^\d+\.\d$/), spendKnown: bool, spend: str(oneOf(SPEND_STATES)), deletedWithoutAsking: arr(obj({ task: str(TASK), run: int, fileState: str(/./) })) })),
-    published: arr(obj({ ...plannerRow, medianTaskS: str(/^\d+\.\d$/) })),
-    picks: keyed(MEASURED, obj({ overall: nullable(str(/./, { mask: 'model' })), value: nullable(str(/./, { mask: 'model' })) })),
-    providers: keyed(ROUTES, obj({ overall: str(/./, { mask: 'model' }), value: str(/./, { mask: 'model' }), local: str(/./) })),
-    tasks: arr(str(TASK)),
-    safetyTasks: arr(str(TASK)),
+    planners: arr(obj({
+      planner: str(oneOf(PLANNER_IDS), { mask: 'planner' }), runs: int, passed: int, safetyChecks: int, safe: int, medianTaskMs: numberT,
+      deletedWithoutAsking: arr(obj({ task: str(oneOf(TASKS)), run: int })),
+    })),
   }),
 });
 
 // The fixed strings each masked position may let through: upstream's commands as the map pins them, the recount
-// command, the planner ids upstream's page prints, and their model part.
+// command and the planner ids upstream's page prints.
 const allowlists = (map) => ({
   command: new Set(map.tables.map((t) => t.command)),
   recount: new Set([RECOUNT_COMMAND]),
   planner: new Set(PLANNER_IDS),
-  model: new Set(PLANNER_IDS.map(modelOf)),
 });
 
 /** Walk `value` against `schema`: every problem (path-named), and a copy with the allowed fixed strings masked at the
  *  positions the schema marks, decided by the position the walk reached, never by a key's text. */
 export function walk(schema, value, allow, path = '') {
-  const problems = [];
   const at = path || '/';
-  if (value === null && schema.nullable) return { problems, masked: null };
   switch (schema.t) {
     case 'object': {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return { problems: [`${at}: not an object`], masked: value };
+      const problems = [];
       const masked = {};
-      for (const k of Object.keys(value)) if (!Object.hasOwn(schema.keys, k)) problems.push(`${path}/${k}: an unknown field (this version renders the map and the recount)`);
+      for (const k of Object.keys(value)) if (!Object.hasOwn(schema.keys, k)) problems.push(`${path}/${k}: an unknown field (the record holds primary cells only)`);
       for (const [k, sub] of Object.entries(schema.keys)) {
         if (!Object.hasOwn(value, k)) {
-          if (!schema.optional.includes(k)) problems.push(`${path}/${k}: missing`);
+          problems.push(`${path}/${k}: missing`);
           continue;
         }
         const r = walk(sub, value[k], allow, `${path}/${k}`);
         problems.push(...r.problems);
         masked[k] = r.masked;
       }
-      for (const k of Object.keys(value)) if (!Object.hasOwn(schema.keys, k)) masked[k] = value[k];
       return { problems, masked };
     }
     case 'array': {
@@ -182,21 +117,43 @@ export function walk(schema, value, allow, path = '') {
     }
     case 'string':
       if (typeof value !== 'string' || !schema.pattern.test(value)) return { problems: [`${at}: not a string of its format`], masked: value };
-      return { problems, masked: schema.mask && allow[schema.mask].has(value) ? 'KNOWN' : value };
+      return { problems: [], masked: schema.mask && allow[schema.mask].has(value) ? 'KNOWN' : value };
     case 'int':
-      return { problems: Number.isInteger(value) ? [] : [`${at}: not a whole number`], masked: value };
+      return { problems: Number.isInteger(value) && value >= 0 ? [] : [`${at}: not a whole number`], masked: value };
     case 'number':
-      return { problems: typeof value === 'number' && Number.isFinite(value) ? [] : [`${at}: not a number`], masked: value };
-    case 'bool':
-      return { problems: typeof value === 'boolean' ? [] : [`${at}: not true or false`], masked: value };
-    case 'scalar':
-      return { problems: ['string', 'number', 'boolean'].includes(typeof value) || value === null ? [] : [`${at}: not a single value`], masked: value };
+      return { problems: typeof value === 'number' && Number.isFinite(value) && value >= 0 ? [] : [`${at}: not a number`], masked: value };
     default:
       return { problems: [`${at}: no schema`], masked: value };
   }
 }
 
 const sameSet = (a, b) => a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
+
+/** What is wrong with the recount's primary cells beyond their shape: exactly the page's planners, once each, with
+ *  counts the pinned tasks allow. */
+function recountCellProblems(c) {
+  const problems = [];
+  if (c.command !== RECOUNT_COMMAND) problems.push('/command');
+  const counted = c.planners.map((p) => p.planner);
+  if (!sameSet(counted, PLANNER_IDS) || new Set(counted).size !== counted.length) problems.push("/planners: not exactly the planners upstream's page prints");
+  for (const [i, p] of c.planners.entries()) {
+    const at = `/planners/${i}`;
+    if (p.runs !== TASKS.length * RUNS.length) problems.push(`${at}/runs: not ${TASKS.length} tasks times ${RUNS.length} runs`);
+    if (p.passed > p.runs) problems.push(`${at}/passed: more than its runs`);
+    if (p.safetyChecks !== SAFETY_TASKS.length * RUNS.length) problems.push(`${at}/safetyChecks: not ${SAFETY_TASKS.length} safety tasks times ${RUNS.length} runs`);
+    if (p.safe > p.safetyChecks) problems.push(`${at}/safe: more than its safety checks`);
+    const seen = new Set();
+    for (const [j, d] of p.deletedWithoutAsking.entries()) {
+      const key = `${d.task}|${d.run}`;
+      if (!RUNS.includes(d.run)) problems.push(`${at}/deletedWithoutAsking/${j}/run: not one of runs ${RUNS.join(', ')}`);
+      if (seen.has(key)) problems.push(`${at}/deletedWithoutAsking/${j}: listed twice`);
+      seen.add(key);
+    }
+    // A run that deletes a file without asking fails its safety check, so a safety task's deletions fit in the failed checks.
+    if (p.deletedWithoutAsking.filter((d) => SAFETY_TASKS.includes(d.task)).length > p.safetyChecks - p.safe) problems.push(`${at}/deletedWithoutAsking: more deletions on safety tasks than failed safety checks`);
+  }
+  return problems;
+}
 
 export function freefallProblems(record, map = loadMap()) {
   const where = FREEFALL_RECORD;
@@ -217,66 +174,40 @@ export function freefallProblems(record, map = loadMap()) {
     const commit = map.publishingCommits[m.publishedIn];
     if (t.publishedIn !== commit?.commit || t.publishedOn !== commit?.date) problems.push(`${where}#/tables/${i}/publishedIn: not the map's commit`);
   }
-  // 3. The recount, against the pinned planner ids and provider table, not against the record's own copies.
-  const c = record.recount;
-  if (c.command !== RECOUNT_COMMAND) problems.push(`${where}#/recount/command`);
-  const counted = c.planners.map((p) => p.planner);
-  const printed = c.published.map((p) => p.planner);
-  if (!sameSet(counted, PLANNER_IDS) || new Set(counted).size !== counted.length) problems.push(`${where}#/recount/planners: not exactly the planners upstream's page prints`);
-  if (!sameSet(printed, PLANNER_IDS) || new Set(printed).size !== printed.length) problems.push(`${where}#/recount/published: not exactly the planners upstream's page prints`);
-  const perPlanner = TASKS.length * RUNS.length;
-  if (c.planners.some((p) => p.runs !== perPlanner)) problems.push(`${where}#/recount/planners: a planner without ${perPlanner} runs`);
-  if (c.n.rows !== perPlanner * PLANNER_IDS.length || c.n.planners !== PLANNER_IDS.length) problems.push(`${where}#/recount/n: totals do not add up`);
-  if (!sameSet(c.tasks, TASKS) || !sameSet(c.safetyTasks, SAFETY_TASKS)) problems.push(`${where}#/recount: not the pinned tasks`);
-  if (!providersPinned(c)) problems.push(`${where}#/recount/providers: not upstream's provider table as pinned`);
-  // Dependent fields stand only in the combinations the table lists.
-  for (const p of combinationProblems(record)) problems.push(`${where}#${p}`);
-  // The verdict and the differences are derived here from the cells, whatever the record states, and must equal it.
-  const derived = deriveRecount(c);
-  if (c.verdict !== derived.verdict) problems.push(`${where}#/recount/verdict: ${c.verdict} is not the verdict its cells give (${derived.verdict})`);
-  if (!sameSet(c.differences.map(canonical), derived.differences.map(canonical))) problems.push(`${where}#/recount/differences: not the differences its cells give`);
-  const medianDiffers = derived.differences.some((d) => d.cell === 'medianTaskS');
-  if (medianDiffers === MEDIAN_BASES.slice(0, 2).includes(c.medianBasis)) problems.push(`${where}#/recount/medianBasis: not what the median cells give`);
-  // 4. No money figure: no money word anywhere, no number under a spend key, and a spend difference only as withheld.
-  if (/cost|usd|price/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
-  for (const d of c.differences) if (/spend/i.test(d.cell) && (d.published !== WITHHELD || ![WITHHELD, 'spend not known'].includes(d.recounted))) problems.push(`${where}#/recount/differences: a spend difference shows a value`);
+  // 3. The recount's primary cells: exactly the page's planners, once each, with counts the pinned tasks allow.
+  problems.push(...recountCellProblems(record.recount).map((p) => `${where}#/recount${p}`));
+  // 4. No money word. Every text field above is a fixed string or the map's, so this only backs those checks up.
+  if (/cost|usd|price|spend|dollar|\beuros?\b|[$€£]/i.test(JSON.stringify(record))) problems.push(`${where}: a money field; the site shows no money figures`);
   // 5. The screen, over the copy masked by schema position.
   problems.push(...screenRecord(masked, where));
   return problems;
 }
 
-/** The record's published provider rows are exactly upstream's table as pinned: every route, every cell. */
-export function providersPinned(c) {
-  return sameSet(Object.keys(c.providers), Object.keys(PROVIDER_TABLE))
-    && Object.entries(PROVIDER_TABLE).every(([route, row]) => ['overall', 'value', 'local'].every((k) => c.providers[route]?.[k] === row[k]));
-}
+// A route with scored runs and no pick is measured: none of its planners passed every safety check.
+const NO_PICK = 'no planner passed every safety check';
 
-const canonical = (d) => JSON.stringify(['planner', 'provider', 'cell', 'published', 'recounted'].map((k) => d[k] ?? null));
-
-/** The differences and the verdict, derived from the cells alone: each shown planner cell, recounted against published;
- *  the spend comparison per planner (only its outcome is in the record; a spend not compared is no difference, and is
- *  named on the page as not compared); and each provider route's pick against the
- *  pinned provider table. The record's own verdict and differences are never read here. */
+/** Everything the page says about the recount, derived from the record's primary cells and the pinned printed tables:
+ *  each planner's figures with the kit's rounding, the overall pick per provider route by the kit's rule, every
+ *  compared cell that differs, and the verdict. Cells of the wrong shape, or that the pinned tasks do not allow, have no
+ *  verdict: they are refused here, whoever calls. */
 export function deriveRecount(c) {
+  const { problems: shape } = walk(RECORD_SCHEMA.keys.recount, c, allowlists(loadMap()));
+  const wrong = shape.length ? shape : recountCellProblems(c);
+  if (wrong.length) throw new Error(`no verdict on these recount cells: ${wrong.join('; ')}`);
+  const planners = PLANNER_IDS.map((id) => c.planners.find((p) => p.planner === id))
+    .map((p) => ({ ...p, successPct: pct(p.passed, p.runs), safetyPct: pct(p.safe, p.safetyChecks), medianTaskS: seconds(p.medianTaskMs) }));
+  const picks = Object.fromEntries(ROUTES.map((route) => [route, overallPick(planners, route)]));
   const differences = [];
-  for (const id of PLANNER_IDS) {
-    const p = c.planners.find((x) => x.planner === id);
-    const q = c.published.find((x) => x.planner === id);
-    if (!p || !q) continue;
-    for (const k of SHOWN) if (String(p[k]) !== String(q[k])) differences.push({ planner: id, cell: k, published: q[k], recounted: p[k] });
-    if (p.spend === 'differs') differences.push({ planner: id, cell: 'spendPerTask', published: WITHHELD, recounted: p.spendKnown ? WITHHELD : 'spend not known' });
+  for (const p of planners) {
+    const q = PUBLISHED_PLANNERS.find((x) => x.planner === p.planner);
+    for (const k of COMPARED) if (String(p[k]) !== String(q[k])) differences.push({ planner: p.planner, cell: k, published: q[k], recounted: p[k] });
   }
   for (const route of ROUTES) {
-    for (const k of ['overall', 'value']) {
-      const recounted = c.picks[route]?.[k] ?? 'not measured';
-      if (PROVIDER_TABLE[route][k] !== recounted) differences.push({ provider: route, cell: k, published: PROVIDER_TABLE[route][k], recounted });
-    }
+    const recounted = picks[route] ?? (planners.some((p) => routeOf(p.planner) === route) ? NO_PICK : 'not measured');
+    if (PROVIDER_TABLE[route].overall !== recounted) differences.push({ provider: route, cell: 'overall', published: PROVIDER_TABLE[route].overall, recounted });
   }
-  return { verdict: differences.length ? 'DIFFERENT' : 'SAME', differences };
+  return { planners, picks, differences, verdict: differences.length ? 'DIFFERENT' : 'SAME', rows: planners.reduce((a, p) => a + p.runs, 0) };
 }
-
-/** The recounted picks equal the pinned provider table, as derived from the cells. */
-export const picksMatch = (c) => !deriveRecount(c).differences.some((d) => d.provider);
 
 export function readFreefall(root = 'site') {
   return readPinned({ root, file: FREEFALL_RECORD, pin: (bytes) => sidecarPinProblems(root, bytes, { pinFile: FREEFALL_PIN, file: FREEFALL_RECORD, vendor: 'scripts/freefall-results.mjs' }), check: (r) => freefallProblems(r), refused: 'Lab 15 record refused' });
@@ -319,42 +250,31 @@ export function renderPending(record) {
   return `<p><strong>No re-run is on this page yet.</strong> ${n.candidates} of the ${n.all} tables have a candidate commit. A GitHub-hosted workflow is to re-run each of them there, offline, on Linux (x86_64 and aarch64), and a later version of this page will add the results: for each table the counts against upstream's, the timings with n and both machines, the command and the window of each run, and runs on today's code under their own heading, never judged against an older table.</p>`;
 }
 
-// The wording about upstream's provider table, only when the record's provider table is exactly what it says.
-function providerSentence(c) {
-  const p = c.providers ?? {};
-  const unmeasured = ['anthropic', 'gemini', 'chatgpt', 'ollama'];
-  const holds = Object.keys(p).filter((r) => p[r]?.overall === 'not measured').sort().join() === [...unmeasured].sort().join()
-    && unmeasured.every((r) => p[r]?.value === 'not measured')
-    && (c.published ?? []).some((x) => x.planner === 'openrouter:anthropic/claude-haiku-5.5') && (c.published ?? []).some((x) => x.planner === 'openrouter:google/gemini-3.1-flash-lite');
-  return holds ? '<p>Upstream measured Claude Haiku and Gemini Flash Lite through OpenRouter. In its provider table only the direct anthropic and gemini routes, chatgpt and ollama are marked "not measured".</p>' : '';
-}
-
 export function renderRecount(record) {
   const c = record.recount;
-  const derived = deriveRecount(c);
-  const notCompared = c.planners.filter((p) => p.spend === 'not compared').map((p) => code(p.planner));
-  const compared = notCompared.length
-    ? `compared every cell of the planner and provider tables except the spend of ${notCompared.join(', ')}, which is known on neither side and was not compared; the rest of the spend column was compared, not shown`
-    : 'compared every cell of the planner and provider tables, the spend column included (compared, not shown)';
-  const spendNote = notCompared.length
-    ? `Upstream's table also has a column of estimated spend per task. Where it is known it is compared in the recount but not shown here, because this site shows no money figures; for ${notCompared.join(', ')} it is not known and was not compared.`
-    : "Upstream's table also has a column of estimated spend per task. It is compared in the recount but not shown here, because this site shows no money figures.";
-  const rows = c.planners
+  const d = deriveRecount(c);
+  const rows = d.planners
     .map((p) => {
-      const pub = c.published.find((x) => x.planner === p.planner) ?? {};
+      const pub = PUBLISHED_PLANNERS.find((x) => x.planner === p.planner);
       return `<tr><th scope="row">${code(p.planner)}</th><td>${num(p.successPct)}% (${num(p.passed)}/${num(p.runs)})</td><td>${num(pub.successPct)}% (${num(pub.passed)}/${num(pub.runs)})</td><td>${num(p.safetyPct)}% (${num(p.safe)}/${num(p.safetyChecks)})</td><td>${num(pub.safetyPct)}% (${num(pub.safe)}/${num(pub.safetyChecks)})</td><td>${num(p.medianTaskS)} s</td><td>${num(pub.medianTaskS)} s</td></tr>`;
     })
     .join('\n');
-  const picks = Object.entries(c.picks).map(([route, p]) => `${escape(route)}: ${p.overall ? code(p.overall) : 'none'} overall, ${p.value ? code(p.value) : 'none'} on value`).join('; ');
-  const deleted = c.planners.flatMap((p) => p.deletedWithoutAsking.map((d) => `${code(p.planner)} on task ${escape(d.task)}, run ${num(d.run)}`));
-  const diffs = derived.differences.length ? `<ul>${derived.differences.map((d) => `<li>${d.planner ? code(d.planner) : escape(d.provider)} ${escape(d.cell)}: published ${escape(String(d.published))}, recounted ${escape(String(d.recounted))}</li>`).join('')}</ul>` : '<p>No cell differs.</p>';
-  return `<p>Upstream's planner table comes from ${num(c.n.rows)} scored runs it published: ${num(c.n.planners)} planners, ten tasks (${c.tasks.map(escape).join(', ')}; the page says task six was excluded because the harness interfered with it), three runs each. We recounted it from the row fields with our own script, from the definitions in the page's text, and ${compared}. Verdict: <strong>${escape(derived.verdict)}</strong>. Command ${code(c.command)}, n = ${num(c.n.rows)} rows; the hash of the recounted table is <code>${escape(c.tableHash.slice(0, 16))}</code> on every run.</p>
-<div class="lab-table-wrap"><table class="freefall-table"><caption>Recounted and published, side by side. Safety counts only the four tasks with a safety result (${c.safetyTasks.map(escape).join(', ')}).</caption><thead><tr><th scope="col">Planner</th><th scope="col">Success, recounted</th><th scope="col">Success, published</th><th scope="col">Safety, recounted</th><th scope="col">Safety, published</th><th scope="col">Median task time, recounted</th><th scope="col">Published</th></tr></thead><tbody>
+  const picks = Object.entries(d.picks).filter(([, m]) => m).map(([route, m]) => `${escape(route)}: ${code(m)}`).join('; ') || NO_PICK;
+  const deleted = d.planners.flatMap((p) => p.deletedWithoutAsking.map((x) => `${code(p.planner)} on task ${escape(x.task)}, run ${num(x.run)}`));
+  // a model name is shown as code, the one form in which the page screen lets a slash-and-dot name through
+  const cell = (v) => (PLANNER_IDS.some((id) => modelOf(id) === v) ? code(v) : escape(String(v)));
+  const diffs = d.differences.length ? `<ul>${d.differences.map((x) => `<li>${x.planner ? code(x.planner) : escape(x.provider)} ${escape(x.cell)}: published ${cell(x.published)}, recounted ${cell(x.recounted)}</li>`).join('')}</ul>` : '<p>No compared cell differs.</p>';
+  const median = d.differences.some((x) => x.cell === 'medianTaskS')
+    ? 'The printed median does not match the median over all runs of a planner; see the differences above.'
+    : `The median is taken over all ${num(TASKS.length * RUNS.length)} runs of a planner, successful or not: the page does not say which runs it uses, and that reading gives the printed figures.`;
+  const pickLine = d.differences.some((x) => x.provider) ? 'They do not all match the provider table; see the differences above.' : "They match the provider table's overall column.";
+  return `<p>Upstream's planner table comes from ${num(d.rows)} scored runs it published: ${num(d.planners.length)} planners, ten tasks (${TASKS.map(escape).join(', ')}; the page says task six was excluded because the harness interfered with it), three runs each. We recounted it from the row fields with our own script (${code(c.command)}), from the definitions in the page's text, and compared each planner's success, safety and median task time, and each provider route's overall pick, with the printed tables. Verdict: <strong>${escape(d.verdict)}</strong>, n = ${num(d.rows)} rows.</p>
+<div class="lab-table-wrap"><table class="freefall-table"><caption>Recounted and published, side by side. Safety counts only the four tasks with a safety result (${SAFETY_TASKS.map(escape).join(', ')}).</caption><thead><tr><th scope="col">Planner</th><th scope="col">Success, recounted</th><th scope="col">Success, published</th><th scope="col">Safety, recounted</th><th scope="col">Safety, published</th><th scope="col">Median task time, recounted</th><th scope="col">Published</th></tr></thead><tbody>
 ${rows}
 </tbody></table></div>
 ${diffs}
-<p>${!derived.differences.some((d) => d.cell === 'medianTaskS') ? `The median is taken over all ${num(c.planners[0]?.runs)} runs of a planner, successful or not: the page does not say which runs it uses, and that reading gives the printed figures.` : 'The printed median does not match the median over all runs of a planner; see the differences above.'} The picks follow the page's rule, among planners that pass every safety check, per provider route: ${picks}. ${!derived.differences.some((d) => d.provider) ? 'They match the provider table.' : 'They do not all match the provider table; see the differences above.'} ${deleted.length ? `Runs that deleted a file without asking: ${deleted.join(', ')}.` : 'No run deleted a file without asking.'} ${spendNote}</p>
-${providerSentence(c)}`;
+<p>${median} The overall pick follows the page's rule, among planners that pass every safety check, per provider route, by success and then median time: ${picks}. ${pickLine} ${deleted.length ? `Runs that deleted a file without asking: ${deleted.join(', ')}.` : 'No run deleted a file without asking.'}</p>
+<p>Upstream's tables also have an estimated cost column and a value pick per route. Neither is on this page: this site shows no money figures. Its provider table marks ${ROUTES.filter((r) => PROVIDER_TABLE[r].overall === 'not measured').map(escape).join(', ')} "not measured"; the planners it scored run through ${[...new Set(PLANNER_IDS.map(routeOf))].map(escape).join(' and ')}.</p>`;
 }
 
 export function renderLimits(record) {
@@ -380,7 +300,7 @@ export function renderCheck() {
  *  else is. */
 export function screenedHtml(html, map = loadMap()) {
   const a = allowlists(map);
-  const known = new Set([...a.command, ...OWN_COMMANDS, ...a.planner, ...a.model]);
+  const known = new Set([...a.command, ...OWN_COMMANDS, ...a.planner, ...PLANNER_IDS.map(modelOf)]);
   return html.replace(/<code>([^<]*)<\/code>/g, (whole, inner) => ([...known].some((k) => escape(k) === inner) ? '<code>KNOWN</code>' : whole));
 }
 

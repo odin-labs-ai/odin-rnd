@@ -108,7 +108,7 @@ test('a duplicated provider row, or a planner row missing a cell, is a differenc
   assert.doesNotMatch(JSON.stringify(short), /0\.0010/);
 });
 
-test('finding 5: a repeated run, a missing run, or a safety result moved to another task is refused', () => {
+test('a repeated run, a missing run, or a safety result moved to another task is refused', () => {
   const twice = rows();
   const first = twice.findIndex((r) => r.provider === 'openai:alpha' && r.task === 't01' && r.run === 1);
   twice[first + 1] = { ...twice[first] };
@@ -130,8 +130,8 @@ test('the safety set is pinned: a fifth safety task, or a pinned task without it
   assert.throws(() => recount(fewer, PLANNERS), /t10: a safety task with a safety result on 0 of 9 rows/);
 });
 
-test('finding 5 (class): the identities are pinned: renamed, missing, extra or foreign runs are refused', () => {
-  // the reviewer's counter-example: every planner's t01 run 3 renamed to t02 run 4 (still 90 rows)
+test('the identities are pinned: renamed, missing, extra or foreign runs are refused', () => {
+  // a counter-example: every planner's t01 run 3 renamed to t02 run 4 (still 90 rows)
   const renamed = rows().map((r) => (r.task === 't01' && r.run === 3 ? { ...r, task: 't02', run: 4 } : r));
   assert.equal(renamed.length, 90);
   assert.throws(() => recount(renamed, PLANNERS), /row openai:alpha\|t01\|3: missing/);

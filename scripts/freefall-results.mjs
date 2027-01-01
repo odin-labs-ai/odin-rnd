@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readInputs, run as recountRun } from './freefall-recount.mjs';
 import { IMAGE, upstreamClone } from './freefall-upstream.mjs';
+import { deriveRecount, freefallProblems } from './lab-freefall.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const RECORD = join(ROOT, 'site/data/labs/freefall/results.json');
@@ -20,9 +21,21 @@ export const PIN = join(ROOT, 'site/data/labs/freefall/results.sha256');
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
-export function buildRecord({ readOn, clone }) {
-  const map = JSON.parse(readFileSync(join(ROOT, 'research/freefall/tables.json'), 'utf8'));
-  const recount = recountRun(readInputs(clone, map.upstream.pinnedCommit));
+// The recount's primary cells: per planner the counts, the median and the deletions without asking, counted from the
+// scored runs. Everything that follows from them (percentages, seconds, picks, the comparison with the printed tables
+// and its verdict) is derived by the page, and the printed tables are pinned in the kit.
+const primaryCells = (recount) => ({
+  command: recount.command,
+  planners: recount.recount.table.map((t) => ({ planner: t.planner, runs: t.runs, passed: t.passed, safetyChecks: t.safetyChecks, safe: t.safe, medianTaskMs: t.medianTaskMs, deletedWithoutAsking: t.deletedWithoutAsking.map(({ task, run }) => ({ task, run })) })),
+});
+
+/** The record from its parts. It has to pass the checks the lab page reads it with (the closed schema, exactly the
+ *  page's planners once each, deletions that fit the safety counts), and only then are cells compared. Only a recount
+ *  without any difference is recorded: none found by the recount tool, which reads upstream's page and also compares
+ *  spend and the value pick, and none derived by the lab page, which reads the printed tables pinned in the kit. Both
+ *  together mean the pinned tables are still upstream's in every cell shown. */
+export function recordFrom({ readOn, map, recount }) {
+  const cells = primaryCells(recount);
   const tables = map.tables.map((t) => ({
     id: t.id,
     section: t.section,
@@ -37,7 +50,7 @@ export function buildRecord({ readOn, clone }) {
     status: t.status,
     reason: t.reason,
   }));
-  return {
+  const record = {
     format: 'odin-lab-freefall',
     version: 1,
     readOn,
@@ -58,23 +71,20 @@ export function buildRecord({ readOn, clone }) {
     },
     image: { name: IMAGE.split('@')[0], digest: IMAGE.split('@')[1].replace('sha256:', '') },
     tables,
-    recount: {
-      command: recount.command,
-      n: recount.n,
-      verdict: recount.verdict,
-      differences: recount.differences,
-      medianBasis: recount.medianBasis,
-      tableHash: recount.tableHash,
-      // Only the outcome of the spend comparison is kept per planner, never a figure: different, the same (known on
-      // both sides), or not compared (known on neither side, so no difference was found and none can be claimed).
-      planners: recount.recount.table.map(({ medianTaskSSuccessfulOnly, ...keep }) => ({ ...keep, spend: recount.differences.some((d) => d.planner === keep.planner && d.cell === 'spendPerTask') ? 'differs' : keep.spendKnown ? 'same' : 'not compared' })),
-      published: recount.published.planners,
-      picks: recount.recount.picks,
-      providers: recount.published.providers,
-      tasks: recount.recount.tasks,
-      safetyTasks: recount.recount.safetyTasks,
-    },
+    recount: cells,
   };
+  const problems = freefallProblems(record, map);
+  if (problems.length) throw new Error(`the page would refuse this record, so it is not written: ${problems.join('; ')}`);
+  const differences = [...recount.differences, ...deriveRecount(cells).differences];
+  if (differences.length) throw new Error(`the recount differs, so it is not recorded: ${differences.map((d) => `${d.planner ?? d.provider ?? d.row} ${d.cell}`).join(', ')}`);
+  return record;
+}
+
+/** The record, with the recount always read out of the clone at the pinned commit. */
+export function buildRecord({ readOn, clone }) {
+  const map = JSON.parse(readFileSync(join(ROOT, 'research/freefall/tables.json'), 'utf8'));
+  const recount = recountRun(readInputs(clone, map.upstream.pinnedCommit));
+  return recordFrom({ readOn, map, recount });
 }
 
 function main(argv) {
