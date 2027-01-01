@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "kind": "erratum",
+  "id": "erratum-04",
+  "experiment": "EXP 030",
+  "title": "Erratum 04: the preregistration's calibration says the published baseline is embedded verbatim, but only its parsed verdict fields and a source hash are; the published transcripts are in site/data/experiments.json",
+  "date": "2026-12-19",
+  "statusText": "Erratum 19 Dec 2026",
+  "parent": {
+    "file": "preregistration.json",
+    "sha256": "960350b1a9427113830343ed474940c9328b3a600e0ba0eded556ea89c1fe1d3",
+    "published": "preregistration.json as pinned by erratum-03.json. This erratum changes no byte of it and no pin: preregistration.json, preregistration.sha256, analyse.mjs, provenance.json, runs/ and results.json are all unchanged. The frozen text is left as frozen and this erratum says how to read the two phrases it corrects."
+  },
+  "scope": "One finding of a later review of pull request #350: preregistration.json#/calibration/disclosed (1) says site/data/experiments.json at revision 0621d03e is 'the published baseline, embedded verbatim below', and its item (4) compares six ad hoc transcripts with 'the corresponding published baseline transcript below'. What follows in preregistration.json#/baseline is not that file verbatim and carries no transcript, so the byte-for-byte comparison item (4) reports cannot be reproduced from the preregistration alone. No question, baseline value, arm, rep count, control, decision rule, stopping rule or limit changes, and no counted field of results.json changes.",
+  "corrections": [
+    {
+      "finding": 1,
+      "where": "preregistration.json#/calibration/disclosed, items (1) and (4); preregistration.json#/baseline",
+      "field": "what the embedded baseline is, and where the transcripts item (4) compared against are published",
+      "was": "Item (1): site/data/experiments.json at origin/main 0621d03e (sha256 d64c1aad19bda58b6191630ee57c53a46fbb70bec6b38f0ec218393f330ad214, 11498 bytes) 'is the published baseline, embedded verbatim below'. Item (4): each of six ad hoc transcripts 'came back byte-identical to the corresponding published baseline transcript below'. preregistration.json#/baseline's own note likewise says its per-recipe verdicts are 'copied verbatim from site/data/experiments.json'.",
+      "now": "Read item (1) as: site/data/experiments.json at revision 0621d03ecc8c4d89ce7c499a572f08c1b13b2064 (sha256 d64c1aad19bda58b6191630ee57c53a46fbb70bec6b38f0ec218393f330ad214, 11498 bytes) is the published baseline; preregistration.json#/baseline names that file, its revision and its sha256 (source, atRevision, sha256) and embeds only the five parsed verdict fields of each recipe (passed, cleanScore, driftScore, violation, processExitCode), not the file and not its transcripts. Those five fields are copied exactly; that is the sense in which the baseline note's 'verbatim' holds. Read item (4)'s 'the corresponding published baseline transcript below' as: the transcript of the same recipe id published in that same file at that revision, runs[].transcript, with its own runs[].transcriptSha256: module-layering 5d5cd8ba274711b3a2cde3ad9350a1becad5d5b115a73dc5ba0131f7e271f8c8, python-module-layering af57281267a7d3781cb47855d8e1141a1879a03efdb0ec00d5b224e2519fdb4f, configuration-allowlist f634fd9c7919d5df287840d27ae38ffccbf25a6c8ff877ef19ec5bfebd24bf9d. A reader reproduces the comparison from the published file, not from the preregistration: `git show 0621d03ecc8c4d89ce7c499a572f08c1b13b2064:site/data/experiments.json` yields the file whose sha256 preregistration.json#/baseline names, and each runs[].transcript in it hashes to its own transcriptSha256. The six ad hoc transcripts of item (4) were not committed, so item (4) itself stays a calibration disclosure, excluded from counting by preregistration.json#/calibration/excludedFromCounting as before.",
+      "evidence": "Checked 2026-12-19 in this repository: `git show 0621d03ecc8c4d89ce7c499a572f08c1b13b2064:site/data/experiments.json` is 11498 bytes with sha256 d64c1aad19bda58b6191630ee57c53a46fbb70bec6b38f0ec218393f330ad214, as preregistration.json#/baseline states; its runs[0..2] are the three recipes, each runs[].transcript hashing to the transcriptSha256 listed above; site/data/experiments.json on this branch still carries the same three transcriptSha256 values. Every one of the 18 recipe records in the counted run's committed runs/*.json (both arms, all three reps) carries the transcriptSha256 published for its recipe id, and analyse.mjs --check already refuses any committed transcript whose own sha256 differs from its record's transcriptSha256, so the counted transcripts are byte-identical to the published ones. analyse.test.mjs 'erratum-04' checks the parent pin and that the erratum names the baseline revision, sha256 and the three published transcript hashes."
+    }
+  ],
+  "effectOnPublishedResults": {
+    "statement": "None. No file the analysis reads changes, so results.json, its preregistrationSha256 line included, is unchanged; this erratum corrects only how two phrases of the frozen calibration text are to be read.",
+    "evidence": "node experiments/engine-version-delta/analyse.mjs --check passes unchanged; preregistration.sha256 still names 960350b1a9427113830343ed474940c9328b3a600e0ba0eded556ea89c1fe1d3."
+  },
+  "statement": "preregistration.json says the published baseline is embedded verbatim and that ad hoc transcripts matched the published transcripts 'below', but it embeds only each recipe's parsed verdict fields and the source file's revision and sha256, and no transcript. The published transcripts are in site/data/experiments.json at revision 0621d03e (sha256 d64c1aad...), runs[].transcript with their transcriptSha256; the comparison is reproduced from that file. The counted run's 18 transcripts carry those same published hashes. Nothing the analysis reads changes."
+}
