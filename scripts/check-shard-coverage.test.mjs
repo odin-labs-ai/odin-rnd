@@ -9,8 +9,8 @@ import { allTestFiles, coverageProblems } from './check-shard-coverage.mjs';
 // The CI shards of `pnpm test` (scripts/check-shard-coverage.mjs): a dropped or doubled test file fails the build.
 const all = allTestFiles();
 // A generic three-way partition for this function's own tests (the sorted list, file i to shard i mod 3) — not
-// the real workflow's current shape, which pins 4 named slow files to a 4th shard before splitting the rest this
-// way; no test here models that pinned split.
+// the real workflow's current shape, which pins the named slow files to a 4th shard before splitting the rest this
+// way; the last test here runs that split from the workflow's own text.
 const thirds = [0, 1, 2].map(s => all.filter((_, i) => i % 3 === s));
 
 test('the unsharded set is what scripts/*.test.mjs expands to, and this file is in it', () => {
@@ -52,4 +52,16 @@ test('the command line exits 1 on a dropped file and 0 on the full partition', (
     assert.throws(() => execFileSync('node', ['scripts/check-shard-coverage.mjs', '--shards', '3', ...bad], { stdio: 'pipe' }), e => e.status === 1 && e.stderr.toString().includes(`${thirds[1][0]} ran in no shard`));
     assert.equal(readFileSync(ok[0], 'utf8').split('\n')[0], thirds[0][0]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the workflow's own split is one exact partition, with the slow files named in shard 4", () => {
+  const wf = readFileSync('.github/workflows/publish.yml', 'utf8');
+  // The shell that writes shard-files.txt, from the slow-file list to the end of the split, as the workflow has it.
+  const split = wf.match(/\n {10}heavy=\([\s\S]*?\n {10}fi\n/)?.[0];
+  assert.ok(split, 'publish.yml has the shard split');
+  const script = split.replaceAll('> shard-files.txt', '');
+  const shards = [1, 2, 3, 4].map(n => execFileSync('bash', ['-euc', script.replaceAll('${{ matrix.shard }}', String(n))], { encoding: 'utf8' }).trim().split('\n'));
+  assert.deepEqual(coverageProblems(shards, all, 4), []);
+  // lab-repairs is the file whose time put shard 3 over the ceiling on runs 52593600423 and 52689239198.
+  assert.deepEqual(shards[3], ['blueprint-floor-census-rehearsal', 'factory-surface', 'jev-gate-tempdirs', 'lab-repairs', 'latent-handoff-private-terms'].map(n => `scripts/${n}.test.mjs`));
 });
