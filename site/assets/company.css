@@ -26,6 +26,10 @@
 .company-section h2,.company-evidence h2{font-size:clamp(32px,3.2vw,46px);line-height:1.12;letter-spacing:-.035em;max-width:18ch}
 .company-prose{font-size:17px;line-height:1.85}
 .company-prose p+p{margin-top:20px}
+.blueprint-steps .reproduce{padding-top:0;margin-block:12px}
+.blueprint-steps .reproduce pre{padding:14px 15px}
+.blueprint-steps .reproduce button{position:static;margin-top:8px;min-height:44px}
+.blueprint-steps .copy-status{display:inline-block;margin-left:10px;min-height:0;color:var(--steel)}
 .company-section-heading{display:flex;justify-content:space-between;align-items:end;gap:30px;margin-bottom:40px}
 .company-section-heading h2{max-width:20ch}
 .company-section-heading>p{max-width:28ch;color:var(--steel);line-height:1.7}

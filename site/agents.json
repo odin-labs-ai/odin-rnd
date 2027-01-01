@@ -4,7 +4,7 @@
   "tools": [
     {
       "name": "Blueprint Conformance Engine",
-      "url": "https://research.odin-labs.ai/experiments/",
+      "url": "https://research.odin-labs.ai/experiments/#blueprint-first-check",
       "checks": "Odin’s command-line checker for software architecture rules. Catch a code change that imports across a boundary you defined.",
       "latestResult": {
         "text": "TypeScript import fixture: GREEN 100 on the clean tree, RED 60 on the forbidden import.",
