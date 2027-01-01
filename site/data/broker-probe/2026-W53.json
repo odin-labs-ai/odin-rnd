@@ -1,0 +1,199 @@
+{
+  "schemaVersion": 1,
+  "kind": "odin-rnd.broker-probe",
+  "week": "2026-W53",
+  "startedAt": "2026-12-28T07:22:53.127Z",
+  "probe": {
+    "callsPerModel": 20,
+    "prompt": "Reply with the single word: pong",
+    "maxTokens": 16,
+    "models": [
+      "claude-haiku-4-5",
+      "gpt-4o-mini"
+    ]
+  },
+  "brokers": {
+    "openrouter": {
+      "keyed": true,
+      "models": {
+        "claude-haiku-4-5": {
+          "attempted": 20,
+          "ok": 0,
+          "status5xx": 0,
+          "otherErrors": 20,
+          "errorClasses": {
+            "401": 20
+          },
+          "servedMismatch": 0,
+          "servedModels": [],
+          "latencyMsP50": null,
+          "latencyMsP95": null,
+          "costUsdTotal": 0,
+          "costReported": 0
+        },
+        "gpt-4o-mini": {
+          "attempted": 20,
+          "ok": 0,
+          "status5xx": 0,
+          "otherErrors": 20,
+          "errorClasses": {
+            "401": 20
+          },
+          "servedMismatch": 0,
+          "servedModels": [],
+          "latencyMsP50": null,
+          "latencyMsP95": null,
+          "costUsdTotal": 0,
+          "costReported": 0
+        }
+      },
+      "catalogue": {
+        "status": 200,
+        "models": 496,
+        "sha256": "141ed0ee85b3922a9316f5d87bbd7e72e7d5988f20f09b14cb9989f164bd7109",
+        "diff": {
+          "added": 54,
+          "removed": 7,
+          "repriced": 37,
+          "addedIds": [
+            "~moonshotai/kimi-pro-latest:tee",
+            "~unbiased/pareto-latest",
+            "~z-ai/glm-latest:tee",
+            "anthropic/claude-fable-5:batch",
+            "anthropic/claude-haiku-4.5:batch",
+            "anthropic/claude-mythos-5",
+            "anthropic/claude-mythos-5.1",
+            "anthropic/claude-mythos-5.2",
+            "anthropic/claude-opus-4.1:batch",
+            "anthropic/claude-opus-4.5:batch",
+            "anthropic/claude-opus-4.6:batch",
+            "anthropic/claude-opus-4.7:batch",
+            "anthropic/claude-opus-4.8:batch",
+            "anthropic/claude-opus-5.6",
+            "anthropic/claude-opus-5.6:batch",
+            "anthropic/claude-sonnet-4.6:batch",
+            "anthropic/claude-sonnet-5:batch",
+            "anthropic/claude-sonnet-5.6",
+            "anthropic/claude-sonnet-5.6:batch",
+            "deepseek/deepseek-v3.2:tee",
+            "google/gemini-nano-banana-3:batch",
+            "meta/muse-glimmer-1.5:tee",
+            "mistralai/mistral-nemo:tee",
+            "moonshotai/kimi-k3.1-pro:tee",
+            "moonshotai/kimi-k3.2-flash",
+            "openai/gpt-4.1-mini:batch",
+            "openai/gpt-4.1:batch",
+            "openai/gpt-4o-mini:batch",
+            "openai/gpt-4o:batch",
+            "openai/gpt-5.1:batch",
+            "openai/gpt-5.2-chat",
+            "openai/gpt-5.2-pro:batch",
+            "openai/gpt-5.2:batch",
+            "openai/gpt-5.4-mini:batch",
+            "openai/gpt-5.4-nano:batch",
+            "openai/gpt-5.4-pro:batch",
+            "openai/gpt-5.4:batch",
+            "openai/gpt-5.5-pro:batch",
+            "openai/gpt-5.5:batch",
+            "openai/gpt-5.6-cyber",
+            "openai/gpt-6.2-cyber",
+            "openai/gpt-oss-120b:tee",
+            "openrouter/bodybuilder",
+            "particle-ai/particle-1:free",
+            "qwen/qwen3-30b-a3b-instruct-2507:tee",
+            "qwen/qwen3-coder-next:tee",
+            "qwen/qwen3-vl-30b-a3b-instruct:tee",
+            "sakana/sakana-namazu",
+            "scaledown/toolcall-fast",
+            "subquadratic/subq-savant-1.5",
+            "tencent/hy4.1-flash",
+            "tencent/hy4.1-flash:tee",
+            "upstage/solar-pro-4-contributor",
+            "z-ai/glm-5.3:tee"
+          ],
+          "removedIds": [
+            "~moonshotai/kimi-latest:tee",
+            "inclusionai/ling-3.0-flash",
+            "moonshotai/kimi-k3:tee",
+            "nousresearch/hermes-4-405b",
+            "nvidia/nemotron-3-nano-30b-a3b",
+            "scaledown/toolcall-fast:free",
+            "thinkingmachines/inkling-small"
+          ],
+          "repricedIds": [
+            "~deepseek/deepseek-flash-latest",
+            "~deepseek/deepseek-flash-latest:tee",
+            "~deepseek/deepseek-pro-latest",
+            "~moonshotai/kimi-pro-latest",
+            "~z-ai/glm-flash-latest",
+            "amazon/ergo-1.0:batch",
+            "amazon/ergo-1.0:tee",
+            "deepseek/deepseek-v4-pro",
+            "deepseek/deepseek-v4-pro-0813",
+            "deepseek/deepseek-v4.1-flash",
+            "deepseek/deepseek-v4.1-flash-1214",
+            "deepseek/deepseek-v4.1-flash-1214:batch",
+            "deepseek/deepseek-v4.1-flash-1214:tee",
+            "google/gemini-3.8-flash",
+            "google/gemma-3-27b-it",
+            "google/gemma-4-31b-it",
+            "google/gemma-4-31b-it:tee",
+            "inclusionai/ling-3.1-flash",
+            "juice/juice-1",
+            "meta-llama/llama-3.1-8b-instruct",
+            "meta/muse-glimmer-1.5",
+            "mistralai/mistral-5-flash",
+            "mistralai/mistral-5-nano",
+            "moonshotai/kimi-k3.1-pro",
+            "nvidia/nemotron-3.5-lightning",
+            "openai/gpt-5.6-sol",
+            "openai/gpt-oss-120b",
+            "qwen/qwen3-30b-a3b-instruct-2507",
+            "qwen/qwen3-next-80b-a3b-instruct",
+            "qwen/qwen3.5-35b-a3b",
+            "qwen/qwen3.5-397b-a17b",
+            "qwen/qwen4-35b-a3b",
+            "tencent/hy4-flash",
+            "z-ai/glm-5.1",
+            "z-ai/glm-5.1:tee",
+            "z-ai/glm-5.3",
+            "z-ai/glm-5.3-flash"
+          ]
+        },
+        "probeModelPrices": {
+          "claude-haiku-4-5": {
+            "in": 1,
+            "out": 5,
+            "currency": "USD"
+          },
+          "gpt-4o-mini": {
+            "in": 0.15,
+            "out": 0.6,
+            "currency": "USD"
+          }
+        }
+      }
+    },
+    "eurouter": {
+      "keyed": false,
+      "held": "the terms are waiting on the lab owner's review (The clause names 'trade names' as well as trademarks and branding. Whether a factual mention of the name next to a measurement needs consent is left to the lab owner.)"
+    },
+    "requesty": {
+      "keyed": true,
+      "held": "the terms are waiting on the lab owner's review (Section 13.1 bars systematically collecting Requesty's 'model performance data, benchmarks, or routing intelligence for competitive purposes'. Measuring our own calls is not obviously that, but a recurring public broker comparison could be read as it. Left to the lab owner.)"
+    }
+  },
+  "catalogueAgreement": {
+    "claude-haiku-4-5": {
+      "listed": 1,
+      "usdListed": 1,
+      "agree": null
+    },
+    "gpt-4o-mini": {
+      "listed": 1,
+      "usdListed": 1,
+      "agree": null
+    }
+  },
+  "endedAt": "2026-12-28T07:22:54.552Z"
+}
