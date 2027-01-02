@@ -222,14 +222,15 @@ test('the guide lists only published demos and keeps nina out when its homepage 
   assert.throws(() => renderProjectsIndex([{ ...oneDemo, href: 'projects/new-demo/' }]), /missing tool guide for projects\/new-demo/);
 });
 
-test('tool entries whose first step is off-site (001, 003) render on the projects index with no published page behind them', () => {
-  for (const key of ['001', '003']) assert.match(toolGuide[key].startHref, /^https:\/\//, `${key} starts off-site`);
-  // No tool page is published at all: the off-site entries skip the published-page check and still render.
+test('tools can link to a workbench exercise or an off-site first step without a project page', () => {
+  assert.equal(toolGuide['001'].startHref, 'experiments/#blueprint-first-check');
+  assert.match(toolGuide['003'].startHref, /^https:\/\//);
   for (const html of [renderProjectsIndex([], '<main></main>'), renderProjectsIndex(ITEMS, publishedNina)]) {
     for (const key of ['001', '003']) {
       const card = cardsIn(html).find(c => c.includes(`<h3>${escapeHtml(toolGuide[key].title)}</h3>`));
       assert.ok(card, `${key}: its card is on the projects index`);
-      assert.ok(card.includes(`<a class="tool-start" href="${escapeHtml(toolGuide[key].startHref)}">`), `${key}: its off-site first step, unprefixed`);
+      const start = escapeHtml(toolHref(toolGuide[key].startHref, '../'));
+      assert.ok(card.includes(`<a class="tool-start" href="${start}">`), `${key}: its first step resolves from the projects index`);
     }
   }
 });

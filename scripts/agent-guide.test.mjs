@@ -15,6 +15,13 @@ const witnesses = () => projects.map(project => ({
     .map(id => ({ id, numerator: 1, denominator: 1 })),
 }));
 
+test('the blueprint tool links to its exercise and keeps the packaged fixture as its evidence', () => {
+  const guide = agentGuide(experiments, witnesses(), '2026-01-01T00:00:00Z');
+  const blueprint = guide.tools.find(tool => tool.name === 'Blueprint Conformance Engine');
+  assert.equal(blueprint.url, guide.site + 'experiments/#blueprint-first-check');
+  assert.equal(blueprint.latestResult.dataUrl, guide.site + 'data/experiments.json');
+});
+
 test('a missing record stops the agent guide with a named error, not a TypeError', () => {
   assert.doesNotThrow(() => agentGuide(experiments, witnesses(), '2026-01-01T00:00:00Z'));
   assert.throws(() => agentGuide({ ...experiments, runs: [] }, witnesses(), 'x'),

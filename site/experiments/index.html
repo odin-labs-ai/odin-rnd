@@ -33,7 +33,7 @@
       <div>
         <h1 id="benches-page-title">The workbenches, <br>in full.</h1>
         <p class="company-lead">Two experiments you can rerun yourself, each with its recorded output, the command to run it and what the run does not show. Below them is the list of all our experiments and where each one stands. Opening this page runs nothing.</p>
-        <div class="company-actions"><a class="button button-primary" href="#every-experiment">All experiments</a><a href="../data/experiments.json">The rule bench record as JSON</a></div>
+        <div class="company-actions"><a class="button button-primary" href="#every-experiment">All experiments</a><a href="#blueprint-first-check">Write your first blueprint</a><a href="../data/experiments.json">The rule bench record as JSON</a></div>
       </div>
     </section>
     <section class="experiments content-section" id="benches" aria-label="The two workbenches">
@@ -50,6 +50,7 @@
           <div class="reproduce"><span class="technical">REPRODUCE / NODE 22+ · FIRST RUN IS A LARGE DOWNLOAD: 0.3.1, THE VERSION THESE RUNS WERE RECORDED WITH, SHIPS ITS FULL DEV TOOLCHAIN</span><pre id="reproduce-command" tabindex="0">npm exec --yes --package=bce-engine@0.3.1 -- bce demo --recipe module-layering</pre><button id="copy-command" aria-label="Copy command: reproduce the BCE recipe">Copy command</button><span id="copy-status" class="copy-status" role="status"></span></div>
           <div class="run-meta"><span id="run-date"><!--RUN_DATE--></span><a href="../data/experiments.json">Full result & provenance <span aria-hidden="true">↗</span></a></div>
           <p class="scope-note">Packaged fixtures, run with BCE 0.3.1. This tests the mechanism; it does not measure agent productivity or production reliability. <span id="run-origin"><!--RUN_ORIGIN--></span> Selectors inspect the recording; reproduction runs on your machine.</p>
+          <p><a href="#blueprint-first-check">Write a rule and prove it catches your edit</a></p>
           <noscript><p>The first experiment’s transcript is available above. <a href="../data/experiments.json">Read all three results as JSON</a>. Interactive selection needs JavaScript.</p></noscript>
         </div>
       </div>
@@ -74,6 +75,70 @@ VIRTUAL_ENV=$PWD/.venv uv pip install -r requirements.txt
         </div>
       </div>
       <!-- /laya-bench -->
+    </section>
+    <section class="company-section company-width company-split" id="blueprint-first-check" aria-labelledby="blueprint-first-check-title">
+      <div>
+        <h2 id="blueprint-first-check-title">Write your first blueprint.</h2>
+        <p class="section-intro">Keep pricing rules independent of the filesystem. Check a small TypeScript project before, during and after a deliberate rule break. See why a check can still pass after you save the forbidden import.</p>
+        <p class="section-intro">Run the steps in order in one terminal with Git, Node.js 22 or later, and Bash or Zsh. The first step creates a temporary repository and downloads <a href="https://github.com/blueprint-conformance/bce/releases/tag/v0.6.4">BCE 0.6.4</a> from npm. Check the expected result before moving to the next step.</p>
+      </div>
+      <div class="company-prose method-opening blueprint-steps">
+        <h3>Author the rule and check the clean copy</h3>
+        <p>The blueprint looks at direct imports from <code>src/pricing/</code> and requires that it finds a TypeScript module there.</p>
+        <div class="reproduce">
+          <pre id="blueprint-clean-command" tabindex="0">bce() { npm exec --yes --package=bce-engine@0.6.4 -- bce "$@"; }
+blueprint=.blueprints/pricing-no-filesystem.blueprint.json
+
+blueprint_scratch=$(mktemp -d) &amp;&amp;
+cd "$blueprint_scratch" &amp;&amp;
+git init -q &amp;&amp;
+mkdir -p src/pricing .blueprints &amp;&amp;
+printf 'export const taxRate = 0.21;\n' &gt; src/pricing/tax.ts &amp;&amp;
+bce author --id pricing-no-filesystem \
+  --intent-ref 'Pricing rules must stay independent of the filesystem' \
+  --repo . --scope-paths 'src/pricing/**/*.ts' \
+  --extraction-profile typescript-module-graph --min-files 1 \
+  --constraint 'requiredComponent:typescriptModule:critical' \
+  --constraint 'forbiddenDependency:builtin:fs:critical' \
+  --out "$blueprint" &amp;&amp;
+bce validate --blueprint "$blueprint" &amp;&amp;
+git add src .blueprints &amp;&amp;
+git -c user.name='Blueprint exercise' -c user.email=blueprint@example.invalid \
+  -c commit.gpgsign=false commit -qm 'Clean pricing rule' &amp;&amp;
+bce run --blueprint "$blueprint" --ct-repo . --extractor ast \
+  --no-pin --out clean.json</pre>
+          <button data-copy-target="blueprint-clean-command" aria-label="Copy commands to author and check the blueprint">Copy commands</button><span class="copy-status" role="status"></span>
+        </div>
+        <p>Expect score <strong>100 (pass)</strong> and exit code <code>0</code>.</p>
+
+        <h3>Plant a forbidden import and compare the two runs</h3>
+        <div class="reproduce">
+          <pre id="blueprint-drift-command" tabindex="0">cd "${blueprint_scratch:?Run the first step in this terminal}" &amp;&amp;
+test -f clean.json &amp;&amp;
+printf '%s\n' 'import * as fs from "node:fs";' \
+  'export const taxRate = 0.21;' &gt; src/pricing/tax.ts &amp;&amp;
+bce run --blueprint "$blueprint" --ct-repo . --extractor ast \
+  --out pinned.json &amp;&amp;
+bce run --blueprint "$blueprint" --ct-repo . --extractor ast \
+  --no-pin --out drift.json</pre>
+          <button data-copy-target="blueprint-drift-command" aria-label="Copy commands to plant and check the forbidden import">Copy commands</button><span class="copy-status" role="status"></span>
+        </div>
+        <p>The default run checks the clean Git commit and still scores <strong>100 (pass)</strong>. With <code>--no-pin</code>, BCE reads the files on disk and scores <strong>60 (fail)</strong>, exits <code>1</code> and names <code>src/pricing/tax.ts#L1</code> in <code>drift.json</code>. Check <code>ctRepoRevision</code> in both reports to see which input each run used.</p>
+
+        <h3>Restore the clean file and run the same check</h3>
+        <div class="reproduce">
+          <pre id="blueprint-restored-command" tabindex="0">cd "${blueprint_scratch:?Run the first step in this terminal}" &amp;&amp;
+test -f drift.json &amp;&amp;
+git restore -- src/pricing/tax.ts &amp;&amp;
+bce run --blueprint "$blueprint" --ct-repo . --extractor ast \
+  --no-pin --out restored.json</pre>
+          <button data-copy-target="blueprint-restored-command" aria-label="Copy commands to restore the file and rerun the check">Copy commands</button><span class="copy-status" role="status"></span>
+        </div>
+        <p>Expect <strong>100 (pass)</strong> again. This exercise covers a direct import in one folder.</p>
+
+        <h3>Repeat it in your repository</h3>
+        <p>Ask your coding agent to find one boundary reviewers already enforce by hand. Review the proposed rule and paths, then have the agent produce the passing, failing and restored runs in a scratch worktree. Keep the planted diff and the report that identifies the offending line with the proposal. Once the proof holds, <a href="https://blueprint-conformance.github.io/bce/guides/adopt-existing-repo/">start adoption in advisory mode</a>.</p>
+      </div>
     </section>
   </main>
   <footer class="site-footer"><a class="footer-brand" href="../" aria-label="Odin Labs R&amp;D home"><img src="../assets/odin-logo.svg" width="29" height="32" alt=""><span class="brand-name">Odin<strong>Labs</strong></span><span class="brand-rnd">R&amp;D</span></a><div><a href="https://odin-labs.ai/contact/">Contact Odin</a><a href="https://odin-labs.ai/">Odin Labs</a><a href="https://odin-labs-ai.github.io/open-docs/#learn">Open Docs</a><a href="https://github.com/odin-labs-ai/odin-rnd">Source</a></div></footer>

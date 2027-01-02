@@ -100,7 +100,7 @@ export function agentGuide(experiments, witnesses, generatedAt) {
     if (tool.group !== 'Odin tools') continue;
     const entry = {
       name: tool.title,
-      url: site + (key === '001' ? 'experiments/' : key === '000' ? 'projects/#odin-tools' : tool.startHref),
+      url: site + (key === '000' ? 'projects/#odin-tools' : tool.startHref),
       checks: tool.what + ' ' + tool.use,
     };
     if (unrecordedTools.has(key) && !witnesses.some(record => record.project === key)) {
