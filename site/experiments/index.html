@@ -80,7 +80,7 @@ VIRTUAL_ENV=$PWD/.venv uv pip install -r requirements.txt
       <div>
         <h2 id="blueprint-first-check-title">Write your first blueprint.</h2>
         <p class="section-intro">Keep pricing rules independent of the filesystem. Check a small TypeScript project before, during and after a deliberate rule break. See why a check can still pass after you save the forbidden import.</p>
-        <p class="section-intro">Run the steps in one terminal with Git, Node.js 22 or later, and Bash or Zsh. The first step creates a temporary repository and downloads <a href="https://github.com/blueprint-conformance/bce/releases/tag/v0.6.4">BCE 0.6.4</a> from npm.</p>
+        <p class="section-intro">Run the steps in order in one terminal with Git, Node.js 22 or later, and Bash or Zsh. The first step creates a temporary repository and downloads <a href="https://github.com/blueprint-conformance/bce/releases/tag/v0.6.4">BCE 0.6.4</a> from npm. Check the expected result before moving to the next step.</p>
       </div>
       <div class="company-prose method-opening blueprint-steps">
         <h3>Author the rule and check the clean copy</h3>
@@ -89,8 +89,8 @@ VIRTUAL_ENV=$PWD/.venv uv pip install -r requirements.txt
           <pre id="blueprint-clean-command" tabindex="0">bce() { npm exec --yes --package=bce-engine@0.6.4 -- bce "$@"; }
 blueprint=.blueprints/pricing-no-filesystem.blueprint.json
 
-scratch=$(mktemp -d) &amp;&amp;
-cd "$scratch" &amp;&amp;
+blueprint_scratch=$(mktemp -d) &amp;&amp;
+cd "$blueprint_scratch" &amp;&amp;
 git init -q &amp;&amp;
 mkdir -p src/pricing .blueprints &amp;&amp;
 printf 'export const taxRate = 0.21;\n' &gt; src/pricing/tax.ts &amp;&amp;
@@ -113,11 +113,12 @@ bce run --blueprint "$blueprint" --ct-repo . --extractor ast \
 
         <h3>Plant a forbidden import and compare the two runs</h3>
         <div class="reproduce">
-          <pre id="blueprint-drift-command" tabindex="0">printf '%s\n' 'import * as fs from "node:fs";' \
-  'export const taxRate = 0.21;' &gt; src/pricing/tax.ts
-
+          <pre id="blueprint-drift-command" tabindex="0">cd "${blueprint_scratch:?Run the first step in this terminal}" &amp;&amp;
+test -f clean.json &amp;&amp;
+printf '%s\n' 'import * as fs from "node:fs";' \
+  'export const taxRate = 0.21;' &gt; src/pricing/tax.ts &amp;&amp;
 bce run --blueprint "$blueprint" --ct-repo . --extractor ast \
-  --out pinned.json
+  --out pinned.json &amp;&amp;
 bce run --blueprint "$blueprint" --ct-repo . --extractor ast \
   --no-pin --out drift.json</pre>
           <button data-copy-target="blueprint-drift-command" aria-label="Copy commands to plant and check the forbidden import">Copy commands</button><span class="copy-status" role="status"></span>
@@ -126,7 +127,9 @@ bce run --blueprint "$blueprint" --ct-repo . --extractor ast \
 
         <h3>Restore the clean file and run the same check</h3>
         <div class="reproduce">
-          <pre id="blueprint-restored-command" tabindex="0">git restore -- src/pricing/tax.ts &amp;&amp;
+          <pre id="blueprint-restored-command" tabindex="0">cd "${blueprint_scratch:?Run the first step in this terminal}" &amp;&amp;
+test -f drift.json &amp;&amp;
+git restore -- src/pricing/tax.ts &amp;&amp;
 bce run --blueprint "$blueprint" --ct-repo . --extractor ast \
   --no-pin --out restored.json</pre>
           <button data-copy-target="blueprint-restored-command" aria-label="Copy commands to restore the file and rerun the check">Copy commands</button><span class="copy-status" role="status"></span>
